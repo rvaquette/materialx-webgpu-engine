@@ -33,7 +33,7 @@ export function prepareCpuValueProbe(definition: {
   category: string;
   inputs: readonly ScriptPortDef[];
   outputs: readonly ScriptPortDef[];
-}): Exclude<CpuProbe, { status: 'evaluated' }> | { status: 'evaluated'; value: readonly number[]; ir: ShaderIr } {
+}): Exclude<CpuProbe, { status: 'evaluated' }> | { status: 'evaluated'; value: readonly number[]; ir: ShaderIr; graph: ResolvedGraph } {
   if (definition.outputs.length !== 1) return { status: 'not-tested', reason: 'multi-output or missing output' };
   const output = definition.outputs[0]!;
   const shape = TYPES[output.type];
@@ -93,7 +93,7 @@ export function prepareCpuValueProbe(definition: {
     if (value.length !== shape.width || value.some(component => !Number.isFinite(component))) {
       return { status: 'error', message: `Unexpected or non-finite result: ${value.join(', ')}.` };
     }
-    return { status: 'evaluated', value: value.map(component => component === 0 ? 0 : component), ir };
+    return { status: 'evaluated', value: value.map(component => component === 0 ? 0 : component), ir, graph };
   } catch (error) {
     return { status: 'error', message: error instanceof Error ? `${error.name}: ${error.message}` : String(error) };
   }

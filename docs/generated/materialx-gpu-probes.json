@@ -7,7 +7,7 @@
   },
   "sources": {
     "docs/generated/materialx-nodedefs.json": "613e642160f7924aa6b354eaedb3958950c861cc350e3eb5a0ea26354b37e9c0",
-    "scripts/materialx-compatibility-cpu.ts": "d04bc249db880a58da2ecb0240bfd8bfcca14450c82b8c8af1356cadf415f5cd",
+    "scripts/materialx-compatibility-cpu.ts": "062060fc871325f9c554998c7efee3dfd6579c58ef640ff4231a3d915aa11758",
     "scripts/materialx-compatibility-gpu.mjs": "9d60dd078a7b2515f20fad4a6b3e437839a0b4c4566812e64706a12ca5921d78",
     "src/compiler/cache.ts": "80e1de67feafce519b63d79ec1c1dd92f87bd253450b8e5157b2bbb7707818af",
     "src/compiler/closure-library.ts": "d0bb118fa37175d6a91fb5c947af594ae3942595cef0d98c8f4aff201b1a1677",

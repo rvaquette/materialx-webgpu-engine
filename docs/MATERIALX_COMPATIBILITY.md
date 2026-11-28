@@ -73,6 +73,13 @@ au contexte décrit par `condition`, pas à toutes les connexions possibles.
 par son nom explicite ; `variant` indique une variante courante, qui peut
 également nécessiter son nom lorsque plusieurs variantes ont le même type.
 
+La [matrice par backend](generated/materialx-backends.json) rassemble ces
+règles et les résultats des sondes de rendu disponibles, avec une condition
+distincte pour chaque backend. Elle ne remplace un statut `unknown` par
+`partial` que pour un essai de rendu effectivement réussi ; elle conserve
+les différences et les erreurs sans les assimiler à des réussites. Les champs
+`reports.*.complete` et `count` indiquent si les relevés sont complets.
+
 Le champ `surfaceValueCategoryRegistered` indique seulement que la **catégorie**
 figure dans le registre d'abaissement des graphes de valeurs de surface. Il ne
 vérifie ni la variante, ni les entrées, ni le résultat. Il reste pertinent
@@ -87,6 +94,19 @@ $node.inputs | Format-Table
 $matrix.compatibilityCases.($node.compatibility) | ConvertTo-Json -Depth 5
 ```
 
+Pour examiner un document concret placé dans le dépôt, l'audit existant fournit
+les NodeDefs résolues, leurs entrées utilisées, les diagnostics et les résultats
+de compilation raster/PT. Par exemple, avec Node.js 22 et Chrome/WebGPU :
+
+```powershell
+npm run audit:mtlx -- --target local --root docs\images\p28 --filter p28-standard.mtlx --out "$env:TEMP\materialx-p28-audit.json"
+```
+
+Le rapport JSON et son résumé Markdown sont écrasés à cet emplacement.
+L'audit ne décode pas les textures et ne compare pas les pixels ni la fidélité
+physique ; il ne teste pas le backend Disney. Les NodeDefs résolues doivent
+ensuite être recherchées dans les matrices et leurs conditions ci-dessus.
+
 Le champ `cpuProbe` précise le résultat d'une sonde numérique : une seule
 instance non connectée, abaissée comme valeur de surface avec les valeurs
 littérales reconnues par l'API de script et des coordonnées fixées. Cette
@@ -98,9 +118,10 @@ prouve pas que tous les graphes utilisant le nœud échouent.
 
 À la référence épinglée, 823 NodeDefs sont listées, dont 17 extensions et
 deux anciennes versions accessibles par nom. Parmi elles, 610 variantes
-disposent d'une sonde CPU réussie sans autre règle particulière. Pour
-ces variantes, les statuts raster et PT restent non établis : la sonde ne démontre
-ni la fidélité à MaterialX ni le comportement GPU. Certaines disposent aussi
+disposent d'une sonde CPU réussie sans autre règle particulière. Dans cet
+inventaire initial, leurs statuts raster et PT restent non établis : la sonde
+CPU ne démontre ni la fidélité à MaterialX ni le comportement GPU. La matrice
+par backend ajoute les résultats des sondes de rendu décrites ci-dessous. Certaines disposent aussi
 d'une qualification Disney dans le seul contexte décrit ci-dessous. Les autres cas sont qualifiés
 uniquement dans les conditions indiquées. Ces inconnues ne sont
 pas des rejets avérés, et les tableaux par famille ci-dessous ne suffisent pas
@@ -154,6 +175,44 @@ ainsi que les sondes CPU non évaluées. Les 547 cas comprennent 542 des 610 cas
 classés selon leur sonde CPU réussie. Une correspondance ne démontre ni l'équivalence à MaterialX,
 ni le fonctionnement dans les pipelines raster, PT ou Disney. Elle ne modifie
 donc pas leurs statuts `unknown`.
+
+### Sondes de rendu raster et path tracing
+
+Les relevés [raster](generated/materialx-raster-probes.json) et
+[path tracing](generated/materialx-pathtracing-probes.json) utilisent le shader
+raster complet et l'intégrateur du moteur, respectivement. Un nœud numérique
+non connecté, avec les valeurs de NodeDef reconnues, alimente l'émission d'une
+`standard_surface` sur un triangle. Un pixel raster ou un rayon est comparé à
+une évaluation GPU isolée du même nœud, au même point et avec les mêmes
+coordonnées. Le raster vérifie aussi que le pixel est opaque ; le path tracer
+vérifie l'intersection du triangle. Les conversions implicites vers `color3`
+sont celles du moteur.
+
+Un résultat `matched` prouve uniquement ce scénario synthétique ; il ne valide
+ni tous les paramètres et graphes ni l'équivalence à une implémentation
+officielle. `different` conserve les deux valeurs et `error` le diagnostic.
+Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
+évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
+Chrome, les empreintes des principales sources et leur état `complete`.
+Dans les relevés fournis, le raster est complet pour les 547 variantes
+éligibles et toutes correspondent ; le path tracing est partiel, avec 80
+correspondances et aucun autre résultat enregistré. La matrice dérivée conserve
+184 statuts inconnus en raster, 646 en PT, 596 en Disney et un en CPU/baking.
+Ces chiffres ne valent que pour les relevés fournis et les conditions décrites.
+
+Les commandes suivantes utilisent chacune un serveur local isolé et écrivent
+leurs résultats par lots ; une interruption peut être reprise si les sources,
+le navigateur et l'adaptateur sont inchangés :
+
+```powershell
+node scripts\materialx-compatibility-raster.mjs
+node scripts\materialx-compatibility-pathtracing.mjs
+node scripts\materialx-backend-matrix.mjs
+```
+
+La dernière commande refuse les relevés dont les sources ont changé. Une
+absence de relevé est signalée et ne transforme pas les statuts inconnus ;
+un relevé déclaré complet mais omettant une variante éligible est refusé.
 
 Pour reproduire le relevé avec Chrome et WebGPU disponibles :
 

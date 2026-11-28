@@ -96,8 +96,10 @@ NodeDefs et un exemple exportable sont disponibles. La matrice reste partielle :
 les variantes et combinaisons non vérifiées ne disposent pas encore toutes
 d'un statut étayé pour chaque backend. La priorité reste ouverte jusqu'à cette
 qualification ; une compilation ou une validation structurelle ne la remplace pas.
-Un relevé compute WebGPU compare également 547 cas numériques avec le CPU,
-sans démontrer leur comportement dans les trois pipelines de rendu.
+Un relevé compute WebGPU compare également 547 cas numériques avec le CPU.
+Des sondes de rendu confrontent un scénario synthétique à ce même calcul GPU :
+547 cas en raster et 80 cas en path tracing ont été relevés. Elles ne
+démontrent pas l'équivalence avec le rendu MaterialX officiel.
 Une sonde qualifie aussi le rejet Disney d'une connexion directe pour 225
 variantes numériques, sans généraliser aux autres formes de graphes.
 

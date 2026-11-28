@@ -1,0 +1,221 @@
+import { assertSceneStorageSize, withGpuValidation } from '../gpu/device.ts';
+
+type Vec3 = readonly [number, number, number];
+
+export interface ParticleSimulation {
+  count: number;
+  seed: number;
+  emission: { kind: 'continuous'; rate: number } | { kind: 'burst' };
+  lifetime: number;
+  origin: Vec3;
+  velocity: Vec3;
+  velocitySpread: Vec3;
+  gravity: Vec3;
+  wind: Vec3;
+  turbulence: number;
+  size: number;
+  color: Vec3;
+  step: number;
+  restitution: number;
+  ground?: number;
+  sphere?: { center: Vec3; radius: number };
+}
+
+export interface ParticleSample {
+  /** Current and previous positions, with 1 for a live particle and 0 otherwise. */
+  positions: Float32Array;
+  previousPositions: Float32Array;
+}
+
+const WORKGROUP_SIZE = 64;
+const MAX_STEPS = 256;
+const MAX_PARTICLES = 65536;
+const pipelines = new WeakMap<GPUDevice, Promise<GPUComputePipeline>>();
+
+export function validateParticleSimulation(settings: ParticleSimulation): void {
+  const vector = (value: readonly number[], label: string) => {
+    if (!Array.isArray(value) || value.length !== 3 || !value.every(n => Number.isFinite(n) && Math.abs(n) <= 10000)) {
+      throw new RangeError(`${label} must contain three finite numbers in [-10000, 10000].`);
+    }
+  };
+  if (!Number.isInteger(settings.count) || settings.count < 1 || settings.count > MAX_PARTICLES) {
+    throw new RangeError(`Particle count must be an integer in [1, ${MAX_PARTICLES}].`);
+  }
+  if (!Number.isInteger(settings.seed) || settings.seed < 0 || settings.seed > 0xffffffff) throw new RangeError('Particle seed must be a uint32.');
+  for (const [label, value] of Object.entries({
+    origin: settings.origin, velocity: settings.velocity, velocitySpread: settings.velocitySpread,
+    gravity: settings.gravity, wind: settings.wind, color: settings.color,
+  })) vector(value, label);
+  if (settings.velocitySpread.some(n => n < 0) || settings.color.some(n => n < 0)) throw new RangeError('Particle spread and color must be non-negative.');
+  if (!(Number.isFinite(settings.lifetime) && settings.lifetime > 0 && settings.lifetime <= 1000)
+      || !(Number.isFinite(settings.step) && settings.step > 0)
+      || Math.ceil(settings.lifetime / settings.step) > MAX_STEPS) {
+    throw new RangeError(`Particle lifetime and step must be positive and require at most ${MAX_STEPS} steps.`);
+  }
+  if (!(Number.isFinite(settings.size) && settings.size > 0 && settings.size <= 10000)
+      || !(Number.isFinite(settings.turbulence) && settings.turbulence >= 0 && settings.turbulence <= 10000)
+      || !(Number.isFinite(settings.restitution) && settings.restitution >= 0 && settings.restitution <= 1)) {
+    throw new RangeError('Invalid particle size, turbulence or restitution.');
+  }
+  if (settings.emission.kind === 'continuous') {
+    if (!(Number.isFinite(settings.emission.rate) && settings.emission.rate > 0 && settings.emission.rate <= 10000)
+        || settings.emission.rate * settings.lifetime > settings.count) {
+      throw new RangeError('Continuous emission requires a positive rate and enough slots for the lifetime.');
+    }
+  } else if (settings.emission.kind !== 'burst') throw new RangeError('Unknown particle emission.');
+  if (settings.ground !== undefined && (!Number.isFinite(settings.ground) || Math.abs(settings.ground) > 10000)) throw new RangeError('Invalid particle ground.');
+  if (settings.sphere) {
+    vector(settings.sphere.center, 'sphere center');
+    if (!(Number.isFinite(settings.sphere.radius) && settings.sphere.radius > 0 && settings.sphere.radius <= 10000)) throw new RangeError('Invalid particle sphere radius.');
+  }
+}
+
+const SHADER = `
+struct Settings {
+  originTime: vec4f,
+  velocityPrevious: vec4f,
+  gravityLifetime: vec4f,
+  windRate: vec4f,
+  spreadStep: vec4f,
+  sphere: vec4f,
+  forces: vec4f,
+  meta: vec4u,
+}
+struct Sample { current: vec4f, previous: vec4f }
+@group(0) @binding(0) var<uniform> u: Settings;
+@group(0) @binding(1) var<storage, read_write> output: array<Sample>;
+
+fn hash(value: u32) -> u32 {
+  var x = value;
+  x = (x ^ (x >> 16u)) * 0x7feb352du;
+  x = (x ^ (x >> 15u)) * 0x846ca68bu;
+  return x ^ (x >> 16u);
+}
+fn random(value: u32) -> f32 { return f32(hash(value) >> 8u) / 16777216.0; }
+
+fn sample(id: u32, time: f32) -> vec4f {
+  var birth = 0.0;
+  if (u.meta.z == 0u) {
+    let first = f32(id) / u.windRate.w;
+    if (time < first) { return vec4f(0.0); }
+    let period = f32(u.meta.y) / u.windRate.w;
+    birth = first + floor((time - first) / period) * period;
+  }
+  let age = time - birth;
+  if (age < 0.0 || age >= u.gravityLifetime.w) { return vec4f(0.0); }
+  let cycle = u32(max(0.0, floor(birth * u.windRate.w + 0.5)));
+  let seed = hash(u.meta.x ^ hash(id) ^ hash(cycle));
+  var position = u.originTime.xyz;
+  var velocity = u.velocityPrevious.xyz + u.spreadStep.xyz * (2.0 * vec3f(
+    random(seed), random(seed + 1u), random(seed + 2u)) - vec3f(1.0));
+  var elapsed = 0.0;
+  for (var i = 0u; i < ${MAX_STEPS}u; i++) {
+    let dt = min(u.spreadStep.w, age - elapsed);
+    if (dt <= 0.0) { break; }
+    let phase = position * 1.7 + vec3f(elapsed + f32(id % 101u));
+    let noise = vec3f(sin(phase.y + phase.z), sin(phase.z + phase.x), sin(phase.x + phase.y));
+    velocity += (u.gravityLifetime.xyz + u.windRate.xyz + u.forces.x * noise) * dt;
+    position += velocity * dt;
+    if (u.meta.w != 0u && position.y < u.forces.z) {
+      position.y = u.forces.z;
+      if (velocity.y < 0.0) { velocity.y = -velocity.y * u.forces.y; }
+    }
+    if (u.sphere.w > 0.0) {
+      let delta = position - u.sphere.xyz;
+      let distance = length(delta);
+      if (distance < u.sphere.w) {
+        var normal = vec3f(0.0, 1.0, 0.0);
+        if (distance > 1e-8) { normal = delta / distance; }
+        position = u.sphere.xyz + normal * u.sphere.w;
+        let toward = dot(velocity, normal);
+        if (toward < 0.0) { velocity -= (1.0 + u.forces.y) * toward * normal; }
+      }
+    }
+    elapsed += dt;
+  }
+  return vec4f(position, 1.0);
+}
+@compute @workgroup_size(${WORKGROUP_SIZE})
+fn particles(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= u.meta.y) { return; }
+  output[id.x] = Sample(sample(id.x, u.originTime.w), sample(id.x, u.velocityPrevious.w));
+}`;
+
+function pipelineFor(device: GPUDevice): Promise<GPUComputePipeline> {
+  let pipeline = pipelines.get(device);
+  if (!pipeline) {
+    pipeline = (async () => {
+      const module = device.createShaderModule({ label: 'particle simulation', code: SHADER });
+      const info = await module.getCompilationInfo();
+      const errors = info.messages.filter(message => message.type === 'error');
+      if (errors.length) throw new Error(`Particle compute WGSL: ${errors.map(error => error.message).join('\n')}`);
+      return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'particles' } });
+    })();
+    pipelines.set(device, pipeline);
+    void pipeline.catch(() => { pipelines.delete(device); });
+  }
+  return pipeline;
+}
+
+/** Re-evaluates both times from emission, so timeline seeking does not depend on frame order. Times are seconds. */
+export async function computeParticleSamples(
+  device: GPUDevice, settings: ParticleSimulation, time: number, previousTime: number,
+): Promise<ParticleSample> {
+  validateParticleSimulation(settings);
+  if (![time, previousTime].every(value => Number.isFinite(value) && Math.abs(value) <= 100000)) {
+    throw new RangeError('Particle times must be finite seconds in [-100000, 100000].');
+  }
+  const bytes = settings.count * 32;
+  assertSceneStorageSize(device, bytes, 'particle samples');
+  const groups = Math.ceil(settings.count / WORKGROUP_SIZE);
+  if (groups > device.limits.maxComputeWorkgroupsPerDimension) throw new RangeError('Particle compute exceeds maxComputeWorkgroupsPerDimension.');
+  const parameters = new Float32Array(32);
+  parameters.set([...settings.origin, time], 0);
+  parameters.set([...settings.velocity, previousTime], 4);
+  parameters.set([...settings.gravity, settings.lifetime], 8);
+  parameters.set([...settings.wind, settings.emission.kind === 'continuous' ? settings.emission.rate : 0], 12);
+  parameters.set([...settings.velocitySpread, settings.step], 16);
+  parameters.set(settings.sphere ? [...settings.sphere.center, settings.sphere.radius] : [0, 0, 0, 0], 20);
+  parameters.set([settings.turbulence, settings.restitution, settings.ground ?? 0, 0], 24);
+  new Uint32Array(parameters.buffer).set([settings.seed, settings.count, settings.emission.kind === 'burst' ? 1 : 0, settings.ground === undefined ? 0 : 1], 28);
+  const pipeline = await pipelineFor(device);
+  const buffers: GPUBuffer[] = [];
+  try {
+    let readback!: GPUBuffer;
+    await withGpuValidation(device, () => {
+      const make = (size: number, usage: GPUBufferUsageFlags) => {
+        const buffer = device.createBuffer({ size, usage });
+        buffers.push(buffer);
+        return buffer;
+      };
+      const uniform = make(parameters.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      const output = make(bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+      readback = make(bytes, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
+      device.queue.writeBuffer(uniform, 0, parameters);
+      const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: output } },
+      ] });
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(groups);
+      pass.end();
+      encoder.copyBufferToBuffer(output, 0, readback, 0, bytes);
+      device.queue.submit([encoder.finish()]);
+    });
+    await readback.mapAsync(GPUMapMode.READ);
+    const data = new Float32Array(readback.getMappedRange());
+    const positions = new Float32Array(settings.count * 4);
+    const previousPositions = new Float32Array(settings.count * 4);
+    for (let i = 0; i < settings.count; i++) {
+      positions.set(data.subarray(i * 8, i * 8 + 4), i * 4);
+      previousPositions.set(data.subarray(i * 8 + 4, i * 8 + 8), i * 4);
+    }
+    readback.unmap();
+    if (!positions.every(Number.isFinite) || !previousPositions.every(Number.isFinite)) throw new Error('Particle compute produced non-finite positions.');
+    return { positions, previousPositions };
+  } finally {
+    for (const buffer of buffers) buffer.destroy();
+  }
+}

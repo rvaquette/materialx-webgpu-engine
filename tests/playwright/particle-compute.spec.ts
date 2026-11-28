@@ -1,0 +1,55 @@
+import { chromium, expect, test } from '@playwright/test';
+
+test('particle GPU samples are deterministic across seeks and retain previous positions', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome', headless: true,
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.route('**/__p20_gpu_test__', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto(new URL('/__p20_gpu_test__', baseURL).href);
+    const result = await page.evaluate(async () => {
+      const { computeParticleSamples } = await import('../../src/render/particle-compute.ts');
+      const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) throw new Error('No WebGPU adapter available.');
+      const device = await adapter.requestDevice();
+      try {
+        const settings: import('../../src/render/particle-compute.ts').ParticleSimulation = {
+          count: 4, seed: 7, emission: { kind: 'continuous', rate: 2 }, lifetime: 2,
+          origin: [0, 1, 0], velocity: [0, -1, 0], velocitySpread: [0.2, 0, 0],
+          gravity: [0, 0, 0], wind: [0, 0, 0], turbulence: 0,
+          size: 0.1, color: [1, 1, 1], step: 0.125, restitution: 0.5, ground: 0,
+        };
+        const sample = async (time: number, previous: number, input = settings) => {
+          const value = await computeParticleSamples(device, input, time, previous);
+          return { positions: [...value.positions], previous: [...value.previousPositions] };
+        };
+        const first = await sample(0.75, 0.25);
+        await sample(1.75, 1.5);
+        const again = await sample(0.75, 0.25);
+        const other = await sample(0.75, 0.25, { ...settings, seed: 8 });
+        const bounced = await sample(1.5, 0.75);
+        const burst = await sample(2, -0.5, { ...settings, emission: { kind: 'burst' } });
+        const sphere = await sample(0.5, 0, {
+          ...settings, emission: { kind: 'burst' }, origin: [0, 2, 0], velocity: [0, -2, 0],
+          velocitySpread: [0, 0, 0], ground: undefined, sphere: { center: [0, 0, 0], radius: 1.5 },
+        });
+        return { first, again, other, bounced, burst, sphere };
+      } finally {
+        device.destroy();
+      }
+    });
+    expect(result.again).toEqual(result.first);
+    expect(result.other.positions[0]).not.toBe(result.first.positions[0]);
+    expect(result.first.positions.filter((_value, index) => index % 4 === 3)).toEqual([1, 1, 0, 0]);
+    expect(result.first.previous.filter((_value, index) => index % 4 === 3)).toEqual([1, 0, 0, 0]);
+    expect(result.bounced.positions[1]).toBeGreaterThanOrEqual(0);
+    expect(result.bounced.previous.slice(0, 4)).toEqual(result.first.positions.slice(0, 4));
+    expect(result.burst.positions.filter((_value, index) => index % 4 === 3)).toEqual([0, 0, 0, 0]);
+    expect(result.burst.previous.filter((_value, index) => index % 4 === 3)).toEqual([0, 0, 0, 0]);
+    expect(result.sphere.positions[1]).toBeGreaterThanOrEqual(1.5);
+  } finally {
+    await browser.close();
+  }
+});
