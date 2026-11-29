@@ -400,6 +400,12 @@ utilise un champ NanoVDB de vitesses intégré sur plusieurs pas et produit une
 La barre de temps de la vue apparaît pour une scène ou un matériau animé ;
 elle permet de lire, arrêter et choisir l'instant.
 
+Les exemples [cascade et embruns](../examples/scripts/p20-waterfall.js) et
+[étincelles à traînées](../examples/scripts/p20-sparks.js) utilisent des
+systèmes de particules GPU et exportent des vidéos raster et path tracing avec
+obturateur. Voir les propriétés et limites dans la
+[référence](SCRIPT_REFERENCE.md#systèmes-de-particules).
+
 ## Scripts de validation des priorités
 
 [examples/scripts](../examples/scripts) contient un script par priorité de

@@ -3,6 +3,7 @@ import { coerceValue, type ScriptLibrary, type ScriptNodeDef } from './script-ap
 import {
   compileSceneGraph, P25_SCENE_GRAPH, setSceneGraphValue, type SceneGraph,
 } from './scene-graph.ts';
+import { HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
 
 export interface ImportedSceneGraph {
   graph: SceneGraph;
@@ -59,6 +60,7 @@ export function scriptToSceneGraph(code: string, library: ScriptLibrary): Import
   const program = parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowAwaitOutsideFunction: true });
   const shaders = new Map<string, ScriptNodeDef>();
   const spheres: { name: string; radius: number; resolution: number; translate: number[]; material?: string; assigned: Set<string> }[] = [];
+  const hairs: { name: string; emitter?: string; material?: string; settings: HairSettings; assigned: Set<string> }[] = [];
   let firstScene = -1;
   let camera: { eye: number[]; target: number[]; fov: number } | undefined;
   const settings = new Map<string, number | string>();
@@ -86,11 +88,35 @@ export function scriptToSceneGraph(code: string, library: ScriptLibrary): Import
     else if (name === 'material' && expression.type === 'Identifier' && shaders.has(expression.name)) sphere.material = expression.name;
     else fail(expression, `${sphere.name}.${name} n’est pas pris en charge par le graphe de scène.`);
   };
+  const assignHair = (hair: typeof hairs[number], name: string, expression: Expression): void => {
+    if (hair.assigned.has(name)) fail(expression, `${hair.name}.${name} est affecté plusieurs fois.`);
+    hair.assigned.add(name);
+    if (name === 'emitter' && expression.type === 'Identifier' && spheres.some(sphere => sphere.name === expression.name)) {
+      hair.emitter = expression.name;
+      return;
+    }
+    if (name === 'material' && expression.type === 'Identifier' &&
+        shaders.get(expression.name)?.outputs.some(output => output.type === 'material')) {
+      hair.material = expression.name;
+      return;
+    }
+    if (!(name in HAIR_DEFAULTS)) fail(expression, `${hair.name}.${name} n’est pas pris en charge par le graphe de scène.`);
+    const value = literal(expression);
+    const vector = name === 'orientation' || name === 'comb';
+    if (vector ? !Array.isArray(value) || value.length !== 3 : typeof value !== 'number') {
+      fail(expression, `${hair.name}.${name} doit être ${vector ? 'un vecteur de trois nombres' : 'un nombre littéral'}.`);
+    }
+    const candidate = { ...hair.settings, [name]: value };
+    try { validateHairSettings(candidate); } catch (error) {
+      fail(expression, `${hair.name}.${name} : ${error instanceof Error ? error.message : String(error)}`);
+    }
+    hair.settings = candidate;
+  };
   const create = (name: string, expression: Expression, statement: Node): void => {
     if (expression.type !== 'NewExpression' || expression.callee.type !== 'Identifier') {
       fail(expression, 'seules les créations directes de nœuds sont convertibles.');
     }
-    if (shaders.has(name) || spheres.some(sphere => sphere.name === name) ||
+    if (shaders.has(name) || spheres.some(sphere => sphere.name === name) || hairs.some(hair => hair.name === name) ||
         ['scene', 'camera', 'render', 'save'].includes(name)) fail(statement, `identifiant ${name} dupliqué ou réservé.`);
     if (expression.callee.name === 'Sphere') {
       if (state.phase !== 'shaders' && state.phase !== 'objects') fail(statement, 'les objets doivent être créés avant la caméra et le rendu.');
@@ -105,6 +131,21 @@ export function scriptToSceneGraph(code: string, library: ScriptLibrary): Import
         for (const [key, value] of properties(arg)) assignSphere(sphere, key, value);
       }
       spheres.push(sphere);
+      return;
+    }
+    if (expression.callee.name === 'HairSystem') {
+      if (state.phase !== 'shaders' && state.phase !== 'objects') fail(statement, 'les objets doivent être créés avant la caméra et le rendu.');
+      beginScene(statement);
+      state.phase = 'objects';
+      if (hairs.length) fail(statement, 'le prototype accepte un seul HairSystem.');
+      const hair: typeof hairs[number] = { name, settings: structuredClone(HAIR_DEFAULTS), assigned: new Set() };
+      if (expression.arguments.length > 1) fail(expression, 'HairSystem accepte un seul objet de propriétés.');
+      const arg = expression.arguments[0];
+      if (arg) {
+        if (arg.type !== 'ObjectExpression') fail(arg, 'HairSystem attend un objet de propriétés littérales.');
+        for (const [key, value] of properties(arg)) assignHair(hair, key, value);
+      }
+      hairs.push(hair);
       return;
     }
     if (state.phase !== 'shaders') fail(statement, 'les nœuds MaterialX doivent précéder les objets de scène.');
@@ -163,6 +204,12 @@ export function scriptToSceneGraph(code: string, library: ScriptLibrary): Import
         assignSphere(sphere, target.property, expression.right);
         continue;
       }
+      const hair = hairs.find(candidate => candidate.name === target.object);
+      if (hair) {
+        if (state.phase !== 'objects') fail(statement, 'les modifications d’objets doivent précéder la caméra et le rendu.');
+        assignHair(hair, target.property, expression.right);
+        continue;
+      }
       if (target.object === 'render' && state.phase === 'settings' && ['backend', 'resolution', 'depth'].includes(target.property)) {
         if (settings.has(target.property)) fail(statement, `render.${target.property} est affecté plusieurs fois.`);
         const value = literal(expression.right);
@@ -206,10 +253,24 @@ export function scriptToSceneGraph(code: string, library: ScriptLibrary): Import
       !shaders.get(a.material)?.outputs.some(output => output.type === 'material')) {
     fail(program, 'les deux sphères doivent partager un même matériau MaterialX explicite.');
   }
+  const hair = hairs[0];
+  if (hair && (!hair.emitter || !hair.material || !shaders.get(hair.material)?.outputs.some(output => output.type === 'material'))) {
+    fail(program, 'HairSystem doit référencer une sphère émettrice et un matériau MaterialX.');
+  }
   const names: Readonly<Record<string, string>> = { material: a.material, sphereA: a.name, sphereB: b.name };
   let graph: SceneGraph = {
-    nodes: P25_SCENE_GRAPH.nodes.map(node => ({ ...node, id: names[node.id] ?? node.id })),
-    links: P25_SCENE_GRAPH.links.map(link => ({ ...link, from: names[link.from] ?? link.from, to: names[link.to] ?? link.to })),
+    nodes: [
+      ...P25_SCENE_GRAPH.nodes.map(node => ({ ...node, id: names[node.id] ?? node.id })),
+      ...(hair ? [{ id: hair.name, kind: 'hair' as const, values: { ...hair.settings } }] : []),
+    ],
+    links: [
+      ...P25_SCENE_GRAPH.links.map(link => ({ ...link, from: names[link.from] ?? link.from, to: names[link.to] ?? link.to })),
+      ...(hair ? [
+        { from: hair.emitter!, output: 'object', to: hair.name, input: 'emitter' },
+        { from: names.material!, output: 'out', to: hair.name, input: 'material' },
+        { from: hair.name, output: 'object', to: 'scene', input: 'objectC' },
+      ] : []),
+    ],
   };
   for (const sphere of [a, b]) {
     graph = setSceneGraphValue(graph, sphere.name, 'radius', sphere.radius);

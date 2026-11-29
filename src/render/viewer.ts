@@ -93,6 +93,7 @@ import { extractDisplacement } from './graph-material-compiler.ts';
 import type { GeometryResource, InstanceResource, MaterialResource, SceneResources } from './scene-resources.ts';
 import { animateScene, isInvisible, type DeformedGeometry, type LightChanges } from './scene-animation.ts';
 import { evaluateGpuDeformations, gpuDeformations } from './deformer-animation.ts';
+import { evaluateGpuParticles, particleSystems, type ParticleAnimationState, type ParticleSystemSource } from './particle-animation.ts';
 import { turntableTransform, type TurntableTarget } from './turntable.ts';
 import { sampleAt, sceneTimeline, type SceneTimeline } from '../scene/time.ts';
 import type { PrimAttribute, SceneAsset } from '../scene/types.ts';
@@ -404,6 +405,7 @@ export class InteractiveViewer {
   readonly #jsDenoiser: JsDenoiser;
   #ptDisplayDirty = true;
   #orbit: OrbitCamera;
+  #selectedCameraPath: string | undefined;
   #current: SceneRender | null = null;
   #loaded: Awaited<ReturnType<typeof loadUsdScene>> | undefined;
   readonly #materialVariants = new Map<string, Partial<Record<MaterialVariantSlot, MaterialResource>>>();
@@ -452,6 +454,10 @@ export class InteractiveViewer {
   #gpuDeformerGeometry = new Map<string, DeformedGeometry>();
   #gpuDeformerTime: number | undefined;
   #gpuDeformerGeneration = 0;
+  #particleSources: ParticleSystemSource[] = [];
+  #particleState: ParticleAnimationState = { transforms: new Map(), hidden: new Set() };
+  #particleTime: number | undefined;
+  #particleGeneration = 0;
   #baseTransforms = new Map<string, Mat4>();
   #transformOverrides = new Map<string, Mat4>();
   #visibilityOverrides = new Map<string, boolean>();
@@ -848,6 +854,14 @@ export class InteractiveViewer {
   get objects(): ReadonlyArray<{ path: string; material: string; assetPath?: string }> {
     return this.#objects;
   }
+
+  get sceneCameras(): ReadonlyArray<{ path: string; projection: 'perspective' | 'orthographic' }> {
+    return (this.#loaded?.cameras ?? []).map(camera => ({ path: camera.path, projection: camera.projection }));
+  }
+
+  get selectedCameraPath(): string | undefined { return this.#selectedCameraPath; }
+
+  clearSceneCameraSelection(): void { this.#selectedCameraPath = undefined; }
 
   objectParameters(path: string, nodeId?: string): readonly MaterialParameter[] {
     const resources = this.#loaded?.parameterResources;
@@ -1438,6 +1452,7 @@ export class InteractiveViewer {
     if (this.#pathTracingDepthOverride !== undefined) render.setPathTracingDepth(this.#pathTracingDepthOverride);
     this.#loaded = candidate;
     await this.#updateGpuDeformations(this.#time);
+    await this.#updateGpuParticles(this.#time);
     this.#applyDynamicState(false);
     this.#onCameraChanged();
     this.#emitStatus();
@@ -1790,10 +1805,12 @@ export class InteractiveViewer {
     let frame: SceneFramePlan;
     let render: SceneRender;
     let gpuSources: Awaited<ReturnType<typeof gpuDeformations>>;
+    let particleSources: ParticleSystemSource[];
     try {
       if (this.#disposed) throw new Error('Viewer disposed during load.');
       gpuSources = await gpuDeformations(loaded.animation?.source ?? loaded.scene, this.#device,
         typeof document === 'undefined' ? entry : document.baseURI, sink);
+      particleSources = particleSystems(loaded.animation?.source ?? loaded.scene);
       if (this.#disposed) throw new Error('Viewer disposed during load.');
       if (overrides.size > 0 && loaded.resources.pendingMaterials.length > 0) {
         throw new Error('MaterialX compilation failed.');
@@ -1834,6 +1851,10 @@ export class InteractiveViewer {
     this.#gpuDeformerSources = gpuSources;
     this.#gpuDeformerGeometry.clear();
     this.#gpuDeformerTime = undefined;
+    this.#particleGeneration++;
+    this.#particleSources = particleSources;
+    this.#particleState = { transforms: new Map(), hidden: new Set() };
+    this.#particleTime = undefined;
     this.#materialVariants.clear();
     this.#loadOptions = options;
     this.#sceneEntry = entry;
@@ -1856,6 +1877,7 @@ export class InteractiveViewer {
     this.#time = loaded.animation?.time ?? 0;
     await render.setEnvironmentShader(this.#environmentShader, this.#time);
     await this.#updateGpuDeformations(this.#time);
+    await this.#updateGpuParticles(this.#time);
     this.#sceneCameraKey = loaded.cameras[0] ? sceneCameraKey(loaded.cameras[0]) : undefined;
     this.#applyDynamicState(false);
     this.#onCameraChanged();
@@ -1979,8 +2001,9 @@ export class InteractiveViewer {
       (bounds.min[2] + bounds.max[2]) / 2,
     ];
     const camera = loaded.cameras[0];
+    this.#selectedCameraPath = camera?.path;
     if (camera) {
-      this.#orbitFromSceneCamera(camera, loaded, center);
+      this.#orbitFromSceneCamera(camera, center);
     } else {
       if (options.imported) {
         const radius = Math.max(1e-6, Math.hypot(
@@ -1997,7 +2020,7 @@ export class InteractiveViewer {
     }
   }
 
-  #orbitFromSceneCamera(camera: SceneCamera, loaded: LoadedUsdScene, center: Vec3): void {
+  #orbitFromSceneCamera(camera: SceneCamera, center: Vec3): void {
     const transform = camera.transform;
     const eye: Vec3 = [transform[12]!, transform[13]!, transform[14]!];
     const distance = Math.hypot(eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]) || 1;
@@ -2007,10 +2030,11 @@ export class InteractiveViewer {
       eye[1] - transform[9]! * distance / axisLength,
       eye[2] - transform[10]! * distance / axisLength,
     ];
-    const near = this.#orbit.near, far = this.#orbit.far;
-    this.#orbit = OrbitCamera.fromEyeTarget(eye, target, this.#width / this.#height, cameraFovY(camera, this.#width / this.#height) || 0.62);
-    if (pathTraceSettings(loaded.scene).converted) this.#orbit.projection = camera.projection;
-    if (this.#loaded === loaded) { this.#orbit.near = near; this.#orbit.far = far; }
+    const [near, far] = camera.clippingRange;
+    this.#orbit = OrbitCamera.fromEyeTarget(eye, target, this.#width / this.#height,
+      cameraFovY(camera, this.#width / this.#height) || 0.62,
+      near > 0 ? near : 0.001, far > near ? far : 10000);
+    this.#orbit.projection = camera.projection;
   }
 
   #hasCameraAdaptivePlanes(loaded = this.#loaded): boolean {
@@ -2150,6 +2174,8 @@ export class InteractiveViewer {
     await this.#current?.setEnvironmentShader(this.#environmentShader, time);
     if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
     await this.#updateGpuDeformations(time);
+    if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
+    await this.#updateGpuParticles(time);
     if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
     this.#applyDynamicState(options.keepAccumulation ?? false, materialsChanged);
     await this.#applyTopologyChanges();
@@ -2338,16 +2364,55 @@ export class InteractiveViewer {
   }
 
   /** Places the camera; field of view in radians (vertical). */
-  async setCamera(camera: { eye: readonly number[]; target: readonly number[]; fovY?: number }): Promise<void> {
+  async setCamera(camera: {
+    eye: readonly number[]; target: readonly number[]; fovY?: number; distance?: number;
+    near?: number; far?: number; projection?: 'perspective' | 'orthographic';
+  }): Promise<void> {
     const eye = camera.eye, target = camera.target;
     if (eye.length !== 3 || target.length !== 3 || ![...eye, ...target].every(Number.isFinite)
-      || (camera.fovY !== undefined && !(camera.fovY > 0 && camera.fovY < Math.PI))) {
-      throw new RangeError('The camera needs a finite eye, target and a field of view in (0, pi).');
+      || (camera.fovY !== undefined && !(camera.fovY > 0 && camera.fovY < Math.PI))
+      || (camera.distance !== undefined && !(camera.distance > 0 && Number.isFinite(camera.distance)))
+      || (camera.near !== undefined && !(camera.near > 0 && Number.isFinite(camera.near)))
+      || (camera.far !== undefined && !(Number.isFinite(camera.far)))
+      || (camera.far ?? this.#orbit.far) <= (camera.near ?? this.#orbit.near)
+      || (camera.projection !== undefined && camera.projection !== 'perspective' && camera.projection !== 'orthographic')) {
+      throw new RangeError('The camera pose, clipping planes, projection and field of view must be valid.');
     }
-    const near = this.#orbit.near, far = this.#orbit.far, projection = this.#orbit.projection;
+    const near = camera.near ?? this.#orbit.near, far = camera.far ?? this.#orbit.far;
     this.#orbit = OrbitCamera.fromEyeTarget([eye[0]!, eye[1]!, eye[2]!], [target[0]!, target[1]!, target[2]!],
       this.#width / this.#height, camera.fovY ?? this.#orbit.fovY, near, far);
-    this.#orbit.projection = projection;
+    this.#orbit.projection = camera.projection ?? this.#orbit.projection;
+    if (camera.distance !== undefined) this.#orbit.distance = camera.distance;
+    this.#detachControls();
+    this.#detachControls = this.#bindOrbitControls();
+    this.#onCameraChanged();
+    await this.#updateCameraAdaptiveSubdivision();
+  }
+
+  async moveCamera(distance: number): Promise<void> {
+    this.#orbit.moveForward(distance);
+    this.#onCameraChanged();
+    await this.#updateCameraAdaptiveSubdivision();
+  }
+
+  async selectSceneCamera(path: string): Promise<void> {
+    const loaded = this.#loaded;
+    const camera = loaded?.cameras.find(candidate => candidate.path === path);
+    if (!loaded || !camera) throw new Error(`Unknown scene camera: ${path}`);
+    const bounds = loaded.resources.tlas.bounds;
+    this.#orbitFromSceneCamera(camera, [
+      (bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2,
+    ]);
+    this.#selectedCameraPath = path;
+    this.#detachControls();
+    this.#detachControls = this.#bindOrbitControls();
+    this.#onCameraChanged();
+    await this.#updateCameraAdaptiveSubdivision();
+  }
+
+  async resetCameraToScene(): Promise<void> {
+    if (!this.#loaded || !this.#current) throw new Error('No scene loaded.');
+    this.#placeCamera(this.#loaded, this.#current.frame, this.#loadOptions);
     this.#detachControls();
     this.#detachControls = this.#bindOrbitControls();
     this.#onCameraChanged();
@@ -2442,6 +2507,21 @@ export class InteractiveViewer {
     this.#gpuDeformerTime = time;
   }
 
+  async #updateGpuParticles(time: number): Promise<void> {
+    const loaded = this.#loaded;
+    const generation = ++this.#particleGeneration;
+    if (!loaded || !this.#particleSources.length) {
+      this.#particleState = { transforms: new Map(), hidden: new Set() };
+      this.#particleTime = undefined;
+      return;
+    }
+    const state = await evaluateGpuParticles(this.#device, loaded.animation?.source ?? loaded.scene,
+      loaded.resources, this.#particleSources, time);
+    if (this.#disposed || this.#loaded !== loaded || this.#time !== time || this.#particleGeneration !== generation) return;
+    this.#particleState = state;
+    this.#particleTime = time;
+  }
+
   #applyDynamicState(keepAccumulation: boolean, materialsChanged = false): void {
     const loaded = this.#loaded;
     const render = this.#current;
@@ -2455,12 +2535,18 @@ export class InteractiveViewer {
       : undefined;
     this.#pendingTopology = state?.retopologized.size ? state.retopologized : undefined;
     const transforms = new Map(state?.transforms ?? this.#baseTransforms);
+    if (this.#particleTime === this.#time) {
+      for (const [id, transform] of this.#particleState.transforms) transforms.set(id, transform);
+    }
     for (const [path, matrix] of this.#transformOverrides) transforms.set(path, matrix);
     const hidden = new Set(state?.hidden ?? loaded.resources.instances
       .filter(instance => isInvisible(loaded.scene, instance.primPath)).map(instance => instance.id));
     for (const [path, visible] of this.#visibilityOverrides) {
       if (visible) hidden.delete(path);
       else hidden.add(path);
+    }
+    if (this.#particleTime === this.#time) {
+      for (const id of this.#particleState.hidden) hidden.add(id);
     }
     const lights = (state?.lights ?? loaded.lights).map(light => {
       const changes = this.#lightOverrides.get(light.path);
@@ -2478,7 +2564,7 @@ export class InteractiveViewer {
     if (cameraChanged) {
       this.#sceneCameraKey = cameraKey;
       const bounds = loaded.resources.tlas.bounds;
-      this.#orbitFromSceneCamera(camera, loaded, [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2]);
+      this.#orbitFromSceneCamera(camera, [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2]);
       // applyDynamics already aged or restarted the path tracer; Disney still restarts on camera moves.
       this.#onCameraChanged(!keepAccumulation && this.#backend === 'disney');
       this.#scheduleCameraAdaptiveSubdivision();
@@ -2600,6 +2686,7 @@ export class InteractiveViewer {
         await this.#applyMaterialAnimation();
         await current.setEnvironmentShader(this.#environmentShader, this.#time, false);
         await this.#updateGpuDeformations(this.#time);
+        await this.#updateGpuParticles(this.#time);
         this.#applyDynamicState(step > 0);
         if (share > 0) await current.capturePathTrace(step === steps - 1 ? targetView : undefined, share, undefined, { reset: step === 0 });
       }
@@ -2608,6 +2695,7 @@ export class InteractiveViewer {
       await this.#applyMaterialAnimation();
       await current.setEnvironmentShader(this.#environmentShader, time, false);
       await this.#updateGpuDeformations(time);
+      await this.#updateGpuParticles(time);
       this.#applyDynamicState(true);
       await this.#applyTopologyChanges();
     }

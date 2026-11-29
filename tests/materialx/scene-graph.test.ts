@@ -71,6 +71,36 @@ describe('typed scene graph prototype', () => {
     expect(compileSceneGraph(scriptToSceneGraph(output, library).graph)).toBe(compileSceneGraph(updated));
   });
 
+  it('imports, edits and recompiles a HairSystem scene-graph node', () => {
+    const source = example.replace(
+      'sphereB.translate = [0.7, 0, 0];',
+      'sphereB.translate = [0.7, 0, 0];\n' +
+        'const fur = new HairSystem({ emitter: sphereA, density: 180, length: 0.14, thickness: 0.006, seed: 77, ' +
+        'orientation: [0, 0.2, 0], comb: [0.4, 0, 0], curvature: 0.8, waviness: 0.12, clumping: 0.5, segments: 6, material });',
+    );
+    const imported = scriptToSceneGraph(source, library);
+    expect(imported.graph.nodes.find(node => node.kind === 'hair')?.id).toBe('fur');
+    expect(imported.graph.links).toContainEqual({ from: 'fur', output: 'object', to: 'scene', input: 'objectC' });
+
+    const changed = setSceneGraphValue(imported.graph, 'fur', 'density', 240);
+    const compiled = compileSceneGraph(changed);
+    expect(compiled).toContain('new HairSystem({ emitter: sphereA, density: 240');
+    expect(compileSceneGraph(scriptToSceneGraph(`${imported.materialScript}\n${compiled}`, library).graph))
+      .toBe(compiled);
+  });
+
+  it('keeps both Priority 21 graph examples editable in the scene graph', () => {
+    for (const file of ['p21-fur-graph.js', 'p21-coiffure-graph.js']) {
+      const source = readFileSync(fileURLToPath(new URL(`../../examples/scripts/${file}`, import.meta.url)), 'utf8')
+        .replace(/\r\n/g, '\n');
+      const imported = scriptToSceneGraph(source, library);
+      const hair = imported.graph.nodes.find(node => node.kind === 'hair');
+      expect(hair).toBeDefined();
+      expect(imported.graph.links).toContainEqual({ from: hair!.id, output: 'object', to: 'scene', input: 'objectC' });
+      expect(compileSceneGraph(imported.graph)).toContain('new HairSystem({ emitter: sphereA');
+    }
+  });
+
   it('rejects unsupported constructs without evaluating them or silently changing the scene', () => {
     expect(() => scriptToSceneGraph(example.replace('0.6, resolution', 'Math.random(), resolution'), library))
       .toThrow(/Ligne .*expression non convertible/);

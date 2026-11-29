@@ -9,6 +9,7 @@ import {
 import type { RawMesh } from '../geometry/prepare.ts';
 import type { ScriptNodeDef, ScriptPortDef } from './script-api.ts';
 import { DEFORMER_DEFAULTS, type DeformerKind } from '../scene/deformers.ts';
+import { HAIR_DEFAULTS, HAIR_LIMITS } from '../scene/hair.ts';
 
 export type PrimitiveParameter =
   | 'radius' | 'minorRadius' | 'size' | 'height' | 'width' | 'length' | 'axis' | 'resolution'
@@ -146,6 +147,61 @@ export function deformerScriptDef(className: string): ScriptNodeDef | undefined 
   };
 }
 
+export function particleSystemScriptDef(className: string): ScriptNodeDef | undefined {
+  if (className !== 'ParticleSystem') return undefined;
+  return {
+    name: 'particle system', category: className, className, doc: 'Système de particules simulé sur GPU.',
+    inputs: [
+      { name: 'prototype', type: 'object', doc: 'Primitive portant le matériau des particules.' },
+      { name: 'preset', type: 'string', enum: ['waterfall', 'mist', 'sparks', 'rain', 'snow'] },
+      { name: 'count', type: 'integer', default: 128, min: 1, max: 512 },
+      { name: 'seed', type: 'integer', default: 1 },
+      { name: 'emission', type: 'string', default: 'continuous', enum: ['continuous', 'burst'] },
+      { name: 'rate', type: 'float', default: 64, doc: 'Particules par seconde.' },
+      { name: 'lifetime', type: 'float', default: 2, doc: 'Durée de vie en secondes.' },
+      { name: 'origin', type: 'vector3', default: [0, 1, 0] },
+      { name: 'positionSpread', type: 'vector3', default: [0, 0, 0] },
+      { name: 'velocity', type: 'vector3', default: [0, 0, 0] },
+      { name: 'velocitySpread', type: 'vector3', default: [0, 0, 0] },
+      { name: 'gravity', type: 'vector3', default: [0, -9.8, 0] },
+      { name: 'wind', type: 'vector3', default: [0, 0, 0] },
+      { name: 'turbulence', type: 'float', default: 0 },
+      { name: 'step', type: 'float', default: 0.02 },
+      { name: 'restitution', type: 'float', default: 0.3 },
+      { name: 'ground', type: 'float', doc: 'Hauteur du plan de collision ; null le désactive.' },
+      { name: 'sphere', type: 'object', doc: 'Collision avec { center, radius } ; null la désactive.' },
+      { name: 'collider', type: 'object', doc: 'Sphère de scène de taille uniforme utilisée comme collision.' },
+      { name: 'size', type: 'float', default: 0.05 },
+      { name: 'trail', type: 'float', default: 0, doc: 'Longueur temporelle de la traînée, en secondes.' },
+      { name: 'duration', type: 'float', default: 72, doc: 'Fin de la timeline en codes de temps.' },
+    ],
+    outputs: [],
+  };
+}
+
+export function hairSystemScriptDef(className: string): ScriptNodeDef | undefined {
+  if (className !== 'HairSystem') return undefined;
+  return {
+    name: 'hair and fur system', category: className, className,
+    doc: 'Génère un unique maillage de mèches triangulées depuis la surface d’un objet scripté.',
+    inputs: [
+      { name: 'emitter', type: 'object', doc: 'Primitive ou maillage scripté dont la surface émet les mèches.' },
+      { name: 'density', type: 'float', default: HAIR_DEFAULTS.density, min: 0.01, max: 1_000_000, doc: 'Mèches par unité de surface.' },
+      { name: 'length', type: 'float', default: HAIR_DEFAULTS.length, min: 0.0001, max: 100 },
+      { name: 'thickness', type: 'float', default: HAIR_DEFAULTS.thickness, min: 0.00001, max: 10, doc: 'Diamètre à la racine.' },
+      { name: 'seed', type: 'integer', default: HAIR_DEFAULTS.seed, doc: 'Graine entière pour la distribution reproductible.' },
+      { name: 'orientation', type: 'vector3', default: HAIR_DEFAULTS.orientation, doc: 'Biais de direction ajouté à la normale de la surface.' },
+      { name: 'comb', type: 'vector3', default: HAIR_DEFAULTS.comb, doc: 'Direction de peignage en espace objet.' },
+      { name: 'curvature', type: 'float', default: HAIR_DEFAULTS.curvature, min: 0, max: 2 },
+      { name: 'waviness', type: 'float', default: HAIR_DEFAULTS.waviness, min: 0, max: 1, doc: 'Amplitude des ondulations, en fraction de la longueur.' },
+      { name: 'clumping', type: 'float', default: HAIR_DEFAULTS.clumping, min: 0, max: 1 },
+      { name: 'segments', type: 'integer', default: HAIR_DEFAULTS.segments, min: 2, max: HAIR_LIMITS.segments },
+      ...OBJECT_PROPERTIES.filter(property => !['deform', 'deformers'].includes(property.name)),
+    ],
+    outputs: [],
+  };
+}
+
 /** One primitive of the stage, as written to USD. */
 export interface StageObject {
   /** Prim name under /World. */
@@ -185,6 +241,7 @@ export interface StageInstancer {
   positions: readonly number[];
   orientations: readonly number[];
   scales: readonly number[];
+  particles?: { settings: import('../render/particle-compute.ts').ParticleSimulation; size: number; trail: number; duration: number };
 }
 
 function volumePrimitiveMesh(width: number, height: number, length: number): RawMesh {
@@ -260,7 +317,7 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
         Number(object.parameters.length ?? primitive.defaults.length),
       )
       : primitive?.usdType === 'Mesh' && shape ? primitiveMesh(shape) : undefined);
-    if (!primitive && !object.booleanOperation && !(object.className === 'ImportedMesh' && mesh)) throw new Error(`Unknown scripted stage object "${object.className}".`);
+    if (!primitive && !object.booleanOperation && !mesh) throw new Error(`Unknown scripted stage object "${object.className}".`);
     if (object.booleanOperation && !mesh) throw new Error(`Boolean object "${object.name}" has not been evaluated.`);
     const usdType = mesh ? 'Mesh' : primitive!.usdType;
     lines.push('', `    def ${usdType} "${object.name}"${object.material ? ' (' : ''}`);
@@ -269,7 +326,8 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
     const body: string[] = [];
     if (mesh) {
       body.push(
-        `custom token engine:primitive = "${volume ? 'volume' : shape?.kind ?? (object.booleanOperation ? 'boolean' : 'importedMesh')}"`,
+        `custom token engine:primitive = "${volume ? 'volume' : shape?.kind ??
+          (object.booleanOperation ? 'boolean' : object.className === 'HairSystem' ? 'hair' : 'importedMesh')}"`,
         ...(shape ? Object.entries(shape).filter(([name]) => name !== 'kind')
           .map(([name, value]) => typeof value === 'number'
             ? `custom ${name === 'resolution' || name === 'vertexBudget' ? 'int' : 'double'} engine:primitive:${name} = ${number(value)}`
@@ -348,6 +406,10 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
       `        point3f[] positions = ${tuples(instancer.positions, 3)}`,
       `        quath[] orientations = ${tuples(instancer.orientations, 4)}`,
       `        float3[] scales = ${tuples(instancer.scales, 3)}`,
+      ...(instancer.particles ? [
+        `        custom string engine:particles = ${JSON.stringify(JSON.stringify({ settings: instancer.particles.settings, size: instancer.particles.size, trail: instancer.particles.trail }))}`,
+        `        custom float engine:particleClock.timeSamples = { 0: 0, ${number(instancer.particles.duration)}: ${number(instancer.particles.duration)} }`,
+      ] : []),
       ...body.replace(`"${instancer.prototype.name}"`, '"Prototype"').split('\n').filter(Boolean).map(line => `    ${line}`),
       '    }',
     );

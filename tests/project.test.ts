@@ -10,7 +10,11 @@ function project(): Project {
     format: 'materialx-webgpu-project', version: 1, script: 'ball = new Sphere();',
     stage: { usda: '#usda 1.0\ndef Xform "World" { def Sphere "ball" {} }', materials: [] },
     overrides: [], materials: [],
-    scene: { time: 4, camera: projectCamera(orbit), transforms: [['/World/ball', [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1]]],
+    scene: { time: 4, camera: projectCamera(orbit),
+      cameraViews: [{ name: 'Front', pose: projectCamera(orbit) }],
+      cameraKeyframes: [{ time: 0, pose: projectCamera(orbit) },
+        { time: 24, pose: { ...projectCamera(orbit), eye: [0, 4, 5] } }],
+      transforms: [['/World/ball', [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1]]],
       visibility: [['/World/ball', false]], lights: [] },
     settings: { backend: 'pathtracing', rasterQuality: 'reference', depth: 8, denoise: true, adaptive: true,
       view: 'normal', limits: { stopOnConvergence: true, timeBudgetSeconds: 30, targetRelativeError: 0.1 },
@@ -58,6 +62,18 @@ describe('single-file project', () => {
     expect(() => encodeProject({ ...value, settings: { ...value.settings, backend: 'disney' } })).toThrow('lentille incompatible');
     value.shaders.image.focusDistance = 0;
     expect(() => encodeProject(value)).toThrow('lentille invalide');
+  });
+
+  it('validates persisted camera view names and strictly ordered keyframes', () => {
+    const value = project();
+    value.scene.cameraViews!.push({ name: 'Front', pose: projectCamera(OrbitCamera.fromEyeTarget([1, 0, 5], [0, 0, 0], 1)) });
+    expect(() => encodeProject(value)).toThrow('vues de caméra');
+    value.scene.cameraViews = [{ name: 'Front', pose: value.scene.camera }];
+    value.scene.cameraKeyframes = [
+      { time: 4, pose: value.scene.camera },
+      { time: 4, pose: value.scene.camera },
+    ];
+    expect(() => encodeProject(value)).toThrow('animation de caméra');
   });
 
   it('rejects unknown versions, malformed data and runtime objects', () => {

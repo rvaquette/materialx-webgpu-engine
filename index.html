@@ -36,6 +36,11 @@
       #view-timeline input { flex: 1; min-width: 0; }
       #view-timeline button { cursor: pointer; }
       #view-timeline output { min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }
+      #camera-controls { position: absolute; z-index: 2; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-radius: 6px; background: #17171fed; font-size: 12px; }
+      #camera-controls input[type="text"] { width: 9em; }
+      #camera-controls input[type="range"] { flex: 1; min-width: 100px; }
+      #camera-controls output { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+      #camera-controls [hidden] { display: none; }
       #messages { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1; max-height: calc(100% - 16px); overflow: auto; pointer-events: none; }
       #messages > :not([hidden]) { display: block; margin: 0 0 6px; padding: 8px; background: #17171fed; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: auto; }
       #messages #status, #messages #shader-diagnostics { background: #331818ed; }
@@ -131,6 +136,23 @@
       <canvas id="ui" aria-label="Contrôles Dear ImGui" tabindex="0"></canvas>
       <div id="canvas-container">
         <canvas id="view" width="512" height="512" aria-label="Rendu de la scène" aria-busy="true"></canvas>
+        <div id="camera-controls" role="group" aria-label="Caméra et vues">
+          <label for="camera-select">Caméra</label>
+          <select id="camera-select" aria-label="Caméra de scène"></select>
+          <button id="camera-reset" type="button">Réinitialiser</button>
+          <button id="camera-back" type="button" aria-label="Déplacer la caméra vers l’arrière">−</button>
+          <button id="camera-forward" type="button" aria-label="Déplacer la caméra vers l’avant">+</button>
+          <input id="camera-view-name" type="text" aria-label="Nom de la vue" placeholder="Nom de la vue" maxlength="80" />
+          <button id="camera-save-view" type="button">Enregistrer la vue</button>
+          <select id="camera-view-select" aria-label="Vues enregistrées"></select>
+          <label for="camera-transition">Transition (s)</label>
+          <input id="camera-transition" type="number" min="0" max="30" step="0.1" value="0.5" />
+          <button id="camera-apply-view" type="button">Aller à la vue</button>
+          <button id="camera-add-keyframe" type="button">Ajouter une clé</button>
+          <button id="camera-play" type="button" hidden>Lire la caméra</button>
+          <input id="camera-time" type="range" min="0" max="1" step="any" value="0" aria-label="Temps de caméra" hidden />
+          <output id="camera-time-value" for="camera-time" hidden>0</output>
+        </div>
         <div id="view-timeline" role="group" aria-label="Animation" hidden>
           <button id="view-timeline-play" type="button">Lire</button>
           <label for="view-timeline-time">Temps</label>

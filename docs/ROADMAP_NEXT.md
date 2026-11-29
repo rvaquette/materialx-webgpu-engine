@@ -14,7 +14,7 @@ portabilité et exploitation), 8 (primitives et scènes par script), 9
 (aperçus par nœud et bibliothèque de matériaux), 12 (environnement et
 post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 15 (opérations booléennes), 16 (shaders d'extension), 17 (surfaces complexes)
-et 18 (déformation volumique),
+18 (déformation volumique) et 20 (particules animées),
 ainsi que l'étude urgente de la priorité 21 (chargement des bibliothèques
 MaterialX sans WASM), la priorité 22 (build minimal du Core WASM) et l'étude de
 la priorité 25 (graphe de scène équivalent au script) et la priorité 23
@@ -29,28 +29,6 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 continuer à optimiser le runtime livré au navigateur.
 
 Pour les animations restituer un fichier vidéo et non pas une série d'images.
-
-## Priorité 20 : systèmes de particules animés
-
-Compléter le scatter shader de la priorité 16, qui répartit des instances sur
-une surface, par des systèmes évoluant dans le temps :
-
-- émission continue ou par impulsion, durée de vie, vitesse, taille et couleur
-  initiales, avec graine déterministe pour des rendus reproductibles ;
-- forces configurables : gravité, vent et turbulence procédurale, avec
-  collisions simples contre le sol et les objets de la scène ;
-- simulation sur GPU, intégrée à la timeline des scènes dynamiques ; historique
-  des positions pour le flou de mouvement en path tracing ;
-- rendu en points, sprites orientés caméra ou instances de géométrie, avec
-  matériau MaterialX par système (émission pour les étincelles, transmission
-  pour les gouttes) ;
-- presets scriptables, notamment chute d'eau (gouttes et embruns), étincelles
-  avec traînées, pluie et neige ; le preset de feu de la priorité 17 peut
-  réutiliser ce système pour ses braises.
-
-**Critère d'aboutissement :** une chute d'eau et une gerbe d'étincelles animées
-s'obtiennent par script, restent reproductibles à graine fixée et se rendent
-en raster comme en path tracing, avec flou de mouvement en path tracing.
 
 ## Priorité 21 : création et rendu de poils et de cheveux
 

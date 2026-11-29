@@ -125,6 +125,14 @@ describe('script editor language support', () => {
     expect(scriptCompletions('flow.fi', field, LIBRARY)?.items.map(item => item.label)).toContain('field');
   });
 
+  it('offers particle system properties and documentation', () => {
+    const code = 'p = new ParticleSystem();\np.trail = 0.1;\n';
+    expect(scriptCompletions('x = new Part', code, LIBRARY)?.items[0]).toMatchObject({ label: 'ParticleSystem' });
+    expect(scriptCompletions('p.tr', code, LIBRARY)?.items.map(item => item.label)).toEqual(['trail']);
+    expect(scriptHover(code, code.indexOf('ParticleSystem') + 1, LIBRARY)?.title).toBe('new ParticleSystem() : système de particules');
+    expect(scriptHover(code, code.indexOf('trail') + 1, LIBRARY)?.lines).toContain('Système de particules');
+  });
+
   it('knows boolean operators: completions, operand properties and documentation', () => {
     const code = 'base = new Cube();\ntool = new Sphere();\ncut = new Difference();\ncut.base = base;\ncut.tool = tool;\n';
     expect(scriptCompletions('x = new Dif', code, LIBRARY)?.items[0]).toMatchObject({ label: 'Difference', insert: 'Difference()' });

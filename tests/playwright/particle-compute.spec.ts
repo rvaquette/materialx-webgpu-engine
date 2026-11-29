@@ -17,9 +17,9 @@ test('particle GPU samples are deterministic across seeks and retain previous po
       try {
         const settings: import('../../src/render/particle-compute.ts').ParticleSimulation = {
           count: 4, seed: 7, emission: { kind: 'continuous', rate: 2 }, lifetime: 2,
-          origin: [0, 1, 0], velocity: [0, -1, 0], velocitySpread: [0.2, 0, 0],
+          origin: [0, 1, 0], positionSpread: [0, 0, 0], velocity: [0, -1, 0], velocitySpread: [0.2, 0, 0],
           gravity: [0, 0, 0], wind: [0, 0, 0], turbulence: 0,
-          size: 0.1, color: [1, 1, 1], step: 0.125, restitution: 0.5, ground: 0,
+          step: 0.125, restitution: 0.5, ground: 0,
         };
         const sample = async (time: number, previous: number, input = settings) => {
           const value = await computeParticleSamples(device, input, time, previous);
@@ -30,12 +30,21 @@ test('particle GPU samples are deterministic across seeks and retain previous po
         const again = await sample(0.75, 0.25);
         const other = await sample(0.75, 0.25, { ...settings, seed: 8 });
         const bounced = await sample(1.5, 0.75);
+        const reused = await sample(2.25, 1.75);
         const burst = await sample(2, -0.5, { ...settings, emission: { kind: 'burst' } });
-        const sphere = await sample(0.5, 0, {
-          ...settings, emission: { kind: 'burst' }, origin: [0, 2, 0], velocity: [0, -2, 0],
-          velocitySpread: [0, 0, 0], ground: undefined, sphere: { center: [0, 0, 0], radius: 1.5 },
+        const spread = await sample(0, 0, {
+          ...settings, emission: { kind: 'burst' }, positionSpread: [1, 0, 1],
         });
-        return { first, again, other, bounced, burst, sphere };
+        const continuousSpread = await sample(0.75, 0, {
+          ...settings, positionSpread: [1, 0, 1], velocity: [0, 0, 0],
+          velocitySpread: [0, 0, 0], ground: 0,
+        });
+        const { ground: _ground, ...withoutGround } = settings;
+        const sphere = await sample(0.5, 0, {
+          ...withoutGround, emission: { kind: 'burst' }, origin: [0, 2, 0], velocity: [0, -2, 0],
+          velocitySpread: [0, 0, 0], sphere: { center: [0, 0, 0], radius: 1.5 },
+        });
+        return { first, again, other, bounced, reused, burst, spread, continuousSpread, sphere };
       } finally {
         device.destroy();
       }
@@ -46,8 +55,13 @@ test('particle GPU samples are deterministic across seeks and retain previous po
     expect(result.first.previous.filter((_value, index) => index % 4 === 3)).toEqual([1, 0, 0, 0]);
     expect(result.bounced.positions[1]).toBeGreaterThanOrEqual(0);
     expect(result.bounced.previous.slice(0, 4)).toEqual(result.first.positions.slice(0, 4));
+    expect(result.reused.positions[3]).toBe(1);
+    expect(result.reused.previous[3]).toBe(0);
     expect(result.burst.positions.filter((_value, index) => index % 4 === 3)).toEqual([0, 0, 0, 0]);
     expect(result.burst.previous.filter((_value, index) => index % 4 === 3)).toEqual([0, 0, 0, 0]);
+    expect(result.spread.positions.slice(0, 3)).not.toEqual(result.spread.positions.slice(4, 7));
+    expect(Math.abs(result.spread.positions[0]!)).toBeLessThanOrEqual(1);
+    expect(result.continuousSpread.positions[0]).not.toBe(result.continuousSpread.positions[4]);
     expect(result.sphere.positions[1]).toBeGreaterThanOrEqual(1.5);
   } finally {
     await browser.close();

@@ -1,0 +1,62 @@
+# Camera workflow
+
+The render viewport now exposes imported scene cameras, interactive camera
+movement, named views, linear camera transitions, keyframes, and a camera
+timeline. Camera poses are owned by the viewer and shared by raster,
+MaterialX path tracing, and Disney path tracing. A camera edit updates the
+common view-projection and eye values before the selected backend renders.
+
+Use the camera selector to switch between imported USD cameras. Drag with the
+left mouse button to orbit, the right or middle button to pan, and the wheel to
+zoom. The `+` and `−` controls move forward and backward. **Réinitialiser**
+restores the scene's initial camera. Selecting **Vue interactive** clears the
+imported-camera selection while retaining the current pose. Enter a name and
+choose **Enregistrer la vue** to save the current pose; choose a saved view and
+**Aller à la vue** to apply it, optionally interpolating over the requested
+duration.
+
+**Ajouter une clé** stores the current pose at the camera timeline's current
+time. The slider evaluates the sorted keys with linear interpolation for
+position, target, distance, field of view, and clipping planes; projection
+switches at the midpoint. **Lire la caméra** plays the key range. Saving and
+opening a supported `.mxproject` preserves named views and keyframes. Undo and
+redo cover view selection, saving views, key creation, transitions, camera
+time scrubbing, reset, viewport movement buttons, mouse orbit/pan, and wheel
+zoom.
+
+Scripts can control the same state:
+
+```js
+log(sceneCameras().map(camera => camera.path).join(", "));
+await selectSceneCamera("/World/Camera");
+await setCamera({
+  eye: [0, 1, 5], target: [0, 0, 0],
+  fov: 45, projection: "perspective", near: 0.1, far: 1000
+});
+await saveCameraView("Front");
+await goToCameraView("Front", 0.75); // transition duration in seconds
+await addCameraKeyframe(0);
+await setCameraTime(0);
+```
+
+Le script [p26-camera-motion.js](../examples/scripts/p26-camera-motion.js)
+illustre deux vues, deux clés et l'export du parcours par `video()`.
+L'export évalue ces clés à chaque image entre `start` et `end`, puis restaure
+la pose et le temps de départ du viewer. Le rendu produit est
+[p26-camera-motion.mp4](images/p26-camera-motion.mp4). Pour le régénérer :
+`npm run script -- examples/scripts/p26-camera-motion.js --out docs/images/p26`.
+
+## Current limits
+
+- Camera editing changes the viewer's render pose; it does not author camera
+  attributes back into the USD stage. Imported camera selection is supported,
+  but edits are not written to the selected source camera.
+- Orthographic USD cameras are represented by the viewer's orthographic
+  framing model; its framing is not a full USD aperture/offset editor.
+- There is no object-selection framing/recenter command, camera property
+  inspector, editable curve/tangent UI, or keyframe deletion UI. Camera
+  interpolation is linear and projection changes are discrete.
+- Camera pose DOF/aperture editing is not included; the existing image
+  lens effect remains path-tracing-only where required.
+- Project persistence remains limited to the existing script-authored project
+  subset; external scene files and their assets are not packaged.

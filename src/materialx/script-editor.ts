@@ -7,7 +7,7 @@ import {
   type ScriptHost, type ScriptLibrary, type ScriptNodeDef, type ScriptPortDef, type ScriptValue,
 } from './script-api.ts';
 import type { ResolvedGraph } from './graph.ts';
-import { booleanScriptDef, deformerScriptDef, primitiveScriptDef, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES } from './script-scene.ts';
+import { booleanScriptDef, deformerScriptDef, hairSystemScriptDef, particleSystemScriptDef, primitiveScriptDef, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES } from './script-scene.ts';
 import { DEFORMER_DEFAULTS } from '../scene/deformers.ts';
 import type { MaterialXScriptEditor } from './script-editor-view.ts';
 import { sharedScriptOf } from './script-store.ts';
@@ -82,7 +82,8 @@ export const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').
 export function scriptVariables(code: string, library: ScriptLibrary): Map<string, ScriptNodeDef> {
   const variables = new Map<string, ScriptNodeDef>();
   for (const match of code.matchAll(DECLARED_NODE)) {
-    const stageObject = primitiveScriptDef(match[2]!) ?? booleanScriptDef(match[2]!) ?? deformerScriptDef(match[2]!);
+    const stageObject = primitiveScriptDef(match[2]!) ?? booleanScriptDef(match[2]!) ?? deformerScriptDef(match[2]!) ??
+      particleSystemScriptDef(match[2]!) ?? hairSystemScriptDef(match[2]!);
     if (stageObject) {
       variables.set(match[1]!, stageObject);
       continue;
@@ -110,7 +111,7 @@ export function scriptTokens(code: string, library: ScriptLibrary | undefined): 
   };
   const identifierKind = (name: string): string | undefined => {
     if (variables.has(name)) return 'var';
-    if (library?.categoryOf(name) !== undefined || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
+    if (name === 'ParticleSystem' || name === 'HairSystem' || library?.categoryOf(name) !== undefined || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
         Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, name) || Object.hasOwn(DEFORMER_DEFAULTS, name)) return 'node';
     if (SCRIPT_FUNCTIONS[name]) return 'builtin';
     return undefined;
@@ -194,7 +195,9 @@ export function scriptHover(code: string, position: number, library: ScriptLibra
       const kind = def.outputs.length ? 'entrée' : 'propriété';
       const source = def.outputs.length ? `NodeDef : ${def.name}`
         : Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, def.className) ? `Opération booléenne : ${def.className}`
-          : Object.hasOwn(DEFORMER_DEFAULTS, def.className) ? `Déformeur : ${def.className}` : `Primitive : ${def.className}`;
+          : Object.hasOwn(DEFORMER_DEFAULTS, def.className) ? `Déformeur : ${def.className}`
+            : def.className === 'ParticleSystem' ? 'Système de particules'
+              : def.className === 'HairSystem' ? 'Système de poils / cheveux' : `Primitive : ${def.className}`;
       return { from, to, title: `${owner}.${word} : ${kind} ${input.type}`, lines: [...portLines(input), source] };
     }
     const output = def.outputs.find(port => port.name === word);
@@ -215,9 +218,11 @@ export function scriptHover(code: string, position: number, library: ScriptLibra
       `Sorties : ${def.outputs.map(port => `${port.name} (${port.type})`).join(', ')}`,
     ] };
   }
-  const stageObject = primitiveScriptDef(word) ?? booleanScriptDef(word) ?? deformerScriptDef(word);
+  const stageObject = primitiveScriptDef(word) ?? booleanScriptDef(word) ?? deformerScriptDef(word) ??
+    particleSystemScriptDef(word) ?? hairSystemScriptDef(word);
   if (stageObject) {
-    const kind = Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, word) ? 'opération booléenne'
+    const kind = word === 'ParticleSystem' ? 'système de particules' : word === 'HairSystem' ? 'système de poils / cheveux'
+      : Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, word) ? 'opération booléenne'
       : Object.hasOwn(DEFORMER_DEFAULTS, word) ? 'déformeur' : 'primitive';
     return { from, to, title: `new ${word}() : ${kind}`, lines: [
       ...(stageObject.doc ? [stageObject.doc] : []),
@@ -292,7 +297,9 @@ export function scriptCompletions(prefix: string, code: string, library: ScriptL
     const deformers = Object.keys(DEFORMER_DEFAULTS).map(className => ({
       label: className, detail: 'déformeur spatial', insert: `${className}()`,
     }));
-    return { from: prefix.length - word.length, items: rank([...primitives, ...booleanOperations, ...deformers, ...items], word).slice(0, 200) };
+    const particles = [{ label: 'ParticleSystem', detail: 'système de particules GPU', insert: 'ParticleSystem()' }];
+    const hair = [{ label: 'HairSystem', detail: 'création de poils et cheveux', insert: 'HairSystem()' }];
+    return { from: prefix.length - word.length, items: rank([...primitives, ...booleanOperations, ...deformers, ...particles, ...hair, ...items], word).slice(0, 200) };
   }
   const member = new RegExp(`(${IDENT})\\.([\\w$]*)$`).exec(prefix);
   if (member?.[1] === 'render' && !scriptVariables(code, library).has('render')) {

@@ -30,6 +30,10 @@ import { decodeProject, encodeProject, projectCamera, restoreCamera, type Projec
 import type { ScriptStage } from './materialx/script-api.ts';
 import { History } from './history.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
+import {
+  cameraPose, copyCameraPose, sampleCameraKeyframes, upsertCameraKeyframe, upsertCameraView,
+  type CameraKeyframe, type CameraPose, type CameraView,
+} from './scene/camera-timeline.ts';
 
 /** In-memory entry of the scene built by a script's primitives (never fetched). */
 const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', document.baseURI).href;
@@ -70,6 +74,8 @@ async function main(): Promise<void> {
   let applyScriptMaterial: ((xml: string) => Promise<void>) | undefined;
   let selectedMaterial: (() => { graph: ResolvedGraph; name: string }) | undefined;
   let viewerHost: ScriptHost | undefined;
+  let namedCameraViews: CameraView[] = [];
+  let cameraKeyframes: CameraKeyframe[] = [];
   let sceneRevision = 0;
   let turntableController: AbortController | undefined;
   const readyHost = (): ScriptHost => {
@@ -113,6 +119,13 @@ async function main(): Promise<void> {
     setLight: (light, changes) => readyHost().setLight(light, changes),
     moveLightFilter: (from, to, settings) => readyHost().moveLightFilter(from, to, settings),
     setCamera: camera => readyHost().setCamera(camera),
+    sceneCameras: () => viewerHost?.sceneCameras?.() ?? [],
+    selectSceneCamera: path => readyHost().selectSceneCamera?.(path) ?? Promise.resolve(),
+    cameraViews: () => namedCameraViews.map(view => ({ name: view.name })),
+    saveCameraView: name => readyHost().saveCameraView?.(name) ?? Promise.resolve(),
+    goToCameraView: (name, duration) => readyHost().goToCameraView?.(name, duration) ?? Promise.resolve(),
+    addCameraKeyframe: time => readyHost().addCameraKeyframe?.(time) ?? Promise.resolve(),
+    setCameraTime: time => readyHost().setCameraTime?.(time) ?? Promise.resolve(),
     variants: () => viewerHost?.variants() ?? [],
     setVariant: (path, set, variant) => readyHost().setVariant(path, set, variant),
     materialParameters: object => viewerHost?.materialParameters(object) ?? [],
@@ -137,6 +150,13 @@ async function main(): Promise<void> {
   const timelinePlay = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-play'));
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
   const timelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#view-timeline-value'));
+  const sceneCameraSelect = required(viewContainer.querySelector<HTMLSelectElement>('#camera-select'));
+  const cameraViewName = required(viewContainer.querySelector<HTMLInputElement>('#camera-view-name'));
+  const cameraViewSelect = required(viewContainer.querySelector<HTMLSelectElement>('#camera-view-select'));
+  const cameraTransition = required(viewContainer.querySelector<HTMLInputElement>('#camera-transition'));
+  const cameraTimeline = required(viewContainer.querySelector<HTMLInputElement>('#camera-time'));
+  const cameraTimelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#camera-time-value'));
+  const cameraPlay = required(viewContainer.querySelector<HTMLButtonElement>('#camera-play'));
   // Dockable workbench: render view, interactive controls (F3), material graph and script editor (F2).
   const panelContent = (id: string): HTMLElement => {
     const element = document.getElementById(id);
@@ -433,6 +453,217 @@ async function main(): Promise<void> {
     historyNotice = '';
     await history.record(label, read, apply, edit);
   }
+
+  const activeCameraPose = (): CameraPose => {
+    const orbit = viewer.snapshotState().scene?.orbit;
+    if (!orbit) throw new Error('Aucune scène chargée.');
+    return cameraPose(orbit);
+  };
+  const activeCameraState = () => ({
+    pose: activeCameraPose(),
+    selectedCameraPath: viewer.selectedCameraPath,
+  });
+  const restoreCameraPose = async (pose: CameraPose): Promise<void> => {
+    await viewer.setCamera(pose);
+  };
+  const restoreCameraState = async (state: ReturnType<typeof activeCameraState>): Promise<void> => {
+    if (state.selectedCameraPath && viewer.sceneCameras.some(camera => camera.path === state.selectedCameraPath)) {
+      await viewer.selectSceneCamera(state.selectedCameraPath);
+    } else {
+      viewer.clearSceneCameraSelection();
+    }
+    await restoreCameraPose(state.pose);
+  };
+  function refreshCameraControls(): void {
+    const sceneCameras = viewer.sceneCameras;
+    sceneCameraSelect.replaceChildren(new Option('Vue interactive', ''));
+    for (const camera of sceneCameras) sceneCameraSelect.add(new Option(`${camera.path} (${camera.projection})`, camera.path));
+    sceneCameraSelect.value = viewer.selectedCameraPath ?? '';
+    sceneCameraSelect.disabled = sceneCameras.length === 0;
+    cameraViewSelect.replaceChildren(new Option('Choisir une vue', ''));
+    for (const view of namedCameraViews) cameraViewSelect.add(new Option(view.name, view.name));
+    const keys = cameraKeyframes;
+    cameraTimeline.hidden = keys.length === 0;
+    cameraTimelineValue.hidden = keys.length === 0;
+    cameraPlay.hidden = keys.length < 2;
+    if (keys.length) {
+      const start = keys[0]!.time, end = keys.at(-1)!.time;
+      cameraTimeline.min = String(start);
+      cameraTimeline.max = String(Math.max(start + 1, end));
+      cameraTimeline.value = String(Math.min(end, Math.max(start, Number(cameraTimeline.value) || start)));
+      cameraTimelineValue.value = `${Number(cameraTimeline.value).toFixed(2)} / ${end.toFixed(2)}`;
+    }
+  }
+  async function editCamera(label: string, edit: () => Promise<void>): Promise<void> {
+    await recordHistory(label, activeCameraState, restoreCameraState, edit);
+    refreshCameraControls();
+  }
+  async function transitionCamera(pose: CameraPose, durationSeconds: number): Promise<void> {
+    const start = activeCameraPose();
+    await editCamera('Transition de caméra', async () => {
+      if (durationSeconds <= 0) {
+        await restoreCameraPose(pose);
+        return;
+      }
+      const track = [
+        { time: 0, pose: start },
+        { time: durationSeconds, pose },
+      ];
+      const started = performance.now();
+      for (;;) {
+        const time = Math.min(durationSeconds, (performance.now() - started) / 1000);
+        const next = sampleCameraKeyframes(track, time);
+        if (next) await restoreCameraPose(next);
+        if (time >= durationSeconds) break;
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      }
+    });
+  }
+  async function applyCameraTime(time: number): Promise<void> {
+    const pose = sampleCameraKeyframes(cameraKeyframes, time);
+    if (pose) await restoreCameraPose(pose);
+    cameraTimelineValue.value = `${time.toFixed(2)} / ${(cameraKeyframes.at(-1)?.time ?? time).toFixed(2)}`;
+  }
+  let cameraTimelinePlaying = false;
+  let cameraTimelineTask: Promise<void> | undefined;
+  async function stopCameraTimeline(): Promise<void> {
+    cameraTimelinePlaying = false;
+    await cameraTimelineTask;
+  }
+  async function playCameraTimeline(): Promise<void> {
+    if (cameraTimelinePlaying || cameraKeyframes.length < 2) return;
+    cameraTimelinePlaying = true;
+    cameraPlay.textContent = 'Arrêter';
+    const keys = cameraKeyframes.map(key => ({ time: key.time, pose: copyCameraPose(key.pose) }));
+    try {
+      await editCamera('Lecture de la caméra', async () => {
+        const start = keys[0]!.time, end = keys.at(-1)!.time;
+        const started = performance.now();
+        while (cameraTimelinePlaying) {
+          const time = Math.min(end, start + (performance.now() - started) * 0.024);
+          cameraTimeline.value = String(time);
+          await applyCameraTime(time);
+          if (time >= end) break;
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        }
+      });
+    } finally {
+      await stopCameraTimeline();
+      cameraPlay.textContent = 'Lire la caméra';
+      refreshCameraControls();
+    }
+  }
+  async function saveCameraView(name: string): Promise<void> {
+    await recordHistory('Enregistrement de vue caméra', () => namedCameraViews, value => {
+      namedCameraViews = value;
+      refreshCameraControls();
+    }, async () => {
+      namedCameraViews = upsertCameraView(namedCameraViews, name, activeCameraPose());
+    });
+    refreshCameraControls();
+  }
+  async function addCameraKeyframe(time: number): Promise<void> {
+    await recordHistory('Clé de caméra', () => cameraKeyframes, value => {
+      cameraKeyframes = value;
+      refreshCameraControls();
+    }, async () => {
+      cameraKeyframes = upsertCameraKeyframe(cameraKeyframes, time, activeCameraPose());
+    });
+    refreshCameraControls();
+  }
+
+  sceneCameraSelect.addEventListener('change', () => {
+    const path = sceneCameraSelect.value;
+    void editCamera(path ? 'Sélection de caméra' : 'Retour à la vue interactive', async () => {
+      if (path) await viewer.selectSceneCamera(path);
+      else viewer.clearSceneCameraSelection();
+    })
+      .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  viewContainer.querySelector<HTMLButtonElement>('#camera-reset')!.addEventListener('click', () => {
+    void editCamera('Réinitialisation de caméra', async () => viewer.resetCameraToScene())
+      .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  viewContainer.querySelector<HTMLButtonElement>('#camera-forward')!.addEventListener('click', () => {
+    void editCamera('Déplacement de caméra', async () => viewer.moveCamera(viewer.snapshotState().scene!.orbit.distance * 0.1))
+      .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  viewContainer.querySelector<HTMLButtonElement>('#camera-back')!.addEventListener('click', () => {
+    void editCamera('Déplacement de caméra', async () => viewer.moveCamera(-viewer.snapshotState().scene!.orbit.distance * 0.1))
+      .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  viewContainer.querySelector<HTMLButtonElement>('#camera-save-view')!.addEventListener('click', () => {
+    void saveCameraView(cameraViewName.value).catch(error => setStatus(`Vue caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  viewContainer.querySelector<HTMLButtonElement>('#camera-apply-view')!.addEventListener('click', () => {
+    const view = namedCameraViews.find(candidate => candidate.name === cameraViewSelect.value);
+    if (!view) return;
+    const duration = Number(cameraTransition.value);
+    if (!Number.isFinite(duration) || duration < 0 || duration > 30) {
+      setStatus('La durée de transition doit être comprise entre 0 et 30 secondes.');
+      return;
+    }
+    void transitionCamera(view.pose, duration).catch(error => setStatus(`Transition caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  viewContainer.querySelector<HTMLButtonElement>('#camera-add-keyframe')!.addEventListener('click', () => {
+    void addCameraKeyframe(Number(cameraTimeline.value)).catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  cameraPlay.addEventListener('click', () => {
+    if (cameraTimelinePlaying) cameraTimelinePlaying = false;
+    else {
+      cameraTimelineTask = playCameraTimeline().catch(error => setStatus(
+        `Animation caméra : ${error instanceof Error ? error.message : String(error)}`,
+      )).finally(() => { cameraTimelineTask = undefined; });
+    }
+  });
+  let cameraScrubStart: CameraPose | undefined;
+  cameraTimeline.addEventListener('pointerdown', () => { cameraScrubStart = activeCameraPose(); });
+  cameraTimeline.addEventListener('focus', () => { cameraScrubStart ??= activeCameraPose(); });
+  cameraTimeline.addEventListener('input', () => {
+    const time = Number(cameraTimeline.value);
+    cameraTimelineValue.value = `${time.toFixed(2)} / ${(cameraKeyframes.at(-1)?.time ?? time).toFixed(2)}`;
+    void applyCameraTime(time).catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  cameraTimeline.addEventListener('change', () => {
+    const before = cameraScrubStart;
+    cameraScrubStart = undefined;
+    if (!before) return;
+    let read = 0;
+    const after = activeCameraPose();
+    void history.record('Déplacement sur la timeline caméra', () => read++ === 0 ? before : after, restoreCameraPose, async () => {})
+      .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+  });
+  const activeCameraPointers = new Set<number>();
+  let cameraGestureStart: ReturnType<typeof activeCameraState> | undefined;
+  function recordCameraGesture(before: ReturnType<typeof activeCameraState>, label: string): void {
+    requestAnimationFrame(() => {
+      if (!viewer.snapshotState().scene) return;
+      const after = activeCameraState();
+      let read = 0;
+      void recordHistory(label, () => read++ === 0 ? before : after, restoreCameraState, async () => {})
+        .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
+    });
+  }
+  canvas.addEventListener('pointerdown', event => {
+    if (!viewer.snapshotState().scene) return;
+    if (activeCameraPointers.size === 0) cameraGestureStart = activeCameraState();
+    activeCameraPointers.add(event.pointerId);
+  }, { capture: true });
+  const finishCameraPointer = (event: PointerEvent): void => {
+    activeCameraPointers.delete(event.pointerId);
+    if (activeCameraPointers.size !== 0 || !cameraGestureStart) return;
+    const before = cameraGestureStart;
+    cameraGestureStart = undefined;
+    recordCameraGesture(before, 'Mouvement de caméra');
+  };
+  canvas.addEventListener('pointerup', finishCameraPointer, { capture: true });
+  canvas.addEventListener('pointercancel', finishCameraPointer, { capture: true });
+  canvas.addEventListener('wheel', () => {
+    if (activeCameraPointers.size !== 0 || !viewer.snapshotState().scene) return;
+    recordCameraGesture(activeCameraState(), 'Zoom de caméra');
+  }, { capture: true, passive: true });
+  refreshCameraControls();
+
   async function recordMaterial(path: string, label: string, edit: () => Promise<void>): Promise<void> {
     await recordHistory(label, () => materialSnapshot(path), async material => {
       await viewer.restoreProjectMaterials([[path, material]]);
@@ -623,6 +854,7 @@ async function main(): Promise<void> {
 
   function refreshObjects(): void {
     state.objects = viewer.objects;
+    refreshCameraControls();
     if (state.turntable) state.turntable.lights = viewer.lights.filter(light => light.type !== 'dome' && light.type !== 'unknown');
     if (!state.objects.some(object => object.path === state.objectPath)) state.objectPath = state.objects[0]?.path ?? '';
     refreshMaterialSelection();
@@ -652,6 +884,11 @@ async function main(): Promise<void> {
 
   async function loadEntry(entry: string, preserveCamera = false): Promise<boolean> {
     forgetHistory();
+    await stopCameraTimeline();
+    if (!preserveCamera && state.entry !== entry) {
+      namedCameraViews = [];
+      cameraKeyframes = [];
+    }
     sceneChanging = hasLoadedScene;
     if (sceneChanging) {
       state.shaderErrors = '';
@@ -674,6 +911,7 @@ async function main(): Promise<void> {
         ...(scriptStage && entry === scriptStageEntry() ? scriptStage : {}),
         ...(config?.textureRoot ? { textureRoot: new URL(config.textureRoot, document.baseURI).href } : {}),
       });
+      refreshCameraControls();
       sceneRevision++;
       state.entry = entry;
       state.pathTracingDepth = viewer.pathTracingDepth;
@@ -1048,6 +1286,7 @@ async function main(): Promise<void> {
               stage: { usda: projectStage.usda, materials: [...projectStage.materials] },
               overrides, materials,
               scene: { time: scene.time, camera: projectCamera(scene.orbit),
+                cameraViews: namedCameraViews, cameraKeyframes,
                 transforms: [...scene.transforms].map(([path, matrix]) => [path, [...matrix]]),
                 visibility: [...scene.visibility], lights: [...scene.lights] },
               settings: snapshot.settings, shaders: viewer.projectShaders,
@@ -1065,6 +1304,7 @@ async function main(): Promise<void> {
           void operation('Ouverture du projet :', async () => {
             const project = decodeProject(await file.text());
             forgetHistory();
+            cameraTimelinePlaying = false;
             if (state.animation?.playing) {
               state.animation.playing = false;
               cancelPlayback();
@@ -1093,6 +1333,9 @@ async function main(): Promise<void> {
                 visibility: new Map(project.scene.visibility), lights: new Map(project.scene.lights), parameters: new Map() },
               settings: project.settings,
             });
+            namedCameraViews = project.scene.cameraViews ?? [];
+            cameraKeyframes = project.scene.cameraKeyframes ?? [];
+            refreshCameraControls();
             viewer.setImageShader(project.shaders.image);
             await viewer.restoreProjectMaterials(project.materials);
             scriptStage = options;
@@ -1298,6 +1541,7 @@ async function main(): Promise<void> {
       if (viewer.backend !== 'raster' && viewer.backend !== 'pathtracing') throw new Error('La vidéo demande le moteur raster ou path tracing.');
       if (viewer.backend !== 'pathtracing' && options.shutter) throw new Error('Le flou de mouvement vidéo demande le path tracing.');
       if (outputFormat !== 'rgba8unorm' && outputFormat !== 'bgra8unorm') throw new Error(`Format de sortie non pris en charge : ${outputFormat}.`);
+      await stopCameraTimeline();
       const target = viewer;
       const backend = target.backend;
       const timeCodesPerSecond = target.timeline?.timeCodesPerSecond ?? 24;
@@ -1309,6 +1553,7 @@ async function main(): Promise<void> {
       }
       setBusy(true, 'Préparation de la vidéo...');
       let originalTime: number | undefined;
+      let originalCamera: ReturnType<typeof activeCameraState> | undefined;
       try {
         await Promise.all([...pendingTimeUpdates]);
         const check = () => {
@@ -1317,6 +1562,7 @@ async function main(): Promise<void> {
         };
         check();
         originalTime = target.time;
+        originalCamera = activeCameraState();
         const { Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, CanvasSource } = await import('mediabunny');
         const canvas2d = new OffscreenCanvas(canvas.width, canvas.height);
         const context = canvas2d.getContext('2d');
@@ -1334,6 +1580,9 @@ async function main(): Promise<void> {
             setBusyMessage(`Vidéo : image ${frame + 1} / ${count}...`);
             const time = options.start + frame * timeCodesPerSecond / options.fps;
             await updateTime(target, time);
+            check();
+            const cameraPose = sampleCameraKeyframes(cameraKeyframes, time);
+            if (cameraPose) await restoreCameraPose(cameraPose);
             check();
             if (backend === 'raster') await target.prepareRaster();
             const shutter = options.shutter && {
@@ -1362,6 +1611,7 @@ async function main(): Promise<void> {
             await updateTime(target, originalTime);
             if (state.animation) state.animation.time = originalTime;
             syncTimeline();
+            if (originalCamera) await restoreCameraState(originalCamera);
           }
         } finally {
           if (!deviceLost && viewer === target) setBusy(false);
@@ -1428,8 +1678,28 @@ async function main(): Promise<void> {
       }
     },
     async setCamera(camera) {
-      forgetHistory();
-      await viewer.setCamera({ eye: camera.eye, target: camera.target, ...(camera.fov !== undefined ? { fovY: camera.fov * Math.PI / 180 } : {}) });
+      await editCamera('Modification de caméra', () => viewer.setCamera({
+        eye: camera.eye, target: camera.target,
+        ...(camera.fov !== undefined ? { fovY: camera.fov * Math.PI / 180 } : {}),
+        ...(camera.near !== undefined ? { near: camera.near } : {}),
+        ...(camera.far !== undefined ? { far: camera.far } : {}),
+        ...(camera.distance !== undefined ? { distance: camera.distance } : {}),
+        ...(camera.projection !== undefined ? { projection: camera.projection } : {}),
+      }));
+    },
+    sceneCameras: () => viewer.sceneCameras,
+    async selectSceneCamera(path) {
+      await editCamera('Sélection de caméra', () => viewer.selectSceneCamera(path));
+    },
+    async saveCameraView(name) { await saveCameraView(name); },
+    async goToCameraView(name, durationSeconds = 0) {
+      const view = namedCameraViews.find(candidate => candidate.name === name);
+      if (!view) throw new Error(`Unknown camera view: ${name}`);
+      await transitionCamera(view.pose, durationSeconds);
+    },
+    async addCameraKeyframe(time) { await addCameraKeyframe(time); },
+    async setCameraTime(time) {
+      await editCamera('Temps de caméra', () => applyCameraTime(time));
     },
     variants: () => viewer.variantSets,
     async setVariant(path, set, variant) {

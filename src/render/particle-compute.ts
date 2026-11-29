@@ -8,13 +8,12 @@ export interface ParticleSimulation {
   emission: { kind: 'continuous'; rate: number } | { kind: 'burst' };
   lifetime: number;
   origin: Vec3;
+  positionSpread: Vec3;
   velocity: Vec3;
   velocitySpread: Vec3;
   gravity: Vec3;
   wind: Vec3;
   turbulence: number;
-  size: number;
-  color: Vec3;
   step: number;
   restitution: number;
   ground?: number;
@@ -22,7 +21,8 @@ export interface ParticleSimulation {
 }
 
 export interface ParticleSample {
-  /** Current and previous positions, with 1 for a live particle and 0 otherwise. */
+  /** Current and previous positions, with 1 for a live particle and 0 otherwise.
+   * A previous occupant of a reused slot is not the current particle's history. */
   positions: Float32Array;
   previousPositions: Float32Array;
 }
@@ -43,22 +43,21 @@ export function validateParticleSimulation(settings: ParticleSimulation): void {
   }
   if (!Number.isInteger(settings.seed) || settings.seed < 0 || settings.seed > 0xffffffff) throw new RangeError('Particle seed must be a uint32.');
   for (const [label, value] of Object.entries({
-    origin: settings.origin, velocity: settings.velocity, velocitySpread: settings.velocitySpread,
-    gravity: settings.gravity, wind: settings.wind, color: settings.color,
+    origin: settings.origin, positionSpread: settings.positionSpread, velocity: settings.velocity, velocitySpread: settings.velocitySpread,
+    gravity: settings.gravity, wind: settings.wind,
   })) vector(value, label);
-  if (settings.velocitySpread.some(n => n < 0) || settings.color.some(n => n < 0)) throw new RangeError('Particle spread and color must be non-negative.');
-  if (!(Number.isFinite(settings.lifetime) && settings.lifetime > 0 && settings.lifetime <= 1000)
-      || !(Number.isFinite(settings.step) && settings.step > 0)
+  if (settings.velocitySpread.some(n => n < 0) || settings.positionSpread.some(n => n < 0)) throw new RangeError('Particle spread must be non-negative.');
+  if (!(Number.isFinite(settings.lifetime) && settings.lifetime >= 0.000001 && settings.lifetime <= 1000)
+      || !(Number.isFinite(settings.step) && settings.step >= 0.000001 && settings.step <= 1000)
       || Math.ceil(settings.lifetime / settings.step) > MAX_STEPS) {
     throw new RangeError(`Particle lifetime and step must be positive and require at most ${MAX_STEPS} steps.`);
   }
-  if (!(Number.isFinite(settings.size) && settings.size > 0 && settings.size <= 10000)
-      || !(Number.isFinite(settings.turbulence) && settings.turbulence >= 0 && settings.turbulence <= 10000)
+  if (!(Number.isFinite(settings.turbulence) && settings.turbulence >= 0 && settings.turbulence <= 10000)
       || !(Number.isFinite(settings.restitution) && settings.restitution >= 0 && settings.restitution <= 1)) {
-    throw new RangeError('Invalid particle size, turbulence or restitution.');
+    throw new RangeError('Invalid particle turbulence or restitution.');
   }
   if (settings.emission.kind === 'continuous') {
-    if (!(Number.isFinite(settings.emission.rate) && settings.emission.rate > 0 && settings.emission.rate <= 10000)
+    if (!(Number.isFinite(settings.emission.rate) && settings.emission.rate >= 0.000001 && settings.emission.rate <= 10000)
         || settings.emission.rate * settings.lifetime > settings.count) {
       throw new RangeError('Continuous emission requires a positive rate and enough slots for the lifetime.');
     }
@@ -66,7 +65,7 @@ export function validateParticleSimulation(settings: ParticleSimulation): void {
   if (settings.ground !== undefined && (!Number.isFinite(settings.ground) || Math.abs(settings.ground) > 10000)) throw new RangeError('Invalid particle ground.');
   if (settings.sphere) {
     vector(settings.sphere.center, 'sphere center');
-    if (!(Number.isFinite(settings.sphere.radius) && settings.sphere.radius > 0 && settings.sphere.radius <= 10000)) throw new RangeError('Invalid particle sphere radius.');
+    if (!(Number.isFinite(settings.sphere.radius) && settings.sphere.radius >= 0.000001 && settings.sphere.radius <= 10000)) throw new RangeError('Invalid particle sphere radius.');
   }
 }
 
@@ -79,9 +78,11 @@ struct Settings {
   spreadStep: vec4f,
   sphere: vec4f,
   forces: vec4f,
-  meta: vec4u,
+  config: vec4u,
+  positionSpread: vec4f,
 }
 struct Sample { current: vec4f, previous: vec4f }
+struct State { position: vec4f, birth: f32 }
 @group(0) @binding(0) var<uniform> u: Settings;
 @group(0) @binding(1) var<storage, read_write> output: array<Sample>;
 
@@ -93,19 +94,20 @@ fn hash(value: u32) -> u32 {
 }
 fn random(value: u32) -> f32 { return f32(hash(value) >> 8u) / 16777216.0; }
 
-fn sample(id: u32, time: f32) -> vec4f {
+fn sample(id: u32, time: f32) -> State {
   var birth = 0.0;
-  if (u.meta.z == 0u) {
+  if (u.config.z == 0u) {
     let first = f32(id) / u.windRate.w;
-    if (time < first) { return vec4f(0.0); }
-    let period = f32(u.meta.y) / u.windRate.w;
+    if (time < first) { return State(vec4f(0.0), 0.0); }
+    let period = f32(u.config.y) / u.windRate.w;
     birth = first + floor((time - first) / period) * period;
   }
   let age = time - birth;
-  if (age < 0.0 || age >= u.gravityLifetime.w) { return vec4f(0.0); }
+  if (age < 0.0 || age >= u.gravityLifetime.w) { return State(vec4f(0.0), birth); }
   let cycle = u32(max(0.0, floor(birth * u.windRate.w + 0.5)));
-  let seed = hash(u.meta.x ^ hash(id) ^ hash(cycle));
-  var position = u.originTime.xyz;
+  let seed = hash(u.config.x ^ hash(id + 0x9e3779b9u) ^ hash(cycle));
+  var position = u.originTime.xyz + u.positionSpread.xyz * (2.0 * vec3f(
+    random(seed + 3u), random(seed + 4u), random(seed + 5u)) - vec3f(1.0));
   var velocity = u.velocityPrevious.xyz + u.spreadStep.xyz * (2.0 * vec3f(
     random(seed), random(seed + 1u), random(seed + 2u)) - vec3f(1.0));
   var elapsed = 0.0;
@@ -116,7 +118,7 @@ fn sample(id: u32, time: f32) -> vec4f {
     let noise = vec3f(sin(phase.y + phase.z), sin(phase.z + phase.x), sin(phase.x + phase.y));
     velocity += (u.gravityLifetime.xyz + u.windRate.xyz + u.forces.x * noise) * dt;
     position += velocity * dt;
-    if (u.meta.w != 0u && position.y < u.forces.z) {
+    if (u.config.w != 0u && position.y < u.forces.z) {
       position.y = u.forces.z;
       if (velocity.y < 0.0) { velocity.y = -velocity.y * u.forces.y; }
     }
@@ -133,12 +135,18 @@ fn sample(id: u32, time: f32) -> vec4f {
     }
     elapsed += dt;
   }
-  return vec4f(position, 1.0);
+  return State(vec4f(position, 1.0), birth);
 }
 @compute @workgroup_size(${WORKGROUP_SIZE})
 fn particles(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= u.meta.y) { return; }
-  output[id.x] = Sample(sample(id.x, u.originTime.w), sample(id.x, u.velocityPrevious.w));
+  if (id.x >= u.config.y) { return; }
+  let current = sample(id.x, u.originTime.w);
+  let old = sample(id.x, u.velocityPrevious.w);
+  var previous = old.position;
+  if (current.position.w != 0.0 && old.position.w != 0.0 && current.birth != old.birth) {
+    previous = vec4f(0.0);
+  }
+  output[id.x] = Sample(current.position, previous);
 }`;
 
 function pipelineFor(device: GPUDevice): Promise<GPUComputePipeline> {
@@ -169,7 +177,7 @@ export async function computeParticleSamples(
   assertSceneStorageSize(device, bytes, 'particle samples');
   const groups = Math.ceil(settings.count / WORKGROUP_SIZE);
   if (groups > device.limits.maxComputeWorkgroupsPerDimension) throw new RangeError('Particle compute exceeds maxComputeWorkgroupsPerDimension.');
-  const parameters = new Float32Array(32);
+  const parameters = new Float32Array(36);
   parameters.set([...settings.origin, time], 0);
   parameters.set([...settings.velocity, previousTime], 4);
   parameters.set([...settings.gravity, settings.lifetime], 8);
@@ -178,6 +186,7 @@ export async function computeParticleSamples(
   parameters.set(settings.sphere ? [...settings.sphere.center, settings.sphere.radius] : [0, 0, 0, 0], 20);
   parameters.set([settings.turbulence, settings.restitution, settings.ground ?? 0, 0], 24);
   new Uint32Array(parameters.buffer).set([settings.seed, settings.count, settings.emission.kind === 'burst' ? 1 : 0, settings.ground === undefined ? 0 : 1], 28);
+  parameters.set([...settings.positionSpread, 0], 32);
   const pipeline = await pipelineFor(device);
   const buffers: GPUBuffer[] = [];
   try {

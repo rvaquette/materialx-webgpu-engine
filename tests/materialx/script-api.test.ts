@@ -12,6 +12,7 @@ import { importLights } from '../../src/usd/lights.ts';
 import { buildSceneInstances } from '../../src/scene/instances.ts';
 import { resolveSceneMaterials } from '../../src/usd/materials.ts';
 import { animateScene } from '../../src/render/scene-animation.ts';
+import { particleSystems } from '../../src/render/particle-animation.ts';
 import { evaluateSceneAt, sceneTimeline } from '../../src/scene/time.ts';
 import type { SceneResources } from '../../src/render/scene-resources.ts';
 
@@ -596,6 +597,68 @@ describe('runScript', () => {
       filter.pattern = "unknown";
       await lightFilter(filter.out);
     `, LIBRARY, { host })).rejects.toThrow(/expects "circle", "stripes" or "grid"/);
+  });
+
+  it('writes a particle system and its animated shared prototype into the stage', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      drop = new Sphere({ radius: 1, resolution: 8 });
+      stream = new ParticleSystem();
+      stream.prototype = drop;
+      stream.count = 4;
+      stream.rate = 2;
+      stream.duration = 24;
+      stream.ground = 0;
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('particles.usda', { reader: { read: async () => stages[0]! } });
+    expect(sceneTimeline(scene)).toMatchObject({ animated: true, start: 0, end: 24 });
+    expect(particleSystems(scene)).toMatchObject([{ path: '/World/particles', settings: { count: 4, ground: 0 }, size: 0.05 }]);
+    expect(buildSceneInstances(scene).instances.filter(instance => instance.primPath === '/World/particles')).toHaveLength(4);
+    expect(scene.prims.get('/World/drop')?.attributes.get('visibility')?.value).toBe('invisible');
+    const prim = scene.prims.get('/World/particles')!;
+    const attributes = new Map(prim.attributes);
+    attributes.set('engine:particles', { ...attributes.get('engine:particles')!, value: '{' });
+    const prims = new Map(scene.prims).set(prim.path, { ...prim, attributes });
+    expect(() => particleSystems({ ...scene, prims })).toThrow(/invalid particle JSON/);
+    await expect(runScript('drop = new Sphere(); p = new ParticleSystem({ prototype: drop, count: 1 }); await render(1);', LIBRARY, { host }))
+      .rejects.toThrow(/enough slots/);
+  });
+
+  it('uses presets and a scripted sphere as a particle collider', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      spark = new Cylinder({ height: 1, resolution: 6 });
+      obstacle = new Sphere({ radius: 2 }); obstacle.translate = [1, 2, 3]; obstacle.scale = 2;
+      p = new ParticleSystem({ prototype: spark, preset: "sparks", collider: obstacle });
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('particles.usda', { reader: { read: async () => stages[0]! } });
+    expect(particleSystems(scene)).toMatchObject([{ trail: 0.12, settings: {
+      velocity: [0, 5, 0], sphere: { center: [1, 2, 3], radius: 4 },
+    } }]);
+    await expect(runScript('drop = new Sphere(); bad = new Cube(); p = new ParticleSystem({ prototype: drop, collider: bad }); await render(1);', LIBRARY, { host }))
+      .rejects.toThrow(/uniformly scaled Sphere/);
+    await expect(runScript('drop = new Sphere(); p = new ParticleSystem({ prototype: drop, preset: "unknown" });', LIBRARY, { host }))
+      .rejects.toThrow(/waterfall, mist, sparks, rain or snow/);
+  });
+
+  it('creates rain and snow systems with distinct falling presets', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      drop = new Sphere();
+      rain = new ParticleSystem({ prototype: drop, preset: "rain" });
+      snow = new ParticleSystem({ prototype: drop, preset: "snow" });
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('particles.usda', { reader: { read: async () => stages[0]! } });
+    const [rain, snow] = particleSystems(scene);
+    expect(rain?.settings.velocity[1]).toBeLessThan(snow!.settings.velocity[1]);
+    expect(rain?.trail).toBeGreaterThan(0);
+    expect(snow?.trail).toBe(0);
   });
 
   it('scatters a seeded, uniform count of scripted primitives over a surface', async () => {

@@ -321,15 +321,20 @@ d'entrées précisées dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md).
 | AOV intégrés et personnalisés | Non | Oui, sources limitées | Non | Données de rendu moteur ; pas une closure portable. |
 | Filtre de lumière / gobo | Non | Lumière spot, motifs limités | Non | Sémantique moteur, sans implémentation externe automatique. |
 | Scatter | Instances rendues | Instances rendues | Instances rendues | Placement évalué sur CPU, graphe de densité limité ; instancer de scène, pas shader de surface standard. |
+| `HairSystem` | Maillage de tubes, sans ombres portées | Maillage de tubes avec occlusion | Maillage de tubes avec occlusion | API de scène moteur, exportée en `Mesh` USD avec `engine:primitive = "hair"` ; le matériau associé reste MaterialX. |
 | Préréglages de surface et de volume | Selon le graphe | Selon le graphe | Selon conversion ; volume rejeté | Certains graphes se développent en standard ; le terminal volume moteur reste une dépendance. |
 
 [engine-presets.ts](../src/materialx/engine-presets.ts) ajoute `water`,
 `water_caustics`, `lava`, `fire`, `smoke`, `clouds`, `ice`, `mud` et
 `wet_sand`. Ce sont des catégories propres au moteur, dont les graphes internes
 emploient de nombreux nœuds standard ; il ne faut pas les confondre avec des
-NodeDefs officielles. L'API JavaScript (`new Sphere()`, `render.*`,
-`postprocess()`, etc.), les réglages de scène et les attributs USD `engine:`
-ne sont pas des éléments de la spécification MaterialX.
+NodeDefs officielles. `HairSystem` est également une API de scène propre au
+moteur, pas un NodeDef : il génère un maillage USD triangulé et lui assigne un
+matériau MaterialX. Les vues nommées, commandes caméra et clés d'animation de
+[CAMERA_WORKFLOW.md](CAMERA_WORKFLOW.md) sont des états du viewer/projet, non
+des nœuds ou sémantiques MaterialX. L'API JavaScript (`new Sphere()`,
+`render.*`, `postprocess()`, etc.), les réglages de scène et les attributs USD
+`engine:` ne sont pas des éléments de la spécification MaterialX.
 
 ## Export et exemples
 

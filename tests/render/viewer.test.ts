@@ -30,6 +30,7 @@ import {
 import { PT_CONVERGENCE_UNIFORM_BYTES } from '../../src/render/pathtracing/convergence.ts';
 import type { ResolvedGraph } from '../../src/materialx/graph.ts';
 import type { SceneLight } from '../../src/usd/lights.ts';
+import type { SceneCamera } from '../../src/usd/cameras.ts';
 import { decodeProject, encodeProject, projectCamera, restoreCamera } from '../../src/project.ts';
 import { History } from '../../src/history.ts';
 
@@ -362,6 +363,37 @@ describe('interactive viewer resource lifecycle', () => {
     expect(viewer.projectShaders.image).toEqual(lens);
     viewer.setImageShader(undefined);
     viewer.setBackend('raster');
+  });
+
+  it('selects imported cameras, applies editable projection and clipping, and retains one pose across backends', async () => {
+    const { viewer, loaded } = await setup();
+    const transform = translation4(0, 0, 5);
+    const camera: SceneCamera = {
+      path: '/World/CameraB', projection: 'perspective', focalLength: 50, horizontalAperture: 20,
+      verticalAperture: 15, horizontalApertureOffset: 0, verticalApertureOffset: 0,
+      clippingRange: [0.2, 200], transform, view: inverse4(transform), fovY: 0.8, aspectRatio: 4 / 3,
+      projectionMatrix: IDENTITY4,
+    };
+    (loaded.cameras as SceneCamera[]).push(camera);
+    expect(viewer.sceneCameras).toEqual([{ path: camera.path, projection: 'perspective' }]);
+    await viewer.selectSceneCamera(camera.path);
+    expect(viewer.selectedCameraPath).toBe(camera.path);
+    expect(viewer.snapshotState().scene!.orbit.near).toBe(0.2);
+    expect(viewer.snapshotState().scene!.orbit.far).toBe(200);
+    await viewer.setCamera({
+      eye: [1, 2, 5], target: [0, 0, 0], fovY: 0.6, near: 0.5, far: 500, projection: 'orthographic',
+    });
+    const rasterPose = viewer.snapshotState().scene!.orbit;
+    expect(rasterPose.projection).toBe('orthographic');
+    expect(rasterPose.near).toBe(0.5);
+    viewer.setBackend('pathtracing');
+    const pathTracePose = viewer.snapshotState().scene!.orbit;
+    expect(pathTracePose.eye).toEqual(rasterPose.eye);
+    expect(pathTracePose.target).toEqual(rasterPose.target);
+    expect(pathTracePose.projection).toBe(rasterPose.projection);
+    await viewer.resetCameraToScene();
+    expect(viewer.snapshotState().scene!.orbit.near).toBe(0.2);
+    expect(viewer.snapshotState().scene!.orbit.projection).toBe('perspective');
   });
 
   it('redisplays a paused path-tracing AOV with image grading without clearing accumulation', async () => {

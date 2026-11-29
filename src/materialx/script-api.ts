@@ -32,6 +32,8 @@ import { DEFORMER_DEFAULTS, deformerAtTime, deformerKeyframes, deformPosition, v
 import type { RawMesh } from '../geometry/prepare.ts';
 import { booleanMesh, transformRawMesh } from '../scene/boolean.ts';
 import { transformPoint } from '../scene/transforms.ts';
+import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
+import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
 
 export type ScriptValue = number | boolean | string | readonly number[];
 
@@ -891,7 +893,17 @@ export interface ScriptHost {
   /** Move a procedural filter between lights without resetting their other edits. */
   moveLightFilter(from: string, to: string, settings: LightFilterSettings): Promise<void>;
   /** Field of view in degrees (vertical). */
-  setCamera(camera: { eye: readonly number[]; target: readonly number[]; fov?: number }): Promise<void>;
+  setCamera(camera: {
+    eye: readonly number[]; target: readonly number[]; fov?: number; near?: number; far?: number;
+    distance?: number; projection?: 'perspective' | 'orthographic';
+  }): Promise<void>;
+  sceneCameras?(): readonly { path: string; projection: 'perspective' | 'orthographic' }[];
+  selectSceneCamera?(path: string): Promise<void>;
+  cameraViews?(): readonly { name: string }[];
+  saveCameraView?(name: string): Promise<void>;
+  goToCameraView?(name: string, durationSeconds?: number): Promise<void>;
+  addCameraKeyframe?(time: number): Promise<void>;
+  setCameraTime?(time: number): Promise<void>;
   variants(): readonly { path: string; set: string; variants: readonly string[]; selection?: string }[];
   setVariant(path: string, set: string, variant: string): Promise<void>;
   materialParameters(objectPath: string): readonly { id: string; label: string; type: string; value: readonly number[]; min?: readonly number[]; max?: readonly number[] }[];
@@ -957,7 +969,8 @@ export interface ScriptExposedParameter {
 
 const SCRIPT_GLOBALS = new Set(['__mx', 'Math', 'scene', 'objects', 'render', 'assign', 'load', 'save', 'log', 'check', 'node', 'material',
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
-  'setVisibility', 'lights', 'setLight', 'setCamera', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
+  'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
+  'goToCameraView', 'addCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
   'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
@@ -1696,6 +1709,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     visible: boolean;
     material?: unknown;
     baseMesh?: RawMesh;
+    emitter?: ScriptObject;
+    hairSettings?: HairSettings;
     deform?: VertexDeformer;
     deformers?: object[];
     removed: boolean;
@@ -1714,6 +1729,19 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   }
   const stageObjects: ScriptObject[] = [];
   const stageInstancers: Array<{ name: string; prototype: ScriptObject; positions: number[]; orientations: number[]; scales: number[] }> = [];
+  interface ScriptParticles {
+    name: string;
+    prototype?: ScriptObject;
+    collider?: ScriptObject;
+    settings: ParticleSimulation;
+    rate: number;
+    size: number;
+    trail: number;
+    duration: number;
+    preset?: string;
+    removed: boolean;
+  }
+  const stageParticles: ScriptParticles[] = [];
   interface ScatterBinding {
     root: ScriptNode;
     shader: unknown;
@@ -1860,6 +1888,30 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       let meshSamples: StageObject['meshSamples'];
       let deformerBasePoints: StageObject['deformerBasePoints'];
       let deformerBaseNormals: StageObject['deformerBaseNormals'];
+      if (object.hairSettings) {
+        const emitter = object.emitter;
+        if (!emitter || emitter.removed || emitter.operation) {
+          throw new ScriptError(`${object.name!}.emitter must reference a live, non-boolean scripted surface.`);
+        }
+        const emitterPrimitive = SCRIPT_PRIMITIVES[emitter.className];
+        if ((!emitterPrimitive && !emitter.baseMesh) || emitterPrimitive?.usdType === 'Volume' || isScriptLight(emitterPrimitive)) {
+          throw new ScriptError(`${object.name!}.emitter must be renderable surface geometry.`);
+        }
+        if (object.material === undefined) throw new ScriptError(`${object.name!}.material must bind a MaterialX surface.`);
+        try {
+          const base = emitter.baseMesh ?? primitiveMesh(stageObjectShape({
+            name: emitter.name ?? emitter.className, className: emitter.className, parameters: emitter.parameters,
+            translate: [], rotate: [], scale: [], visible: true,
+          }));
+          const deformed = deformScriptMesh(emitter, base);
+          const generated = createHairMesh(deformed, object.hairSettings).mesh;
+          mesh = transformRawMesh(generated, transformMatrix({
+            translate: emitter.translate, rotate: emitter.rotate, scale: emitter.scale,
+          }));
+        } catch (error) {
+          throw new ScriptError(`${object.name!}.hair: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       if (object.deform || object.deformers?.length) {
         try {
           const base = object.baseMesh ?? primitiveMesh(stageObjectShape({
@@ -1916,12 +1968,45 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       };
     });
     const byObject = new Map(activeObjects.map((object, index) => [object, objects[index]!]));
-    const instancers = stageInstancers.map(instancer => {
+    const instancers: StageInstancer[] = stageInstancers.map(instancer => {
       const prototype = byObject.get(instancer.prototype);
       if (!prototype) throw new ScriptError(`Scatter prototype for ${instancer.name} was removed.`);
       if (operands.has(instancer.prototype)) throw new ScriptError(`Scatter prototype for ${instancer.name} is a boolean operand.`);
       return { ...instancer, prototype };
     });
+    for (const particle of stageParticles.filter(system => !system.removed)) {
+      const prototype = particle.prototype && byObject.get(particle.prototype);
+      if (!prototype || operands.has(particle.prototype!)) throw new ScriptError(`${particle.name}: prototype must be a live non-boolean scene object.`);
+      if (SCRIPT_PRIMITIVES[prototype.className]?.usdType === 'Volume' || isScriptLight(SCRIPT_PRIMITIVES[prototype.className])) {
+        throw new ScriptError(`${particle.name}: prototype must be renderable surface geometry.`);
+      }
+      if (particle.settings.count > 512) throw new ScriptError(`${particle.name}: at most 512 particle instances are supported.`);
+      if (!(Number.isFinite(particle.size) && particle.size >= 0.000001 && particle.size <= 10000)
+          || !(Number.isFinite(particle.trail) && particle.trail >= 0 && particle.trail <= 10)
+          || !(Number.isFinite(particle.duration) && particle.duration > 0 && particle.duration <= 2400000)) {
+        throw new ScriptError(`${particle.name}: invalid size, trail or duration.`);
+      }
+      const settings = structuredClone(particle.settings);
+      if (particle.collider) {
+        const collider = byObject.get(particle.collider);
+        if (!collider || collider.className !== 'Sphere' || collider.scale.some(value => value <= 0 || value !== collider.scale[0])) {
+          throw new ScriptError(`${particle.name}: collider must be a live uniformly scaled Sphere.`);
+        }
+        const center = collider.translate;
+        settings.sphere = { center: [center[0]!, center[1]!, center[2]!],
+          radius: Number(collider.parameters.radius ?? SCRIPT_PRIMITIVES.Sphere!.defaults.radius) * collider.scale[0]! };
+      }
+      try { validateParticleSimulation(settings); }
+      catch (error) { throw new ScriptError(`${particle.name}: ${error instanceof Error ? error.message : String(error)}`); }
+      prototype.visible = false;
+      instancers.push({
+        name: particle.name, prototype,
+        positions: Array(particle.settings.count * 3).fill(0),
+        orientations: Array.from({ length: particle.settings.count }, () => [1, 0, 0, 0]).flat(),
+        scales: Array(particle.settings.count * 3).fill(1),
+        particles: { settings, size: particle.size, trail: particle.trail, duration: particle.duration },
+      });
+    }
     return { objects, instancers, documents, urls };
   };
   /** USDA layer, documents and the facts that tell a reload from a placement change. */
@@ -2027,6 +2112,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     for (const object of stageObjects) object.removed = true;
     stageObjects.length = 0;
     stageInstancers.length = 0;
+    for (const particle of stageParticles) particle.removed = true;
+    stageParticles.length = 0;
     stageDirty = false;
     synced = undefined;
     scatterBindings.length = 0;
@@ -2052,12 +2139,14 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const primitive = SCRIPT_PRIMITIVES[object.className];
     const volume = primitive?.usdType === 'Volume';
     const light = isScriptLight(primitive);
+    const isHair = object.hairSettings !== undefined;
     const parameters = primitive ? Object.keys(primitive.defaults) as PrimitiveParameter[] : [];
     const objectProperties = light
       ? OBJECT_PROPERTIES.filter(property => ['translate', 'rotate', 'visible'].includes(property.name))
-      : OBJECT_PROPERTIES.filter(property => (!object.operation && !volume) || !['deform', 'deformers'].includes(property.name));
+      : OBJECT_PROPERTIES.filter(property => (!object.operation && !volume && !isHair) || !['deform', 'deformers'].includes(property.name));
     const properties = [
       ...(object.operation ? ['base', 'tool'] : []),
+      ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
       ...parameters,
       ...objectProperties.map(property => property.name),
       ...(light ? ['color'] : []),
@@ -2082,6 +2171,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           const operand = object[key];
           return operand ? objectReferences.get(operand) : undefined;
         }
+        if (isHair && key === 'emitter') return object.emitter && objectReferences.get(object.emitter);
+        if (isHair && key in HAIR_DEFAULTS) {
+          const value = object.hairSettings![key as keyof HairSettings];
+          return Array.isArray(value) ? [...value] : value;
+        }
         if (primitive && (parameters as string[]).includes(key)) return object.parameters[key as PrimitiveParameter] ?? primitive.defaults[key as PrimitiveParameter];
         if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'DistantLight' ? [1, 1, 1] : [1, 0.72, 0.42]))];
         if (key === 'translate' || key === 'rotate' || key === 'scale') return [...object[key]];
@@ -2101,6 +2195,27 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             throw new ScriptError(`${label(key)} cannot reference a Volume, PointLight or DistantLight.`);
           }
           object[key] = operand;
+        } else if (isHair && key === 'emitter') {
+          const emitter = objectOf(value);
+          if (!emitter || emitter === object || emitter.removed || emitter.operation) {
+            throw new ScriptError(`${label(key)} expects a live non-boolean scripted surface object.`);
+          }
+          const emitterPrimitive = SCRIPT_PRIMITIVES[emitter.className];
+          if ((!emitterPrimitive && !emitter.baseMesh) || emitterPrimitive?.usdType === 'Volume' || isScriptLight(emitterPrimitive)) {
+            throw new ScriptError(`${label(key)} expects renderable surface geometry.`);
+          }
+          object.emitter = emitter;
+        } else if (isHair && key in HAIR_DEFAULTS) {
+          const setting = key as keyof HairSettings;
+          let parsed: number | number[];
+          if (setting === 'orientation' || setting === 'comb') parsed = finiteNumbers(value, 3, label(key));
+          else if (typeof value === 'number' && Number.isFinite(value)) parsed = value;
+          else throw new ScriptError(`${label(key)} expects a finite number.`);
+          const candidate = { ...object.hairSettings!, [setting]: parsed };
+          try { validateHairSettings(candidate); } catch (error) {
+            throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          object.hairSettings = candidate;
         } else if (primitive && (parameters as string[]).includes(key)) {
           const parameter = key as PrimitiveParameter;
           if (volume) {
@@ -2712,12 +2827,46 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return action(target => target.setLight(path, parsed));
     },
     setCamera: (camera: unknown): PromiseLike<void> => {
-      const { eye, target: aim, fov, ...extra } = (camera ?? {}) as Record<string, unknown>;
-      if (Object.keys(extra).length) throw new ScriptError(`setCamera: unknown fields ${Object.keys(extra).join(', ')}. Fields: eye, target, fov.`);
+      const { eye, target: aim, fov, near, far, distance, projection, ...extra } = (camera ?? {}) as Record<string, unknown>;
+      if (Object.keys(extra).length) throw new ScriptError(`setCamera: unknown fields ${Object.keys(extra).join(', ')}. Fields: eye, target, fov, near, far, distance, projection.`);
       if (fov !== undefined && !(typeof fov === 'number' && fov > 0 && fov < 180)) throw new ScriptError('setCamera fov expects degrees in (0, 180).');
+      if (near !== undefined && !(typeof near === 'number' && Number.isFinite(near) && near > 0)) throw new ScriptError('setCamera near expects a positive finite number.');
+      if (far !== undefined && !(typeof far === 'number' && Number.isFinite(far) && far > (typeof near === 'number' ? near : 0))) throw new ScriptError('setCamera far expects a finite number larger than near.');
+      if (distance !== undefined && !(typeof distance === 'number' && Number.isFinite(distance) && distance > 0)) throw new ScriptError('setCamera distance expects a positive finite number.');
+      if (projection !== undefined && projection !== 'perspective' && projection !== 'orthographic') {
+        throw new ScriptError('setCamera projection expects "perspective" or "orthographic".');
+      }
       const placed = { eye: finiteNumbers(eye, 3, 'setCamera eye'), target: finiteNumbers(aim, 3, 'setCamera target'),
-        ...(fov !== undefined ? { fov: fov as number } : {}) };
+        ...(fov !== undefined ? { fov: fov as number } : {}),
+        ...(near !== undefined ? { near: near as number } : {}), ...(far !== undefined ? { far: far as number } : {}),
+        ...(distance !== undefined ? { distance: distance as number } : {}),
+        ...(projection !== undefined ? { projection: projection as 'perspective' | 'orthographic' } : {}) };
       return action(target => target.setCamera(placed));
+    },
+    sceneCameras: () => (sceneQueries()?.sceneCameras?.() ?? []).map(camera => ({ ...camera })),
+    selectSceneCamera: (path: unknown): PromiseLike<void> => {
+      if (typeof path !== 'string' || !path) throw new ScriptError('selectSceneCamera(path) expects a camera prim path.');
+      return action(target => target.selectSceneCamera?.(path) ?? Promise.resolve());
+    },
+    cameraViews: () => (sceneQueries()?.cameraViews?.() ?? []).map(view => ({ ...view })),
+    saveCameraView: (name: unknown): PromiseLike<void> => {
+      if (typeof name !== 'string' || !name.trim()) throw new ScriptError('saveCameraView(name) expects a non-empty name.');
+      return action(target => target.saveCameraView?.(name) ?? Promise.resolve());
+    },
+    goToCameraView: (name: unknown, durationSeconds: unknown = 0): PromiseLike<void> => {
+      if (typeof name !== 'string' || !name.trim()) throw new ScriptError('goToCameraView(name) expects a non-empty name.');
+      if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds < 0 || durationSeconds > 30) {
+        throw new ScriptError('goToCameraView duration must be in [0, 30] seconds.');
+      }
+      return action(target => target.goToCameraView?.(name, durationSeconds) ?? Promise.resolve());
+    },
+    addCameraKeyframe: (time: unknown): PromiseLike<void> => {
+      if (typeof time !== 'number' || !Number.isFinite(time)) throw new ScriptError('addCameraKeyframe(time) expects a finite time.');
+      return action(target => target.addCameraKeyframe?.(time) ?? Promise.resolve());
+    },
+    setCameraTime: (time: unknown): PromiseLike<void> => {
+      if (typeof time !== 'number' || !Number.isFinite(time)) throw new ScriptError('setCameraTime(time) expects a finite time.');
+      return action(target => target.setCameraTime?.(time) ?? Promise.resolve());
     },
     variants: (): { path: string; set: string; variants: string[]; selection?: string }[] =>
       (sceneQueries()?.variants() ?? []).map(set => ({ ...set, variants: [...set.variants] })),
@@ -2760,6 +2909,121 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const classes = new Map<string, unknown>();
   const classFor = (identifier: string): unknown => {
     if (classes.has(identifier)) return classes.get(identifier);
+    if (identifier === 'HairSystem') {
+      const create = function (this: unknown, init?: unknown): object {
+        if (!new.target) throw new ScriptError('Use "new HairSystem()".');
+        const object: ScriptObject = {
+          className: identifier, parameters: {}, translate: [0, 0, 0], rotate: [0, 0, 0], scale: [1, 1, 1],
+          visible: true, removed: false, hairSettings: structuredClone(HAIR_DEFAULTS),
+        };
+        stageObjects.push(object);
+        stageDirty = true;
+        const handle = objectHandle(object);
+        if (init !== undefined) {
+          if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new HairSystem(properties) expects an object.');
+          for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
+        }
+        return handle;
+      };
+      classes.set(identifier, create);
+      return create;
+    }
+    if (identifier === 'ParticleSystem') {
+      const create = function (this: unknown, init?: unknown): object {
+        if (!new.target) throw new ScriptError('Use "new ParticleSystem()".');
+        let name = 'particles';
+        for (let i = 2; objectNames.has(name); i++) name = `particles_${i}`;
+        objectNames.add(name);
+        const system: ScriptParticles = {
+          name, rate: 64, size: 0.05, trail: 0, duration: 72, removed: false,
+          settings: {
+            count: 128, seed: 1, emission: { kind: 'continuous', rate: 64 }, lifetime: 2,
+            origin: [0, 1, 0], positionSpread: [0, 0, 0], velocity: [0, 0, 0], velocitySpread: [0, 0, 0],
+            gravity: [0, -9.8, 0], wind: [0, 0, 0], turbulence: 0, step: 0.02, restitution: 0.3,
+          },
+        };
+        const handle = new Proxy(Object.create(null) as object, {
+          get: (_target, key) => {
+            if (key === 'path') return `/World/${system.name}`;
+            if (key === 'remove') return () => { system.removed = true; stageDirty = true; };
+            if (key === 'prototype') return system.prototype && objectReferences.get(system.prototype);
+            if (key === 'collider') return system.collider && objectReferences.get(system.collider);
+            if (key === 'preset') return system.preset;
+            if (key === 'rate' || key === 'size' || key === 'trail' || key === 'duration') return system[key];
+            if (key === 'emission') return system.settings.emission.kind;
+            if (key === 'sphere') return system.settings.sphere && structuredClone(system.settings.sphere);
+            if (typeof key !== 'string' || !(key in system.settings)) return undefined;
+            const value = system.settings[key as keyof ParticleSimulation];
+            return Array.isArray(value) ? [...value] : value;
+          },
+          set: (_target, key, value) => {
+            if (system.removed) throw new ScriptError('This particle system was removed.');
+            if (key === 'prototype') {
+              const prototype = objectOf(value);
+              if (!prototype || prototype.removed) throw new ScriptError('ParticleSystem.prototype expects a live scene object.');
+              system.prototype = prototype;
+            } else if (key === 'collider') {
+              if (value === null || value === undefined) delete system.collider;
+              else {
+                const collider = objectOf(value);
+                if (!collider || collider.removed) throw new ScriptError('ParticleSystem.collider expects a live Sphere or null.');
+                system.collider = collider;
+              }
+            } else if (key === 'preset') {
+              const presets = {
+                waterfall: { origin: [0, 2, 0], positionSpread: [0.7, 0, 0.2], velocity: [0, -1, 0], velocitySpread: [0.35, 0.2, 0.35], gravity: [0, -9.8, 0], wind: [0, 0, 0], turbulence: 0.4, size: 0.06, trail: 0 },
+                mist: { origin: [0, 0.1, 0], positionSpread: [0.6, 0, 0.2], velocity: [0, 2, 0], velocitySpread: [1.5, 1, 1.5], gravity: [0, -4, 0], wind: [0, 0, 0], turbulence: 0.7, size: 0.025, trail: 0 },
+                sparks: { origin: [0, 0.1, 0], positionSpread: [0.05, 0, 0.05], velocity: [0, 5, 0], velocitySpread: [2, 1.5, 2], gravity: [0, -9.8, 0], wind: [0, 0, 0], turbulence: 0.3, size: 0.025, trail: 0.12 },
+                rain: { origin: [0, 3, 0], positionSpread: [2, 0, 2], velocity: [0, -4, 0], velocitySpread: [0.3, 0.5, 0.3], gravity: [0, -9.8, 0], wind: [0, 0, 0], turbulence: 0.2, size: 0.03, trail: 0.04 },
+                snow: { origin: [0, 3, 0], positionSpread: [2, 0, 2], velocity: [0, -0.5, 0], velocitySpread: [0.2, 0.2, 0.2], gravity: [0, -0.4, 0], wind: [0.2, 0, 0], turbulence: 0.5, size: 0.06, trail: 0 },
+              };
+              if (typeof value !== 'string' || !Object.hasOwn(presets, value)) throw new ScriptError('ParticleSystem.preset expects waterfall, mist, sparks, rain or snow.');
+              const preset = presets[value as keyof typeof presets];
+              const { size, trail, ...forces } = preset;
+              Object.assign(system.settings, structuredClone(forces));
+              system.size = size;
+              system.trail = trail;
+              system.preset = value;
+            } else if (key === 'emission') {
+              if (value !== 'continuous' && value !== 'burst') throw new ScriptError('ParticleSystem.emission expects "continuous" or "burst".');
+              system.settings.emission = value === 'burst' ? { kind: 'burst' } : { kind: 'continuous', rate: system.rate };
+            } else if (key === 'rate' || key === 'size' || key === 'trail' || key === 'duration') {
+              if (typeof value !== 'number' || !Number.isFinite(value)) throw new ScriptError(`ParticleSystem.${key} expects a finite number.`);
+              system[key] = value;
+              if (key === 'rate' && system.settings.emission.kind === 'continuous') system.settings.emission = { kind: 'continuous', rate: value };
+            } else if (typeof key === 'string' && ['origin', 'positionSpread', 'velocity', 'velocitySpread', 'gravity', 'wind'].includes(key)) {
+              const vector = finiteNumbers(value, 3, `ParticleSystem.${key}`);
+              Object.assign(system.settings, { [key]: vector });
+            } else if (key === 'ground') {
+              if (value === null || value === undefined) delete system.settings.ground;
+              else if (typeof value === 'number' && Number.isFinite(value)) system.settings.ground = value;
+              else throw new ScriptError('ParticleSystem.ground expects a finite height or null.');
+            } else if (key === 'sphere') {
+              if (value === null || value === undefined) delete system.settings.sphere;
+              else if (typeof value === 'object' && !Array.isArray(value)
+                  && 'center' in value && 'radius' in value && typeof value.radius === 'number') {
+                const center = finiteNumbers(value.center, 3, 'ParticleSystem.sphere.center');
+                system.settings.sphere = { center: [center[0]!, center[1]!, center[2]!], radius: value.radius };
+              } else throw new ScriptError('ParticleSystem.sphere expects { center, radius } or null.');
+            } else if (typeof key === 'string' && ['count', 'seed', 'lifetime', 'turbulence', 'step', 'restitution'].includes(key)) {
+              if (typeof value !== 'number' || !Number.isFinite(value)) throw new ScriptError(`ParticleSystem.${key} expects a finite number.`);
+              Object.assign(system.settings, { [key]: value });
+            } else throw new ScriptError(`ParticleSystem has no editable property "${String(key)}".`);
+            stageDirty = true;
+            return true;
+          },
+        });
+        stageParticles.push(system);
+        stageDirty = true;
+        if (init !== undefined) {
+          if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new ParticleSystem(properties) expects an object.');
+          for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
+        }
+        return handle;
+      };
+      classes.set(identifier, create);
+      return create;
+    }
     if (Object.hasOwn(DEFORMER_DEFAULTS, identifier)) {
       const kind = identifier as DeformerKind;
       const create = function (this: unknown, init?: unknown): object {
@@ -2871,7 +3135,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       // `material`, `node`... are also the natural names of nodes; assigning them shadows the functions.
       if (SCRIPT_GLOBALS.has(key) && !SHADOWABLE_GLOBALS.has(key)) throw new ScriptError(`${key} is reserved by material scripts.`);
       if (classFor(key)) {
-        const type = Object.hasOwn(SCRIPT_PRIMITIVES, key) ? 'primitive'
+        const type = key === 'HairSystem' ? 'hair system' : Object.hasOwn(SCRIPT_PRIMITIVES, key) ? 'primitive'
           : Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, key) ? 'boolean operator'
             : Object.hasOwn(DEFORMER_DEFAULTS, key) ? 'deformer' : 'node';
         throw new ScriptError(`${key} is a ${type} type and cannot be reassigned.`);
@@ -3314,7 +3578,7 @@ export function toScriptProgram(
   for (const node of graph.nodes) {
     let name = node.name.replace(/[^\w$]/g, '_').replace(/^(?=\d)/, '_');
     if (RESERVED.has(name) || (SCRIPT_GLOBALS.has(name) && !SHADOWABLE_GLOBALS.has(name)) ||
-        library.categoryOf(name) !== undefined || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
+        library.categoryOf(name) !== undefined || name === 'ParticleSystem' || name === 'HairSystem' || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
         Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, name) || Object.hasOwn(DEFORMER_DEFAULTS, name)) name = `${name}_`;
     const base = name;
     for (let i = 2; used.has(name); i++) name = `${base}_${i}`;

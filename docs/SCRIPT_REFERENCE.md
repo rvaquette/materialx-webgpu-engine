@@ -15,7 +15,7 @@ l'erreur `xxx is not defined.`
 [Matériaux](#matériaux-et-documents) · [Scène](#scène-et-objets) · [Primitives](#primitives-scène-par-script) · [Booléens](#opérations-booléennes) ·
 [Shaders d'environnement et d'image](#shaders-denvironnement-et-dimage) · [Rendu](#rendu) ·
 [Paramètres `render.*`](#paramètres-de-rendu-render) · [Enregistrement](#enregistrement-de-fichiers) ·
-[Animation et transformations](#animation-et-transformations) · [Lumières et caméra](#lumières-et-caméra) ·
+[Particules](#systèmes-de-particules) · [Animation et transformations](#animation-et-transformations) · [Lumières et caméra](#lumières-et-caméra) ·
 [Variantes et paramètres](#variantes-usd-et-paramètres-de-matériau) · [Diagnostic](#messages-vérifications-et-diagnostic) ·
 [Exécution](#règles-dexécution)
 
@@ -272,6 +272,25 @@ await render(64);
 await save("primitives.usda");   // scène USD + ses documents MaterialX
 ```
 
+### Poils et cheveux (`HairSystem`)
+
+`new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la
+surface d'un objet scripté. `emitter` doit être une primitive ou un maillage de scène vivant ;
+`material` doit être un shader de surface MaterialX ou un `surfacematerial`.
+
+| Propriété | Valeur par défaut / limite |
+|---|---|
+| `density` | 250 mèches par unité d'aire ; le système refuse plus de 5 000 mèches. |
+| `length`, `thickness` | `0.1`, `0.008` ; longueur et diamètre à la racine. |
+| `seed` | `1`, entier ; distribution reproductible. |
+| `orientation`, `comb` | `[0, 0, 0]`, vecteurs `vector3`. |
+| `curvature`, `waviness`, `clumping` | `0.35`, `0`, `0` ; respectivement `[0,2]`, `[0,1]`, `[0,1]`. |
+| `segments` | `5`, entier de 2 à 8 ; trois côtés par tube. |
+
+Les limites détaillées, les exemples et les rendus raster/path tracing sont dans
+[HAIR_FUR.md](HAIR_FUR.md). `HairSystem` et son attribut USD `engine:primitive = "hair"`
+sont propres au moteur ; le matériau de surface associé reste un document MaterialX.
+
 ### Déformeurs spatiaux (première étape P18)
 
 `new Bend()`, `Twist`, `Taper`, `Shear`, `Wave`, `Wind`, `Spherize`, `Lattice` et `Field`
@@ -350,6 +369,55 @@ path tracing avec obturateur exploitent ces échantillons.
 
 Cette étape reste calculée sur CPU. L'import de maillages est limité comme indiqué dans
 [Animation et transformations](#animation-et-transformations).
+
+## Systèmes de particules
+
+```js
+goutte = new Sphere({ radius: 1, resolution: 6, material: eau });
+cascade = new ParticleSystem({ prototype: goutte, preset: "waterfall" });
+cascade.count = 128;
+cascade.rate = 64;
+cascade.seed = 20;
+cascade.ground = 0;
+await render(1);
+await setTime(24);
+```
+
+Le prototype fournit la géométrie et le matériau MaterialX ; il n'est pas
+affiché séparément. Chaque système utilise un prototype partagé, 1 à 512
+instances et une simulation GPU déterministe, réévaluée depuis l'émission à
+chaque instant de la timeline. `path` donne son chemin USD et `remove()`
+supprime le système. Ses données `engine:particles` sont propres au moteur.
+
+| Propriété | Rôle |
+|---|---|
+| `prototype` | Objet de surface scripté ; son matériau s'applique à toutes les particules. |
+| `preset` | `"waterfall"`, `"mist"`, `"sparks"`, `"rain"` ou `"snow"` ; initialise forces et dimensions, modifiables ensuite. |
+| `count`, `seed` | Nombre maximal d'instances et graine entière non signée 32 bits. |
+| `emission`, `rate`, `lifetime` | `"continuous"` ou `"burst"` ; débit par seconde et durée de vie en secondes. En continu, `count >= rate * lifetime`. L'impulsion se produit à l'instant zéro. |
+| `origin`, `positionSpread` | Centre et demi-étendue de la boîte d'émission, en unités de scène. |
+| `velocity`, `velocitySpread` | Vitesse initiale et amplitude de variation par axe. |
+| `gravity`, `wind`, `turbulence` | Accélérations et amplitude du bruit procédural. |
+| `step`, `restitution` | Pas d'intégration en secondes (256 pas maximum par durée de vie) et restitution entre 0 et 1. |
+| `ground` | Hauteur du plan horizontal de collision ; `null` désactive le plan. |
+| `sphere`, `collider` | Collision sphérique : `{ center: [x,y,z], radius }`, ou objet `Sphere` scripté à échelle uniforme. `null` désactive la propriété ; `collider` prend priorité sur `sphere`. |
+| `size`, `trail` | Échelle uniforme ou largeur de traînée, et durée de la traînée en secondes (`0` la désactive). Pour une traînée, utiliser un prototype de hauteur 1 orienté suivant Y. |
+| `duration` | Fin de la timeline en codes temporels USD ; 24 codes correspondent par défaut à une seconde. |
+
+La simulation repose sur un pas borné : des objets rapides peuvent traverser
+un obstacle entre deux pas. Le collisionneur objet est une sphère statique
+recalculée lors de la reconstruction de la scène, pas une collision avec un
+maillage arbitraire ou un objet déplacé via `setTransform`. L'intégration GPU
+renvoie les positions au CPU pour mettre à jour les instances et le BVH ; elle
+ne garantit pas une cadence interactive. Les sprites orientés caméra et les
+points GPU natifs ne sont pas encore proposés. Le path tracing applique
+l'obturateur en réévaluant la simulation à chaque sous-instant ; les traînées
+utilisent aussi l'historique du même occupant, jamais celui d'une particule
+remplacée. `video()` produit une vidéo plutôt qu'une série d'images.
+La durée de vie est comprise entre `0.000001` et `1000` secondes, le pas entre
+`0.000001` et `1000` secondes, et le débit entre `0.000001` et `10000` par
+seconde. La taille est comprise entre `0.000001` et `10000` unités. Le temps
+simulé est limité à ±100000 secondes et `duration` à 2400000 codes temporels.
 
 ## Opérations booléennes
 
@@ -601,7 +669,17 @@ par défaut les codes 0 à 240 à 24 codes par seconde.
 |---|---|---|
 | `lights()` | `{ path, type }[]` | Lumières de la scène. |
 | `setLight("/lumière", { intensity, exposure, color, transform })` | — | Modifie les champs donnés (`color` : 3 nombres, `transform` : 16) ; sans changements : valeurs de la scène. |
-| `setCamera({ eye, target, fov })` | — | Place la caméra ; `eye`, `target` : 3 nombres ; `fov` : champ vertical en degrés (0–180, facultatif). |
+| `setCamera({ eye, target, fov, near, far, projection })` | — | Place et règle la caméra ; `fov` est le champ vertical en degrés, projection `perspective` ou `orthographic`. |
+| `sceneCameras()` | `{ path, projection }[]` | Caméras importées de la scène. |
+| `await selectSceneCamera(path)` | — | Sélectionne une caméra importée. |
+| `cameraViews()` | `{ name }[]` | Noms des cadrages mémorisés dans le viewer. |
+| `await saveCameraView(name)` | — | Enregistre ou remplace le cadrage courant. |
+| `await goToCameraView(name, durationSeconds = 0)` | — | Applique un cadrage, immédiatement ou par transition (0 à 30 secondes). |
+| `await addCameraKeyframe(time)` | — | Enregistre la pose courante à l'instant de timeline indiqué. |
+| `await setCameraTime(time)` | — | Évalue les poses clés de caméra à cet instant. |
+
+Les vues et poses clés sont conservées dans les projets `.mxproject`. Les commandes et
+limites de l'interface sont décrites dans [CAMERA_WORKFLOW.md](CAMERA_WORKFLOW.md).
 
 ## Variantes USD et paramètres de matériau
 
@@ -660,9 +738,12 @@ déplacement d'un filtre de lumière effacent l'historique d'annulation.
   affecte le matériau du script à l'objet sélectionné.
 - **Noms réservés** : `scene`, `objects`, `render`, `assign`, `load`, `save`, `log`, `check`,
   `stats`, `converge`, `video`, `importMesh`, `diagnostics`, `capabilities`, `timeline`, `setTime`, `setTransform`,
-  `setVisibility`, `lights`, `setLight`, `setCamera`, `variants`, `setVariant`,
+  `setVisibility`, `lights`, `setLight`, `setCamera`, `sceneCameras`, `selectSceneCamera`,
+  `cameraViews`, `saveCameraView`, `goToCameraView`, `addCameraKeyframe`, `setCameraTime`,
+  `variants`, `setVariant`,
   `materialParameters`, `setMaterialParameters`, `expose`, `Math`, les classes de nœuds et les classes de
-  primitives (`Sphere`, `Cube`, `Cylinder`, `Cone`, `Capsule`, `Torus`, `Plane`, `Disk`, `PointLight`) ne
+  primitives (`Sphere`, `Cube`, `Cylinder`, `Cone`, `Capsule`, `Torus`, `Plane`, `Disk`, `PointLight`,
+  `HairSystem`) ne
   peuvent pas être réaffectés. `material`, `node`, `time`, `transform` et `capture` peuvent servir
   de noms de nœuds (la variable masque alors la fonction). `window`, `document`… restent ceux du
   navigateur : ne pas les utiliser comme noms de variables.

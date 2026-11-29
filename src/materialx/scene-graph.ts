@@ -1,6 +1,7 @@
 import type { GraphInput, GraphLink, GraphNode, GraphValue, GraphWidget } from '../ui/node-graph-view.ts';
+import { HAIR_DEFAULTS, HAIR_LIMITS } from '../scene/hair.ts';
 
-export type SceneGraphKind = 'material' | 'sphere' | 'scene' | 'camera' | 'render' | 'save';
+export type SceneGraphKind = 'material' | 'sphere' | 'hair' | 'scene' | 'camera' | 'render' | 'save';
 
 export interface SceneGraphNode {
   id: string;
@@ -49,12 +50,33 @@ const NODE_DEFS: Readonly<Record<SceneGraphKind, SceneGraphNodeDef>> = {
     ],
     outputs: [{ name: 'object', type: 'object' }],
   },
+  hair: {
+    title: 'HairSystem',
+    subtitle: 'Poils et cheveux · un maillage partagé',
+    symbol: 'hair',
+    inputs: [
+      { name: 'emitter', type: 'object', required: true },
+      { name: 'material', type: 'material', required: true },
+      { name: 'density', type: 'float', default: HAIR_DEFAULTS.density, widget: { kind: 'number', min: 0.01, max: 1_000_000 } },
+      { name: 'length', type: 'float', default: HAIR_DEFAULTS.length, widget: { kind: 'number', min: 0.0001, max: 100 } },
+      { name: 'thickness', type: 'float', default: HAIR_DEFAULTS.thickness, widget: { kind: 'number', min: 0.00001, max: 10 } },
+      { name: 'seed', type: 'integer', default: HAIR_DEFAULTS.seed, widget: { kind: 'number', integer: true } },
+      { name: 'orientation', type: 'vector3', default: HAIR_DEFAULTS.orientation, widget: { kind: 'text' } },
+      { name: 'comb', type: 'vector3', default: HAIR_DEFAULTS.comb, widget: { kind: 'text' } },
+      { name: 'curvature', type: 'float', default: HAIR_DEFAULTS.curvature, widget: { kind: 'number', min: 0, max: 2 } },
+      { name: 'waviness', type: 'float', default: HAIR_DEFAULTS.waviness, widget: { kind: 'number', min: 0, max: 1 } },
+      { name: 'clumping', type: 'float', default: HAIR_DEFAULTS.clumping, widget: { kind: 'number', min: 0, max: 1 } },
+      { name: 'segments', type: 'integer', default: HAIR_DEFAULTS.segments, widget: { kind: 'number', integer: true, min: 2, max: HAIR_LIMITS.segments } },
+    ],
+    outputs: [{ name: 'object', type: 'object' }],
+  },
   scene: {
     title: 'Scene',
     subtitle: 'Références d’objets',
     inputs: [
       { name: 'objectA', type: 'object', required: true },
       { name: 'objectB', type: 'object', required: true },
+      { name: 'objectC', type: 'object' },
     ],
     outputs: [{ name: 'out', type: 'scene' }],
   },
@@ -246,9 +268,23 @@ function validateSceneGraph(graph: SceneGraph): Map<string, SceneGraphLink> {
     const a = incoming.get(`${node.id}\u0000objectA`);
     const b = incoming.get(`${node.id}\u0000objectB`);
     const spheres = graph.nodes.filter(candidate => candidate.kind === 'sphere');
+    const c = incoming.get(`${node.id}\u0000objectC`);
     if (!a || !b || a.from === b.from || spheres.length !== 2 ||
-        !spheres.every(sphere => sphere.id === a.from || sphere.id === b.from)) {
+        !spheres.every(sphere => sphere.id === a.from || sphere.id === b.from) ||
+        c && graph.nodes.find(candidate => candidate.id === c.from)?.kind !== 'hair') {
       throw new Error(`${node.id} doit référencer les deux sphères distinctes du prototype.`);
+    }
+  }
+  for (const node of graph.nodes.filter(candidate => candidate.kind === 'hair')) {
+    const emitter = incoming.get(`${node.id}\u0000emitter`);
+    const material = incoming.get(`${node.id}\u0000material`);
+    if (!emitter || graph.nodes.find(candidate => candidate.id === emitter.from)?.kind !== 'sphere' ||
+        !material || graph.nodes.find(candidate => candidate.id === material.from)?.kind !== 'material') {
+      throw new Error(`${node.id} doit référencer une sphère émettrice et un matériau MaterialX.`);
+    }
+    if (!graph.links.some(link => link.from === node.id && link.output === 'object' &&
+        graph.nodes.find(candidate => candidate.id === link.to)?.kind === 'scene')) {
+      throw new Error(`${node.id} doit être connecté à la scène.`);
     }
   }
   return incoming;
@@ -276,7 +312,8 @@ export function compileSceneGraph(graph: SceneGraph): string {
 
   const symbol = (link: SceneGraphLink): string => {
     const source = nodes.get(link.from)!;
-    const name = source.kind === 'material' ? source.id : nodeDef(source).symbol;
+    const name = source.kind === 'material' || source.kind === 'sphere' || source.kind === 'hair'
+      ? source.id : nodeDef(source).symbol;
     if (!name) throw new Error(`Le nœud ${source.id} ne produit pas de référence de script.`);
     return name;
   };
@@ -304,6 +341,11 @@ export function compileSceneGraph(graph: SceneGraph): string {
           `const ${node.id} = new Sphere({ radius: ${literal(value(node, 'radius'))}, resolution: ${literal(value(node, 'resolution'))} });`,
           `${node.id}.material = ${symbol(linkTo(node, 'material'))};`,
           `${node.id}.translate = ${literal(value(node, 'translate'))};`,
+        );
+        break;
+      case 'hair':
+        lines.push(
+          `const ${node.id} = new HairSystem({ emitter: ${symbol(linkTo(node, 'emitter'))}, density: ${literal(value(node, 'density'))}, length: ${literal(value(node, 'length'))}, thickness: ${literal(value(node, 'thickness'))}, seed: ${literal(value(node, 'seed'))}, orientation: ${literal(value(node, 'orientation'))}, comb: ${literal(value(node, 'comb'))}, curvature: ${literal(value(node, 'curvature'))}, waviness: ${literal(value(node, 'waviness'))}, clumping: ${literal(value(node, 'clumping'))}, segments: ${literal(value(node, 'segments'))}, material: ${symbol(linkTo(node, 'material'))} });`,
         );
         break;
       case 'scene':

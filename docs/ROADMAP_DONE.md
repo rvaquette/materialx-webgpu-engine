@@ -3,6 +3,41 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 20 : systèmes de particules animés
+
+`ParticleSystem` crée un système scriptable à géométrie instanciée et matériau
+MaterialX partagé. L'émission continue ou par impulsion, la graine, la durée
+de vie, la boîte d'émission, les vitesses, la gravité, le vent, la turbulence,
+la taille et les collisions sont configurables. Les préréglages `waterfall`,
+`mist`, `sparks`, `rain` et `snow` facilitent leur création. Les traînées
+utilisent les positions antérieures du même occupant.
+
+La simulation est exécutée sur GPU aux instants de la timeline. Les positions
+sont relues pour actualiser les instances et les structures des deux backends ;
+le path tracing réévalue le système aux sous-instants de l'obturateur. Il n'y
+a pas d'objectif de cadence d'affichage. Les collisions concernent un plan
+horizontal et une sphère statique ; les points et sprites GPU natifs et les
+collisions sur maillage arbitraire ne sont pas implémentés. Les limites
+complètes sont dans la [référence](SCRIPT_REFERENCE.md#systèmes-de-particules).
+
+Les scripts sont disponibles dans le menu Scripts :
+
+- [Cascade et embruns](../examples/scripts/p20-waterfall.js) :
+  [vidéo raster](images/p20/p20-waterfall-raster.mp4),
+  [vidéo path tracing avec obturateur](images/p20/p20-waterfall-pathtracing.mp4).
+- [Gerbe d'étincelles](../examples/scripts/p20-sparks.js) :
+  [vidéo raster](images/p20/p20-sparks-raster.mp4),
+  [vidéo path tracing avec obturateur](images/p20/p20-sparks-pathtracing.mp4).
+
+Les tests [GPU](../tests/playwright/particle-compute.spec.ts),
+[viewer et obturateur](../tests/playwright/particle-viewer.spec.ts) et
+[vidéos](../tests/playwright/particle-video.spec.ts) vérifient les scénarios
+réels ; les résultats dépendent du navigateur et de l'adaptateur utilisés.
+
+![Cascade et embruns](images/p20/p20-waterfall.png)
+
+![Gerbe d'étincelles](images/p20/p20-sparks.png)
+
 ## Priorité 18 : déformation volumique de surfaces complexes
 
 Les primitives, surfaces complexes et maillages USDA statiques importés acceptent

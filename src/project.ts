@@ -3,12 +3,11 @@ import type { ViewerSnapshot } from './render/viewer.ts';
 import { isStoredMaterialVariant, type StoredMaterialVariant } from './render/material-variant-snapshot.ts';
 import { lensRequiresPathTracing, validateLensSettings, type EnvironmentShaderSettings, type ImageShaderSettings } from './materialx/engine-shaders.ts';
 import { PATH_TRACE_VIEWS } from './render/pathtracing/display.ts';
+import {
+  cameraPose, isCameraKeyframe, isCameraView, type CameraKeyframe, type CameraPose, type CameraView,
+} from './scene/camera-timeline.ts';
 
 type SceneSnapshot = NonNullable<ViewerSnapshot['scene']>;
-type Camera = {
-  eye: number[]; target: number[]; distance: number; fovY: number; near: number; far: number;
-  projection: 'perspective' | 'orthographic';
-};
 
 export interface Project {
   format: 'materialx-webgpu-project';
@@ -18,7 +17,9 @@ export interface Project {
   overrides: Array<[string, { xml: string; materialName: string }]>;
   materials: Array<[string, StoredMaterialVariant]>;
   scene: {
-    time: number; camera: Camera;
+    time: number; camera: CameraPose;
+    cameraViews?: CameraView[];
+    cameraKeyframes?: CameraKeyframe[];
     transforms: Array<[string, number[]]>;
     visibility: Array<[string, boolean]>;
     lights: Array<[string, SceneSnapshot['lights'] extends ReadonlyMap<string, infer T> ? T : never]>;
@@ -75,11 +76,15 @@ export function validateProject(project: unknown): asserts project is Project {
   }
   if (!record(project.scene) || !finite(project.scene.time) || !record(project.scene.camera)) fail('état de scène invalide.');
   const scene = project.scene;
-  const camera = scene.camera as Record<string, unknown>;
-  if (!vector(camera.eye, 3) || !vector(camera.target, 3) || !finite(camera.distance) || camera.distance <= 0
-    || !finite(camera.fovY) || camera.fovY <= 0 || camera.fovY >= Math.PI
-    || !finite(camera.near) || camera.near <= 0 || !finite(camera.far) || camera.far <= camera.near
-    || !oneOf(camera.projection, ['perspective', 'orthographic'])) fail('caméra invalide.');
+  if (!isCameraView({ name: 'current', pose: scene.camera })) fail('caméra invalide.');
+  if (scene.cameraViews !== undefined && (!Array.isArray(scene.cameraViews)
+    || !scene.cameraViews.every(isCameraView)
+    || new Set(scene.cameraViews.map(view => (view as CameraView).name)).size !== scene.cameraViews.length)) fail('vues de caméra invalides.');
+  if (scene.cameraKeyframes !== undefined && (!Array.isArray(scene.cameraKeyframes)
+    || !scene.cameraKeyframes.every(isCameraKeyframe)
+    || (scene.cameraKeyframes as CameraKeyframe[]).some((key, index, keys) => index > 0 && keys[index - 1]!.time >= key.time))) {
+    fail('animation de caméra invalide.');
+  }
   if (!pairs(scene.transforms, v => vector(v, 16)) || !pairs(scene.visibility, v => typeof v === 'boolean')
     || !pairs(scene.lights, v => record(v) && Object.keys(v).every(key => {
       const x = v[key];
@@ -136,12 +141,11 @@ export function decodeProject(json: string): Project {
   return value;
 }
 
-export function projectCamera(orbit: OrbitCamera): Camera {
-  return { eye: orbit.eye, target: [...orbit.target], distance: orbit.distance, fovY: orbit.fovY,
-    near: orbit.near, far: orbit.far, projection: orbit.projection };
+export function projectCamera(orbit: OrbitCamera): CameraPose {
+  return cameraPose(orbit);
 }
 
-export function restoreCamera(camera: Camera, aspect: number): OrbitCamera {
+export function restoreCamera(camera: CameraPose, aspect: number): OrbitCamera {
   const orbit = OrbitCamera.fromEyeTarget(camera.eye as [number, number, number], camera.target as [number, number, number],
     aspect, camera.fovY, camera.near, camera.far);
   orbit.distance = camera.distance;

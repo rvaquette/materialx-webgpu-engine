@@ -111,6 +111,23 @@ export class OrbitCamera {
     this.distance = clamp(this.distance * factor, this.near * 2, this.far * 0.9);
   }
 
+  /** Translate the camera and its target along the viewing direction. */
+  moveForward(distance: number): void {
+    if (!Number.isFinite(distance)) throw new RangeError('Camera movement must be finite.');
+    const eye = this.eye;
+    const length = Math.hypot(
+      this.target[0] - eye[0], this.target[1] - eye[1], this.target[2] - eye[2],
+    ) || 1;
+    const direction: Vec3 = [
+      (this.target[0] - eye[0]) / length,
+      (this.target[1] - eye[1]) / length,
+      (this.target[2] - eye[2]) / length,
+    ];
+    this.target[0] += direction[0] * distance;
+    this.target[1] += direction[1] * distance;
+    this.target[2] += direction[2] * distance;
+  }
+
   /** Slide the target in the camera plane; deltas are in pixels. */
   pan(dxPixels: number, dyPixels: number, viewportHeight: number): void {
     const eye = this.eye;
