@@ -228,10 +228,12 @@ s'exécutent à la construction du graphe : une condition sur une sortie de nœu
 | `Torus` | `radius` (0,5), `minorRadius` (0,15), `axis`, `resolution` (48) |
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
+| `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
 
 Propriétés communes des primitives géométriques : `translate` (`[0, 0, 0]`), `rotate` (degrés
 autour de X, puis Y, puis Z), `scale` (nombre ou `[x, y, z]`), `visible` (`true`), `material`,
-`deform` et `deformers`. `PointLight` expose `translate`, `rotate`, `visible`, `color` (trois composantes
+`deform` et `deformers`. `Sdf` accepte les quatre premières propriétés et `material`, mais pas
+`deform` ni `deformers`. `PointLight` expose `translate`, `rotate`, `visible`, `color` (trois composantes
 non négatives), `intensity` (finie et positive ou nulle), `exposure` (stops) et `radius` (strictement
 positif) ; elle est exportée comme un prim USD `PointLight` et éclaire en raster comme en path tracing.
 
@@ -270,6 +272,41 @@ ball = new Sphere({ radius: 0.5, translate: [0, 0.5, 0], material: surface });
 setCamera({ eye: [3, 2, 4], target: [0, 0.3, 0], fov: 40 });
 await render(64);
 await save("primitives.usda");   // scène USD + ses documents MaterialX
+```
+
+### Surfaces implicites SDF
+
+`new Sdf({ field, resolution, material })` évalue un arbre de fonctions de distance signée,
+puis extrait une surface indexée par marching tetrahedra. Ce maillage est utilisé par le raster
+et le path tracer comme les autres géométries, conserve les matériaux MaterialX et est écrit
+dans le prim USD `Mesh` avec l'expression source dans `engine:sdfExpression`.
+`resolution` (défaut 32, plage 12–96) donne le nombre d'intervalles sur le plus grand axe
+du domaine ; l'extraction refuse les champs dépassant 1 000 000 d'échantillons ou 250 000
+triangles. Elle est recalculée lors de la modification du champ ou de la résolution.
+
+Les types disponibles sont `sphere` (`center`, `radius`), `box` (`center`, `size`, `rounding`),
+`torus` (`center`, `majorRadius`, `minorRadius`), `mandelbulb` (`center`, `power`, `iterations`,
+`bailout`, `boundRadius`) et `metaballs` (`balls: [{ center, radius }, ...]`, `smoothness`,
+2 à 32 boules). Les opérateurs `union`, `difference` et `intersection` sont exacts ;
+`smoothUnion`, `smoothDifference` et `smoothIntersection` prennent un rayon `smoothness`
+strictement positif. Les arbres sont limités à 128 nœuds et 16 niveaux ; Mandelbulb est
+borné par `boundRadius`, ce qui peut couper la fractale si le domaine est trop petit.
+
+```js
+surface = new StandardSurface();
+surface.base_color = [0.12, 0.48, 0.8];
+blobs = new Sdf({
+  resolution: 40,
+  material: surface,
+  field: {
+    type: "metaballs",
+    smoothness: 0.28,
+    balls: [
+      { center: [-0.38, 0, 0], radius: 0.5 },
+      { center: [0.38, 0, 0], radius: 0.5 }
+    ]
+  }
+});
 ```
 
 ### Poils et cheveux (`HairSystem`)

@@ -60,6 +60,28 @@ avec le renderer officiel, ni celle de textures, closures ou graphes arbitraires
 Les limites non vérifiées sont exposées comme telles plutôt que présentées
 comme des capacités ou une conformité globale.
 
+## Surfaces implicites SDF : métaboules, fractales et booléens lisses
+
+`Sdf` décrit les surfaces par un arbre de fonctions de distance signée :
+sphères, boîtes arrondies, tores, métaboules, Mandelbulb, unions,
+différences et intersections, lisses ou exactes. L'extraction CPU par marching
+tetrahedra génère un maillage indexé avec normales et UV ; raster et path
+tracing le rendent ensuite avec les mêmes matériaux MaterialX que les autres
+objets. Les scènes USD enregistrent le maillage et l'expression source.
+
+La résolution est bornée à 12–96 intervalles sur le plus grand axe ; une
+extraction est refusée au-delà de 1 000 000 d'échantillons ou 250 000
+triangles. Le Mandelbulb est limité par `boundRadius`. Cette approche évite
+un backend de ray marching dédié, au prix d'une surface polygonisée dont le
+détail dépend de la résolution.
+
+L'exemple [sdf-studio.js](../examples/scripts/sdf-studio.js) montre les trois
+familles et génère un rendu par backend :
+
+| Raster | Path tracing |
+|---|---|
+| ![Surfaces SDF en raster](images/sdf/sdf-studio-raster.png) | ![Surfaces SDF en path tracing](images/sdf/sdf-studio-pathtracing.png) |
+
 ## Rendu NPR / toon par ImageShader
 
 `ImageShader` applique un mode cel-shading par quantification de luminance et

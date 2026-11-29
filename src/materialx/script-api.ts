@@ -25,7 +25,7 @@ import { loadNanoVdbVector, type NanoVdbVectorGrid } from '../assets/nanovdb.ts'
 import { customAovView, type CustomAovKind, type PathTraceView } from '../render/pathtracing/display.ts';
 import {
   OBJECT_PROPERTIES, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES, isScriptLight, stageObjectShape, writeStageUsda,
-  sdfScriptDef, type BooleanOperation, type PrimitiveParameter, type StageInstancer, type StageMaterial, type StageObject,
+  type BooleanOperation, type PrimitiveParameter, type StageInstancer, type StageMaterial, type StageObject,
 } from './script-scene.ts';
 import { checkPrimitiveShape, deformMesh, primitiveMesh, type PrimitiveAxis, type PrimitiveShape, type VertexDeformer } from '../scene/primitives.ts';
 import { DEFORMER_DEFAULTS, deformerAtTime, deformerKeyframes, deformPosition, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
@@ -2049,6 +2049,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const pending = (async (): Promise<RawMesh> => {
         try {
           if (!object.booleanOperation) {
+            if (object.className === 'Sdf') {
+              if (!object.sdfExpression) throw new ScriptError(`${path}.field must contain an SDF expression.`);
+              return sdfToMesh(object.sdfExpression, object.sdfResolution ?? DEFAULT_SDF_RESOLUTION);
+            }
             if ((!SCRIPT_PRIMITIVES[object.className] && !object.mesh) ||
                 SCRIPT_PRIMITIVES[object.className]!.usdType === 'Volume' || isScriptLight(SCRIPT_PRIMITIVES[object.className])) {
               throw new ScriptError(`Unknown boolean operand "${path}".`);
@@ -2333,6 +2337,20 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const handle = objectHandle(object);
     if (init !== undefined) {
       if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError(`new ${className}(properties) expects an object.`);
+      for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
+    }
+    return handle;
+  };
+  const createSdf = (init: unknown): object => {
+    const object: ScriptObject = {
+      className: 'Sdf', parameters: {}, translate: [0, 0, 0], rotate: [0, 0, 0], scale: [1, 1, 1],
+      visible: true, sdfResolution: DEFAULT_SDF_RESOLUTION, removed: false,
+    };
+    stageObjects.push(object);
+    stageDirty = true;
+    const handle = objectHandle(object);
+    if (init !== undefined) {
+      if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new Sdf(properties) expects an object.');
       for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
     }
     return handle;
@@ -3140,6 +3158,14 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       };
       classes.set(identifier, primitive);
       return primitive;
+    }
+    if (identifier === 'Sdf') {
+      const create = function (this: unknown, properties?: unknown): object {
+        if (!new.target) throw new ScriptError('Use "new Sdf()".');
+        return createSdf(properties);
+      };
+      classes.set(identifier, create);
+      return create;
     }
     if (Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, identifier)) {
       const boolean = function (this: unknown, properties?: unknown): object {

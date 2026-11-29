@@ -17,6 +17,7 @@ export const MAX_SDF_RESOLUTION = 96;
 const MAX_SDF_NODES = 128;
 const MAX_SDF_DEPTH = 16;
 const MAX_SDF_GRID_SAMPLES = 1_000_000;
+const MAX_SDF_EVALUATIONS = 30_000_000;
 const MAX_SDF_TRIANGLES = 250_000;
 
 type V3 = [number, number, number];
@@ -84,10 +85,12 @@ export function validateSdfExpression(value: unknown): SdfExpression {
       };
     }
     if (type === 'mandelbulb') {
+      const iterations = finite(node.iterations ?? 8, `${path}.iterations`, 2, 12);
+      if (!Number.isInteger(iterations)) throw new RangeError(`${path}.iterations must be an integer from 2 to 12.`);
       return {
         type, center: center(),
         power: finite(node.power ?? 8, `${path}.power`, 2, 16),
-        iterations: finite(node.iterations ?? 8, `${path}.iterations`, 2, 12),
+        iterations,
         bailout: finite(node.bailout ?? 4, `${path}.bailout`, 2, 16),
         boundRadius: positive(node.boundRadius ?? 2, `${path}.boundRadius`),
       };
@@ -109,9 +112,10 @@ export function validateSdfExpression(value: unknown): SdfExpression {
         || type === 'smoothUnion' || type === 'smoothDifference' || type === 'smoothIntersection') {
       const a = visit(node.a, `${path}.a`, depth + 1);
       const b = visit(node.b, `${path}.b`, depth + 1);
-      return type.startsWith('smooth')
-        ? { type, a, b, smoothness: positive(node.smoothness, `${path}.smoothness`) }
-        : { type, a, b };
+      if (type === 'smoothUnion' || type === 'smoothDifference' || type === 'smoothIntersection') {
+        return { type, a, b, smoothness: positive(node.smoothness, `${path}.smoothness`) };
+      }
+      return { type, a, b };
     }
     throw new RangeError(`${path}.type must be sphere, box, torus, mandelbulb, metaballs, union, difference, intersection, smoothUnion, smoothDifference or smoothIntersection.`);
   };
@@ -131,34 +135,39 @@ function smoothMax(a: number, b: number, k: number): number {
 export function evaluateSdf(expression: SdfExpression, p: Vec3): number {
   switch (expression.type) {
     case 'sphere':
-      return length(sub(p, expression.center!)) - expression.radius;
+      return length(sub(p, expression.center ?? [0, 0, 0])) - expression.radius;
     case 'box': {
-      const q = sub(p, expression.center!).map((value, i) =>
-        Math.abs(value) - expression.size[i]! * 0.5 + expression.rounding!) as V3;
+      const q = sub(p, expression.center ?? [0, 0, 0]).map((value, i) =>
+        Math.abs(value) - expression.size[i]! * 0.5 + (expression.rounding ?? 0)) as V3;
       return length([Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)])
-        + Math.min(Math.max(q[0], q[1], q[2]), 0) - expression.rounding!;
+        + Math.min(Math.max(q[0], q[1], q[2]), 0) - (expression.rounding ?? 0);
     }
     case 'torus': {
-      const q = sub(p, expression.center!);
+      const q = sub(p, expression.center ?? [0, 0, 0]);
       return Math.hypot(Math.hypot(q[0], q[2]) - expression.majorRadius, q[1]) - expression.minorRadius;
     }
     case 'mandelbulb': {
-      let z = sub(p, expression.center!);
+      const center = expression.center ?? [0, 0, 0];
+      const power = expression.power ?? 8;
+      const iterations = expression.iterations ?? 8;
+      const bailout = expression.bailout ?? 4;
+      let z = sub(p, center);
       let derivative = 1;
       let radius = 0;
-      for (let i = 0; i < expression.iterations!; i++) {
+      for (let i = 0; i < iterations; i++) {
         radius = length(z);
-        if (radius > expression.bailout!) break;
+        if (radius > bailout) break;
+        if (radius < 1e-8) return -1e-4;
         const safeRadius = Math.max(radius, 1e-8);
-        const theta = Math.acos(clamp(z[1] / safeRadius, -1, 1)) * expression.power!;
-        const phi = Math.atan2(z[2], z[0]) * expression.power!;
-        derivative = Math.pow(safeRadius, expression.power! - 1) * expression.power! * derivative + 1;
-        const magnitude = Math.pow(safeRadius, expression.power!);
+        const theta = Math.acos(clamp(z[1] / safeRadius, -1, 1)) * power;
+        const phi = Math.atan2(z[2], z[0]) * power;
+        derivative = Math.pow(safeRadius, power - 1) * power * derivative + 1;
+        const magnitude = Math.pow(safeRadius, power);
         z = add([
           magnitude * Math.sin(theta) * Math.cos(phi),
           magnitude * Math.cos(theta),
           magnitude * Math.sin(theta) * Math.sin(phi),
-        ], sub(p, expression.center!));
+        ], sub(p, center));
       }
       return 0.5 * Math.log(Math.max(radius, 1e-8)) * radius / derivative;
     }
@@ -201,20 +210,24 @@ export function sdfBounds(expression: SdfExpression): Bounds {
   switch (expression.type) {
     case 'sphere': {
       const r: V3 = [expression.radius, expression.radius, expression.radius];
-      return { min: sub(expression.center!, r), max: add(expression.center!, r) };
+      return { min: sub(expression.center ?? [0, 0, 0], r), max: add(expression.center ?? [0, 0, 0], r) };
     }
     case 'box': {
-      const r = expression.size.map(value => value * 0.5 + expression.rounding!) as V3;
-      return { min: sub(expression.center!, r), max: add(expression.center!, r) };
+      const r = expression.size.map(value => value * 0.5 + (expression.rounding ?? 0)) as V3;
+      const center = expression.center ?? [0, 0, 0];
+      return { min: sub(center, r), max: add(center, r) };
     }
     case 'torus': {
       const r: V3 = [expression.majorRadius + expression.minorRadius, expression.minorRadius,
         expression.majorRadius + expression.minorRadius];
-      return { min: sub(expression.center!, r), max: add(expression.center!, r) };
+      const center = expression.center ?? [0, 0, 0];
+      return { min: sub(center, r), max: add(center, r) };
     }
     case 'mandelbulb': {
-      const r: V3 = [expression.boundRadius!, expression.boundRadius!, expression.boundRadius!];
-      return { min: sub(expression.center!, r), max: add(expression.center!, r) };
+      const radius = expression.boundRadius ?? 2;
+      const r: V3 = [radius, radius, radius];
+      const center = expression.center ?? [0, 0, 0];
+      return { min: sub(center, r), max: add(center, r) };
     }
     case 'metaballs': {
       const first = expression.balls[0]!;
@@ -255,6 +268,24 @@ export function sdfBounds(expression: SdfExpression): Bounds {
   }
 }
 
+function evaluationCost(expression: SdfExpression): number {
+  switch (expression.type) {
+    case 'mandelbulb':
+      return 4 * (expression.iterations ?? 8);
+    case 'metaballs':
+      return 4 * expression.balls.length;
+    case 'union':
+    case 'difference':
+    case 'intersection':
+    case 'smoothUnion':
+    case 'smoothDifference':
+    case 'smoothIntersection':
+      return 1 + evaluationCost(expression.a) + evaluationCost(expression.b);
+    default:
+      return 1;
+  }
+}
+
 const CUBE_TETRAHEDRA: readonly (readonly [number, number, number, number])[] = [
   [0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6],
   [0, 3, 7, 6], [0, 7, 4, 6], [0, 4, 5, 6],
@@ -283,6 +314,9 @@ export function sdfToMesh(input: unknown, resolution = DEFAULT_SDF_RESOLUTION): 
   const [nx, ny, nz] = dims;
   const sampleCount = (nx + 1) * (ny + 1) * (nz + 1);
   if (sampleCount > MAX_SDF_GRID_SAMPLES) throw new RangeError(`SDF extraction exceeds ${MAX_SDF_GRID_SAMPLES} field samples.`);
+  if (sampleCount * evaluationCost(expression) > MAX_SDF_EVALUATIONS) {
+    throw new RangeError(`SDF extraction exceeds ${MAX_SDF_EVALUATIONS} field evaluations; lower the resolution or simplify the field.`);
+  }
   const indexOf = (x: number, y: number, z: number): number => (z * (ny + 1) + y) * (nx + 1) + x;
   const pointsAt = (x: number, y: number, z: number): V3 => [min[0] + x * step, min[1] + y * step, min[2] + z * step];
   const values = new Float32Array(sampleCount);
@@ -326,11 +360,18 @@ export function sdfToMesh(input: unknown, resolution = DEFAULT_SDF_RESOLUTION): 
     return index;
   };
   const addTriangle = (a: number, b: number, c: number): void => {
-    const pa = positions.slice(a * 3, a * 3 + 3), pb = positions.slice(b * 3, b * 3 + 3), pc = positions.slice(c * 3, c * 3 + 3);
-    const ab = sub(pb as V3, pa as V3), ac = sub(pc as V3, pa as V3);
-    const face: V3 = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
-    const average: V3 = [0, 1, 2].map(axis => normals[a * 3 + axis]! + normals[b * 3 + axis]! + normals[c * 3 + axis]!) as V3;
-    indices.push(...(dot(face, average) < 0 ? [a, c, b] : [a, b, c]));
+    const abx = positions[b * 3]! - positions[a * 3]!;
+    const aby = positions[b * 3 + 1]! - positions[a * 3 + 1]!;
+    const abz = positions[b * 3 + 2]! - positions[a * 3 + 2]!;
+    const acx = positions[c * 3]! - positions[a * 3]!;
+    const acy = positions[c * 3 + 1]! - positions[a * 3 + 1]!;
+    const acz = positions[c * 3 + 2]! - positions[a * 3 + 2]!;
+    const faceX = aby * acz - abz * acy, faceY = abz * acx - abx * acz, faceZ = abx * acy - aby * acx;
+    const nx = normals[a * 3]! + normals[b * 3]! + normals[c * 3]!;
+    const ny = normals[a * 3 + 1]! + normals[b * 3 + 1]! + normals[c * 3 + 1]!;
+    const nz = normals[a * 3 + 2]! + normals[b * 3 + 2]! + normals[c * 3 + 2]!;
+    if (faceX * nx + faceY * ny + faceZ * nz < 0) indices.push(a, c, b);
+    else indices.push(a, b, c);
     if (indices.length / 3 > MAX_SDF_TRIANGLES) {
       throw new RangeError(`SDF extraction exceeds ${MAX_SDF_TRIANGLES} triangles; lower the resolution or simplify the field.`);
     }

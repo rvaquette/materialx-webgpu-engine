@@ -640,6 +640,34 @@ describe('runScript', () => {
       .rejects.toThrow(/enough slots/);
   });
 
+  it('creates a scripted SDF surface and writes its extracted mesh and source field to USD', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      blobs = new Sdf();
+      blobs.field = {
+        type: "metaballs",
+        smoothness: 0.3,
+        balls: [
+          { center: [-0.35, 0, 0], radius: 0.55 },
+          { center: [0.35, 0, 0], radius: 0.55 }
+        ]
+      };
+      blobs.resolution = 20;
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('sdf.usda', { reader: { read: async () => stages[0]! } });
+    const prim = scene.prims.get('/World/blobs')!;
+    expect(prim.typeName).toBe('Mesh');
+    expect(prim.attributes.get('engine:primitive')?.value).toBe('sdf');
+    expect((prim.attributes.get('engine:sdfExpression')?.value as string)).toContain('"type":"metaballs"');
+    expect((prim.attributes.get('faceVertexIndices')?.value as readonly number[]).length).toBeGreaterThan(0);
+    await expect(runScript('bad = new Sdf({ field: { type: "sphere", radius: 0 } });', LIBRARY, { host }))
+      .rejects.toThrow(/radius/);
+    await expect(runScript('bad = new Sdf({ field: { type: "sphere", radius: 1 }, resolution: 100 });', LIBRARY, { host }))
+      .rejects.toThrow(/resolution/);
+  });
+
   it('uses presets and a scripted sphere as a particle collider', async () => {
     const stages: string[] = [];
     const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
