@@ -297,7 +297,7 @@ To complete volumeshader support:
 ## References
 
 - **Original User Request**: "Est-ce que materialx est capable de gérer des shaders volume ?"
-- **Root Cause Analysis**: `VOLUME_SHADER_ANALYSIS.md`
+- **Root Cause Analysis**: `../../VOLUME_SHADER_ANALYSIS.md`
 - **MaterialX Spec**: https://materialx.org/documents/spec/MaterialX.v1.39.html
 - **Path Tracer Media**: `src/render/pathtracing/media.ts` (HomogeneousMedium interface)
 - **Raster Ray March**: `src/render/raster/volume.ts` (VolumeMaterial interface)

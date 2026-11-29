@@ -62,7 +62,8 @@ import { packHdrTexture } from '../assets/hdr-texture.ts';
 import { generateEnvironmentMipmaps } from './env/mipmaps.ts';
 import { averageRadiance, projectIrradianceSH } from './env/irradiance.ts';
 import {
-  bakeEnvironmentShader, DEFAULT_ENVIRONMENT_SHADER, DEFAULT_IMAGE_SHADER, lensRequiresPathTracing, validateLensSettings,
+  bakeEnvironmentShader, DEFAULT_ENVIRONMENT_SHADER, DEFAULT_IMAGE_SHADER, lensRequiresPathTracing,
+  validateImageShaderSettings, validateLensSettings,
   type EnvironmentShaderSettings, type ImageShaderSettings,
 } from '../materialx/engine-shaders.ts';
 import { DisplayImageShader } from './image-shader.ts';
@@ -825,7 +826,10 @@ export class InteractiveViewer {
 
   setImageShader(settings: ImageShaderSettings | undefined): void {
     const copy = settings ? { ...DEFAULT_IMAGE_SHADER, ...settings } : undefined;
-    if (copy) validateLensSettings(copy);
+    if (copy) {
+      validateImageShaderSettings(copy);
+      validateLensSettings(copy);
+    }
     if (lensRequiresPathTracing(copy) && (this.#backend !== 'pathtracing' || this.#current?.fallback())) {
       throw new Error('Depth of field and lens projections require the MaterialX path-tracing backend without raster fallback.');
     }

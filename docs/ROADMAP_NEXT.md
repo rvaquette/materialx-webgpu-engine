@@ -35,8 +35,6 @@ Pour les animations restituer un fichier vidéo et non pas une série d'images.
   spectaculaires, mais limités au path tracer et hors du BVH.
 - **Shaders NPR / toon** (ombrage cel, contours) : raster uniquement, hors du
   cœur physique du moteur.
-- **Ménage de `docs/`** : fusionner ou archiver les rapports intermédiaires
-  `VOLUMESHADER_*`.
 
 ## Ordre recommandé
 

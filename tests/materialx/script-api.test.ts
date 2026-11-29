@@ -491,11 +491,17 @@ describe('runScript', () => {
       grade.contrast = 1.2;
       grade.vignette = 0.4;
       grade.distortion = 0.15;
+      grade.toon = true;
+      grade.toonLevels = 5;
+      grade.outlineStrength = 0.75;
       await postprocess(grade.out);
     `, LIBRARY, { host });
     expect(calls).toEqual([
       ['environment', expect.objectContaining({ model: 'gradient', sunIntensity: 3 })],
-      ['postprocess', expect.objectContaining({ contrast: 1.2, vignette: 0.4, distortion: 0.15, chromaticAberration: 0 })],
+      ['postprocess', expect.objectContaining({
+        contrast: 1.2, vignette: 0.4, distortion: 0.15, chromaticAberration: 0,
+        toon: true, toonLevels: 5, outlineStrength: 0.75, outlineThreshold: 0.12,
+      })],
     ]);
     const xml = toXml(graph, LIBRARY);
     expect(xml).toContain('<environment_shader name="env" type="engine_environment_shader">');
@@ -526,6 +532,14 @@ describe('runScript', () => {
         .rejects.toThrow();
     }
     expect(calls).toHaveLength(1);
+  });
+
+  it('rejects out-of-range cel-shading and outline settings', async () => {
+    const host: ScriptHost = { ...idleHost(), setImageShader: async () => {} };
+    for (const assignment of ['toonLevels = 1', 'outlineStrength = 1.1', 'outlineThreshold = 0']) {
+      await expect(runScript(`image = new ImageShader(); image.${assignment}; await postprocess(image.out);`, LIBRARY, { host }))
+        .rejects.toThrow(/Invalid image-shader toon settings/);
+    }
   });
 
   it('selects and serializes path-tracing AOV shaders', async () => {

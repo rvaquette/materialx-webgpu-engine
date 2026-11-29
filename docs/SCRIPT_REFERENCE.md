@@ -458,8 +458,8 @@ overlap.translate = [2, 0, 0];
 |---|---|
 | `env = new EnvironmentShader()` | Ciel, dégradé ou éclairage studio procédural évalué par direction puis converti en carte HDR lat-long ; ses paramètres sont scriptables et animables. |
 | `await environment(env.out)` | Active cet environnement pour le fond et l'éclairage raster/path tracing ; sa carte et sa CDF d'échantillonnage sont mises à jour ensemble au changement de temps. |
-| `grade = new ImageShader()` / `lens = new LensShader()` | Définit l'étalonnage écran et les effets optiques de lentille. |
-| `await postprocess(grade.out)` | Applique l'étalonnage après l'affichage raster ou path tracing, y compris les AOV, sans modifier l'accumulation. |
+| `grade = new ImageShader()` / `lens = new LensShader()` | Définit l'étalonnage écran, les effets optiques et le rendu NPR/toon. |
+| `await postprocess(grade.out)` | Applique l'étalonnage et les effets NPR après l'affichage raster ou path tracing, y compris les AOV, sans modifier l'accumulation. |
 | `output = new AovShader(); await aov(output.out)` | Sélectionne un AOV path tracing intégré : albedo, normal, profondeur, variance, émission ou transmission. |
 | `output = new CustomAovShader(); await aov(output.out)` | Sélectionne un AOV nommé de données ou de masque, parmi les sources limitées décrites ci-dessous. |
 | `filter = new LightFilterShader(); filter.lightPath = "/World/Spot"; await lightFilter(filter.out)` | Applique un gobo procédural à une lumière spot du path tracer MaterialX. |
@@ -471,6 +471,14 @@ sont définies par le NodeDef `ND_engine_environment_shader`. `ImageShader` et `
 la distorsion radiale (-1 à 1) et `chromaticAberration` la séparation rouge/bleu (0 à 0,1).
 Le tone mapping intégré reste contrôlé par `render.tonemap`. Ces nœuds
 acceptent actuellement des paramètres littéraux, pas des entrées connectées depuis d'autres nœuds.
+
+`ImageShader.toon = true` quantifie la luminance en `toonLevels` bandes (2 à 16).
+`outlineStrength` (0 à 1) règle l'encrage ; `outlineThreshold` (0,01 à 0,5)
+seuil le contraste entre pixels voisins. Le traitement après affichage fonctionne
+sur le raster, le path tracing MaterialX et Disney. Les contours sont détectés
+à partir des couleurs de l'image, pas des profondeurs ou normales : ils peuvent
+donc suivre les détails fortement contrastés des textures et de l'éclairage.
+Ce mode stylise l'image finale et ne remplace pas le BSDF ni le transport lumineux.
 
 La distorsion et l'aberration chromatique sont des post-traitements disponibles sur raster,
 path tracing MaterialX et Disney. `LensShader` expose aussi `projection` (`"perspective"` par
@@ -560,6 +568,13 @@ grade = new ImageShader();
 grade.contrast = 1.1;
 grade.vignette = 0.25;
 await postprocess(grade.out);
+
+toon = new ImageShader();
+toon.toon = true;
+toon.toonLevels = 4;
+toon.outlineStrength = 0.8;
+toon.outlineThreshold = 0.12;
+await postprocess(toon.out);
 ```
 
 ## Rendu

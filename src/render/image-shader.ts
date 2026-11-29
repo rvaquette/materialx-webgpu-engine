@@ -4,11 +4,13 @@ export function imageShaderUniformData(settings: ImageShaderSettings): Float32Ar
   return new Float32Array([
     settings.exposure, settings.contrast, settings.saturation, settings.vignette,
     settings.distortion ?? 0, settings.chromaticAberration ?? 0, 0, 0,
+    settings.toon ? 1 : 0, settings.toonLevels ?? 4,
+    settings.outlineStrength ?? 0, settings.outlineThreshold ?? 0.12,
   ]);
 }
 
 export const imageShaderWgsl = /* wgsl */ `
-struct Settings { values: vec4f, lens: vec4f };
+struct Settings { values: vec4f, lens: vec4f, toon: vec4f };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> settings: Settings;
 
@@ -28,8 +30,18 @@ fn sampleColor(uv: vec2f, dimensions: vec2f) -> vec3f {
   return textureLoad(source, vec2i(uv * dimensions), 0).rgb;
 }
 
+fn sourceColor(pixel: vec2i, dimensions: vec2i) -> vec3f {
+  return textureLoad(source, clamp(pixel, vec2i(0), dimensions - vec2i(1)), 0).rgb;
+}
+
+fn colorContrast(a: vec3f, b: vec3f) -> f32 {
+  let delta = abs(a - b);
+  return max(max(delta.x, delta.y), delta.z);
+}
+
 @fragment fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
-  let dimensions = vec2f(textureDimensions(source));
+  let pixelDimensions = vec2i(textureDimensions(source));
+  let dimensions = vec2f(pixelDimensions);
   let uv = position.xy / dimensions;
   let centered = (uv - vec2f(0.5)) * vec2f(dimensions.x / dimensions.y, 1.0);
   let radiusSquared = dot(centered, centered);
@@ -46,6 +58,29 @@ fn sampleColor(uv: vec2f, dimensions: vec2f) -> vec3f {
   color = mix(vec3f(luminance), color, settings.values.z);
   let vignette = smoothstep(0.35, 0.75, sqrt(radiusSquared) * 1.41421356);
   color *= 1.0 - settings.values.w * vignette;
+  if (settings.toon.x > 0.5) {
+    let levels = max(2.0, round(settings.toon.y));
+    let steps = levels - 1.0;
+    let toonLuminance = dot(color, vec3f(0.2126, 0.7152, 0.0722));
+    let band = floor(clamp(toonLuminance, 0.0, 1.0) * steps + 0.5) / steps;
+    color *= band / max(toonLuminance, 1e-4);
+  }
+  if (settings.toon.z > 0.0) {
+    let pixel = vec2i(position.xy);
+    let center = sourceColor(pixel, pixelDimensions);
+    var edge = 0.0;
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(-1, -1), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(0, -1), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(1, -1), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(-1, 0), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(1, 0), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(-1, 1), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(0, 1), pixelDimensions)));
+    edge = max(edge, colorContrast(center, sourceColor(pixel + vec2i(1, 1), pixelDimensions)));
+    let threshold = settings.toon.w;
+    let outline = smoothstep(threshold, threshold + 0.08, edge) * settings.toon.z;
+    color = mix(color, vec3f(0.0), outline);
+  }
   return vec4f(color, 1.0);
 }
 `;
@@ -92,7 +127,7 @@ export class DisplayImageShader {
       fragment: { module, entryPoint: 'fs', targets: [{ format: this.#format }] },
       primitive: { topology: 'triangle-list' },
     });
-    this.#uniform = this.#device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#uniform = this.#device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
   targetView(width: number, height: number, output: GPUTextureView): GPUTextureView {

@@ -16,7 +16,7 @@ import { parse as parseJavaScript, type Node as AcornNode } from 'acorn';
 import { MATERIALX_DEFAULT_LIBRARY_FILES } from './libraries.ts';
 import { ENGINE_PRESET_LIBRARY_XML } from './engine-presets.ts';
 import {
-  DEFAULT_ENVIRONMENT_SHADER, ENGINE_SHADER_LIBRARY_XML, validateLensSettings,
+  DEFAULT_ENVIRONMENT_SHADER, ENGINE_SHADER_LIBRARY_XML, validateImageShaderSettings, validateLensSettings,
   type EnvironmentShaderSettings, type ImageShaderSettings, type LightFilterSettings,
 } from './engine-shaders.ts';
 import { MATERIALX_CLOCK_INPUT, type ResolvedGraph } from './graph.ts';
@@ -1392,6 +1392,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new ScriptError(`${node.name}.${name} expects a finite number.`);
     return value;
   };
+  const terminalBoolean = (node: ScriptNode, name: string): boolean => {
+    const value = terminalInput(node, name);
+    if (typeof value !== 'boolean') throw new ScriptError(`${node.name}.${name} expects a boolean.`);
+    return value;
+  };
   const terminalColor = (node: ScriptNode, name: string): [number, number, number] => {
     const value = terminalInput(node, name);
     if (!Array.isArray(value) || value.length !== 3 || !value.every(component => typeof component === 'number' && Number.isFinite(component))) {
@@ -1430,6 +1435,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       vignette: terminalFloat(node, 'vignette'),
       distortion: terminalFloat(node, 'distortion'),
       chromaticAberration: terminalFloat(node, 'chromaticAberration'),
+      toon: terminalBoolean(node, 'toon'),
+      toonLevels: terminalFloat(node, 'toonLevels'),
+      outlineStrength: terminalFloat(node, 'outlineStrength'),
+      outlineThreshold: terminalFloat(node, 'outlineThreshold'),
     };
     if (node.def.category === 'lens_shader') {
       const projection = terminalInput(node, 'projection');
@@ -1443,6 +1452,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       settings.bokehRotation = terminalFloat(node, 'bokehRotation');
       try { validateLensSettings(settings); } catch (error) { throw new ScriptError(String(error)); }
     }
+    try { validateImageShaderSettings(settings); } catch (error) { throw new ScriptError(String(error)); }
     return settings;
   };
   const aovView = (value: unknown): PathTraceView => {

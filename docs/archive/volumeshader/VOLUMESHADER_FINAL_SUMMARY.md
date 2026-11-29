@@ -180,7 +180,7 @@ Vous pouvez:
 Before:  Volumeshader support: ❌ (gap architectural)
 After:   Volumeshader support: ✅ (4 phases, 2 backends)
 
-Gap analysé:   ✅ VOLUMESHADER_ANALYSIS.md
+Gap analysé:   ✅ `../../VOLUME_SHADER_ANALYSIS.md`
 Support implémenté: ✅ 456+ lignes
 Backends intégrés:  ✅ 2/2 (PT + Raster)
 Tests créés:        ✅ 2 scènes volumétriques

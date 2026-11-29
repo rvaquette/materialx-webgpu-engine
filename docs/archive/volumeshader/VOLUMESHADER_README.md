@@ -92,7 +92,7 @@ Start with these files in order:
    - Phase 2, 3, 4 implementation plans
    - Success criteria and dependencies
 
-5. **[VOLUME_SHADER_ANALYSIS.md](./VOLUME_SHADER_ANALYSIS.md)** (English, 6KB)
+5. **[VOLUME_SHADER_ANALYSIS.md](../../VOLUME_SHADER_ANALYSIS.md)** (English, 6KB)
    - Original root cause analysis
    - Problem statement
    - Solution options evaluated
@@ -244,7 +244,7 @@ For developers continuing this work:
 - **Architecture decisions**: See VOLUMESHADER_IMPLEMENTATION_SUMMARY.md
 - **Remaining work**: See VOLUMESHADER_TASKS.md  
 - **Changes made**: See VOLUMESHADER_CHANGES.md
-- **Root cause analysis**: See VOLUME_SHADER_ANALYSIS.md
+- **Root cause analysis**: See [VOLUME_SHADER_ANALYSIS.md](../../VOLUME_SHADER_ANALYSIS.md)
 
 ---
 

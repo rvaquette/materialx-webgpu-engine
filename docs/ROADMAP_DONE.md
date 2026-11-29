@@ -60,6 +60,19 @@ avec le renderer officiel, ni celle de textures, closures ou graphes arbitraires
 Les limites non vérifiées sont exposées comme telles plutôt que présentées
 comme des capacités ou une conformité globale.
 
+## Rendu NPR / toon par ImageShader
+
+`ImageShader` applique un mode cel-shading par quantification de luminance et
+des contours écran détectés au contraste de couleur. Le même post-traitement
+fonctionne après les rendus raster et path tracing MaterialX ; il stylise
+l'image finale, sans modifier les BSDF ou le transport lumineux. Les contours
+ne s'appuient pas sur les normales ou la profondeur et peuvent suivre les
+détails contrastés des textures et de l'éclairage.
+
+L'exemple [npr-toon.js](../examples/scripts/npr-toon.js) génère une image par
+backend. Les paramètres et limites sont décrits dans
+[SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md#shaders-denvironnement-et-dimage).
+
 ## Priorité 20 : systèmes de particules animés
 
 `ParticleSystem` crée un système scriptable à géométrie instanciée et matériau

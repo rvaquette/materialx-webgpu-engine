@@ -57,9 +57,13 @@ describe('single-file project', () => {
   it('round-trips lens settings and rejects invalid or unsupported project cameras', () => {
     const value = project();
     value.shaders.image = { exposure: 0, contrast: 1, saturation: 1, vignette: 0,
-      projection: 'fisheye', apertureRadius: 0.1, focusDistance: 4, bokehBlades: 6, bokehRotation: 20 };
+      projection: 'fisheye', apertureRadius: 0.1, focusDistance: 4, bokehBlades: 6, bokehRotation: 20,
+      toon: true, toonLevels: 5, outlineStrength: 0.8, outlineThreshold: 0.2 };
     expect(decodeProject(encodeProject(value)).shaders.image).toEqual(value.shaders.image);
     expect(() => encodeProject({ ...value, settings: { ...value.settings, backend: 'disney' } })).toThrow('lentille incompatible');
+    value.shaders.image.toonLevels = 1;
+    expect(() => encodeProject(value)).toThrow('post-traitement invalide');
+    value.shaders.image.toonLevels = 5;
     value.shaders.image.focusDistance = 0;
     expect(() => encodeProject(value)).toThrow('lentille invalide');
   });

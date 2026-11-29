@@ -1,7 +1,10 @@
 import { OrbitCamera } from './scene/orbit-camera.ts';
 import type { ViewerSnapshot } from './render/viewer.ts';
 import { isStoredMaterialVariant, type StoredMaterialVariant } from './render/material-variant-snapshot.ts';
-import { lensRequiresPathTracing, validateLensSettings, type EnvironmentShaderSettings, type ImageShaderSettings } from './materialx/engine-shaders.ts';
+import {
+  lensRequiresPathTracing, validateImageShaderSettings, validateLensSettings,
+  type EnvironmentShaderSettings, type ImageShaderSettings,
+} from './materialx/engine-shaders.ts';
 import { PATH_TRACE_VIEWS } from './render/pathtracing/display.ts';
 import {
   cameraPose, isCameraKeyframe, isCameraView, type CameraKeyframe, type CameraPose, type CameraView,
@@ -117,6 +120,7 @@ export function validateProject(project: unknown): asserts project is Project {
     || (image.distortion !== undefined && !finite(image.distortion))
     || (image.chromaticAberration !== undefined && !finite(image.chromaticAberration)))) fail('post-traitement invalide.');
   if (image !== undefined) {
+    try { validateImageShaderSettings(image as unknown as ImageShaderSettings); } catch { fail('post-traitement invalide.'); }
     try { validateLensSettings(image as unknown as ImageShaderSettings); } catch { fail('lentille invalide.'); }
     if (s.backend !== 'pathtracing' && lensRequiresPathTracing(image as unknown as ImageShaderSettings)) fail('lentille incompatible avec le moteur de rendu.');
   }

@@ -18,16 +18,20 @@ export const ENGINE_SHADER_LIBRARY_XML = `<materialx version="1.39">
     <input name="animationSpeed" type="float" value="0" uimin="-360" uimax="360" />
     <output name="out" type="engine_environment_shader" />
   </nodedef>
-  <nodedef name="ND_engine_image_shader" node="image_shader" doc="Screen-space color grading and vignette applied after display rendering, including path-tracing AOVs.">
+  <nodedef name="ND_engine_image_shader" node="image_shader" doc="Screen-space color grading, cel-shading bands and color-contrast outlines applied after rendering.">
     <input name="exposure" type="float" value="0" uimin="-10" uimax="10" />
     <input name="contrast" type="float" value="1" uimin="0" uimax="4" />
     <input name="saturation" type="float" value="1" uimin="0" uimax="4" />
     <input name="vignette" type="float" value="0" uimin="0" uimax="1" />
     <input name="distortion" type="float" value="0" uimin="-1" uimax="1" doc="Radial lens distortion; positive values produce barrel distortion." />
     <input name="chromaticAberration" type="float" value="0" uimin="0" uimax="0.1" doc="Radial red/blue channel separation as a fraction of image width." />
+    <input name="toon" type="boolean" value="false" doc="Quantize display luminance into cel-shading bands." />
+    <input name="toonLevels" type="integer" value="4" uimin="2" uimax="16" doc="Number of luminance bands when toon shading is enabled." />
+    <input name="outlineStrength" type="float" value="0" uimin="0" uimax="1" doc="Strength of screen-space outlines detected from color contrast." />
+    <input name="outlineThreshold" type="float" value="0.12" uimin="0.01" uimax="0.5" doc="Minimum neighboring-pixel color contrast for an outline." />
     <output name="out" type="engine_image_shader" />
   </nodedef>
-  <nodedef name="ND_engine_lens_shader" node="lens_shader" doc="Camera lens for the MaterialX path tracer, plus screen-space optical effects.">
+  <nodedef name="ND_engine_lens_shader" node="lens_shader" doc="Camera lens for the MaterialX path tracer, plus screen-space optical and NPR effects.">
     <input name="exposure" type="float" value="0" uimin="-10" uimax="10" />
     <input name="contrast" type="float" value="1" uimin="0" uimax="4" />
     <input name="saturation" type="float" value="1" uimin="0" uimax="4" />
@@ -39,6 +43,10 @@ export const ENGINE_SHADER_LIBRARY_XML = `<materialx version="1.39">
     <input name="focusDistance" type="float" value="5" uimin="0.001" doc="Focus distance in scene units." />
     <input name="bokehBlades" type="integer" value="0" doc="Zero for a circular aperture, or 3 to 16 polygon blades." />
     <input name="bokehRotation" type="float" value="0" doc="Aperture rotation in degrees." />
+    <input name="toon" type="boolean" value="false" doc="Quantize display luminance into cel-shading bands." />
+    <input name="toonLevels" type="integer" value="4" uimin="2" uimax="16" doc="Number of luminance bands when toon shading is enabled." />
+    <input name="outlineStrength" type="float" value="0" uimin="0" uimax="1" doc="Strength of screen-space outlines detected from color contrast." />
+    <input name="outlineThreshold" type="float" value="0.12" uimin="0.01" uimax="0.5" doc="Minimum neighboring-pixel color contrast for an outline." />
     <output name="out" type="engine_image_shader" />
   </nodedef>
   <typedef name="engine_aov_shader" semantic="shader" context="aov" />
@@ -109,6 +117,10 @@ export interface ImageShaderSettings {
   focusDistance?: number;
   bokehBlades?: number;
   bokehRotation?: number;
+  toon?: boolean;
+  toonLevels?: number;
+  outlineStrength?: number;
+  outlineThreshold?: number;
 }
 
 export function validateLensSettings(settings: ImageShaderSettings): void {
@@ -119,6 +131,18 @@ export function validateLensSettings(settings: ImageShaderSettings): void {
     || ((settings.bokehBlades ?? 0) !== 0 && ((settings.bokehBlades ?? 0) < 3 || (settings.bokehBlades ?? 0) > 16))
     || !Number.isFinite(settings.bokehRotation ?? 0)) {
     throw new Error('Invalid lens settings: projection, apertureRadius, focusDistance, bokehBlades or bokehRotation.');
+  }
+}
+
+export function validateImageShaderSettings(settings: ImageShaderSettings): void {
+  const toonLevels = settings.toonLevels ?? 4;
+  const outlineStrength = settings.outlineStrength ?? 0;
+  const outlineThreshold = settings.outlineThreshold ?? 0.12;
+  if ((settings.toon !== undefined && typeof settings.toon !== 'boolean')
+    || !Number.isInteger(toonLevels) || toonLevels < 2 || toonLevels > 16
+    || !Number.isFinite(outlineStrength) || outlineStrength < 0 || outlineStrength > 1
+    || !Number.isFinite(outlineThreshold) || outlineThreshold < 0.01 || outlineThreshold > 0.5) {
+    throw new Error('Invalid image-shader toon settings.');
   }
 }
 
@@ -154,6 +178,10 @@ export const DEFAULT_IMAGE_SHADER: ImageShaderSettings = {
   vignette: 0,
   distortion: 0,
   chromaticAberration: 0,
+  toon: false,
+  toonLevels: 4,
+  outlineStrength: 0,
+  outlineThreshold: 0.12,
 };
 
 function smoothstep(edge0: number, edge1: number, value: number): number {

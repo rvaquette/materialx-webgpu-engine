@@ -82,12 +82,14 @@ Pour continuer, les options sont:
 
 ## 📝 Fichiers Documentation
 
-- `VOLUMESHADER_IMPLEMENTATION_SUMMARY.md` - Architecture globale
-- `VOLUMESHADER_PHASES2-3_REPORT.md` - Détails phases 2-3
-- `VOLUMESHADER_RECAP_FR.md` - Résumé français
-- `VOLUMESHADER_TASKS.md` - Breakdown détaillé
-- `VOLUMESHADER_README.md` - Guide rapide
-- `VOLUMESHADER_CHANGES.md` - Résumé changements
+Les rapports historiques sont archivés dans `archive/volumeshader/` :
+
+- `archive/volumeshader/VOLUMESHADER_IMPLEMENTATION_SUMMARY.md` - Architecture globale
+- `archive/volumeshader/VOLUMESHADER_PHASES2-3_REPORT.md` - Détails phases 2-3
+- `archive/volumeshader/VOLUMESHADER_RECAP_FR.md` - Résumé français
+- `archive/volumeshader/VOLUMESHADER_TASKS.md` - Breakdown détaillé
+- `archive/volumeshader/VOLUMESHADER_README.md` - Guide rapide
+- `archive/volumeshader/VOLUMESHADER_CHANGES.md` - Résumé changements
 
 ## 🔗 Git History
 
