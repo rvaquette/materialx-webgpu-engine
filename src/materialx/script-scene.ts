@@ -10,7 +10,7 @@ import type { RawMesh } from '../geometry/prepare.ts';
 import type { ScriptNodeDef, ScriptPortDef } from './script-api.ts';
 import { DEFORMER_DEFAULTS, type DeformerKind } from '../scene/deformers.ts';
 import { HAIR_DEFAULTS, HAIR_LIMITS } from '../scene/hair.ts';
-import { DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, type SdfExpression } from '../scene/sdf.ts';
+import { DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, type SdfBounds } from '../scene/sdf.ts';
 
 export type PrimitiveParameter =
   | 'radius' | 'minorRadius' | 'size' | 'height' | 'width' | 'length' | 'axis' | 'resolution'
@@ -140,7 +140,8 @@ export function sdfScriptDef(): ScriptNodeDef {
     className: 'Sdf',
     doc: 'Surface implicite extraite en maillage pour le raster et le path tracing.',
     inputs: [
-      { name: 'field', type: 'object', doc: 'Arbre JSON SDF : formes, metaballs et booléens lisses.' },
+      { name: 'field', type: 'function', doc: 'Fonction de distance signée personnalisée, recevant un point [x, y, z].' },
+      { name: 'bounds', type: 'object', doc: 'Bornes locales { min: [x, y, z], max: [x, y, z] } requises pour extraire le maillage.' },
       { name: 'resolution', type: 'integer', default: DEFAULT_SDF_RESOLUTION, min: MIN_SDF_RESOLUTION, max: MAX_SDF_RESOLUTION,
         doc: 'Échantillons par plus grand axe du domaine ; extraction plafonnée à 250 000 triangles.' },
       ...OBJECT_PROPERTIES.filter(property => !['deform', 'deformers'].includes(property.name)),
@@ -232,8 +233,9 @@ export interface StageObject {
   visible: boolean;
   /** Prim name of its material under /World/Looks. */
   material?: string;
-  /** Source field retained as USDA metadata; `mesh` is its extracted surface. */
-  sdfExpression?: SdfExpression;
+  /** Script-defined SDF flag and local extraction bounds; `mesh` stores its extracted surface. */
+  sdf?: boolean;
+  sdfBounds?: SdfBounds;
   sdfResolution?: number;
   /** Tessellation replacing the shape (a deformed primitive): written as a Mesh. */
   mesh?: RawMesh;
@@ -346,7 +348,7 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
     const body: string[] = [];
     if (mesh) {
       body.push(
-        `custom token engine:primitive = "${volume ? 'volume' : object.sdfExpression ? 'sdf' : shape?.kind ??
+        `custom token engine:primitive = "${volume ? 'volume' : object.sdf ? 'sdf' : shape?.kind ??
           (object.booleanOperation ? 'boolean' : object.className === 'HairSystem' ? 'hair' : 'importedMesh')}"`,
         ...(shape ? Object.entries(shape).filter(([name]) => name !== 'kind')
           .map(([name, value]) => typeof value === 'number'
@@ -357,7 +359,7 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
         `int[] faceVertexIndices = [${mesh.faceVertexIndices.join(', ')}]`,
         `point3f[] points = ${tuples(mesh.points, 3)}`,
       );
-      if (object.sdfExpression) body.push(`custom string engine:sdfExpression = ${JSON.stringify(JSON.stringify(object.sdfExpression))}`);
+      if (object.sdfBounds) body.push(`custom string engine:sdfBounds = ${JSON.stringify(JSON.stringify(object.sdfBounds))}`);
       if (object.deformers?.length) body.push(`custom string engine:deformers = ${JSON.stringify(JSON.stringify(object.deformers))}`);
       if (object.deformerBasePoints) body.push(`custom point3f[] engine:deformerBasePoints = ${tuples(object.deformerBasePoints, 3)}`);
       if (object.deformerBaseNormals) body.push(`custom normal3f[] engine:deformerBaseNormals = ${tuples(object.deformerBaseNormals, 3)}`);

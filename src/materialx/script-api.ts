@@ -35,7 +35,8 @@ import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
 import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
 import {
-  DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfExpression, type SdfExpression,
+  DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
+  type SdfBounds, type SdfDistanceFunction,
 } from '../scene/sdf.ts';
 
 export type ScriptValue = number | boolean | string | readonly number[];
@@ -1727,7 +1728,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     hairSettings?: HairSettings;
     deform?: VertexDeformer;
     deformers?: object[];
-    sdfExpression?: SdfExpression;
+    sdfField?: SdfDistanceFunction;
+    sdfBounds?: SdfBounds;
     sdfResolution?: number;
     removed: boolean;
   }
@@ -1905,9 +1907,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       let deformerBasePoints: StageObject['deformerBasePoints'];
       let deformerBaseNormals: StageObject['deformerBaseNormals'];
       if (object.className === 'Sdf') {
-        if (!object.sdfExpression) throw new ScriptError(`${object.name!}.field must contain an SDF expression.`);
+        if (!object.sdfField) throw new ScriptError(`${object.name!}.field must be a distance function.`);
+        if (!object.sdfBounds) throw new ScriptError(`${object.name!}.bounds must define the finite extraction domain.`);
         try {
-          mesh = sdfToMesh(object.sdfExpression, object.sdfResolution ?? DEFAULT_SDF_RESOLUTION);
+          mesh = sdfToMesh(object.sdfField, object.sdfBounds, object.sdfResolution ?? DEFAULT_SDF_RESOLUTION);
         } catch (error) {
           throw new ScriptError(`${object.name!}.field: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -1971,7 +1974,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return {
         name: object.name!, className: object.className, parameters: { ...object.parameters },
         ...(object.color ? { color: [...object.color] } : {}),
-        ...(object.sdfExpression ? { sdfExpression: object.sdfExpression, sdfResolution: object.sdfResolution ?? DEFAULT_SDF_RESOLUTION } : {}),
+        ...(object.className === 'Sdf' ? {
+          sdf: true, sdfBounds: object.sdfBounds, sdfResolution: object.sdfResolution ?? DEFAULT_SDF_RESOLUTION,
+        } : {}),
         translate: [...object.translate], rotate: [...object.rotate], scale: [...object.scale], visible: object.visible && !operands.has(object),
         ...(object.operation ? {
           booleanOperation: object.operation,
@@ -2050,8 +2055,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         try {
           if (!object.booleanOperation) {
             if (object.className === 'Sdf') {
-              if (!object.sdfExpression) throw new ScriptError(`${path}.field must contain an SDF expression.`);
-              return sdfToMesh(object.sdfExpression, object.sdfResolution ?? DEFAULT_SDF_RESOLUTION);
+              if (!object.mesh) throw new ScriptError(`${path} has no extracted SDF mesh.`);
+              return object.mesh;
             }
             if ((!SCRIPT_PRIMITIVES[object.className] && !object.mesh) ||
                 SCRIPT_PRIMITIVES[object.className]!.usdType === 'Volume' || isScriptLight(SCRIPT_PRIMITIVES[object.className])) {
@@ -2177,7 +2182,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const properties = [
       ...(object.operation ? ['base', 'tool'] : []),
       ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
-      ...(isSdf ? ['field', 'resolution'] : []),
+      ...(isSdf ? ['field', 'bounds', 'resolution'] : []),
       ...parameters,
       ...objectProperties
         .filter(property => !isSdf || !['deform', 'deformers'].includes(property.name))
@@ -2209,7 +2214,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           const value = object.hairSettings![key as keyof HairSettings];
           return Array.isArray(value) ? [...value] : value;
         }
-        if (isSdf && key === 'field') return object.sdfExpression && validateSdfExpression(object.sdfExpression);
+        if (isSdf && key === 'field') return object.sdfField;
+        if (isSdf && key === 'bounds') {
+          return object.sdfBounds && { min: [...object.sdfBounds.min], max: [...object.sdfBounds.max] };
+        }
         if (isSdf && key === 'resolution') return object.sdfResolution ?? DEFAULT_SDF_RESOLUTION;
         if (primitive && (parameters as string[]).includes(key)) return object.parameters[key as PrimitiveParameter] ?? primitive.defaults[key as PrimitiveParameter];
         if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'DistantLight' ? [1, 1, 1] : [1, 0.72, 0.42]))];
@@ -2224,7 +2232,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (typeof key !== 'string') return false;
         if (object.removed) throw new ScriptError(`${label(key)}: the scene object was removed.`);
         if (isSdf && key === 'field') {
-          try { object.sdfExpression = validateSdfExpression(value); } catch (error) {
+          if (typeof value !== 'function') throw new ScriptError(`${label(key)} expects a function from a point to a signed distance.`);
+          object.sdfField = value as SdfDistanceFunction;
+        } else if (isSdf && key === 'bounds') {
+          try { object.sdfBounds = validateSdfBounds(value); } catch (error) {
             throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
           }
         } else if (isSdf && key === 'resolution') {

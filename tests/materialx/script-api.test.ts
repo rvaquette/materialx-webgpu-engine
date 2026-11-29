@@ -640,31 +640,43 @@ describe('runScript', () => {
       .rejects.toThrow(/enough slots/);
   });
 
-  it('creates a scripted SDF surface and writes its extracted mesh and source field to USD', async () => {
+  it('creates a script-defined SDF surface and writes its extracted mesh and bounds to USD', async () => {
     const stages: string[] = [];
     const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
     await runScript(`
-      blobs = new Sdf();
-      blobs.field = {
-        type: "metaballs",
-        smoothness: 0.3,
-        balls: [
-          { center: [-0.35, 0, 0], radius: 0.55 },
-          { center: [0.35, 0, 0], radius: 0.55 }
-        ]
+      const sphere = (center, radius) => point =>
+        Math.hypot(point[0] - center[0], point[1] - center[1], point[2] - center[2]) - radius;
+      const smoothUnion = (a, b, k) => point => {
+        const da = a(point), db = b(point);
+        const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (db - da) / k));
+        return db * (1 - h) + da * h - k * h * (1 - h);
       };
-      blobs.resolution = 20;
+      blobs = new Sdf({
+        field: smoothUnion(sphere([-0.35, 0, 0], 0.55), sphere([0.35, 0, 0], 0.55), 0.3),
+        bounds: { min: [-1, -0.8, -0.8], max: [1, 0.8, 0.8] },
+        resolution: 20
+      });
       await render(1);
     `, LIBRARY, { host });
     const scene = await importUsdStage('sdf.usda', { reader: { read: async () => stages[0]! } });
     const prim = scene.prims.get('/World/blobs')!;
     expect(prim.typeName).toBe('Mesh');
     expect(prim.attributes.get('engine:primitive')?.value).toBe('sdf');
-    expect((prim.attributes.get('engine:sdfExpression')?.value as string)).toContain('"type":"metaballs"');
+    expect(prim.attributes.get('engine:sdfBounds')?.value).toContain('"min"');
+    expect(prim.attributes.has('engine:sdfExpression')).toBe(false);
     expect((prim.attributes.get('faceVertexIndices')?.value as readonly number[]).length).toBeGreaterThan(0);
-    await expect(runScript('bad = new Sdf({ field: { type: "sphere", radius: 0 } });', LIBRARY, { host }))
-      .rejects.toThrow(/radius/);
-    await expect(runScript('bad = new Sdf({ field: { type: "sphere", radius: 1 }, resolution: 100 });', LIBRARY, { host }))
+    await expect(runScript('bad = new Sdf({ field: { type: "sphere", radius: 1 } });', LIBRARY, { host }))
+      .rejects.toThrow(/function/);
+    await expect(runScript('bad = new Sdf({ field: point => point[0] });', LIBRARY, { host }))
+      .rejects.toThrow(/bounds/);
+    await expect(runScript(`
+      bad = new Sdf({ field: point => NaN, bounds: { min: [-1, -1, -1], max: [1, 1, 1] } });
+    `, LIBRARY, { host })).rejects.toThrow(/finite signed distance/);
+    await expect(runScript(`bad = new Sdf({
+      field: point => Math.hypot(point[0], point[1], point[2]) - 1,
+      bounds: { min: [-1, -1, -1], max: [1, 1, 1] },
+      resolution: 100
+    });`, LIBRARY, { host }))
       .rejects.toThrow(/resolution/);
   });
 

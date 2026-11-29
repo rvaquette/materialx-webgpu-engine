@@ -276,36 +276,41 @@ await save("primitives.usda");   // scène USD + ses documents MaterialX
 
 ### Surfaces implicites SDF
 
-`new Sdf({ field, resolution, material })` évalue un arbre de fonctions de distance signée,
-puis extrait une surface indexée par marching tetrahedra. Ce maillage est utilisé par le raster
-et le path tracer comme les autres géométries, conserve les matériaux MaterialX et est écrit
-dans le prim USD `Mesh` avec l'expression source dans `engine:sdfExpression`.
-`resolution` (défaut 32, plage 12–96) donne le nombre d'intervalles sur le plus grand axe
-du domaine ; l'extraction refuse les champs dépassant 1 000 000 d'échantillons ou 250 000
-triangles. Elle est recalculée lors de la modification du champ ou de la résolution.
+`new Sdf({ field, bounds, resolution, material })` reçoit une fonction JavaScript de distance
+signée : `field(point)` doit retourner un nombre fini, négatif à l'intérieur et positif à
+l'extérieur. `bounds` est obligatoire et définit le domaine local de prélèvement sous la forme
+`{ min: [x, y, z], max: [x, y, z] }`. Il n'existe pas de bibliothèque de formes/opérateurs
+SDF prédéfinis dans le moteur : définissez vos propres fonctions et composez-les librement dans
+le script (union, soustraction, intersection, lissages, fractales, etc.).
 
-Les types disponibles sont `sphere` (`center`, `radius`), `box` (`center`, `size`, `rounding`),
-`torus` (`center`, `majorRadius`, `minorRadius`), `mandelbulb` (`center`, `power`, `iterations`,
-`bailout`, `boundRadius`) et `metaballs` (`balls: [{ center, radius }, ...]`, `smoothness`,
-2 à 32 boules). Les opérateurs `union`, `difference` et `intersection` sont exacts ;
-`smoothUnion`, `smoothDifference` et `smoothIntersection` prennent un rayon `smoothness`
-strictement positif. Les arbres sont limités à 128 nœuds et 16 niveaux ; Mandelbulb est
-borné par `boundRadius`, ce qui peut couper la fractale si le domaine est trop petit.
+Le moteur extrait ensuite un maillage indexé par marching tetrahedra. Raster et path tracer
+l'utilisent comme les autres géométries avec les matériaux MaterialX. USD enregistre le maillage
+et les bornes, pas le code exécutable ; le script `.mxproject` reste la source permettant de
+reconstruire le champ. `resolution` (défaut 32, plage 12–96) donne le nombre d'intervalles sur
+le plus grand axe ; l'extraction refuse plus de 1 000 000 d'échantillons ou 250 000 triangles.
+Les fonctions doivent être synchrones, déterministes et sans effets de bord.
 
 ```js
+const sphere = (center, radius) => point =>
+  Math.hypot(point[0] - center[0], point[1] - center[1], point[2] - center[2]) - radius;
+
+const smoothUnion = (a, b, k) => point => {
+  const da = a(point), db = b(point);
+  const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (db - da) / k));
+  return db * (1 - h) + da * h - k * h * (1 - h);
+};
+
 surface = new StandardSurface();
 surface.base_color = [0.12, 0.48, 0.8];
 blobs = new Sdf({
   resolution: 40,
   material: surface,
-  field: {
-    type: "metaballs",
-    smoothness: 0.28,
-    balls: [
-      { center: [-0.38, 0, 0], radius: 0.5 },
-      { center: [0.38, 0, 0], radius: 0.5 }
-    ]
-  }
+  field: smoothUnion(
+    sphere([-0.38, 0, 0], 0.5),
+    sphere([0.38, 0, 0], 0.5),
+    0.28
+  ),
+  bounds: { min: [-1, -0.8, -0.8], max: [1, 0.8, 0.8] }
 });
 ```
 

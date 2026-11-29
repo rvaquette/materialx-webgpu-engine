@@ -60,23 +60,24 @@ avec le renderer officiel, ni celle de textures, closures ou graphes arbitraires
 Les limites non vérifiées sont exposées comme telles plutôt que présentées
 comme des capacités ou une conformité globale.
 
-## Surfaces implicites SDF : métaboules, fractales et booléens lisses
+## Surfaces implicites SDF définies par script
 
-`Sdf` décrit les surfaces par un arbre de fonctions de distance signée :
-sphères, boîtes arrondies, tores, métaboules, Mandelbulb, unions,
-différences et intersections, lisses ou exactes. L'extraction CPU par marching
-tetrahedra génère un maillage indexé avec normales et UV ; raster et path
-tracing le rendent ensuite avec les mêmes matériaux MaterialX que les autres
-objets. Les scènes USD enregistrent le maillage et l'expression source.
+`Sdf` reçoit une fonction JavaScript de distance signée et des bornes locales
+explicites. Les scripts définissent les primitives, fractales et opérateurs
+qu'ils souhaitent composer, sans dépendre d'une liste de formes codée dans le
+moteur. L'extraction CPU par marching tetrahedra génère un maillage indexé avec
+normales et UV ; raster et path tracing le rendent ensuite avec les mêmes
+matériaux MaterialX que les autres objets. USD enregistre le maillage et les
+bornes ; le script `.mxproject` conserve la fonction qui permet de le reconstruire.
 
 La résolution est bornée à 12–96 intervalles sur le plus grand axe ; une
 extraction est refusée au-delà de 1 000 000 d'échantillons ou 250 000
-triangles. Le Mandelbulb est limité par `boundRadius`. Cette approche évite
-un backend de ray marching dédié, au prix d'une surface polygonisée dont le
-détail dépend de la résolution.
+triangles. Cette approche évite un backend de ray marching dédié, au prix
+d'une surface polygonisée dont le détail dépend de la résolution.
 
-L'exemple [sdf-studio.js](../examples/scripts/sdf-studio.js) montre les trois
-familles et génère un rendu par backend :
+L'exemple [sdf-studio.js](../examples/scripts/sdf-studio.js) définit une union
+lisse, une soustraction lisse et un Mandelbulb dans le script, puis génère un
+rendu par backend :
 
 | Raster | Path tracing |
 |---|---|

@@ -1,33 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateSdf, sdfToMesh, validateSdfExpression } from '../../src/scene/sdf.ts';
+import { sdfToMesh, validateSdfBounds } from '../../src/scene/sdf.ts';
 
-describe('implicit SDF fields', () => {
-  it('evaluates primitives, smooth combinations and metaballs with negative interior distances', () => {
-    const blended = validateSdfExpression({
-      type: 'smoothUnion',
-      smoothness: 0.4,
-      a: { type: 'sphere', center: [-0.4, 0, 0], radius: 0.7 },
-      b: { type: 'box', center: [0.4, 0, 0], size: [0.8, 0.8, 0.8], rounding: 0.1 },
+const sphere = (center: readonly number[], radius: number) => (point: readonly number[]): number =>
+  Math.hypot(point[0]! - center[0]!, point[1]! - center[1]!, point[2]! - center[2]!) - radius;
+
+const smoothUnion = (a: (point: readonly number[]) => number, b: (point: readonly number[]) => number, k: number) =>
+  (point: readonly number[]): number => {
+    const da = a(point), db = b(point);
+    const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (db - da) / k));
+    return db * (1 - h) + da * h - k * h * (1 - h);
+  };
+
+describe('script-defined SDF fields', () => {
+  it('validates explicit extraction bounds', () => {
+    expect(validateSdfBounds({ min: [-1, -2, -3], max: [1, 2, 3] })).toEqual({
+      min: [-1, -2, -3], max: [1, 2, 3],
     });
-    const blobs = validateSdfExpression({
-      type: 'metaballs', smoothness: 0.35,
-      balls: [
-        { center: [-0.35, 0, 0], radius: 0.5 },
-        { center: [0.35, 0, 0], radius: 0.5 },
-      ],
-    });
-    expect(evaluateSdf({ type: 'sphere', radius: 1 }, [0, 0, 0])).toBe(-1);
-    expect(evaluateSdf(blended, [0, 0, 0])).toBeLessThan(0);
-    expect(evaluateSdf(blobs, [0, 0, 0])).toBeLessThan(0);
-    expect(evaluateSdf(validateSdfExpression({
-      type: 'smoothDifference', smoothness: 0.2,
-      a: { type: 'sphere', radius: 1 },
-      b: { type: 'sphere', center: [0.4, 0, 0], radius: 0.3 },
-    }), [0.4, 0, 0])).toBeGreaterThan(0);
+    expect(() => validateSdfBounds({ min: [0, 0, 0], max: [1, 0, 1] })).toThrow(/less than/);
+    expect(() => validateSdfBounds({ min: [0, NaN, 0], max: [1, 1, 1] })).toThrow(/finite numbers/);
   });
 
-  it('extracts a closed, outward-normalled sphere mesh within the triangle budget', () => {
-    const mesh = sdfToMesh({ type: 'sphere', radius: 1 }, 24);
+  it('extracts a closed, outward-normalled mesh from a custom smooth-union function', () => {
+    const field = smoothUnion(sphere([-0.4, 0, 0], 0.7), sphere([0.4, 0, 0], 0.7), 0.35);
+    expect(field([0, 0, 0])).toBeLessThan(0);
+    const mesh = sdfToMesh(field, { min: [-1.4, -1.1, -1.1], max: [1.4, 1.1, 1.1] }, 24);
     expect(mesh.faceVertexIndices.length).toBeGreaterThan(0);
     expect(mesh.faceVertexIndices.length / 3).toBeLessThan(250_000);
     for (let i = 0; i < mesh.points.length; i += 3) {
@@ -47,18 +43,13 @@ describe('implicit SDF fields', () => {
     }
     expect([...edgeUses.values()].every(count => count === 2)).toBe(true);
     for (const index of mesh.primvars![0]!.values) expect(index).toBeGreaterThanOrEqual(0);
-    const fractal = sdfToMesh({ type: 'mandelbulb', iterations: 3 }, 20);
-    expect(fractal.faceVertexIndices.length).toBeGreaterThan(0);
   });
 
-  it('rejects invalid fields and extraction settings', () => {
-    expect(() => validateSdfExpression({ type: 'sphere', radius: 0 })).toThrow(/radius/);
-    expect(() => validateSdfExpression({ type: 'smoothUnion', a: {}, b: {}, smoothness: 0 })).toThrow(/type/);
-    expect(() => validateSdfExpression({
-      type: 'mandelbulb', iterations: 2.5,
-    })).toThrow(/iterations must be an integer/);
-    expect(() => sdfToMesh({ type: 'sphere', radius: 1 }, 8)).toThrow(/resolution/);
-    expect(() => sdfToMesh({ type: 'intersection', a: { type: 'sphere', radius: 1 }, b: { type: 'sphere', center: [4, 0, 0], radius: 1 } }, 16))
-      .toThrow(/empty or disjoint bounds/);
+  it('rejects invalid functions, bounds, and extraction settings', () => {
+    const bounds = { min: [-1, -1, -1], max: [1, 1, 1] };
+    expect(() => sdfToMesh(null as never, bounds)).toThrow(/function/);
+    expect(() => sdfToMesh(() => NaN, bounds)).toThrow(/finite signed distance/);
+    expect(() => sdfToMesh(sphere([0, 0, 0], 1), bounds, 8)).toThrow(/resolution/);
+    expect(() => sdfToMesh(() => 1, bounds, 16)).toThrow(/did not produce a surface/);
   });
 });
