@@ -29,24 +29,3 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 continuer à optimiser le runtime livré au navigateur.
 
 Pour les animations restituer un fichier vidéo et non pas une série d'images.
-
-## Ordre recommandé
-
-1. Displacement procédural (9), puis surfaces complexes (17) qui en sont la
-   première application visible, puis déformation volumique (18), qui
-   réutilise la passe compute du displacement.
-2. Documentation des nœuds (10), qui profite des primitives (8) pour ses vignettes.
-3. Environnement et post-traitement (12), à faible risque d'architecture.
-4. Baking (13), qui alimente les aperçus et la bibliothèque (11).
-5. Lookdev et projets (14), puis opérations booléennes (15).
-6. Surfaces complexes (17), puis systèmes de particules (20) pour les effets
-   animés comme les gouttes et les braises.
-7. Rendu distribué (19), dès que les scènes de la priorité 17 rendent le path
-   tracing trop long sur un seul GPU.
-8. Étude du format vidéo de transport des rendus (24), après les scènes
-    dynamiques (5) et l'export des rendus (13).
-9. Déploiement Azure du rendu distribué (27), après le socle multi-serveur
-    (19) ; la validation d'une VM GPU peut commencer dès maintenant.
-10. Écarts avec MaterialX officiel (28), à mener en parallèle des shaders
-    d'extension (16) et des surfaces complexes (17), puis à maintenir avec
-    chaque évolution du compilateur et des exports.
