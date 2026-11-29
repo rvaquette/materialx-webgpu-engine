@@ -70,7 +70,7 @@ describe('assembleIrForwardShader (T058b)', () => {
     const shader = assembleIrForwardShader(surface, { rasterQuality: quality, analyticLights: true });
     expect(shader.analyticLights).toBe(true);
     expect(shader.code).toContain('@group(3) @binding(7) var<storage, read> analyticLights');
-    expect(shader.code).toContain('arrayLength(&analyticLights) / 7u');
+    expect(shader.code).toContain('arrayLength(&analyticLights) / 8u');
     expect(shader.code).toContain('mx_sample_light(position,');
     expect(shader.code).toContain('light.pdf * f32(count * sampleCount)');
     expect(shader.code).not.toContain('fu.lightColor.xyz * fu.lightColor.w');

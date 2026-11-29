@@ -32,9 +32,9 @@ les chemins géométriques ordinaires ; les mèches opaques contribuent aux
 ombres et à la visibilité entre fibres. Il ne s'agit pas de courbes GPU
 paramétriques : les `BasisCurves` USD importées sont également tessellées en
 maillages par le chargeur de scène. Le path tracing MaterialX et Disney
-calculent l'occlusion et les ombres avec ces triangles. Le forward raster ne
-lance actuellement pas de rayons d'ombre ; les mèches y sont visibles mais ne
-projettent pas d'ombre portée. La transparence alpha et la diffusion multiple
+calculent l'occlusion et les ombres avec ces triangles. Le forward raster de
+scène utilise une carte de profondeur directionnelle pour les triangles opaques,
+dont les mèches, sans lancer de rayons d'ombre. La transparence alpha et la diffusion multiple
 dédiée aux cheveux ne sont pas ajoutées par `HairSystem`. Le shader est celui
 du matériau MaterialX affecté ; un graphe de surface standard est utilisable,
 et un graphe de type cheveux peut exploiter `st.x` comme direction de fibre.
@@ -62,9 +62,27 @@ expressions de script arbitraires. Le graphe modifie les paramètres du
 système ; il ne représente pas encore une brosse ou un réseau libre de
 plusieurs émetteurs.
 
-La priorité reste ouverte : l'ombre portée des mèches dans le backend raster
-n'est pas implémentée, et le graphe de scène demeure limité au prototype décrit
-ci-dessus.
+## Limites des ombres raster
+
+Une carte `depth32float` de 2048 × 2048 couvre les bornes des objets opaques
+visibles ; elle est recalculée à chaque rendu, après changement de lumière,
+transformation, visibilité ou géométrie. Elle ombre la première `DistantLight`
+si des lumières surfaciques sont présentes, sinon la lumière directionnelle
+utilisée par le fallback raster. Sans `DistantLight`, les lumières surfaciques
+ne projettent pas d'ombre. Le fallback existant approxime les lumières ponctuelles
+et spots sans lumière surfacique par une direction. Les autres lumières,
+l'environnement et les volumes ne sont pas occultés.
+
+La carte est filtrée sur 3 × 3 texels avec un biais fixe : résolution, aliasing,
+fuites de lumière et auto-ombrage dépendent de la taille de la scène. Les
+matériaux masqués et transmissifs ne projettent pas d'ombre ; les récepteurs
+hors du volume des opaques ne sont pas ombrés. La passe de profondeur utilise
+le maillage non déplacé : les cartes de displacement ne modifient pas l'ombre.
+Pas de transparence, de pénombre physique, de cascades ni d'ombres de volumes.
+Les exemples combinent une lumière surfacique avec une `DistantLight` afin que
+la carte directionnelle projette l'ombre des mèches sur le sol. Le test navigateur
+`tests/playwright/raster-fur-shadow.spec.ts` vérifie l'ombre sur le sol et ses
+changements après déplacement des mèches et rotation de la lumière.
 
 ## Rendus vérifiés
 

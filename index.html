@@ -38,6 +38,7 @@
       #view-timeline output { min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }
       #camera-controls { position: absolute; z-index: 2; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-radius: 6px; background: #17171fed; font-size: 12px; }
       #camera-controls input[type="text"] { width: 9em; }
+      #camera-controls input[type="number"] { width: 5.5em; }
       #camera-controls input[type="range"] { flex: 1; min-width: 100px; }
       #camera-controls output { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
       #camera-controls [hidden] { display: none; }
@@ -139,6 +140,28 @@
         <div id="camera-controls" role="group" aria-label="Caméra et vues">
           <label for="camera-select">Caméra</label>
           <select id="camera-select" aria-label="Caméra de scène"></select>
+          <label for="camera-projection">Projection</label>
+          <select id="camera-projection" aria-label="Projection caméra">
+            <option value="perspective">Perspective</option>
+            <option value="orthographic">Orthographique</option>
+          </select>
+          <label for="camera-fov">Champ (°)</label>
+          <input id="camera-fov" type="number" min="1" max="179" step="1" aria-label="Champ de vision vertical en degrés" />
+          <label for="camera-target-x">Cible X</label>
+          <input id="camera-target-x" type="number" step="any" aria-label="Cible caméra X" />
+          <label for="camera-target-y">Cible Y</label>
+          <input id="camera-target-y" type="number" step="any" aria-label="Cible caméra Y" />
+          <label for="camera-target-z">Cible Z</label>
+          <input id="camera-target-z" type="number" step="any" aria-label="Cible caméra Z" />
+          <label for="camera-near">Plan proche</label>
+          <input id="camera-near" type="number" min="0.000001" step="any" aria-label="Plan de clipping proche" />
+          <label for="camera-far">Plan éloigné</label>
+          <input id="camera-far" type="number" min="0.000002" step="any" aria-label="Plan de clipping éloigné" />
+          <label for="camera-aperture">Ouverture</label>
+          <input id="camera-aperture" type="number" min="0" step="any" aria-label="Ouverture caméra, path tracing seulement" />
+          <label for="camera-focus-distance">Mise au point</label>
+          <input id="camera-focus-distance" type="number" min="0.000001" step="any" aria-label="Distance de mise au point, path tracing seulement" />
+          <button id="camera-focus-object" type="button">Centrer la sélection</button>
           <button id="camera-reset" type="button">Réinitialiser</button>
           <button id="camera-back" type="button" aria-label="Déplacer la caméra vers l’arrière">−</button>
           <button id="camera-forward" type="button" aria-label="Déplacer la caméra vers l’avant">+</button>
@@ -149,6 +172,7 @@
           <input id="camera-transition" type="number" min="0" max="30" step="0.1" value="0.5" />
           <button id="camera-apply-view" type="button">Aller à la vue</button>
           <button id="camera-add-keyframe" type="button">Ajouter une clé</button>
+          <button id="camera-remove-keyframe" type="button" hidden>Supprimer la clé</button>
           <button id="camera-play" type="button" hidden>Lire la caméra</button>
           <input id="camera-time" type="range" min="0" max="1" step="any" value="0" aria-label="Temps de caméra" hidden />
           <output id="camera-time-value" for="camera-time" hidden>0</output>

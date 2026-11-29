@@ -28,6 +28,7 @@ animal.translate = [0, 0.9, 0];
 
 new Plane({ width: 5, length: 5, material: groundMaterial });
 new PointLight({ translate: [-2.5, 4, 3], radius: 0.4, intensity: 95, color: [1, 0.83, 0.67] });
+new DistantLight({ rotate: [-45, 0, 0], intensity: 1.5, color: [1, 0.93, 0.84] });
 sky = new EnvironmentShader();
 sky.model = "gradient";
 sky.zenithColor = [0.12, 0.17, 0.25];

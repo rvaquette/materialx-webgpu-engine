@@ -1,4 +1,5 @@
 import type { OrbitCamera } from './orbit-camera.ts';
+import type { Aabb } from '../geometry/bvh.ts';
 
 export interface CameraPose {
   eye: [number, number, number];
@@ -57,6 +58,31 @@ export function copyCameraPose(pose: CameraPose): CameraPose {
   return { ...pose, eye: [...pose.eye], target: [...pose.target] };
 }
 
+export function focusCameraPoseOnBounds(pose: CameraPose, bounds: Aabb, aspect: number): CameraPose {
+  if (!isCameraPose(pose) || !Number.isFinite(aspect) || aspect <= 0
+      || ![...bounds.min, ...bounds.max].every(Number.isFinite)
+      || bounds.min.some((value, i) => value > bounds.max[i]!)) {
+    throw new RangeError('Camera focus requires a valid pose, bounds and aspect ratio.');
+  }
+  const target = bounds.min.map((value, i) => (value + bounds.max[i]!) * 0.5) as CameraPose['target'];
+  const radius = Math.max(0.0001, Math.hypot(...bounds.max.map((value, i) => (value - bounds.min[i]!) * 0.5)));
+  const tanHalfY = Math.tan(pose.fovY * 0.5);
+  const halfAngle = Math.atan(Math.min(tanHalfY, tanHalfY * aspect));
+  const distance = radius * 1.15
+    / (pose.projection === 'perspective' ? Math.sin(halfAngle) : Math.tan(halfAngle));
+  const direction = pose.eye.map((value, i) => value - pose.target[i]!);
+  const directionLength = Math.hypot(...direction);
+  const unitDirection = directionLength > 0
+    ? direction.map(value => value / directionLength)
+    : [0, 0, 1];
+  const eye = target.map((value, i) => value + unitDirection[i]! * distance) as CameraPose['eye'];
+  return {
+    ...copyCameraPose(pose), eye, target, distance,
+    near: Math.min(pose.near, Math.max(0.0001, distance - radius * 1.1)),
+    far: Math.max(pose.far, distance + radius * 2),
+  };
+}
+
 export function upsertCameraView(views: readonly CameraView[], name: string, pose: CameraPose): CameraView[] {
   const cleanName = name.trim();
   if (!cleanName) throw new RangeError('A named camera view needs a name.');
@@ -73,6 +99,14 @@ export function upsertCameraKeyframe(keyframes: readonly CameraKeyframe[], time:
     .map(keyframe => ({ time: keyframe.time, pose: copyCameraPose(keyframe.pose) }));
   next.push({ time, pose: copyCameraPose(pose) });
   return next.sort((a, b) => a.time - b.time);
+}
+
+export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time: number): CameraKeyframe[] {
+  if (!Number.isFinite(time)) throw new RangeError('Camera keyframe time must be finite.');
+  const next = keyframes.filter(keyframe => keyframe.time !== time)
+    .map(keyframe => ({ time: keyframe.time, pose: copyCameraPose(keyframe.pose) }));
+  if (next.length === keyframes.length) throw new RangeError(`No camera keyframe exists at time ${time}.`);
+  return next;
 }
 
 export function sampleCameraKeyframes(keyframes: readonly CameraKeyframe[], time: number): CameraPose | undefined {

@@ -39,7 +39,7 @@
     "src/gpu/shader-diagnostics.ts": "fd941b43dab5be0bc44c4db67304d4d6974b28608854b48b5e77e644d15f3e2a",
     "src/gpu/timing.ts": "513c3c21bdbbd37f91b85dc2ec193f0f29fde92b4bbf4f4db23d77b56cd86741",
     "src/materialx/surface-graph.ts": "1d5476e2943798b4f1466b1e095a181d99b5f406c6a3215c3048fc356041e105",
-    "src/render/raster/ir-forward.ts": "5e3bcc0633e99fdf22a8a4c4a46371d3c2deeda8edfa5c2f309ee90d1e0df563",
+    "src/render/raster/ir-forward.ts": "8fb4e6554b3c864627bacd316b68d54c8aaf114fd1a1b7f677cf98de52b419ae",
     "tests/fixtures/materialx-compatibility-raster.ts": "f5800994a27b1182f2402ba2f99e6d7711c06161f3835aa6dd5ddc8266b0f2db"
   },
   "complete": true,

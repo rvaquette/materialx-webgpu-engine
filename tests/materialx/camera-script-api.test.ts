@@ -15,6 +15,7 @@ describe('camera scripting API', () => {
       saveCameraView: async (name: string) => { calls.push(['saveCameraView', name]); },
       goToCameraView: async (name: string, duration?: number) => { calls.push(['goToCameraView', name, duration]); },
       addCameraKeyframe: async (time: number) => { calls.push(['addCameraKeyframe', time]); },
+      removeCameraKeyframe: async (time: number) => { calls.push(['removeCameraKeyframe', time]); },
       setCameraTime: async (time: number) => { calls.push(['setCameraTime', time]); },
     } as unknown as ScriptHost;
     const run = await runScript(`
@@ -23,6 +24,7 @@ describe('camera scripting API', () => {
       await saveCameraView("Front");
       await goToCameraView("Front", 0.75);
       await addCameraKeyframe(12);
+      await removeCameraKeyframe(12);
       await setCameraTime(6);
       log(cameraViews()[0].name);
     `, new ScriptLibrary([]), { host });
@@ -34,6 +36,7 @@ describe('camera scripting API', () => {
       ['saveCameraView', 'Front'],
       ['goToCameraView', 'Front', 0.75],
       ['addCameraKeyframe', 12],
+      ['removeCameraKeyframe', 12],
       ['setCameraTime', 6],
     ]);
   });
@@ -45,5 +48,6 @@ describe('camera scripting API', () => {
     await expect(runScript('setCamera({ eye: [0,0,1], target: [0,0,0], near: 4, far: 2 });',
       new ScriptLibrary([]), options)).rejects.toThrow(/far/);
     await expect(runScript('goToCameraView("Front", 31);', new ScriptLibrary([]), options)).rejects.toThrow(/duration/);
+    await expect(runScript('removeCameraKeyframe(Infinity);', new ScriptLibrary([]), options)).rejects.toThrow(/finite time/);
   });
 });

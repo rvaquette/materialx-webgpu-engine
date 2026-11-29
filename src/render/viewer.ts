@@ -22,6 +22,7 @@ import {
 } from './raster/backend.ts';
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
+import { transformAabb, type Aabb } from '../geometry/bvh.ts';
 import { buildEnvCdf } from '../assets/environment-cdf.ts';
 import {
   bakePathTraceVolumeGridsGpu, buildCachedPathTraceScene, buildPathTraceScene,
@@ -66,6 +67,7 @@ import {
 } from '../materialx/engine-shaders.ts';
 import { DisplayImageShader } from './image-shader.ts';
 import { assembleIrForwardShader, type RasterQuality } from './raster/ir-forward.ts';
+import { SHADOW_DEPTH_WGSL, SHADOW_SIZE, shadowMatrix } from './raster/shadows.ts';
 import { rasterVolumeWgsl, RASTER_VOLUME_UNIFORM_BYTES } from './raster/volume-pass.ts';
 import {
   pathTraceDisplayWgsl, pathTraceStorageBytesPerPixel, pathTraceViewIndex, pathTraceViewStoresAov, previewScale, unpackPathTraceAov,
@@ -116,7 +118,7 @@ import { buildDisneyEnvironmentCdf } from './pathtracing/disney-environment.ts';
 import { disneyTileForIndex, type DisneyRenderSettings } from './pathtracing/disney-render.ts';
 import type { SceneLight } from '../usd/lights.ts';
 import {
-  applyCompiledMaterials, compileMaterialDocument, compiledRasterShaderKey, loadCompiledMaterial, loadCompiledScene, readCompiledLayerReferences,
+  applyCompiledMaterials, compileMaterialDocument, loadCompiledMaterial, loadCompiledScene, readCompiledLayerReferences,
   type CompiledMaterial,
 } from '../scene/compiled-scene.ts';
 
@@ -853,6 +855,16 @@ export class InteractiveViewer {
 
   get objects(): ReadonlyArray<{ path: string; material: string; assetPath?: string }> {
     return this.#objects;
+  }
+
+  objectBounds(path: string): Aabb | undefined {
+    const resources = this.#loaded?.parameterResources ?? this.#loaded?.resources;
+    const instance = resources?.instances.find(candidate => candidate.primPath === path || candidate.id === path);
+    if (!instance) return undefined;
+    const geometry = resources?.geometries.get(instance.prototypeId);
+    if (!geometry) return undefined;
+    const transform = this.#transformOverrides.get(path) ?? this.#transformOverrides.get(instance.id) ?? instance.transform;
+    return transformAabb(geometry.bounds, transform);
   }
 
   get sceneCameras(): ReadonlyArray<{ path: string; projection: 'perspective' | 'orthographic' }> {
@@ -2986,6 +2998,26 @@ export class InteractiveViewer {
       let backend = new RasterBackend({ device, outputFormat, tonemap: 'acesFilmic' });
       const resolveBackend = backend;
       const resolvePipeline = await resolveBackend.createResolvePipelineAsync(true);
+      const shadowTexture = track(device.createTexture({
+        size: [SHADOW_SIZE, SHADOW_SIZE], format: 'depth32float',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      }));
+      const shadowDepth = shadowTexture.createView();
+      const shadowUniform = track(device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+      const shadowModule = device.createShaderModule({ code: SHADOW_DEPTH_WGSL });
+      const shadowPipeline = await device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module: shadowModule, entryPoint: 'vs', buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+      const shadowGroups = new WeakMap<SceneDrawCall, GPUBindGroup>();
+      const addShadowGroup = (call: SceneDrawCall, buffer: GPUBuffer): void => {
+        shadowGroups.set(call, device.createBindGroup({
+          layout: shadowPipeline.getBindGroupLayout(0),
+          entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: shadowUniform } }],
+        }));
+      };
 
       const imageCache = new Map<string, DecodedPixelImage | undefined>();
       const materialTextures = new Map<string, {
@@ -3078,10 +3110,9 @@ export class InteractiveViewer {
         const compiledShaders = await compileShaderBatch(device, shaderMaterialsInOrder.map(([key, material]) => ({
           label: `Raster ${quality}: ${material.materialName}`,
           code: () => {
-            const shader = loaded.compiled?.rasterShaders.get(compiledRasterShaderKey(material.unitKey, quality)) ??
-              assembleIrForwardShader(material.surfaceModule!, {
+            const shader = assembleIrForwardShader(material.surfaceModule!, {
                 displacement: material.displacement !== undefined, rasterQuality: quality,
-                analyticLights: rasterLights !== undefined,
+                analyticLights: rasterLights !== undefined, shadows: true,
               });
             shaders.set(key, shader);
             return shader.code;
@@ -3167,6 +3198,7 @@ export class InteractiveViewer {
             {
               frame: frameUniform,
               material: materialUniform,
+              shadow: { uniform: shadowUniform, depth: shadowDepth },
               ...(rasterLights ? { analyticLights: rasterLights } : {}),
               ...(textures ? { textureViews: textures.textureViews, samplers: textures.samplers } : {}),
               ...(displacement ? { displacement } : {}),
@@ -3194,6 +3226,7 @@ export class InteractiveViewer {
             ...(textureBindGroups.size > 0 ? { textureBindGroups } : {}),
           };
           callInstance.set(call, draw.instanceId);
+          addShadowGroup(call, frameUniform);
           list.push(call);
           entries.push({ draw, call, frameUniform: frameEntry, materialUniform });
           nextDraws.set(draw.pass, list);
@@ -3234,7 +3267,7 @@ export class InteractiveViewer {
             });
             const shader = assembleIrForwardShader(material.surfaceModule, {
               displacement: material.displacement !== undefined, rasterQuality: quality,
-              analyticLights: rasterLights !== undefined,
+              analyticLights: rasterLights !== undefined, shadows: true,
             });
             const passes = [...new Set(nextDraws.map(draw => draw.pass))];
             const missing = passes.filter(pass => !set.backend.sceneVariantPipeline(pass, material.variant.pipelineKey));
@@ -3271,6 +3304,7 @@ export class InteractiveViewer {
                 const displacement = materialDisplacement.get(key);
                 const groups = createSceneBindGroups(device, { ...material, sceneShader: shader }, {
                   frame: old.frameUniform.buffer, material: materialUniform,
+                  shadow: { uniform: shadowUniform, depth: shadowDepth },
                   ...(rasterLights ? { analyticLights: rasterLights } : {}),
                   ...(nextTextures ? { textureViews: nextTextures.textureViews, samplers: nextTextures.samplers } : {}),
                   ...(displacement ? { displacement } : {}),
@@ -3299,6 +3333,8 @@ export class InteractiveViewer {
           check();
           for (const replacement of replacements) {
             device.queue.writeBuffer(replacement.next.frameUniform.buffer, 92 * 4, replacement.inverseData);
+            callInstance.set(replacement.next.call, replacement.next.draw.instanceId);
+            addShadowGroup(replacement.next.call, replacement.next.frameUniform.buffer);
           }
           for (const resource of staged) track(resource);
           for (const set of rasterSets.values()) {
@@ -3518,6 +3554,34 @@ export class InteractiveViewer {
         const { hdrView, depthView, resolveBindGroup } = targets;
         const bandRows = rasterQuality === 'interactive' ? height : Math.max(1, Math.floor(RASTER_BAND_PIXELS / width));
         let encoder = device.createCommandEncoder();
+        const emitters = currentLights.filter(light => light.type !== 'dome');
+        const distantIndex = emitters.findIndex(light => light.type === 'distant');
+        const shadowIndex = rasterLights ? distantIndex : -1;
+        const shadowData = new Float32Array(20);
+        const opaqueCalls = drawsByPass.get('opaque') ?? [];
+        const opaqueInstances = new Set(opaqueCalls.map(call => callInstance.get(call)));
+        if (!rasterLights || distantIndex >= 0) {
+          shadowData.set(shadowMatrix(resources, frame.draws.filter(draw => opaqueInstances.has(draw.instanceId)), hiddenInstances, frame.light.direction));
+        }
+        shadowData[16] = shadowIndex;
+        device.queue.writeBuffer(shadowUniform, 0, shadowData);
+        const shadowPass = encoder.beginRenderPass({
+          colorAttachments: [],
+          depthStencilAttachment: { view: shadowDepth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+        });
+        shadowPass.setPipeline(shadowPipeline);
+        if (!rasterLights || distantIndex >= 0) {
+          for (const call of opaqueCalls) {
+            if (hiddenInstances.has(callInstance.get(call) ?? '')) continue;
+            const group = shadowGroups.get(call);
+            if (!group) throw new Error('Missing raster shadow draw binding.');
+            shadowPass.setBindGroup(0, group);
+            shadowPass.setVertexBuffer(0, call.positionBuffer);
+            shadowPass.setIndexBuffer(call.indexBuffer, 'uint32');
+            shadowPass.drawIndexed(call.indexCount);
+          }
+        }
+        shadowPass.end();
         let first = true;
         if (hasEnvironmentImage() && frame.environment.enabled !== false && envBgPipeline && envBgBindGroup) {
           const pass = encoder.beginRenderPass({
@@ -4852,6 +4916,16 @@ export class InteractiveViewer {
           stream.name === 'position' ? { ...stream, data: deformed.positions }
             : stream.name === 'normal' ? { ...stream, data: deformed.normals }
               : stream.name === 'tangent' && deformed.tangents ? { ...stream, data: deformed.tangents } : stream);
+        const min: [number, number, number] = [Infinity, Infinity, Infinity];
+        const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < deformed.positions.length; i += 3) {
+          for (let axis = 0; axis < 3; axis++) {
+            const value = deformed.positions[i + axis]!;
+            min[axis] = Math.min(min[axis]!, value);
+            max[axis] = Math.max(max[axis]!, value);
+          }
+        }
+        if (deformed.positions.length) geometry.bounds = { min, max };
         raster?.updateGeometry(prototypeId, deformed.positions, deformed.normals, deformed.tangents);
         disneyDirtyPrototypes.add(prototypeId);
         for (const instance of resources.instances) if (instance.prototypeId === prototypeId) changed.add(instance.id);

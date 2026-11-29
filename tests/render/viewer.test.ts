@@ -396,6 +396,12 @@ describe('interactive viewer resource lifecycle', () => {
     expect(viewer.snapshotState().scene!.orbit.projection).toBe('perspective');
   });
 
+  it('returns selected object bounds in world space for camera framing', async () => {
+    const { viewer } = await setup(false, false, 'raster', true, { transformNode: true });
+    expect(viewer.objectBounds('/World/Ball')).toEqual({ min: [1, 3, 4], max: [3, 4, 4] });
+    expect(viewer.objectBounds('/World/Missing')).toBeUndefined();
+  });
+
   it('redisplays a paused path-tracing AOV with image grading without clearing accumulation', async () => {
     const actual = await vi.importActual<typeof import('../../src/render/pathtracing/scene-buffers.ts')>(
       '../../src/render/pathtracing/scene-buffers.ts');
@@ -2202,7 +2208,10 @@ describe('interactive viewer resource lifecycle', () => {
     device.queue.submit.mockClear();
     tick(0);
     expect(device.queue.submit).toHaveBeenCalledTimes(1);
-    expect(pass.drawIndexed).toHaveBeenCalledTimes(1);
+    expect(pass.drawIndexed).toHaveBeenCalledTimes(2);
+    const encoder = device.createCommandEncoder.mock.results.at(-1)!.value;
+    const passes = encoder.beginRenderPass.mock.calls.map((call: [GPURenderPassDescriptor]) => call[0]);
+    expect(passes[0]).toMatchObject({ colorAttachments: [], depthStencilAttachment: { depthLoadOp: 'clear', depthStoreOp: 'store' } });
     await Promise.resolve();
     await viewer.setRasterQuality('reference');
     device.queue.submit.mockClear();
@@ -2214,6 +2223,17 @@ describe('interactive viewer resource lifecycle', () => {
     await viewer.setRasterQuality('reference');
     expect(device.createRenderPipeline).toHaveBeenCalledTimes(pipelines);
     expect(statuses.at(-1)?.rasterQuality).toBe('reference');
+  });
+
+  it('retains the shadow map on resize and destroys it with the scene', async () => {
+    const { viewer, device } = await setup();
+    const index = device.createTexture.mock.calls.findIndex(([desc]) => desc.format === 'depth32float');
+    expect(index).toBeGreaterThanOrEqual(0);
+    const shadow = device.createTexture.mock.results[index]!.value;
+    await viewer.resize(1024);
+    expect(shadow.destroy).not.toHaveBeenCalled();
+    viewer.dispose();
+    expect(shadow.destroy).toHaveBeenCalledOnce();
   });
 
   it('starts CPU preparation only on first path-tracing render and not after disposal', async () => {

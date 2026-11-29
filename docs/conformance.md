@@ -152,8 +152,9 @@ raster et le path tracing : absorption mélanine/couleur, Fresnel diélectrique,
 lobes R/TT/TRT et résidu des réflexions internes, inclinaison des cuticules,
 rugosités longitudinale et azimutale. L'évaluation, la PDF et l'échantillonnage
 utilisent le même modèle dans les deux moteurs. Le raster intègre cette réponse
-contre l'environnement par quadrature ; il ne trace pas les ombres ni les
-rebonds inter-fibres. Sur le shaderball, la tangente UV définit l'axe des fibres
+contre l'environnement par quadrature ; il ne trace pas de rayons d'ombre ni de
+rebonds inter-fibres. Le raster de scène possède une carte d'ombre directionnelle
+limitée aux maillages opaques (voir [poils et cheveux](HAIR_FUR.md)). Sur le shaderball, la tangente UV définit l'axe des fibres
 virtuelles : cela ne génère ni mèches ni courbes géométriques. Ce raccordement
 concerne la famille `simple_hair`, pas l'abaissement de graphes de closures
 arbitraires contenant un nœud `chiang_hair_bsdf` isolé.

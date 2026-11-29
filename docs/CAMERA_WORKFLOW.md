@@ -18,11 +18,22 @@ duration.
 **Ajouter une clé** stores the current pose at the camera timeline's current
 time. The slider evaluates the sorted keys with linear interpolation for
 position, target, distance, field of view, and clipping planes; projection
-switches at the midpoint. **Lire la caméra** plays the key range. Saving and
+switches at the midpoint. Adding a key at an existing time replaces it; move
+the slider to an existing key and choose **Supprimer la clé** to remove it.
+**Lire la caméra** plays the key range. Saving and
 opening a supported `.mxproject` preserves named views and keyframes. Undo and
 redo cover view selection, saving views, key creation, transitions, camera
 time scrubbing, reset, viewport movement buttons, mouse orbit/pan, and wheel
 zoom.
+
+The viewport controls also edit projection, vertical field of view (1–179
+degrees), target coordinates, and near/far clipping planes. Changes are included
+in camera undo and redo and are used by both raster and path-tracing backends.
+**Centrer la sélection** frames the currently selected scene object, preserving
+the current viewing direction and fitting its world-space bounds.
+The aperture and focus-distance controls enable depth of field in the MaterialX
+path-tracing backend; they are disabled on raster and Disney, which do not
+support depth of field.
 
 Scripts can control the same state:
 
@@ -37,6 +48,7 @@ await saveCameraView("Front");
 await goToCameraView("Front", 0.75); // transition duration in seconds
 await addCameraKeyframe(0);
 await setCameraTime(0);
+await removeCameraKeyframe(0);
 ```
 
 Le script [p26-camera-motion.js](../examples/scripts/p26-camera-motion.js)
@@ -53,10 +65,7 @@ la pose et le temps de départ du viewer. Le rendu produit est
   but edits are not written to the selected source camera.
 - Orthographic USD cameras are represented by the viewer's orthographic
   framing model; its framing is not a full USD aperture/offset editor.
-- There is no object-selection framing/recenter command, camera property
-  inspector, editable curve/tangent UI, or keyframe deletion UI. Camera
-  interpolation is linear and projection changes are discrete.
-- Camera pose DOF/aperture editing is not included; the existing image
-  lens effect remains path-tracing-only where required.
+- There is no editable curve/tangent UI. Camera interpolation is linear and
+  projection changes are discrete.
 - Project persistence remains limited to the existing script-authored project
   subset; external scene files and their assets are not packaged.

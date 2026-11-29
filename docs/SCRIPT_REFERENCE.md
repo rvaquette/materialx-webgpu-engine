@@ -675,7 +675,8 @@ par défaut les codes 0 à 240 à 24 codes par seconde.
 | `cameraViews()` | `{ name }[]` | Noms des cadrages mémorisés dans le viewer. |
 | `await saveCameraView(name)` | — | Enregistre ou remplace le cadrage courant. |
 | `await goToCameraView(name, durationSeconds = 0)` | — | Applique un cadrage, immédiatement ou par transition (0 à 30 secondes). |
-| `await addCameraKeyframe(time)` | — | Enregistre la pose courante à l'instant de timeline indiqué. |
+| `await addCameraKeyframe(time)` | — | Enregistre ou remplace la pose courante à l'instant de timeline indiqué. |
+| `await removeCameraKeyframe(time)` | — | Supprime la clé caméra à cet instant ; échoue si aucune clé ne s'y trouve. |
 | `await setCameraTime(time)` | — | Évalue les poses clés de caméra à cet instant. |
 
 Les vues et poses clés sont conservées dans les projets `.mxproject`. Les commandes et
@@ -739,7 +740,8 @@ déplacement d'un filtre de lumière effacent l'historique d'annulation.
 - **Noms réservés** : `scene`, `objects`, `render`, `assign`, `load`, `save`, `log`, `check`,
   `stats`, `converge`, `video`, `importMesh`, `diagnostics`, `capabilities`, `timeline`, `setTime`, `setTransform`,
   `setVisibility`, `lights`, `setLight`, `setCamera`, `sceneCameras`, `selectSceneCamera`,
-  `cameraViews`, `saveCameraView`, `goToCameraView`, `addCameraKeyframe`, `setCameraTime`,
+  `cameraViews`, `saveCameraView`, `goToCameraView`, `addCameraKeyframe`, `removeCameraKeyframe`,
+  `setCameraTime`,
   `variants`, `setVariant`,
   `materialParameters`, `setMaterialParameters`, `expose`, `Math`, les classes de nœuds et les classes de
   primitives (`Sphere`, `Cube`, `Cylinder`, `Cone`, `Capsule`, `Torus`, `Plane`, `Disk`, `PointLight`,

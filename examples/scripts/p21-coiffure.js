@@ -29,6 +29,7 @@ style = new HairSystem({
 
 new Plane({ width: 5, length: 5, material: floorMaterial });
 new PointLight({ translate: [-2.5, 4, 3], radius: 0.35, intensity: 80, color: [1, 0.78, 0.58] });
+new DistantLight({ rotate: [-45, 0, 0], intensity: 1.5, color: [1, 0.93, 0.84] });
 sky = new EnvironmentShader();
 sky.model = "gradient";
 sky.zenithColor = [0.1, 0.13, 0.2];

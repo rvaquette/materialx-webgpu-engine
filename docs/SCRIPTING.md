@@ -48,15 +48,20 @@ générer ; les changements MaterialX seuls sont conservés. Le prototype initia
 demande confirmation avant de remplacer le script courant. Les détails et
 limites sont dans [SCENE_GRAPH_STUDY.md](SCENE_GRAPH_STUDY.md).
 
+`HairSystem` crée des mèches sous forme d'un maillage triangulé borné. C'est
+une extension du moteur, pas un nœud MaterialX ; voir le guide
+[poils et cheveux](HAIR_FUR.md) et les exemples P21 dans le menu **Scripts**.
+
 ## Enregistrer et rouvrir un projet
 
 Après exécution d'un script qui crée des primitives, **Enregistrer projet**
 télécharge un fichier JSON versionné `.mxproject`. **Ouvrir projet** restaure
 sans réexécuter le script son texte éditable, la scène et ses matériaux
 MaterialX incorporés, leurs modifications de graphe et de paramètres, les
-transformations, visibilités et lumières modifiées, le temps, la caméra, la
-résolution et les réglages de rendu, y compris environnement et post-traitement
-procéduraux. Le moteur et ses bibliothèques MaterialX standard restent nécessaires.
+transformations, visibilités et lumières modifiées, le temps, le cadrage
+courant, les vues nommées et les poses clés de caméra, la résolution et les
+réglages de rendu, y compris environnement et post-traitement procéduraux. Le
+moteur et ses bibliothèques MaterialX standard restent nécessaires.
 
 La scène courante doit être une scène de primitives créée par script. Les scènes
 externes USD/glTF, les textures, inclusions MaterialX, couches USD externes,
@@ -76,22 +81,23 @@ et graphes de matériaux éditables (y compris l'application de A/B), les
 transformations, visibilités et lumières modifiées par script, ainsi que les
 contrôles de rendu : moteur, qualité raster, environnement et préréglages,
 débruitage, échantillonnage adaptatif, AOV, limites, exposition, tonemapping,
-pause et historique temporel. Un nouveau changement après annulation efface
-la branche à rétablir. Une modification de matériau dont le graphe ne peut pas
-être capturé est refusée avec une erreur.
+pause et historique temporel. Les modifications de caméra — sélection et
+déplacement dans la vue, vues nommées, transitions et timeline — sont également
+enregistrées. Un nouveau changement après annulation efface la branche à
+rétablir. Une modification de matériau dont le graphe ne peut pas être capturé
+est refusée avec une erreur.
 
 Cet historique ne comprend pas le texte du script (Ctrl+Z reste celui de
-CodeMirror), les déplacements de caméra, la résolution, la profondeur, le
-temps ou la lecture d'animation, les variantes USD, les changements de scène
-ou d'assignation de matériau, ni les captures, comparaisons ou échantillons
-accumulés. Le chargement d'une scène ou d'un projet, une assignation, un
-changement de variante, de résolution, profondeur ou temps, le démarrage de
-l'animation, les réglages de rendu/environnement/post-traitement par script et
-la perte du GPU effacent l'historique pour éviter des restaurations incohérentes.
-Une pause ou reprise du rendu déclenchée par le script efface aussi l'historique.
-Le déplacement interactif de la caméra n'est pas enregistré ; une caméra
-changée par script efface l'historique. Ces commandes ne sont pas sauvegardées
-dans le projet. Si une opération ou une restauration échoue, l'erreur est
+CodeMirror), la résolution, la profondeur, le temps ou la lecture d'animation de
+scène, les variantes USD, les changements de scène ou d'assignation de matériau,
+ni les captures, comparaisons ou échantillons accumulés. Le chargement d'une
+scène ou d'un projet, une assignation, un changement de variante, de résolution,
+profondeur ou temps de scène, le démarrage de l'animation, les réglages de
+rendu/environnement/post-traitement par script et la perte du GPU effacent
+l'historique pour éviter des restaurations incohérentes. Une pause ou reprise du
+rendu déclenchée par le script efface aussi l'historique. Les cadrages courants,
+vues nommées et poses clés sont conservés dans le projet. Si une opération ou une
+restauration échoue, l'erreur est
 affichée et l'historique est vidé : l'opération peut avoir partiellement modifié
 la scène et doit alors être vérifiée manuellement.
 
@@ -311,7 +317,10 @@ Rendu progressif, scènes dynamiques et exploitation :
 | `transform({ translate, rotate, scale })` | Matrice 4×4 (rotations X, Y puis Z en degrés) |
 | `setTransform(objet, matrice)`, `setVisibility(objet, visible)` | Déplace, masque ou affiche un objet ; sans valeur, rétablit celle de la scène |
 | `lights()`, `setLight(lumière, { intensity, exposure, color, transform })` | Lumières ; modification (sans valeur : rétablie) |
-| `setCamera({ eye, target, fov })` | Place la caméra (champ vertical en degrés) |
+| `setCamera({ eye, target, fov, near, far, distance, projection })` | Place la caméra ; `fov` est vertical en degrés, `projection` vaut `"perspective"` ou `"orthographic"` |
+| `sceneCameras()`, `await selectSceneCamera(path)` | Caméras importées et sélection d'une caméra de scène |
+| `cameraViews()`, `await saveCameraView(name)`, `await goToCameraView(name, duration = 0)` | Liste, enregistre et applique un cadrage nommé, éventuellement avec transition |
+| `await addCameraKeyframe(time)`, `await removeCameraKeyframe(time)`, `await setCameraTime(time)` | Ajoute/remplace ou supprime une clé caméra et évalue la timeline à un instant donné |
 | `variants()`, `await setVariant(prim, set, variante)` | Variant sets ; sélection (recomposition) |
 | `materialParameters(objet)`, `await setMaterialParameters(objet, { id: valeur })` | Paramètres en uniformes, modifiés sans recompilation |
 | `capabilities()`, `diagnostics()` | Adaptateur, limites, support par backend et `mobile` (GPU mobile détecté) ; journal `{ level, code, message }` |

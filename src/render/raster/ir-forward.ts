@@ -16,6 +16,7 @@ import {
 } from '../../compiler/ir.ts';
 import { analyticLightsWgsl } from '../pathtracing/analytic-lights.ts';
 import { environmentSamplingWgsl } from '../../assets/environment-cdf.ts';
+import { SHADOW_SAMPLE_WGSL } from './shadows.ts';
 
 const ALL_FEATURES: SurfaceFeatures = { coat: true, transmission: true, dispersion: true, thinFilm: true, lobeKinds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] };
 
@@ -44,6 +45,7 @@ export interface IrForwardShader {
   frameBinding: number;
   rasterQuality?: RasterQuality;
   analyticLights?: boolean;
+  shadows?: boolean;
   /** Set to IR_FORWARD_DISP_GROUP when the vertex stage samples a displacement map. */
   displacementGroup?: number;
 }
@@ -396,7 +398,7 @@ ${position ? '  out.objectPos = localPos;\n' : ''}${normal ? '  out.objectNormal
 }
 
 /** Rebuild the material closure, shade direct light and integrate dome IBL. */
-function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean): string {
+function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean): string {
   const reference = quality === 'reference';
   const samples = reference ? 64 : 16;
   // Feed the MxVaryings primvar fields the surface fn reads. 'st' is the default
@@ -476,9 +478,9 @@ ${f.dispersion ? `  if (mx_closure_has_dispersion(c)) {
 fn mx_forward_lighting(c: LayeredClosure, n: vec3f, wo: vec3f, sframe: mat3x3f, position: vec3f) -> vec3f {
 ${analyticLights ? `  var radiance = vec3f(0.0);
   let count = mx_light_count();
-  // Deterministic area-light quadrature, without raster shadow rays.
+  // Deterministic area-light quadrature.
   for (var index = 0u; index < count; index++) {
-    let lightType = u32(analyticLights[index * 7u].w);
+    let lightType = u32(analyticLights[index * 8u].w);
     let sampleCount = select(16u, 1u, lightType == 2u);
     for (var sampleIndex = 0u; sampleIndex < sampleCount; sampleIndex++) {
       let uv = vec2f((f32(sampleIndex % 4u) + 0.5) / 4.0, (f32(sampleIndex / 4u) + 0.5) / 4.0);
@@ -487,18 +489,17 @@ ${analyticLights ? `  var radiance = vec3f(0.0);
         let wi = transpose(sframe) * light.direction;
         let ev = mx_closure_eval(c, wo, wi);
         let cosine = ${f.transmission || f.lobeKinds.includes(9) ? 'abs(dot(n, light.direction))' : 'max(dot(n, light.direction), 0.0)'};
-        radiance += ev.value * light.radiance * (cosine / (light.pdf * f32(count * sampleCount)));
+        radiance += ev.value * light.radiance * (cosine / (light.pdf * f32(count * sampleCount)))${shadows ? ' * select(1.0, mx_shadow_visibility(position), i32(shadow.lightIndex.x) == i32(index))' : ''};
       }
     }
   }` : `
   // Direct next-event term for the distant (delta) light: a delta direction has
-  // no BSDF-sampling counterpart, mirroring the delta light in compute.ts. Raster
-  // omits the shadow ray (no occlusion test in the forward pass).
+  // no BSDF-sampling counterpart, mirroring the delta light in compute.ts.
   let toLight = normalize(-fu.lightDir.xyz);
   let wiLight = transpose(sframe) * toLight;
   let ev = mx_closure_eval(c, wo, wiLight);
   let cosL = ${f.transmission || f.lobeKinds.includes(9) ? 'abs(dot(n, toLight))' : 'max(dot(n, toLight), 0.0)'};
-  var radiance = ev.value * (fu.lightColor.xyz * fu.lightColor.w) * cosL;
+  var radiance = ev.value * (fu.lightColor.xyz * fu.lightColor.w) * cosL${shadows ? ' * mx_shadow_visibility(position)' : ''};
 `}
 
   // Diffuse environment IBL read analytically from the SH9 irradiance probe (the
@@ -562,7 +563,7 @@ ${reference ? `      if (!deltaSpecular && fu.envMap.w != 0.0 && fu.envInfo.z > 
  * uniform, basis helper and vertex/fragment stages. Captures default to reference
  * quality; the interactive viewer explicitly selects filtered IBL.
  */
-export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: { displacement?: boolean; rasterQuality?: RasterQuality; analyticLights?: boolean } = {}): IrForwardShader {
+export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: { displacement?: boolean; rasterQuality?: RasterQuality; analyticLights?: boolean; shadows?: boolean } = {}): IrForwardShader {
   const displacement = options.displacement === true;
   const rasterQuality = options.rasterQuality ?? 'reference';
   const features = surface.features ?? ALL_FEATURES;
@@ -577,10 +578,11 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
   const code = [
     surfaceCode.trimEnd(),
     frameBlock(features, rasterQuality),
-    ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 7u', 'MX_PI', '1e-4')] : []),
+    ...(options.shadows ? [SHADOW_SAMPLE_WGSL] : []),
+    ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),
     basisHelper(),
     vertexStage(displacement, [...surface.extraInputs.keys()]),
-    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true),
+    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true),
   ].join('\n\n') + '\n';
   return {
     code,
@@ -589,6 +591,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     frameGroup: IR_FORWARD_FRAME_GROUP,
     frameBinding: IR_FORWARD_FRAME_BINDING,
     rasterQuality,
+    ...(options.shadows ? { shadows: true } : {}),
     ...(options.analyticLights ? { analyticLights: true } : {}),
     ...(displacement ? { displacementGroup: IR_FORWARD_DISP_GROUP } : {}),
   };

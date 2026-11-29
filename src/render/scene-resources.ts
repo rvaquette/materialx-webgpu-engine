@@ -588,6 +588,7 @@ export interface SceneDrawBuffers {
   samplers?: ReadonlyMap<string, GPUSampler>;
   environment?: { textureView: GPUTextureView; sampler: GPUSampler; cdf: GPUBuffer };
   analyticLights?: GPUBuffer;
+  shadow?: { uniform: GPUBuffer; depth: GPUTextureView };
   /** Vertex-displacement resources (VTF), bound at the scene shader's displacement
    *  group: a MxDisp uniform (scale, midpoint), the height map and its sampler.
    *  Present only for a material whose sceneShader declares displacementGroup. */
@@ -667,6 +668,11 @@ export function createSceneBindGroups(
   if (material.sceneShader?.analyticLights) {
     if (!buffers.analyticLights) throw new Error('Missing raster analytic light buffer.');
     push(frameGroup, { binding: 7, resource: { buffer: buffers.analyticLights } });
+  }
+  if (material.sceneShader?.shadows) {
+    if (!buffers.shadow) throw new Error('Missing raster shadow resources.');
+    push(frameGroup, { binding: 8, resource: { buffer: buffers.shadow.uniform } });
+    push(frameGroup, { binding: 9, resource: buffers.shadow.depth });
   }
 
   // Optional vertex-displacement (VTF): the height map, its sampler and the MxDisp

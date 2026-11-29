@@ -903,6 +903,7 @@ export interface ScriptHost {
   saveCameraView?(name: string): Promise<void>;
   goToCameraView?(name: string, durationSeconds?: number): Promise<void>;
   addCameraKeyframe?(time: number): Promise<void>;
+  removeCameraKeyframe?(time: number): Promise<void>;
   setCameraTime?(time: number): Promise<void>;
   variants(): readonly { path: string; set: string; variants: readonly string[]; selection?: string }[];
   setVariant(path: string, set: string, variant: string): Promise<void>;
@@ -970,7 +971,7 @@ export interface ScriptExposedParameter {
 const SCRIPT_GLOBALS = new Set(['__mx', 'Math', 'scene', 'objects', 'render', 'assign', 'load', 'save', 'log', 'check', 'node', 'material',
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
-  'goToCameraView', 'addCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
+  'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
   'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
@@ -2863,6 +2864,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     addCameraKeyframe: (time: unknown): PromiseLike<void> => {
       if (typeof time !== 'number' || !Number.isFinite(time)) throw new ScriptError('addCameraKeyframe(time) expects a finite time.');
       return action(target => target.addCameraKeyframe?.(time) ?? Promise.resolve());
+    },
+    removeCameraKeyframe: (time: unknown): PromiseLike<void> => {
+      if (typeof time !== 'number' || !Number.isFinite(time)) throw new ScriptError('removeCameraKeyframe(time) expects a finite time.');
+      return action(target => target.removeCameraKeyframe?.(time) ?? Promise.resolve());
     },
     setCameraTime: (time: unknown): PromiseLike<void> => {
       if (typeof time !== 'number' || !Number.isFinite(time)) throw new ScriptError('setCameraTime(time) expects a finite time.');

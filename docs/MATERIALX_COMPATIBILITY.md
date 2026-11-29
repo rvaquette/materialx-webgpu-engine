@@ -15,9 +15,14 @@ Les définitions et sources de référence sont celles du dépôt officiel au co
 [bibliothèques](https://github.com/AcademySoftwareFoundation/MaterialX/tree/bea1e9251d8f936a73930ad19a6f3b37265d46f5/libraries),
 [générateur GLSL](https://github.com/AcademySoftwareFoundation/MaterialX/tree/bea1e9251d8f936a73930ad19a6f3b37265d46f5/source/MaterialXGenGlsl)
 et [générateur OSL](https://github.com/AcademySoftwareFoundation/MaterialX/tree/bea1e9251d8f936a73930ad19a6f3b37265d46f5/source/MaterialXGenOsl).
-Ces sources servent de référence ; aucun générateur officiel GLSL ou OSL n'est
-exécuté dans le pipeline WGSL du moteur, et les exemples ci-dessous ne sont pas
-une comparaison de pixels avec un renderer officiel.
+Ces sources servent de référence ; le moteur utilise ses propres générateurs
+WGSL, et non les générateurs GLSL ou OSL officiels. MaterialXView 1.39.6 a été
+construit depuis ce commit et utilisé pour rendre `p28-standard.mtlx` ; sa
+capture raster OpenGL est incluse plus bas. C'est un rendu de référence
+reproductible, pas une comparaison pixel à pixel : MaterialXView utilise son
+shader-ball, sa caméra et son éclairage par défaut, contrairement à l'exemple
+du moteur. Cela ne fournit pas de baseline officielle path tracing, Disney ou
+baking.
 
 Le moteur emploie le Core officiel pour la lecture et la validation structurelle,
 puis son propre IR et ses générateurs WGSL. Les 28 fichiers chargés par défaut
@@ -118,18 +123,15 @@ prouve pas que tous les graphes utilisant le nœud échouent.
 
 À la référence épinglée, 823 NodeDefs sont listées, dont 17 extensions et
 deux anciennes versions accessibles par nom. Parmi elles, 610 variantes
-disposent d'une sonde CPU réussie sans autre règle particulière. Dans cet
-inventaire initial, leurs statuts raster et PT restent non établis : la sonde
-CPU ne démontre ni la fidélité à MaterialX ni le comportement GPU. La matrice
-par backend ajoute les résultats des sondes de rendu décrites ci-dessous. Certaines disposent aussi
-d'une qualification Disney dans le seul contexte décrit ci-dessous. Les autres cas sont qualifiés
-uniquement dans les conditions indiquées. Ces inconnues ne sont
-pas des rejets avérés, et les tableaux par famille ci-dessous ne suffisent pas
-à déduire leur statut individuel. La liste n'est donc pas encore une qualification
-exhaustive de chaque variante sur chaque backend.
-Dans l'inventaire actuel, le statut reste `unknown` pour 726 NodeDefs en
-raster, 726 en PT MaterialX, 596 en Disney et une en CPU/baking. Ces comptes
-incluent les cas dont seule une condition particulière est documentée.
+disposent d'une sonde CPU réussie sans autre règle particulière. Les matrices
+par backend combinent les conditions documentées, les sondes CPU/Disney et
+les relevés de rendu ci-dessous ; chaque statut n'est valable que dans la
+condition indiquée. Une sonde isolée ne démontre ni la fidélité à MaterialX ni
+la prise en charge de tous les graphes utilisant le nœud. Les statuts
+`unknown` signalent une absence de preuve dans le contexte considéré, pas un
+rejet avéré. Dans la matrice actuelle, 184 NodeDefs restent `unknown` en raster,
+184 en PT MaterialX, 596 en Disney et une en CPU/baking ; ces cas ne doivent
+pas être extrapolés depuis les tableaux par famille.
 
 ### Sonde de connexion Disney
 
@@ -194,11 +196,13 @@ officielle. `different` conserve les deux valeurs et `error` le diagnostic.
 Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
 évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
 Chrome, les empreintes des principales sources et leur état `complete`.
-Dans les relevés fournis, le raster est complet pour les 547 variantes
-éligibles et toutes correspondent ; le path tracing est partiel, avec 80
-correspondances et aucun autre résultat enregistré. La matrice dérivée conserve
-184 statuts inconnus en raster, 646 en PT, 596 en Disney et un en CPU/baking.
-Ces chiffres ne valent que pour les relevés fournis et les conditions décrites.
+Les relevés actuels sont complets pour les 547 variantes éligibles dans chacun
+des deux backends : raster et path tracing rapportent chacun 547 correspondances,
+aucune différence et aucune erreur. La matrice conserve 184 statuts inconnus
+en raster, 184 en PT, 596 en Disney et un en CPU/baking. Ces chiffres ne valent
+que pour ces scènes synthétiques, les variantes éligibles et les conditions
+décrites ; ils ne démontrent ni l'équivalence à l'implémentation officielle ni
+la fidélité de graphes ou combinaisons non sondés.
 
 Les commandes suivantes utilisent chacune un serveur local isolé et écrivent
 leurs résultats par lots ; une interruption peut être reprise si les sources,
@@ -321,7 +325,7 @@ d'entrées précisées dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md).
 | AOV intégrés et personnalisés | Non | Oui, sources limitées | Non | Données de rendu moteur ; pas une closure portable. |
 | Filtre de lumière / gobo | Non | Lumière spot, motifs limités | Non | Sémantique moteur, sans implémentation externe automatique. |
 | Scatter | Instances rendues | Instances rendues | Instances rendues | Placement évalué sur CPU, graphe de densité limité ; instancer de scène, pas shader de surface standard. |
-| `HairSystem` | Maillage de tubes, sans ombres portées | Maillage de tubes avec occlusion | Maillage de tubes avec occlusion | API de scène moteur, exportée en `Mesh` USD avec `engine:primitive = "hair"` ; le matériau associé reste MaterialX. |
+| `HairSystem` | Maillage de tubes ; ombres directionnelles sur géométrie opaque | Maillage de tubes avec occlusion | Maillage de tubes avec occlusion | API de scène moteur, exportée en `Mesh` USD avec `engine:primitive = "hair"` ; le matériau associé reste MaterialX. |
 | Préréglages de surface et de volume | Selon le graphe | Selon le graphe | Selon conversion ; volume rejeté | Certains graphes se développent en standard ; le terminal volume moteur reste une dépendance. |
 
 [engine-presets.ts](../src/materialx/engine-presets.ts) ajoute `water`,
@@ -362,6 +366,39 @@ copies sans fichiers externes, il a été retiré. Pour un matériau texturé, i
 faut au contraire empaqueter les textures et réécrire leurs chemins, par
 exemple avec l'export du graphe.
 
+Le renderer officiel MaterialXView 1.39.6, construit depuis le commit épinglé,
+charge et rend `p28-standard.mtlx` via son générateur GLSL. La capture montre
+le matériau sur la géométrie shader-ball et l'éclairage par défaut du viewer ;
+elle confirme que ce graphe standard est exploitable dans ce renderer, sans
+établir une équivalence pixel à pixel ni qualifier d'autres graphes.
+
+Pour reproduire la capture sous Windows depuis la racine du dépôt moteur avec
+Visual Studio 2022 et CMake :
+
+```powershell
+$repo = (Resolve-Path .).Path
+git clone --filter=blob:none --no-checkout https://github.com/AcademySoftwareFoundation/MaterialX.git C:\mxref\MaterialX
+git -C C:\mxref\MaterialX fetch --depth 1 origin bea1e9251d8f936a73930ad19a6f3b37265d46f5
+git -C C:\mxref\MaterialX checkout --detach FETCH_HEAD
+git -C C:\mxref\MaterialX submodule update --init --recursive source/MaterialXView/NanoGUI
+Push-Location C:\mxref\MaterialX
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+  -DMATERIALX_BUILD_VIEWER=ON -DMATERIALX_BUILD_PYTHON=OFF `
+  -DMATERIALX_BUILD_GEN_OSL=OFF -DMATERIALX_BUILD_GEN_MDL=OFF `
+  -DMATERIALX_BUILD_GEN_MSL=OFF -DMATERIALX_BUILD_GEN_SLANG=OFF `
+  -DNANOGUI_BUILD_PYTHON=OFF
+cmake --build build --target MaterialXView --config Release --parallel 8
+.\build\bin\Release\MaterialXView.exe `
+  --material "$repo\docs\images\p28\p28-standard.mtlx" `
+  --path . --screenWidth 512 --screenHeight 512 `
+  --captureFilename "$repo\docs\images\p28\p28-official-standard-1.39.6.png" `
+  --refresh -1
+Pop-Location
+```
+
+Fermer la fenêtre du viewer après la capture. Le chemin court de checkout évite
+les limites de longueur des chemins de sous-modules sous Windows.
+
 Pour une extension sans implémentation dans l'outil cible, fournir la définition
 **et** une implémentation compatible, développer le graphe si possible, ou cuire
 les cartes pertinentes. Certains préréglages de volume utilisent le terminal
@@ -372,7 +409,9 @@ ni nécessairement tous les lobes ou effets de transport. Les shaders d'image,
 de caméra, AOV et certaines opérations de scène n'ont pas d'équivalent
 MaterialX portable général ; reconstruire l'effet dans l'outil cible.
 
-![Comparaison des matériaux et du post-traitement](images/p28/p28-materialx-compatibility.png)
+![Capture officielle MaterialXView 1.39.6 de p28-standard.mtlx](images/p28/p28-official-standard-1.39.6.png)
+
+![Comparaison des matériaux et du post-traitement dans le moteur](images/p28/p28-materialx-compatibility.png)
 
 ## Maintenance
 

@@ -3,6 +3,63 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 21 : création et rendu de poils et de cheveux
+
+`HairSystem` génère, à graine fixe, des mèches en tubes triangulés depuis une
+surface émettrice. Densité, longueur, épaisseur, orientation, peignage,
+courbure, ondulation, regroupement et matériau sont scriptables et éditables
+dans le graphe Scène. Le système est un maillage unique, plafonné à 5 000 mèches
+et 240 000 triangles.
+
+Les exemples du [pelage court](../examples/scripts/p21-short-fur.js) et de la
+[coiffure](../examples/scripts/p21-coiffure.js) affichent leurs ombres en
+raster et en path tracing ; leurs variantes déclaratives sont
+[p21-fur-graph.js](../examples/scripts/p21-fur-graph.js) et
+[p21-coiffure-graph.js](../examples/scripts/p21-coiffure-graph.js).
+
+| Exemple | Raster | Path tracing |
+|---|---|---|
+| Pelage court | ![Pelage court en raster](images/p21/p21-short-fur/p21-short-fur-raster.png) | ![Pelage court en path tracing](images/p21/p21-short-fur/p21-short-fur-pathtracing.png) |
+| Coiffure | ![Coiffure en raster](images/p21/p21-coiffure/p21-coiffure-raster.png) | ![Coiffure en path tracing](images/p21/p21-coiffure/p21-coiffure-pathtracing.png) |
+
+Le forward raster emploie une carte de profondeur directionnelle pour les
+opaques ; les lumières surfaciques seules, l'alpha, les volumes, les matériaux
+transmissifs et le displacement ne projettent pas d'ombre. Les limites de
+résolution et d'éclairage sont détaillées dans [HAIR_FUR.md](HAIR_FUR.md).
+Le test navigateur vérifie la projection et la mise à jour des ombres après
+déplacement de la fourrure et de la lumière.
+
+## Priorité 26 : sélection, édition et mouvements de caméra
+
+Les caméras USD peuvent être sélectionnées ; l'interface et l'API script
+permettent les vues nommées, transitions, clés, lecture, arrêt et édition sur
+timeline. Projection, champ de vision, cible, clipping et profondeur de champ
+(path tracing MaterialX) sont réglables ; les changements caméra sont couverts
+par undo/redo et les poses, vues, clés et lentilles sont conservées dans les
+projets `.mxproject`. Le même état caméra est partagé par raster et path tracing.
+
+Le script [p26-camera-motion.js](../examples/scripts/p26-camera-motion.js)
+illustre deux vues, deux clés et l'export vidéo :
+[p26-camera-motion.mp4](images/p26/p26-camera-motion.mp4). Les tests caméra
+couvrent les paramètres, les limites de clipping, le changement de backend,
+la profondeur de champ, la timeline et la persistance du projet.
+
+## Priorité 28 : écarts avec l'implémentation officielle de MaterialX
+
+Le [guide comparatif](MATERIALX_COMPATIBILITY.md) donne une référence officielle
+épinglée (MaterialX 1.39.6), un inventaire et une matrice conditionnelle de 823
+NodeDefs, les extensions du moteur, les limites par backend, les écarts sourcés
+et des stratégies d'export illustrées par des exemples. MaterialXView officiel
+a chargé et rendu `p28-standard.mtlx`.
+
+Les sondes de rendu couvrent 547 variantes numériques dans chacun des backends
+raster et path tracing : les 547 cas correspondent au calcul GPU isolé dans ce
+scénario synthétique, sans différence ni erreur. La matrice conserve néanmoins
+184 NodeDefs `unknown` par backend ; les essais ne prouvent pas l'équivalence
+avec le renderer officiel, ni celle de textures, closures ou graphes arbitraires.
+Les limites non vérifiées sont exposées comme telles plutôt que présentées
+comme des capacités ou une conformité globale.
+
 ## Priorité 20 : systèmes de particules animés
 
 `ParticleSystem` crée un système scriptable à géométrie instanciée et matériau
@@ -1791,7 +1848,7 @@ il apparaît automatiquement dans le menu Scripts.
 |---|---|
 | ![Matériau procédural de démonstration en raster](images/p11/p11-material-previews-raster.png) | ![Matériau procédural de démonstration en path tracing](images/p11/p11-material-previews-pathtracing.png) |
 
-## Priorité 21 : étude du chargement des bibliothèques MaterialX sans WASM
+## Décision sur l'archive des bibliothèques MaterialX sans WASM
 
 L'étude et le prototype d'archive sont documentés dans
 [dependencies.md](dependencies.md#library-archive-and-wasm-decision) ; le

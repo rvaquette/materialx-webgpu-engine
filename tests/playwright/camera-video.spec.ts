@@ -38,3 +38,66 @@ test('camera keyframes animate the exported video', async ({ baseURL }) => {
     await browser.close();
   }
 });
+
+test('camera inspector edits projection and rejects invalid clipping planes', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.goto(new URL('/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda', baseURL).href);
+    const projection = page.locator('#camera-projection');
+    const focus = page.locator('#camera-focus-object');
+    const targetX = page.locator('#camera-target-x');
+    const near = page.locator('#camera-near');
+    const far = page.locator('#camera-far');
+    const aperture = page.locator('#camera-aperture');
+    const focusDistance = page.locator('#camera-focus-distance');
+    await expect(projection).toBeEnabled({ timeout: 60_000 });
+    await expect(focus).toBeEnabled();
+
+    await projection.selectOption('orthographic');
+    await expect(projection).toHaveValue('orthographic');
+    await focus.click();
+    await targetX.fill('0.25');
+    await targetX.press('Tab');
+    await expect(targetX).toHaveValue('0.25');
+    const originalNear = await near.inputValue();
+    const originalFar = Number(await far.inputValue());
+    await near.fill(String(originalFar + 1));
+    await near.press('Tab');
+    await expect(page.locator('#status')).toContainText('Caméra invalide');
+    await expect(near).toHaveValue(originalNear);
+
+    const switchBackend = await page.evaluate(async () => {
+      const run = (window as typeof window & {
+        __mxRunScript: (code: string) => Promise<{ ok: boolean; message?: string }>;
+      }).__mxRunScript;
+      return run('render.backend = "pathtracing";');
+    });
+    expect(switchBackend.ok, switchBackend.message).toBe(true);
+    await expect(aperture).toBeEnabled();
+    await aperture.fill('0.05');
+    await aperture.press('Tab');
+    await focusDistance.fill('3');
+    await focusDistance.press('Tab');
+    await expect(aperture).toHaveValue('0.05');
+    await expect(focusDistance).toHaveValue('3');
+
+    const result = await page.evaluate(async () => {
+      const run = (window as typeof window & {
+        __mxRunScript: (code: string) => Promise<{ ok: boolean; message?: string }>;
+      }).__mxRunScript;
+      return run('await addCameraKeyframe(0);');
+    });
+    expect(result.ok, result.message).toBe(true);
+    const timeline = page.locator('#camera-time');
+    const removeKey = page.locator('#camera-remove-keyframe');
+    await expect(timeline).toBeVisible();
+    await expect(removeKey).toBeEnabled();
+    await removeKey.click();
+    await expect(timeline).toBeHidden();
+  } finally {
+    await browser.close();
+  }
+});
