@@ -25,7 +25,7 @@ import { loadNanoVdbVector, type NanoVdbVectorGrid } from '../assets/nanovdb.ts'
 import { customAovView, type CustomAovKind, type PathTraceView } from '../render/pathtracing/display.ts';
 import {
   OBJECT_PROPERTIES, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES, isScriptLight, stageObjectShape, writeStageUsda,
-  type BooleanOperation, type PrimitiveParameter, type StageInstancer, type StageMaterial, type StageObject,
+  sdfScriptDef, type BooleanOperation, type PrimitiveParameter, type StageInstancer, type StageMaterial, type StageObject,
 } from './script-scene.ts';
 import { checkPrimitiveShape, deformMesh, primitiveMesh, type PrimitiveAxis, type PrimitiveShape, type VertexDeformer } from '../scene/primitives.ts';
 import { DEFORMER_DEFAULTS, deformerAtTime, deformerKeyframes, deformPosition, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
@@ -34,6 +34,9 @@ import { booleanMesh, transformRawMesh } from '../scene/boolean.ts';
 import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
 import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
+import {
+  DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfExpression, type SdfExpression,
+} from '../scene/sdf.ts';
 
 export type ScriptValue = number | boolean | string | readonly number[];
 
@@ -1724,6 +1727,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     hairSettings?: HairSettings;
     deform?: VertexDeformer;
     deformers?: object[];
+    sdfExpression?: SdfExpression;
+    sdfResolution?: number;
     removed: boolean;
   }
   interface StageSnapshot {
@@ -1899,6 +1904,14 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       let meshSamples: StageObject['meshSamples'];
       let deformerBasePoints: StageObject['deformerBasePoints'];
       let deformerBaseNormals: StageObject['deformerBaseNormals'];
+      if (object.className === 'Sdf') {
+        if (!object.sdfExpression) throw new ScriptError(`${object.name!}.field must contain an SDF expression.`);
+        try {
+          mesh = sdfToMesh(object.sdfExpression, object.sdfResolution ?? DEFAULT_SDF_RESOLUTION);
+        } catch (error) {
+          throw new ScriptError(`${object.name!}.field: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       if (object.hairSettings) {
         const emitter = object.emitter;
         if (!emitter || emitter.removed || emitter.operation) {
@@ -1958,6 +1971,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return {
         name: object.name!, className: object.className, parameters: { ...object.parameters },
         ...(object.color ? { color: [...object.color] } : {}),
+        ...(object.sdfExpression ? { sdfExpression: object.sdfExpression, sdfResolution: object.sdfResolution ?? DEFAULT_SDF_RESOLUTION } : {}),
         translate: [...object.translate], rotate: [...object.rotate], scale: [...object.scale], visible: object.visible && !operands.has(object),
         ...(object.operation ? {
           booleanOperation: object.operation,
@@ -2151,6 +2165,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const volume = primitive?.usdType === 'Volume';
     const light = isScriptLight(primitive);
     const isHair = object.hairSettings !== undefined;
+    const isSdf = object.className === 'Sdf';
     const parameters = primitive ? Object.keys(primitive.defaults) as PrimitiveParameter[] : [];
     const objectProperties = light
       ? OBJECT_PROPERTIES.filter(property => ['translate', 'rotate', 'visible'].includes(property.name))
@@ -2158,8 +2173,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const properties = [
       ...(object.operation ? ['base', 'tool'] : []),
       ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
+      ...(isSdf ? ['field', 'resolution'] : []),
       ...parameters,
-      ...objectProperties.map(property => property.name),
+      ...objectProperties
+        .filter(property => !isSdf || !['deform', 'deformers'].includes(property.name))
+        .map(property => property.name),
       ...(light ? ['color'] : []),
     ];
     const label = (key: string): string => `${object.name ?? object.className}.${key}`;
@@ -2187,19 +2205,30 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           const value = object.hairSettings![key as keyof HairSettings];
           return Array.isArray(value) ? [...value] : value;
         }
+        if (isSdf && key === 'field') return object.sdfExpression && validateSdfExpression(object.sdfExpression);
+        if (isSdf && key === 'resolution') return object.sdfResolution ?? DEFAULT_SDF_RESOLUTION;
         if (primitive && (parameters as string[]).includes(key)) return object.parameters[key as PrimitiveParameter] ?? primitive.defaults[key as PrimitiveParameter];
         if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'DistantLight' ? [1, 1, 1] : [1, 0.72, 0.42]))];
         if (key === 'translate' || key === 'rotate' || key === 'scale') return [...object[key]];
         if (key === 'visible') return object.visible;
         if (key === 'material') return object.material;
-        if (key === 'deform' && !object.operation && !volume && !light) return object.deform;
-        if (key === 'deformers' && !object.operation && !volume && !light) return [...object.deformers ?? []];
+        if (key === 'deform' && !object.operation && !volume && !light && !isSdf) return object.deform;
+        if (key === 'deformers' && !object.operation && !volume && !light && !isSdf) return [...object.deformers ?? []];
         throw unknown(key);
       },
       set: (_target, key, value) => {
         if (typeof key !== 'string') return false;
         if (object.removed) throw new ScriptError(`${label(key)}: the scene object was removed.`);
-        if ((key === 'base' || key === 'tool') && object.operation) {
+        if (isSdf && key === 'field') {
+          try { object.sdfExpression = validateSdfExpression(value); } catch (error) {
+            throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        } else if (isSdf && key === 'resolution') {
+          if (typeof value !== 'number' || !Number.isInteger(value) || value < MIN_SDF_RESOLUTION || value > MAX_SDF_RESOLUTION) {
+            throw new ScriptError(`${label(key)} must be an integer from ${MIN_SDF_RESOLUTION} to ${MAX_SDF_RESOLUTION}.`);
+          }
+          object.sdfResolution = value;
+        } else if ((key === 'base' || key === 'tool') && object.operation) {
           const operand = objectOf(value);
           if (!operand) throw new ScriptError(`${label(key)} expects a scripted scene object.`);
           if (SCRIPT_PRIMITIVES[operand.className]?.usdType === 'Volume' || isScriptLight(SCRIPT_PRIMITIVES[operand.className])) {
@@ -2268,13 +2297,13 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           object.color = color;
         } else if (key === 'material') {
           object.material = checkMaterial(value, label(key));
-        } else if (key === 'deform' && !object.operation && !volume && !light) {
+        } else if (key === 'deform' && !object.operation && !volume && !light && !isSdf) {
           if (value !== undefined && value !== null && typeof value !== 'function') {
             throw new ScriptError(`${label(key)} expects a function (position, uv, normal) => [x, y, z].`);
           }
           if (typeof value === 'function') object.deform = value as VertexDeformer;
           else delete object.deform;
-        } else if (key === 'deformers' && !object.operation && !volume && !light) {
+        } else if (key === 'deformers' && !object.operation && !volume && !light && !isSdf) {
           if (!Array.isArray(value) || value.some(item => typeof item !== 'object' || item === null || !deformers.has(item))) {
             throw new ScriptError(`${label(key)} expects an array of deformers.`);
           }

@@ -32,7 +32,16 @@ Pour les animations restituer un fichier vidéo et non pas une série d'images.
 ## Pistes exploratoires
 
 - **Shaders implicites / SDF** (métaboules, fractales, booléens lisses) :
-  spectaculaires, mais limités au path tracer et hors du BVH.
+  décrivent une surface par une fonction mathématique plutôt que par un maillage.
+  Une SDF (*signed distance function*, ou fonction de distance signée) donne
+  pour chaque point sa distance à la surface, avec un signe indiquant si le
+  point est dedans ou dehors. On peut ainsi combiner des formes par des
+  opérations booléennes adoucies, créer des métaboules dont les volumes se
+  fondent entre eux, ou définir des fractales procédurales. Le rendu doit
+  retrouver les intersections en évaluant le champ le long des rayons (par
+  exemple avec du ray marching) : ces surfaces ne sont pas des triangles
+  inscrits dans le BVH. Cette approche est donc spectaculaire et souple, mais
+  demande un chemin de rendu dédié, ici limité au path tracer.
 
 ## Ordre recommandé
 
