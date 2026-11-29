@@ -33,8 +33,6 @@ Pour les animations restituer un fichier vidéo et non pas une série d'images.
 
 - **Shaders implicites / SDF** (métaboules, fractales, booléens lisses) :
   spectaculaires, mais limités au path tracer et hors du BVH.
-- **Shaders NPR / toon** (ombrage cel, contours) : raster uniquement, hors du
-  cœur physique du moteur.
 
 ## Ordre recommandé
 

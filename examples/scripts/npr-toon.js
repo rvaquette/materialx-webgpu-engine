@@ -34,7 +34,7 @@ const image = new ImageShader();
 image.toon = true;
 image.toonLevels = 4;
 image.outlineStrength = 0.8;
-image.outlineThreshold = 0.12;
+image.outlineThreshold = 0.2;
 await postprocess(image.out);
 
 render.resolution = 256;
@@ -47,5 +47,5 @@ await save("npr-toon-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 5;
-await render(96);
+await render(256);
 await save("npr-toon-pathtracing.png");

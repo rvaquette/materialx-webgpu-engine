@@ -73,6 +73,10 @@ L'exemple [npr-toon.js](../examples/scripts/npr-toon.js) génère une image par
 backend. Les paramètres et limites sont décrits dans
 [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md#shaders-denvironnement-et-dimage).
 
+| Raster | Path tracing |
+|---|---|
+| ![Rendu NPR/toon raster](images/npr/npr-toon-raster.png) | ![Rendu NPR/toon path tracing](images/npr/npr-toon-pathtracing.png) |
+
 ## Priorité 20 : systèmes de particules animés
 
 `ParticleSystem` crée un système scriptable à géométrie instanciée et matériau
