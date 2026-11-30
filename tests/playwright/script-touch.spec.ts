@@ -197,6 +197,7 @@ await render(1);`;
     await expect(status).toHaveText('Script exécuté.', { timeout: 120_000 });
     await page.locator('#mobile-project').tap();
     await expect(page.locator('#project-dialog')).toBeVisible();
+    await expect(page.locator('#open-project')).toBeFocused();
     const projectDownload = page.waitForEvent('download', { timeout: 120_000 });
     await page.locator('#save-project').tap();
     const projectPath = await (await projectDownload).path();

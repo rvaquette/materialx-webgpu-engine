@@ -33,7 +33,7 @@ import type { ScriptStage } from './materialx/script-api.ts';
 import { History } from './history.ts';
 import { DEFAULT_IMAGE_SHADER } from './materialx/engine-shaders.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
-import { bindExportAssistant, disneyImageIssue } from './ui/export-assistant.ts';
+import { bindExportAssistant, disneyImageIssue, fileNameIssue } from './ui/export-assistant.ts';
 import {
   cameraPose, copyCameraPose, focusCameraPoseOnBounds, removeCameraKeyframe, sampleCameraKeyframes,
   upsertCameraKeyframe, upsertCameraView,
@@ -1558,8 +1558,9 @@ async function main(): Promise<void> {
         };
         saveProjectButton.onclick = () => {
           const name = projectName.value.trim();
-          if (!name || /[\\/:*?"<>|\x00-\x1f]/.test(name) || /^\.+$/.test(name)) {
-            projectStatus.textContent = 'Choisissez un nom de fichier valide, sans chemin.';
+          const issue = fileNameIssue(name);
+          if (issue) {
+            projectStatus.textContent = issue;
             return;
           }
           void projectOperation('Enregistrement du projet…', `Projet enregistré : téléchargement de ${name}.mxproject lancé.`,

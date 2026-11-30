@@ -26,6 +26,11 @@ const formats: Record<ExportKind, readonly [string, string][]> = {
   scene: [['glb', 'glTF binaire (.glb)'], ['usd.zip', 'USD et matériaux (.usd.zip)']],
 };
 
+export function fileNameIssue(name: string): string | undefined {
+  if (!name.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(name) || /^\.+$/.test(name.trim())) return 'Choisissez un nom de fichier valide, sans chemin.';
+  return;
+}
+
 export function disneyImageIssue(state: ExportContext['disneyState'], samples: number | undefined): string | undefined {
   if (state === 'error') return 'Le traceur Disney est en erreur ; l’image n’est pas disponible.';
   if (state !== 'ready') return 'Le traceur Disney est en préparation ; attendez qu’il soit prêt.';
@@ -36,7 +41,8 @@ export function disneyImageIssue(state: ExportContext['disneyState'], samples: n
 export function exportIssue(request: ExportRequest, context: ExportContext, offscreen: boolean): string | undefined {
   if (context.busy) return 'Le viewer est occupé ou le périphérique est perdu.';
   if (!formats[request.kind]?.some(([format]) => format === request.format)) return 'Format d’export inconnu.';
-  if (!request.name.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(request.name) || /^\.+$/.test(request.name.trim())) return 'Choisissez un nom de fichier valide, sans chemin.';
+  const nameIssue = fileNameIssue(request.name);
+  if (nameIssue) return nameIssue;
   if (request.kind === 'scene') return;
   if (context.fallback) return `Le rendu utilise un raster de remplacement : ${context.fallback}`;
   if (request.kind === 'image' && context.backend === 'disney') {
