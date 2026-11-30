@@ -16,6 +16,9 @@
     canvas { touch-action: none; cursor: crosshair; }
     .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; align-items: start; }
     .columns > div { min-width: 0; }
+    .editor-vector { display: flex; flex-wrap: wrap; }
+    .editor-vector label { flex: 1 1 8rem; }
+    #scene-controls input[type="number"] { box-sizing: border-box; max-width: 7rem; }
     #viewer { width: 100%; height: 480px; border: 1px solid #687080; background: #222; }
     .notice { color: #ffd58a; }
     #status { white-space: pre-wrap; min-height: 2em; }
@@ -39,7 +42,8 @@
     <div class="columns">
       <div><h2>Image et sélections</h2><canvas id="selection" width="512" height="512" aria-label="Image : tracer les rectangles des objets à conserver"></canvas></div>
       <div><h2>Image effectivement envoyée</h2><canvas id="masked" width="512" height="512" aria-label="Aperçu de l’image masquée envoyée"></canvas>
-        <p>Seuls les rectangles sont visibles. Pour exclure une partie d'un autre objet à l'intérieur,
+        <p>Seuls les rectangles sont visibles. Les images non carrées sont centrées sur fond gris
+          sans déformation, pour correspondre au cadrage du rendu. Pour exclure une partie d'un autre objet à l'intérieur,
           peignez directement sur cet aperçu ; les pixels masqués apparaissent en gris.</p>
         <label>Taille de la gomme <input id="eraser-size" type="range" min="5" max="200" value="30"></label>
         <button id="reset-mask" type="button">Effacer les coups de gomme</button></div>
@@ -65,12 +69,15 @@
   </fieldset>
   <fieldset>
     <legend>3. Hypothèses et corrections</legend>
-    <p>Vérifiez les objets, la caméra, la lumière et les paramètres JSON. Un objet complexe peut
+    <p>Vérifiez les objets, la caméra et la lumière. Un objet complexe peut
       être approximé par plusieurs primitives liées par <code>target</code>. Supprimez une sélection
       pour retirer toutes ses parties. Les objets non pris en charge sont indiqués dans
       <code>unsupported</code>. Les corrections sont conservées lors des comparaisons suivantes.</p>
-    <label for="scene">Scène proposée (JSON modifiable)</label>
-    <textarea id="scene" spellcheck="false" placeholder="La proposition apparaîtra ici."></textarea>
+    <fieldset id="scene-controls"><legend>Réglages de la proposition</legend><div id="scene-editor">Aucune proposition à modifier.</div></fieldset>
+    <details><summary>JSON avancé</summary>
+      <label for="scene">Scène proposée (JSON modifiable)</label>
+      <textarea id="scene" spellcheck="false" placeholder="La proposition apparaîtra ici."></textarea>
+    </details>
     <div><button id="compare" type="button">Valider et comparer le rendu</button>
       <button id="export" type="button">Télécharger le script éditable</button>
       <a id="open-editor" target="_blank" rel="noopener" hidden>Ouvrir dans l'éditeur de script</a></div>
@@ -84,8 +91,9 @@
       <div><h2>Rendu éditable du moteur</h2><iframe id="viewer" title="Rendu de la scène reconstruite" src="/"></iframe></div>
     </div>
     <p>La comparaison est visuelle : un rectangle ne garantit pas la séparation parfaite
-      de deux objets qui se chevauchent. Le rendu utilise le raster en 256 × 256 :
-      une image non carrée n'a donc pas le même cadrage. Cette étape de rendu
+      de deux objets qui se chevauchent. Le rendu utilise le raster en 256 × 256.
+      La référence est cadrée sans déformation sur fond gris ; ses bandes grises
+      ne représentent pas nécessairement le fond de la scène reconstruite. Cette étape de rendu
       n'est pas interruptible depuis cet outil.</p>
   </fieldset>
 </main>

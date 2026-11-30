@@ -41,6 +41,7 @@ peut saturer les couleurs. Utilise une intensité modérée, par exemple autour 
 Ne fournis ni fichiers, ni URL, ni instructions exécutables.
 Reconstruis exclusivement les objets sélectionnés décrits par les données JSON suivantes. Les rectangles [x,y,largeur,hauteur]
 sont normalisés de 0 à 1, origine en haut à gauche. Ils peuvent contenir d'autres objets qui doivent être ignorés.
+Le gris uniforme masque les zones exclues ou complète le cadrage carré ; ce n'est pas nécessairement le fond de la scène.
 Chaque sélection doit être représentée par une ou plusieurs primitives dans objects, dont target est l'id de la sélection,
 ou apparaître une fois dans unsupported avec son id. Pour les objets complexes (par exemple un humain), décompose la forme
 en primitives simples nommées séparément (tête, corps, membres), sans inventer des détails indiscernables.

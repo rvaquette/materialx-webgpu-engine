@@ -1,4 +1,5 @@
 import { reconstructionScript, validateSelectedScene, validateTargets } from './reconstruction-scene.mjs';
+import { renderReconstructionEditor } from './reconstruction-editor.mjs';
 import { shareLink } from '../src/materialx/script-store.ts';
 
 const $ = id => document.getElementById(id);
@@ -31,11 +32,20 @@ function invalidateComparison() {
   $('open-editor').hidden = true;
   $('comparison-state').textContent = 'Le rendu affiché n’est pas à jour. Relancez la comparaison.';
 }
+function refreshEditor() {
+  renderReconstructionEditor($('scene-editor'), $('scene').value, targets, scene => {
+    $('scene').value = JSON.stringify(scene, null, 2);
+    invalidateComparison();
+    refreshEditor();
+    status('Hypothèse modifiée. Relancez la comparaison.');
+  }, error => status(`Modification impossible : ${error.message}`));
+}
 function buttonState() {
   $('analyse').disabled = !hasToken || busy || loadingModels || rendering;
   $('models').disabled = !hasToken || busy || loadingModels || rendering;
   $('cancel').disabled = !busy;
   for (const id of ['image', 'label', 'model', 'consent', 'scene', 'compare', 'export', 'eraser-size', 'reset-mask']) $(id).disabled = busy || rendering;
+  $('scene-controls').disabled = busy || rendering;
 }
 async function api(path, body, signal) {
   const response = await fetch(`/__reconstruction/${path}`, {
@@ -51,6 +61,15 @@ async function api(path, body, signal) {
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? `Erreur HTTP ${response.status}`);
   return result;
+}
+function framedTargets() {
+  const xOffset = (masked.width - selection.width) / 2;
+  const yOffset = (masked.height - selection.height) / 2;
+  return targets.map(({ id, label, rect: [x, y, width, height] }) => ({
+    id, label,
+    rect: [(xOffset + x * selection.width) / masked.width, (yOffset + y * selection.height) / masked.height,
+      width * selection.width / masked.width, height * selection.height / masked.height],
+  }));
 }
 function redraw() {
   if (!image) return;
@@ -69,9 +88,9 @@ function redraw() {
   maskContext.fillRect(0, 0, masked.width, masked.height);
   maskContext.save();
   maskContext.beginPath();
-  for (const { rect: [x, y, w, h] } of targets) maskContext.rect(x * masked.width, y * masked.height, w * masked.width, h * masked.height);
+  for (const { rect: [x, y, w, h] } of framedTargets()) maskContext.rect(x * masked.width, y * masked.height, w * masked.width, h * masked.height);
   maskContext.clip();
-  maskContext.drawImage(image, 0, 0, masked.width, masked.height);
+  maskContext.drawImage(image, (masked.width - selection.width) / 2, (masked.height - selection.height) / 2, selection.width, selection.height);
   maskContext.restore();
   maskContext.drawImage(exclusions, 0, 0);
   $('reference').src = masked.toDataURL('image/png');
@@ -99,6 +118,7 @@ function listTargets() {
           $('scene').value = JSON.stringify(scene, null, 2);
         }
         targets.splice(index, 1);
+        refreshEditor();
         clearConsent();
         invalidateComparison();
         listTargets();
@@ -135,13 +155,15 @@ $('image').addEventListener('change', async event => {
     image?.close();
     image = bitmap;
     const ratio = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
-    selection.width = masked.width = Math.max(1, Math.round(bitmap.width * ratio));
-    selection.height = masked.height = Math.max(1, Math.round(bitmap.height * ratio));
+    selection.width = Math.max(1, Math.round(bitmap.width * ratio));
+    selection.height = Math.max(1, Math.round(bitmap.height * ratio));
+    masked.width = masked.height = Math.max(selection.width, selection.height);
     exclusions.width = masked.width;
     exclusions.height = masked.height;
     targets.length = 0;
     nextId = 1;
     $('scene').value = '';
+    refreshEditor();
     invalidateComparison();
     clearConsent();
     listTargets();
@@ -273,6 +295,9 @@ $('analyse').addEventListener('click', async () => {
     if ($('scene').value.trim()) throw new Error('Une proposition existe déjà : vos corrections ne seront pas écrasées. Chargez une nouvelle image pour recommencer.');
     const model = $('model').value;
     const selected = structuredClone(targets);
+    const framed = framedTargets();
+    try { validateTargets(framed); }
+    catch { throw new Error('Sélection trop petite dans le cadrage carré : agrandissez son rectangle.'); }
     busy = true;
     start = undefined;
     drag = undefined;
@@ -288,11 +313,12 @@ $('analyse').addEventListener('click', async () => {
     if (cancelRequested) throw new Error('Analyse annulée avant l’envoi.');
     status('Analyse en cours : image masquée et sélections envoyées à Copilot…');
     const result = await api('analyse', {
-      consent: true, model, mime: 'image/png', image: imageData, targets: selected,
+      consent: true, model, mime: 'image/png', image: imageData, targets: framed,
     }, activeRequest.signal);
     if (cancelRequested) throw new Error('Analyse annulée ; l’image a pu être transmise.');
     validateSelectedScene(result.scene, selected);
     $('scene').value = JSON.stringify(result.scene, null, 2);
+    refreshEditor();
     status('Proposition reçue. Examinez les objets, les incertitudes et les éléments non pris en charge.');
   } catch (error) {
     status(cancelRequested ? 'Analyse annulée ; l’image a pu être transmise.' : `Analyse impossible : ${error.message}`);
@@ -307,7 +333,7 @@ $('cancel').addEventListener('click', async () => {
     status('Annulation demandée ; l’image a pu être transmise.');
   } catch (error) { status(`Annulation impossible : ${error.message}`); }
 });
-$('scene').addEventListener('input', invalidateComparison);
+$('scene').addEventListener('input', () => { invalidateComparison(); refreshEditor(); });
 function currentScript() {
   const scene = JSON.parse($('scene').value);
   validateSelectedScene(scene, targets);

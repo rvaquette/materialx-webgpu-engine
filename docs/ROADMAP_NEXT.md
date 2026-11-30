@@ -38,9 +38,10 @@ Un [prototype local](RECONSTRUCTION.md) permet la sélection rectangulaire
 des seuls objets à conserver, un masquage manuel complémentaire, l'analyse
 Copilot avec accord explicite, la correction structurée et un rendu
 comparatif. Les essais réels sur le corpus franchissent certains seuils
-d'image après plusieurs tentatives, mais pas tous les seuils de matériaux ;
-les IoU, budgets et la réouverture restent à valider. Le masquage n'est pas
-une segmentation automatique.
+d'image après plusieurs tentatives, mais pas tous les seuils de matériaux.
+Une proposition par cas du corpus a été rouverte et rendue ; les IoU, budgets
+et autres propositions restent à valider. Le masquage n'est pas une
+segmentation automatique.
 
 - Depuis l'outil local, charger une image, identifier les objets visibles et
   proposer pour chacun une forme globale, une position et une échelle, ainsi
@@ -48,6 +49,22 @@ une segmentation automatique.
   limité de formes et matériaux ; indiquer les objets que le système ne sait
   pas reconstruire. Approximer les objets complexes, notamment les humains,
   par des parties plus simples conservant leur appartenance à l'objet choisi.
+- Évaluer, en complément des primitives, un modèle local de reconstruction
+  par objet tel que [TripoSR](https://github.com/VAST-AI-Research/TripoSR) :
+  suivre le [protocole d'étude](RECONSTRUCTION.md#étude--triposr-et-hunyuan3d-21-puis-reconnaissance-materialx),
+  isoler et reconstruire chaque sélection, mesurer ses ressources et sa
+  qualité, puis vérifier l'import et la persistance du maillage et de ses
+  textures. Ne pas assimiler un maillage texturé à un graphe MaterialX
+  éditable ou à un objet articulé.
+- Comparer les possibilités de Hunyuan3D-2.1, notamment ses cartes PBR, mais
+  ne pas l'utiliser ou l'intégrer avant vérification des droits : sa licence
+  communautaire exclut notamment l'Union européenne et comporte d'autres
+  restrictions. Tenir compte de ses besoins GPU annoncés.
+- Évaluer aussi le chemin image-vers-GLB de TRELLIS utilisé par le
+  [blueprint NVIDIA](RECONSTRUCTION.md#étude--blueprint-nvidia-et-trellis),
+  sans régénérer la référence via le parcours texte-vers-image. Vérifier
+  les ressources sur une machine adaptée, les versions et l'export texturé ;
+  ne pas confondre atlas couleur et estimation des paramètres PBR.
 - Produire une représentation structurée et validée de la scène, puis des
   objets et matériaux modifiables dans les outils existants. Ne pas exécuter
   automatiquement du code arbitraire généré par un modèle.
@@ -69,6 +86,10 @@ une segmentation automatique.
   signaler les paramètres indéterminés et les approximations.
   Pour les objets décomposés en primitives, conserver des matériaux éditables
   par partie et la cohérence de l'apparence entre les parties.
+- Étudier séparément la photographie masquée et l'atlas éventuellement
+  reconstruit par TripoSR ; signaler les faces et détails inventés, les ombres
+  et reflets cuits, et préserver le matériau initial comme hypothèse
+  réversible. L'analyse distante reste soumise à un accord explicite.
 - Comparer les matériaux proposés au rendu de référence, permettre leur
   remplacement ou leur ajustement dans les éditeurs existants et conserver
   leurs affectations aux objets. Réutiliser la bibliothèque et les nœuds
