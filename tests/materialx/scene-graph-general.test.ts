@@ -7,11 +7,12 @@ import {
   GeneralSceneGraphError, addGeneralSceneCommand, addGeneralSceneNode, addGeneralSceneProperty,
   compileGeneralSceneGraph, exportGeneralSceneIdentityManifest,
   generalSceneCommandTemplate, generalSceneGraphTypes,
-  generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
+  generalSceneGraphInputSource, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
   importGeneralSceneGraph, isGeneralSceneCommandName, isGeneralSceneIdentityManifest,
-  moveGeneralSceneInstruction, removeGeneralSceneLink, removeGeneralSceneNode,
+  moveGeneralSceneInstruction, removeGeneralSceneGraphLink, removeGeneralSceneLink, removeGeneralSceneNode,
   reorderGeneralSceneInstructions, restoreGeneralSceneIdentityManifest,
-  setGeneralSceneLink, setGeneralSceneValue, validateGeneralSceneCommandInputs, validateGeneralSceneGraph,
+  setGeneralSceneGraphLink, setGeneralSceneGraphValue, setGeneralSceneLink, setGeneralSceneValue,
+  validateGeneralSceneCommandInputs, validateGeneralSceneGraph,
   type GeneralSceneCommandName, type GeneralSceneGraph, type GeneralSceneIdentityManifest, type GeneralSceneValue,
 } from '../../src/materialx/scene-graph-general.ts';
 
@@ -43,6 +44,175 @@ const arr = (...items: GeneralSceneValue[]): GeneralSceneValue => ({ kind: 'arra
 const obj = (entries: Record<string, GeneralSceneValue>): GeneralSceneValue => ({ kind: 'record', entries });
 const property = (graph: GeneralSceneGraph, target: string, input: string, occurrence = 0): string =>
   graph.nodes.filter(node => node.kind === 'property' && node.target === target && input in node.inputs)[occurrence]!.id;
+
+describe('scene object initialization presentation', () => {
+  const mixLibrary = new ScriptLibrary([
+    ...library.namedDefinitions,
+    ...ScriptLibrary.fromXml([`<materialx version="1.39">
+      <nodedef name="ND_mix_float" node="mix">
+        <input name="fg" type="float" value="0" />
+        <input name="bg" type="float" value="0" />
+        <input name="mix" type="float" value="0.5" uimin="0" uimax="1" />
+        <output name="out" type="float" />
+      </nodedef>
+    </materialx>`]).namedDefinitions,
+  ]);
+  const source = `const blend = new Mix();
+const fg = new Constant("float"); fg.value = 0.8;
+const bg = new Constant("float"); bg.value = 0.2;
+blend.fg = fg.out;
+blend.bg = bg.out;
+blend.mix = 0.4;
+log(blend.out);
+`;
+
+  it('shows one blend with its literal and linked inputs, keeping all ordered source instructions', () => {
+    const graph = importGeneralSceneGraph(source, mixLibrary);
+    expect(graph.diagnostics).toEqual([]);
+    const view = generalSceneGraphView(graph);
+    expect(view.nodes.filter(node => node.id === 'blend')).toHaveLength(1);
+    expect(view.nodes.some(node => node.title.startsWith('blend.'))).toBe(false);
+    expect(view.nodes.find(node => node.id === 'blend')!.inputs).toContainEqual(
+      expect.objectContaining({ name: 'mix', type: 'float', value: 0.4, widget: expect.objectContaining({ kind: 'number' }) }),
+    );
+    expect(view.links).toContainEqual({ from: 'fg', output: 'out', to: 'blend', input: 'fg' });
+    expect(view.links).toContainEqual({ from: 'bg', output: 'out', to: 'blend', input: 'bg' });
+    expect(view.nodes.find(node => node.id === 'blend')!.optionalInputs?.some(input => input.name === 'mix')).toBe(false);
+    expect(view.instructionGroups['blend']).toEqual([
+      'blend', property(graph, 'blend', 'fg'), property(graph, 'blend', 'bg'), property(graph, 'blend', 'mix'),
+    ]);
+    expect(view.effectOrder).toEqual(graph.nodes.map(node => node.id));
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+  });
+
+  it('edits the exact grouped literal/link expression without appending, moving or duplicating assignments', () => {
+    const graph = importGeneralSceneGraph(source, mixLibrary);
+    expect(generalSceneGraphInputSource(graph, 'blend', 'mix')).toBe(property(graph, 'blend', 'mix'));
+    const changed = setGeneralSceneGraphValue(graph, 'blend', 'mix', lit(0.7));
+    expect(changed.source).toBe(source.replace('blend.mix = 0.4', 'blend.mix = 0.7'));
+    expect(changed.nodes.map(node => node.id)).toEqual(graph.nodes.map(node => node.id));
+    const linked = setGeneralSceneGraphLink(changed, { from: 'bg', output: 'out', to: 'blend', input: 'fg' });
+    expect(linked.source).toBe(changed.source.replace('blend.fg = fg.out', 'blend.fg = bg.out'));
+    expect(linked.nodes.filter(node => node.target === 'blend' && 'fg' in node.inputs)).toHaveLength(1);
+    expect(() => setGeneralSceneGraphValue(graph, 'blend', 'mix', lit(2))).toThrow(GeneralSceneGraphError);
+    expect(graph.source).toBe(source);
+  });
+
+  it('unlinks and reconnects a grouped input after its producers, preserving the first observation boundary', () => {
+    const graph = importGeneralSceneGraph(source, mixLibrary);
+    const oldWrite = property(graph, 'blend', 'fg');
+    const unlinked = removeGeneralSceneGraphLink(graph, 'blend', 'fg');
+    expect(unlinked.nodes.some(node => node.id === oldWrite)).toBe(false);
+    expect(unlinked.nodes.filter(node => node.target === 'blend').map(node => Object.keys(node.inputs)[0])).toEqual(['bg', 'mix']);
+    const linked = setGeneralSceneGraphLink(unlinked, { from: 'fg', output: 'out', to: 'blend', input: 'fg' });
+    const newWrite = linked.nodes.find(node => node.target === 'blend' && 'fg' in node.inputs)!;
+    expect(newWrite.id).not.toBe(oldWrite);
+    expect(newWrite.start).toBeGreaterThan(linked.nodes.find(node => node.id === 'fg')!.end);
+    expect(newWrite.end).toBeLessThan(linked.nodes.find(node => node.type === 'command:log')!.start);
+    expect(generalSceneGraphView(linked).links).toContainEqual({ from: 'fg', output: 'out', to: 'blend', input: 'fg' });
+    expect(linked.nodes.filter(node => node.target === 'blend' && 'fg' in node.inputs)).toHaveLength(1);
+  });
+
+  it('keeps independent interleaved initialization in source order while grouping its values on owners', () => {
+    const interleaved = source.replace('blend.bg = bg.out;', 'bg.value = 0.3;\nblend.bg = bg.out;');
+    const graph = importGeneralSceneGraph(interleaved, mixLibrary);
+    const view = generalSceneGraphView(graph);
+    expect(view.nodes.some(node => node.title.startsWith('blend.'))).toBe(false);
+    // bg.value is a temporal series, so neither write is hidden.
+    expect(view.nodes.filter(node => node.title === 'bg.value')).toHaveLength(2);
+    expect(view.effectOrder).toEqual(graph.nodes.map(node => node.id));
+    const changed = setGeneralSceneGraphValue(graph, 'blend', 'mix', lit(0.6));
+    expect(changed.source).toBe(interleaved.replace('blend.mix = 0.4', 'blend.mix = 0.6'));
+    expect(changed.nodes.map(node => node.id)).toEqual(graph.nodes.map(node => node.id));
+  });
+
+  it('never collapses repeated writes, including nonadjacent writes separated by time/render effects', () => {
+    const repeated = source.replace('log(blend.out);', 'await render(1); await setTime(12); blend.mix = 0.9; log(blend.out);');
+    const graph = importGeneralSceneGraph(repeated, mixLibrary);
+    const view = generalSceneGraphView(graph);
+    expect(view.nodes.filter(node => node.title === 'blend.mix')).toHaveLength(2);
+    expect(view.nodes.filter(node => node.title.startsWith('blend.'))).toHaveLength(4);
+    expect(view.nodes.find(node => node.id === 'blend')!.optionalInputs).toEqual([]);
+    expect(() => generalSceneGraphInputSource(graph, 'blend', 'mix')).toThrow(/explicit ordered writes/);
+    expect(() => setGeneralSceneGraphLink(graph, { from: 'fg', output: 'out', to: 'blend', input: 'mix' }))
+      .toThrow(/explicit ordered writes/);
+    const second = property(graph, 'blend', 'mix', 1);
+    expect(setGeneralSceneGraphValue(graph, second, 'mix', lit(0.8)).source)
+      .toBe(repeated.replace('blend.mix = 0.9', 'blend.mix = 0.8'));
+    expect(compileGeneralSceneGraph(graph)).toBe(repeated);
+  });
+
+  it.each([
+    'await setTime(12);',
+    'await render(1);',
+    'render.depth = 3;',
+    'const consumer = new Constant("float"); consumer.value = blend.out;',
+  ])('keeps unique writes after an observation/effect explicit: %s', effect => {
+    const script = source.replace('blend.bg = bg.out;', `${effect}\nblend.bg = bg.out;`);
+    const graph = importGeneralSceneGraph(script, mixLibrary);
+    const view = generalSceneGraphView(graph);
+    expect(view.links).toContainEqual({ from: 'fg', output: 'out', to: 'blend', input: 'fg' });
+    expect(view.nodes.some(node => node.id === property(graph, 'blend', 'bg'))).toBe(true);
+    expect(view.nodes.some(node => node.id === property(graph, 'blend', 'mix'))).toBe(true);
+    expect(() => setGeneralSceneGraphValue(graph, 'blend', 'mix', lit(0.7))).toThrow(/explicit ordered writes/);
+    expect(view.effectOrder).toEqual(graph.nodes.map(node => node.id));
+  });
+
+  it('preserves initializer values and later explicit writes without confusing which value is edited', () => {
+    const graph = importGeneralSceneGraph('const sphere = new Sphere({radius: 0.5}); sphere.radius = 1; await render(1);', library);
+    const view = generalSceneGraphView(graph);
+    expect(view.nodes.find(node => node.id === 'sphere')!.inputs).toContainEqual(
+      expect.objectContaining({ name: 'radius', value: 0.5 }),
+    );
+    expect(view.nodes.some(node => node.id === property(graph, 'sphere', 'radius'))).toBe(true);
+    expect(setGeneralSceneGraphValue(graph, 'sphere', 'radius', lit(0.7)).source)
+      .toBe('const sphere = new Sphere({radius: 0.7}); sphere.radius = 1; await render(1);');
+  });
+
+  it('routes nested record edits to the grouped statement and validates the full runtime value', () => {
+    const graph = importGeneralSceneGraph(
+      'const sdf = new Sdf(); sdf.bounds = {min: [-1, -1, -1], max: [1, 1, 1]};',
+      library,
+    );
+    expect(generalSceneGraphInputSource(graph, 'sdf', 'bounds/min')).toBe(property(graph, 'sdf', 'bounds'));
+    const changed = setGeneralSceneGraphValue(graph, 'sdf', 'bounds/min', arr(lit(-2), lit(-2), lit(-2)));
+    expect(changed.source).toBe(graph.source.replace('[-1, -1, -1]', '[-2, -2, -2]'));
+    expect(() => setGeneralSceneGraphValue(graph, 'sdf', 'bounds/min', arr(lit(2), lit(2), lit(2))))
+      .toThrow(GeneralSceneGraphError);
+  });
+
+  it('does not group a read-only opaque document or invent a safe position after a temporal dependency', () => {
+    const opaque = importGeneralSceneGraph(source.replace('blend.bg = bg.out;', 'external(blend);\nblend.bg = bg.out;'), mixLibrary);
+    expect(opaque.editable).toBe(false);
+    expect(generalSceneGraphView(opaque).nodes).toHaveLength(opaque.nodes.length);
+    const unsafe = importGeneralSceneGraph('const blend = new Mix(); log(blend.out); const fg = new Constant("float");', mixLibrary);
+    expect(() => setGeneralSceneGraphLink(unsafe, { from: 'fg', output: 'out', to: 'blend', input: 'fg' }))
+      .toThrow(/No safe initialization position/);
+    expect(unsafe.source).toBe('const blend = new Mix(); log(blend.out); const fg = new Constant("float");');
+  });
+
+  it('persists source identities and the grouped presentation after editing, unlinking and reconnecting', () => {
+    let graph = importGeneralSceneGraph(source, mixLibrary);
+    graph = setGeneralSceneGraphValue(graph, 'blend', 'mix', lit(0.7));
+    graph = removeGeneralSceneGraphLink(graph, 'blend', 'bg');
+    graph = setGeneralSceneGraphLink(graph, { from: 'fg', output: 'out', to: 'blend', input: 'bg' });
+    const restored = restoreGeneralSceneIdentityManifest(graph.source, exportGeneralSceneIdentityManifest(graph), mixLibrary);
+    expect(restored.nodes).toEqual(graph.nodes);
+    expect(generalSceneGraphView(restored)).toEqual(generalSceneGraphView(graph));
+    expect(setGeneralSceneGraphValue(restored, 'blend', 'mix', lit(0.8)).source)
+      .toBe(graph.source.replace('blend.mix = 0.7', 'blend.mix = 0.8'));
+  });
+
+  it('propagates diagnostics from a grouped statement to the owning visual node', () => {
+    const graph = importGeneralSceneGraph('const clock = time(); const sphere = new Sphere(); sphere.radius = clock;', library);
+    const write = property(graph, 'sphere', 'radius');
+    expect(graph.editable).toBe(true);
+    expect(graph.diagnostics).toContainEqual(expect.objectContaining({ node: write, severity: 'warning' }));
+    const view = generalSceneGraphView(graph);
+    expect(view.nodes.some(node => node.id === write)).toBe(false);
+    expect(view.nodes.find(node => node.id === 'sphere')!.warning).toBe(true);
+  });
+});
 
 describe('persisted general scene instruction identity', () => {
   const parsedManifest = (graph: GeneralSceneGraph): GeneralSceneIdentityManifest => {
@@ -678,7 +848,7 @@ const hair = new HairSystem({ emitter: a, material: surface, density: 100 });
     ]);
     const view = generalSceneGraphView(graph);
     expect(view.links).toContainEqual({
-      from: 'twist', output: 'deformer', to: property(graph, 'a', 'deformers'), input: 'deformers/1',
+      from: 'twist', output: 'deformer', to: 'a', input: 'deformers/1',
     });
     const changed = setGeneralSceneLink(graph, {
       from: 'bend', output: 'deformer', to: property(graph, 'a', 'deformers'), input: 'deformers/1',

@@ -17,6 +17,7 @@ import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
 import { Workbench, type WorkbenchPreset } from './ui/workbench.ts';
 import { RenderControls } from './ui/render-controls.ts';
+import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset } from './ui/render-settings.ts';
 import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
 import { downloadBlob } from './assets/download.ts';
 import { DiagnosticJournal } from './diagnostics/journal.ts';
@@ -32,6 +33,7 @@ import type { ScriptStage } from './materialx/script-api.ts';
 import { History } from './history.ts';
 import { DEFAULT_IMAGE_SHADER } from './materialx/engine-shaders.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
+import { bindExportAssistant, disneyImageIssue } from './ui/export-assistant.ts';
 import {
   cameraPose, copyCameraPose, focusCameraPoseOnBounds, removeCameraKeyframe, sampleCameraKeyframes,
   upsertCameraKeyframe, upsertCameraView,
@@ -43,6 +45,7 @@ const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', 
 
 let ui: ViewerUiState | undefined;
 let statusIsError = false;
+let exportProgress: ((message: string) => void) | undefined;
 
 function setDiagnostics(kind: 'shader' | 'import', text: string): void {
   const messages = document.getElementById(`${kind}-messages`);
@@ -58,6 +61,7 @@ function showBusy(busy: boolean): void {
 }
 
 function setBusyMessage(text: string): void {
+  exportProgress?.(text);
   const indicator = document.getElementById('busy-indicator');
   if (indicator && text) indicator.textContent = text;
   if (ui) ui.busyMessage = text;
@@ -150,6 +154,7 @@ async function main(): Promise<void> {
   const viewContainer = required(document.querySelector<HTMLElement>('#canvas-container'));
   const canvas = required(viewContainer.querySelector<HTMLCanvasElement>('#view'));
   const uiCanvas = required(document.querySelector<HTMLCanvasElement>('#ui'));
+  const renderPanel = createRenderSettingsPanel(uiCanvas);
   const timelineBar = required(viewContainer.querySelector<HTMLElement>('#view-timeline'));
   const timelinePlay = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-play'));
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
@@ -190,7 +195,7 @@ async function main(): Promise<void> {
   });
   const workbench = new Workbench(document.getElementById('workbench')!, [
     { id: 'view', title: 'Vue', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
-    { id: 'render', title: 'Rendu interactif', create: () => panelContent('ui'), placement: { direction: 'left', size: 380 }, visible: true },
+    { id: 'render', title: 'Rendu interactif', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
     { id: 'graph', title: 'Graphe du matériau', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
     { id: 'nodes', title: 'Référence des nœuds', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
     { id: 'mobile-scene', title: 'Scène', create: () => panelContent('mobile-scene'), placement: { direction: 'within' } },
@@ -232,6 +237,10 @@ async function main(): Promise<void> {
     workbench.show('nodes');
   });
   for (const [id, name, label, caption] of [
+    ['workflow-project', 'file', 'Projet : ouvrir ou enregistrer un projet', 'Projet'],
+    ['workflow-create', 'code', 'Créer : ouvrir le panneau Script', 'Créer'],
+    ['workflow-render', 'sliders', 'Rendre : ouvrir les réglages de rendu', 'Rendre'],
+    ['open-export', 'download', 'Exporter : image, vidéo ou scène', 'Exporter'],
     ['open-material-library', 'book', 'Bibliothèque de matériaux de l’objet sélectionné', 'Matériaux'],
     ['open-material-graph', 'graph', 'Graphe du matériau de l’objet sélectionné', 'Graphe'],
     ['export-diagnostics', 'pulse', 'Exporter les diagnostics : journal, capacités et mémoire GPU (JSON)', 'Diagnostics'],
@@ -258,6 +267,8 @@ async function main(): Promise<void> {
     },
     host: scriptHost,
   });
+  document.getElementById('workflow-create')?.addEventListener('click', () => workbench.show('script'));
+  document.getElementById('workflow-render')?.addEventListener('click', () => workbench.show('render'));
   const layoutSelect = document.getElementById('layout-select');
   if (typeof HTMLSelectElement !== 'undefined' && layoutSelect instanceof HTMLSelectElement) {
     layoutSelect.addEventListener('change', () => {
@@ -1148,14 +1159,17 @@ async function main(): Promise<void> {
       refreshAnimation();
     });
   }
+  async function resizeViewer(size: number | '1024x768'): Promise<void> {
+    forgetHistory();
+    await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
+    state.resolution = size;
+  }
   const actions: ViewerUiActions = {
     undo: () => traverseHistory('undo'),
     redo: () => traverseHistory('redo'),
     scene: entry => { parameterEditor.refresh(); void loadEntry(entry); },
     resolution: size => { void operation('Redimensionnement du rendu...', async () => {
-      forgetHistory();
-      await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
-      state.resolution = size;
+      await resizeViewer(size);
     }); },
     pathTracingDepth: depth => {
       forgetHistory();
@@ -1462,13 +1476,12 @@ async function main(): Promise<void> {
       const projectInput = document.querySelector<HTMLInputElement>('#project-file');
       const saveProjectButton = document.querySelector<HTMLButtonElement>('#save-project');
       const openProjectButton = document.querySelector<HTMLButtonElement>('#open-project');
-      if (saveProjectButton && openProjectButton && projectInput) {
-        saveProjectButton.hidden = false;
-        openProjectButton.hidden = false;
-        openProjectButton.onclick = () => { if (!operationBusy && !deviceLost) projectInput.click(); };
-        saveProjectButton.onclick = () => {
-          if (operationBusy || deviceLost) return;
-          void operation('Enregistrement du projet :', async () => {
+      const projectDialog = required(document.querySelector<HTMLDialogElement>('#project-dialog'));
+      const projectName = required(document.querySelector<HTMLInputElement>('#project-name'));
+      const projectStatus = required(document.querySelector<HTMLOutputElement>('#project-status'));
+      const closeProjectButton = required(document.querySelector<HTMLButtonElement>('#close-project'));
+      let projectRunning = false;
+      async function saveProject(name: string): Promise<void> {
             await Promise.all([...pendingTimeUpdates]);
             const snapshot = viewer.snapshotState();
             const scene = snapshot.scene;
@@ -1504,15 +1517,59 @@ async function main(): Promise<void> {
               resolution: state.resolution, memoryBudget: viewer.gpuMemory.budget ?? null, objectPath: state.objectPath,
             };
             const json = encodeProject(project);
-            downloadBlob(new Blob([json], { type: 'application/json' }), 'project.mxproject');
-            setStatus('Projet enregistré. Le script est conservé comme texte : ses dépendances externes ne sont pas incorporées pour une réexécution.', true);
+            downloadBlob(new Blob([json], { type: 'application/json' }), name);
+      }
+      if (saveProjectButton && openProjectButton && projectInput) {
+        required(document.querySelector<HTMLButtonElement>('#workflow-project')).disabled = false;
+        required(document.querySelector<HTMLButtonElement>('#mobile-project')).disabled = false;
+        for (const id of ['workflow-project', 'mobile-project']) {
+          required(document.getElementById(id)).addEventListener('click', () => {
+            projectStatus.textContent = '';
+            projectDialog.showModal();
           });
+        }
+        closeProjectButton.onclick = () => { if (!projectRunning) projectDialog.close(); };
+        projectDialog.addEventListener('cancel', event => { if (projectRunning) event.preventDefault(); });
+        const projectOperation = async (message: string, success: string, action: () => Promise<void>): Promise<void> => {
+          if (operationBusy || deviceLost || projectRunning) {
+            projectStatus.textContent = 'Le viewer est occupé ou indisponible.';
+            return;
+          }
+          projectRunning = true;
+          saveProjectButton.disabled = openProjectButton.disabled = closeProjectButton.disabled = projectName.disabled = true;
+          projectStatus.textContent = message;
+          setBusy(true, message);
+          try {
+            await action();
+            projectStatus.textContent = success;
+          } catch (error) {
+            const detail = `${message} ${error instanceof Error ? error.message : String(error)}`;
+            projectStatus.textContent = detail;
+            setStatus(detail);
+          } finally {
+            projectRunning = false;
+            saveProjectButton.disabled = openProjectButton.disabled = closeProjectButton.disabled = projectName.disabled = false;
+            setBusy(false);
+          }
+        };
+        openProjectButton.onclick = () => {
+          if (operationBusy || deviceLost || projectRunning) projectStatus.textContent = 'Le viewer est occupé ou indisponible.';
+          else projectInput.click();
+        };
+        saveProjectButton.onclick = () => {
+          const name = projectName.value.trim();
+          if (!name || /[\\/:*?"<>|\x00-\x1f]/.test(name) || /^\.+$/.test(name)) {
+            projectStatus.textContent = 'Choisissez un nom de fichier valide, sans chemin.';
+            return;
+          }
+          void projectOperation('Enregistrement du projet…', `Projet enregistré : téléchargement de ${name}.mxproject lancé.`,
+            () => saveProject(`${name}.mxproject`));
         };
         projectInput.onchange = () => {
           const file = projectInput.files?.[0];
           projectInput.value = '';
-          if (!file || operationBusy || deviceLost) return;
-          void operation('Ouverture du projet :', async () => {
+          if (!file) return;
+          void projectOperation('Ouverture du projet…', 'Projet ouvert.', async () => {
             const project = decodeProject(await file.text());
             const editor = await scriptEditor!.editor;
             await editor.validateSceneGraphState(project.script, project.sceneGraph);
@@ -1571,6 +1628,16 @@ async function main(): Promise<void> {
           });
         };
       }
+  async function saveDisplayedImage(name: string, check?: () => void): Promise<void> {
+    await nextFrame();
+    await currentGpu.device.queue.onSubmittedWorkDone();
+    check?.();
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(value => value ? resolve(value) : reject(new Error('Le navigateur n’a pas pu encoder le rendu en PNG.')), 'image/png');
+    });
+    check?.();
+    await saveScriptFile(name, blob);
+  }
   viewerHost = {
     ...projectHostBase,
     sceneRevision: () => sceneRevision,
@@ -1963,12 +2030,7 @@ async function main(): Promise<void> {
         return;
       }
       // Settings applied just before (exposure, view...) are drawn by the next frame.
-      await nextFrame();
-      await currentGpu.device.queue.onSubmittedWorkDone();
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(value => value ? resolve(value) : reject(new Error('Le navigateur n’a pas pu encoder le rendu en PNG.')), 'image/png');
-      });
-      await saveScriptFile(name, blob);
+      await saveDisplayedImage(name);
     },
     saveText: (name, text) => saveScriptFile(name, new Blob([text], { type: 'application/xml' })),
     objectMaterial(object) {
@@ -1978,6 +2040,58 @@ async function main(): Promise<void> {
       return { graph, name: name.split('/').filter(Boolean).at(-1) ?? 'material' };
     },
   };
+  exportProgress = bindExportAssistant({
+    context: () => {
+      const timeline = viewer.timeline;
+      return {
+        backend: viewer.backend, width: canvas.width, height: canvas.height, outputFormat,
+        busy: operationBusy || deviceLost || !hasLoadedScene || !!turntableController,
+        ...(state.status?.fallback?.reason ? { fallback: state.status.fallback.reason } : {}),
+        ...(state.status?.backend === 'disney' ? { disneyState: state.status.pathTracer, disneySamples: state.status.samples } : {}),
+        ...(timeline ? { timeline: { start: timeline.start, end: timeline.end, fps: timeline.timeCodesPerSecond } } : {}),
+      };
+    },
+    resize: async size => {
+      if (operationBusy || deviceLost || turntableController || !hasLoadedScene) throw new Error('Le viewer est occupé ou indisponible.');
+      setBusy(true, 'Redimensionnement du rendu…');
+      try { await resizeViewer(size); }
+      finally { setBusy(false); }
+    },
+    codec: async (format, width, height, fps) => {
+      const { canEncodeVideo } = await import('mediabunny');
+      return canEncodeVideo(format === 'mp4' ? 'avc' : 'vp9', { width, height, frameRate: fps, bitrate: 8_000_000, latencyMode: 'quality' });
+    },
+    run: async (request, signal) => {
+      if (operationBusy || deviceLost || turntableController || !hasLoadedScene) throw new Error('Le viewer est occupé ou indisponible.');
+      const name = `${request.name}.${request.format}`;
+      if (request.kind === 'video') {
+        await readyHost().video(name, { start: request.start, end: request.end, fps: request.fps, samples: viewer.backend === 'pathtracing' ? request.samples : 1 }, signal);
+      } else if (request.kind === 'image' && viewer.backend === 'pathtracing') {
+        await readyHost().capture(name, { samples: request.samples });
+      } else {
+        const target = viewer;
+        setBusy(true, 'Préparation de l’export…');
+        try {
+          if (request.kind === 'image' && target.backend === 'disney') {
+            const check = () => {
+              if (deviceLost || viewer !== target || target.backend !== 'disney') throw new Error('Le périphérique, la scène ou le moteur a changé pendant la capture Disney.');
+              const status = state.status?.backend === 'disney' ? state.status : undefined;
+              if (status?.fallback) throw new Error(`Le rendu utilise un raster de remplacement : ${status.fallback.reason}`);
+              const issue = disneyImageIssue(status?.pathTracer, status?.samples);
+              if (issue) throw new Error(issue);
+            };
+            check();
+            await saveDisplayedImage(name, check);
+          } else if (request.kind === 'image') await readyHost().saveImage(name);
+          else {
+            const blob = request.format === 'glb' ? await target.exportSceneGlb() : await target.exportSceneUsd();
+            if (deviceLost || viewer !== target) throw new Error('Le périphérique ou la scène a changé pendant l’export.');
+            downloadBlob(blob, name);
+          }
+        } finally { setBusy(false); }
+      }
+    },
+  });
   /** Files saved by scripts: written by the command-line runner when present, downloaded otherwise. */
   async function saveScriptFile(name: string, blob: Blob): Promise<void> {
     const sink = (globalThis as { __mxSaveFile?: (name: string, base64: string) => Promise<void> }).__mxSaveFile;
@@ -2024,7 +2138,22 @@ async function main(): Promise<void> {
       if (!operationBusy && !deviceLost && state.objectPath) openLibrary(state.objectPath, state.materialPath);
     };
   }
-  const stopUi = await startViewerUi(uiCanvas, state, actions, parameterEditor);
+  const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, preset => {
+    if (operationBusy || deviceLost) return;
+    const settings = renderPreset(state.backend, preset);
+    void operation('Préréglage de rendu :', async () => {
+      await resizeViewer(settings.resolution);
+      if (settings.quality !== undefined) {
+        await viewer.setRasterQuality(settings.quality);
+        state.rasterQuality = settings.quality;
+      }
+      if (settings.depth !== undefined) {
+        viewer.setPathTracingDepth(settings.depth);
+        state.pathTracingDepth = viewer.pathTracingDepth;
+      }
+    });
+  });
+  const stopUi = await startViewerUi(uiCanvas, state, actions, parameterEditor, () => renderSettings.update());
   document.getElementById('app')?.classList.add('ui-ready');
 
   let recoveries = 0;

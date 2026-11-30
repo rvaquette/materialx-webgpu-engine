@@ -3,6 +3,31 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 31 : parcours de rendu et d'export unifiés
+
+Les parcours Projet, Créer, Rendre et Exporter sont accessibles sur ordinateur
+et mobile. Le panneau Rendu réunit les moteurs raster, path tracing et Disney,
+avec des préréglages Brouillon, Équilibré et Final modifiables ; les réglages
+avancés restent accessibles et conservés lors des changements de moteur.
+
+L'assistant regroupe les exports d'image, de vidéo et de scène,
+indique les options et limites avant lancement et affiche progression, résultat
+ou erreur. La vidéo MP4 ou WebM nécessite un codec compatible et ne prend pas
+en charge Disney. La destination est le dossier de téléchargement du navigateur.
+Le GLB ne conserve ni l'environnement ni les animations. Le dialogue Projet
+regroupe l'ouverture et l'enregistrement sur ordinateur et mobile ; les projets
+restent limités aux scènes de primitives scriptées sans textures ni dépendances
+externes.
+
+Les tests couvrent les réglages et les exports réels, y compris sur le build
+statique et en émulation mobile. Aucun test sur téléphone physique n'a été
+effectué. La priorité est validée par l'utilisateur.
+
+L'[exemple](../examples/scripts/p31-rendu-export.js) produit une image, une
+scène et une vidéo de caméra animée :
+
+![Scène de l'exemple de rendu et d'export](images/p31/p31-rendu-export.png)
+
 ## Priorité 30bis : graphe de scène complet pour les scripts
 
 Le graphe représente les constructeurs de scène et les commandes publiques,

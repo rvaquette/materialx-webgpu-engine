@@ -17,8 +17,9 @@ post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 18 (déformation volumique), 20 (particules animées), 21 (poils et cheveux),
 22 (build minimal du Core WASM), 23 (paramètres de shaders déclarés par
 script), 25 (graphe de scène équivalent au script), 26 (caméras), 28
-(compatibilité MaterialX), 29 (atelier adaptatif), 30 (scripting tactile) et
-30bis (graphe de scène complet) sont traitées. Le chantier des surfaces
+(compatibilité MaterialX), 29 (atelier adaptatif), 30 (scripting tactile),
+30bis (graphe de scène complet) et 31 (rendu et export unifiés) sont traitées.
+Le chantier des surfaces
 implicites SDF et l'étude du chargement des bibliothèques MaterialX sans WASM
 sont également terminés ; leur historique est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
 Les limites connues sont recensées dans
@@ -28,22 +29,6 @@ Les priorités suivantes visent à passer d'un moteur de rendu MaterialX à un
 outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
-
-## Priorité 31 : parcours de rendu et d'export unifiés
-
-- Organiser les actions autour de Projet, Créer, Rendre et Exporter. Garder
-  les fonctions existantes et placer les réglages spécialisés dans des
-  sections avancées accessibles.
-- Réunir les réglages raster, path tracing et Disney dans un panneau Rendu
-  contextuel. Proposer des préréglages Brouillon, Équilibré et Final
-  modifiables, en indiquant les options incompatibles avec le backend choisi.
-- Réunir les exports d'image, de vidéo et de scène dans un assistant : format,
-  résolution, qualité, destination, progression, résultat et erreurs.
-  L'export d'animation doit produire une vidéo plutôt qu'une série d'images :
-  réutiliser `video()` lorsqu'il convient et annoncer avant lancement les
-  limites de backend, de navigateur et de codec.
-- Vérifier les parcours d'export disponibles, les cas non pris en charge et
-  la conservation des réglages avancés lors des changements de mode.
 
 ## Priorité 32 : suivi des tâches locales et distantes
 

@@ -5,6 +5,8 @@
  * writes, repeated renders and awaits remain distinct. Compilation preserves every
  * original byte; edits patch only the selected expression or statement. No automatic sorting,
  * implicit defaults, automatic execution, cascading deletion or reference duplication.
+ * The visual adapter groups only unique, unobserved initialization writes; the
+ * source model and identity manifest retain every ordered statement separately.
  *
  * Supported editable syntax: single constructor declarations/assignments or standalone creations, direct
  * property writes, and the commands in generalSceneGraphTypes(). Values may contain
@@ -1770,8 +1772,7 @@ export function setGeneralSceneValue(
  * object/deformer/particles for handles (serialized as a bare identifier).
  * A scene handle's path output is serialized as node.path, a real script string.
  */
-export function setGeneralSceneLink(graph: GeneralSceneGraph, link: GraphLink): GeneralSceneGraph {
-  writable(graph);
+function sceneLinkValue(graph: GeneralSceneGraph, link: GraphLink): GeneralSceneValue {
   const from = findNode(graph, link.from);
   const type = resultTypeFor(graph, from);
   if (!producer(from) || !type || from.anonymous) reject('Only named constructors or bound command results provide outputs.');
@@ -1787,13 +1788,17 @@ export function setGeneralSceneLink(graph: GeneralSceneGraph, link: GraphLink): 
     } catch (error) {
       return reject(`Invalid result output: ${error instanceof Error ? error.message : String(error)}`);
     }
-    return setGeneralSceneValue(graph, link.to, link.input, { kind: 'reference', node: link.from, access });
+    return { kind: 'reference', node: link.from, access };
   }
   if (!referenceOutput(type).some(output => output.name === link.output)) reject(`Unknown output ${link.output}.`);
-  return setGeneralSceneValue(graph, link.to, link.input, {
+  return {
     kind: 'reference', node: link.from,
     ...((type.kind === 'shader' && link.output !== '$node') || link.output === 'path' ? { output: link.output } : {}),
-  });
+  };
+}
+export function setGeneralSceneLink(graph: GeneralSceneGraph, link: GraphLink): GeneralSceneGraph {
+  writable(graph);
+  return setGeneralSceneValue(graph, link.to, link.input, sceneLinkValue(graph, link));
 }
 
 function nodeOutputs(graph: GeneralSceneGraph, node: GeneralSceneNode): ScriptPortDef[] {
@@ -1873,9 +1878,115 @@ function nestedInputs(value: GeneralSceneValue, path: string, inputs: GraphInput
   }
 }
 
-/** Pure adapter: property writes/commands are explicit nodes in source order.
+interface ScenePresentation {
+  folded: Map<string, Map<string, GeneralSceneNode>>;
+  hidden: Set<string>;
+}
+function observesSceneNode(graph: GeneralSceneGraph, node: GeneralSceneNode, id: string): boolean {
+  if (node.kind === 'command' || node.kind === 'opaque' || node.target === 'render' || node.anonymous) return true;
+  if (node.aliasOf === id) return true;
+  let observed = false;
+  for (const value of Object.values(node.inputs)) visitReferences(value, '', reference => {
+    if (canonicalId(graph, reference.node) === id) observed = true;
+  });
+  return observed;
+}
+function scenePresentation(graph: GeneralSceneGraph): ScenePresentation {
+  const folded = new Map<string, Map<string, GeneralSceneNode>>();
+  const hidden = new Set<string>();
+  if (!graph.editable) return { folded, hidden };
+  for (const [index, owner] of graph.nodes.entries()) {
+    if (!((owner.kind === 'create' && !owner.anonymous) || owner.type === 'command:importMesh' && owner.binding)) continue;
+    const counts = new Map<string, number>();
+    if (owner.kind === 'create') for (const name of Object.keys(owner.inputs)) counts.set(name, 1);
+    for (const write of graph.nodes) {
+      if (write.kind !== 'property' || !write.target || canonicalId(graph, write.target) !== owner.id) continue;
+      for (const name of Object.keys(write.inputs)) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    // A temporal series is never presented as a single final-state object.
+    if ([...counts.values()].some(count => count > 1)) continue;
+    const inputs = new Map<string, GeneralSceneNode>();
+    for (const candidate of graph.nodes.slice(index + 1)) {
+      if (candidate.kind === 'property' && candidate.target === owner.id) {
+        for (const name of Object.keys(candidate.inputs)) {
+          if (expectedPort(graph, candidate, name)) {
+            inputs.set(name, candidate);
+            hidden.add(candidate.id);
+          }
+        }
+      } else if (observesSceneNode(graph, candidate, owner.id)) break;
+    }
+    if (inputs.size) folded.set(owner.id, inputs);
+  }
+  return { folded, hidden };
+}
+
+/** Resolve a displayed input to its exact ordered source instruction.
+ * Explicit temporal writes must be edited on their own nodes; no last-write guessing.
+ */
+export function generalSceneGraphInputSource(graph: GeneralSceneGraph, id: string, input: string): string {
+  state(graph);
+  const node = findNode(graph, id);
+  const name = input.split('/')[0]!;
+  const folded = scenePresentation(graph).folded.get(id)?.get(name);
+  if (folded) return folded.id;
+  if (producer(node) && !(name in node.inputs) && graph.nodes.some(write => write.kind === 'property' &&
+      write.target && canonicalId(graph, write.target) === canonicalId(graph, id) && name in write.inputs)) {
+    reject(`Input ${id}.${name} has explicit ordered writes; edit the corresponding instruction instead.`);
+  }
+  return id;
+}
+
+/** Edit a displayed object input while patching its original instruction.
+ * A new initialization is placed after its referenced producers and before the
+ * first observer/effect, never by moving or replacing existing instructions.
+ */
+export function setGeneralSceneGraphValue(
+  graph: GeneralSceneGraph, id: string, input: string, value: GeneralSceneValue,
+): GeneralSceneGraph {
+  writable(graph);
+  const source = generalSceneGraphInputSource(graph, id, input);
+  const node = findNode(graph, source);
+  if (source !== id || input.includes('/') || input in node.inputs || node.anonymous ||
+      !(node.kind === 'create' || node.type === 'command:importMesh' &&
+        typeFor(graph, node)?.resultInputs?.some(port => port.name === input))) {
+    return setGeneralSceneValue(graph, source, input, value);
+  }
+  if (!(node.kind === 'create' ? expectedPort(graph, node, input)
+    : typeFor(graph, node)?.resultInputs?.find(port => port.name === input))) reject(`Unknown property ${input}.`);
+  const start = graph.nodes.indexOf(node);
+  let anchor = start;
+  const folded = scenePresentation(graph).folded.get(id);
+  for (const write of folded?.values() ?? []) anchor = Math.max(anchor, graph.nodes.indexOf(write));
+  visitReferences(value, input, reference => {
+    const upstream = findNode(graph, reference.node);
+    anchor = Math.max(anchor, graph.nodes.indexOf(upstream));
+  });
+  const boundary = graph.nodes.findIndex((candidate, index) => index > start && candidate.target !== id &&
+    observesSceneNode(graph, candidate, id));
+  if (boundary >= 0 && anchor >= boundary) reject('No safe initialization position before the first observation/effect.');
+  identifier(input);
+  return patch(graph, { start: graph.nodes[anchor]!.end, end: graph.nodes[anchor]!.end },
+    `\n${id}.${input} = ${serialize(value)};\n`);
+}
+export function setGeneralSceneGraphLink(graph: GeneralSceneGraph, link: GraphLink): GeneralSceneGraph {
+  writable(graph);
+  return setGeneralSceneGraphValue(graph, link.to, link.input, sceneLinkValue(graph, link));
+}
+export function removeGeneralSceneGraphLink(
+  graph: GeneralSceneGraph, id: string, input: string, replacement?: GeneralSceneValue,
+): GeneralSceneGraph {
+  writable(graph);
+  return removeGeneralSceneLink(graph, generalSceneGraphInputSource(graph, id, input), input, replacement);
+}
+
+/** Pure adapter: unique unobserved initialization writes are grouped on their
+ * owning constructor/resource result. Repeated writes, observations/effects and
+ * unsupported documents keep their explicit instruction nodes.
  * `links` contains data links only. `effectOrder` is the authoritative statement
- * sequence (not connectable dependency edges). Nested references use input paths.
+ * sequence, INCLUDING grouped statements. instructionGroups identifies them.
+ * Use the GraphValue/GraphLink editing APIs above, not statement-level setters,
+ * for displayed inputs. Nested references use input paths.
  * Handle output names object/deformer/particles are virtual; path and shader
  * output names are real scripting properties.
  * Query result selectors have typed ports; use generalSceneResultOutput() for
@@ -1888,14 +1999,22 @@ function nestedInputs(value: GeneralSceneValue, path: string, inputs: GraphInput
  */
 export function generalSceneGraphView(graph: GeneralSceneGraph): {
   nodes: GraphNode[]; links: GraphLink[]; effectOrder: string[];
+  instructionGroups: Readonly<Record<string, readonly string[]>>;
 } {
   state(graph);
+  const presentation = scenePresentation(graph);
   const links: GraphLink[] = [];
-  const nodes = graph.nodes.map((node): GraphNode => {
+  const nodes = graph.nodes.filter(node => !presentation.hidden.has(node.id)).map((node): GraphNode => {
     const type = typeFor(graph, node);
+    const folded = presentation.folded.get(node.id);
+    const values = { ...node.inputs };
+    for (const [name, write] of folded ?? []) values[name] = write.inputs[name]!;
+    const explicitWrites = new Set(graph.nodes.filter(write => write.kind === 'property' && write.target &&
+      canonicalId(graph, write.target) === canonicalId(graph, node.id) && (!presentation.hidden.has(write.id) || node.aliasOf))
+      .flatMap(write => Object.keys(write.inputs)));
     const inputs: GraphInput[] = [];
-    for (const [name, value] of Object.entries(node.inputs)) {
-      const expected = expectedPort(graph, node, name);
+    for (const [name, value] of Object.entries(values)) {
+      const expected = expectedPort(graph, folded?.get(name) ?? node, name);
       const displayValue = graphValue(value);
       inputs.push({
         name, type: expected?.type ?? 'unknown',
@@ -1917,7 +2036,7 @@ export function generalSceneGraphView(graph: GeneralSceneGraph): {
       for (const input of type.definition.inputs) {
         const connectable = ['base', 'tool', 'emitter', 'prototype', 'collider', 'material', 'node', 'shader'].includes(input.name) ||
           (type.kind === 'shader' && !acceptsValue(input.type)) || (type.id === 'Field' && input.name === 'field');
-        if (connectable && input.default === undefined && !(input.name in node.inputs)) {
+        if (connectable && input.default === undefined && !(input.name in values) && !explicitWrites.has(input.name)) {
           // A virtual empty port is UI state only: never serialize placeholder
           // null/undefined values for required scene references.
           inputs.push({ name: input.name, type: expectedPort(graph, node, input.name)?.type ?? input.type });
@@ -1927,19 +2046,25 @@ export function generalSceneGraphView(graph: GeneralSceneGraph): {
     return {
       id: node.id,
       title: node.kind === 'property' ? `${node.target}.${Object.keys(node.inputs)[0]}` : `${node.id} : ${node.type}`,
-      subtitle: `${node.line}: ${node.kind}${node.awaited ? ' (await)' : ''}`,
+      subtitle: `${node.line}: ${node.kind}${node.awaited ? ' (await)' : ''}` +
+        (folded?.size ? ` · initialization lines ${[...folded.values()].map(write => write.line).join(', ')}` : '') +
+        (explicitWrites.size && producer(node) ? ' · ordered property writes shown separately' : ''),
       inputs, outputs: nodeOutputs(graph, node),
       editable: graph.editable && node.kind !== 'opaque',
-      warning: node.kind === 'opaque' || graph.diagnostics.some(diagnostic => diagnostic.node === node.id),
+      warning: node.kind === 'opaque' || graph.diagnostics.some(diagnostic => diagnostic.node === node.id ||
+        [...(folded?.values() ?? [])].some(write => write.id === diagnostic.node)),
       ...((node.kind === 'create' || node.kind === 'command') && type ? {
         optionalInputs: (node.anonymous && type.kind === 'shader' ? [] :
           [...(node.type === 'command:log' ? commandInputs('log', Object.keys(node.inputs).length + 1) : type.definition.inputs),
             ...(node.binding ? type.resultInputs ?? [] : []),
             ...(node.resultType ? resultTypeFor(graph, node)?.definition.inputs ?? [] : [])])
-          .filter(input => !inputs.some(visible => visible.name === input.name))
+          .filter(input => !inputs.some(visible => visible.name === input.name) && !explicitWrites.has(input.name))
           .map(input => ({ name: input.name, type: input.type })),
       } : {}),
     };
   });
-  return { nodes, links, effectOrder: graph.nodes.map(node => node.id) };
+  const instructionGroups = Object.fromEntries(nodes.map(node => [
+    node.id, [node.id, ...[...(presentation.folded.get(node.id)?.values() ?? [])].map(write => write.id)],
+  ]));
+  return { nodes, links, effectOrder: graph.nodes.map(node => node.id), instructionGroups };
 }

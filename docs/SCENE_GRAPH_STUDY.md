@@ -97,8 +97,11 @@ qui ne contient ni le workflow de rendu ni le script JavaScript.
 ## État de l'éditeur de scène
 
 L'onglet **Scène** représente les instructions de création, de propriété et
-de commande. Le catalogue et les ports proviennent des définitions script et
-MaterialX. Les objets, déformeurs et matériaux peuvent partager des références.
+de commande. Les affectations d'initialisation sans ambiguïté sont affichées
+sur leur objet ; les affectations répétées ou observées séparément restent
+distinctes. Le modèle conserve l'ordre de toutes les instructions. Le catalogue
+et les ports proviennent des définitions script et MaterialX. Les objets,
+déformeurs et matériaux peuvent partager des références.
 L'édition est disponible sur le canevas et dans le formulaire mobile. Les
 changements acceptés sont immédiatement reportés dans le texte ; si celui-ci
 change séparément, une nouvelle conversion est nécessaire.

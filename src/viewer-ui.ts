@@ -139,6 +139,7 @@ function attachPointerInput(canvas: HTMLCanvasElement, enableTouch: () => void):
 /** Rendering/input backend is isolated here; controls and callbacks use plain engine state. */
 export async function startViewerUi(
   canvas: HTMLCanvasElement, state: ViewerUiState, actions: ViewerUiActions, parameters: MaterialParameterEditor,
+  onFrame?: () => void,
 ): Promise<() => void> {
   await ImGuiImplWeb.Init({ canvas, backend: 'webgl2' });
   ImGui.StyleColorsDark();
@@ -165,6 +166,7 @@ export async function startViewerUi(
   const render = (): void => {
     if (stopped) return;
     try {
+      onFrame?.();
       const dpr = devicePixelRatio || 1;
       const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
       const height = Math.max(1, Math.round(canvas.clientHeight * dpr));

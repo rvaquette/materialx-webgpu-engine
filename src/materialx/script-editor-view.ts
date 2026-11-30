@@ -27,10 +27,10 @@ import {
 import { layoutScriptGraph } from './script-graph-layout.ts';
 import {
   addGeneralSceneCommand, addGeneralSceneNode, compileGeneralSceneGraph, exportGeneralSceneIdentityManifest, generalSceneCommandTemplate,
-  generalSceneGraphTypes, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
+  generalSceneGraphInputSource, generalSceneGraphTypes, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
   importGeneralSceneGraph, isGeneralSceneCommandName, restoreGeneralSceneIdentityManifest,
-  moveGeneralSceneInstruction, removeGeneralSceneLink, removeGeneralSceneNode, setGeneralSceneLink,
-  setGeneralSceneValue, validateGeneralSceneGraph, type GeneralSceneCommandField, type GeneralSceneGraph,
+  moveGeneralSceneInstruction, removeGeneralSceneGraphLink, removeGeneralSceneNode, setGeneralSceneGraphLink,
+  setGeneralSceneGraphValue, validateGeneralSceneGraph, type GeneralSceneCommandField, type GeneralSceneGraph,
   type GeneralSceneResultSchema, type GeneralSceneValue,
 } from './scene-graph-general.ts';
 import { loadDraft, saveDraft, ScriptStore, shareLink } from './script-store.ts';
@@ -1251,13 +1251,13 @@ export class MaterialXScriptEditor {
           this.#draftTimer = setTimeout(() => this.#saveDraft(), 500);
         },
         onValue: (id, input, value) => this.#updateSceneGraph(() => {
-          return setGeneralSceneValue(this.#sceneGraphModel!, id, input, this.#sceneGraphLiteral(value));
+          return setGeneralSceneGraphValue(this.#sceneGraphModel!, id, input, this.#sceneGraphLiteral(value));
         }),
         onLink: link => this.#updateSceneGraph(() => {
-          return setGeneralSceneLink(this.#sceneGraphModel!, link);
+          return setGeneralSceneGraphLink(this.#sceneGraphModel!, link);
         }),
         onUnlink: (id, input) => this.#updateSceneGraph(() => {
-          return removeGeneralSceneLink(this.#sceneGraphModel!, id, input);
+          return removeGeneralSceneGraphLink(this.#sceneGraphModel!, id, input);
         }),
         canConnectIndexed: () => {
           const graph = this.#sceneGraphModel;
@@ -1280,7 +1280,7 @@ export class MaterialXScriptEditor {
               (typeof part === 'string' && part.length > 0) || (typeof part === 'number' && Number.isInteger(part) && part >= 0))) {
               throw new Error('Le chemin doit être un tableau JSON de noms et d’indices positifs.');
             }
-            this.#updateSceneGraph(() => setGeneralSceneLink(this.#sceneGraphModel!, {
+            this.#updateSceneGraph(() => setGeneralSceneGraphLink(this.#sceneGraphModel!, {
               from, output: generalSceneResultOutput(access), to: id, input,
             }));
           } catch (error) {
@@ -1301,14 +1301,12 @@ export class MaterialXScriptEditor {
           const model = this.#sceneGraphModel!;
           const node = model.nodes.find(candidate => candidate.id === id && (candidate.kind === 'create' || candidate.kind === 'command'));
           if (!node) throw new Error('Sélectionner un objet.');
-          if (model.nodes.some(candidate => candidate.kind === 'property' && candidate.target === id && input in candidate.inputs)) {
-            throw new Error('Modifier l’affectation existante de cette propriété.');
-          }
-          const type = model.types.find(candidate => candidate.id === node.type);
-          const ports = node.kind === 'command' ? type?.resultInputs : type?.definition.inputs;
+          generalSceneGraphInputSource(model, id, input);
+          const type = model.types.find(candidate => candidate.id === (node.resultType ?? node.type));
+          const ports = type?.kind === 'command' ? [...type.definition.inputs, ...(type.resultInputs ?? [])] : type?.definition.inputs;
           const value = ports?.find(port => port.name === input)?.default;
           if (value === undefined) throw new Error('Cette entrée nécessite une valeur ou une connexion explicite.');
-          return setGeneralSceneValue(model, id, input, this.#sceneGraphLiteral(value));
+          return setGeneralSceneGraphValue(model, id, input, this.#sceneGraphLiteral(value));
         }),
       });
     }
@@ -1317,13 +1315,18 @@ export class MaterialXScriptEditor {
       this.#restoredScenePositions = undefined;
     }
     const graph = generalSceneGraphView(this.#sceneGraphModel!);
+    const selected = this.#sceneGraphSelection;
+    const groupedSelection = selected && !graph.nodes.some(node => node.id === selected)
+      ? Object.entries(graph.instructionGroups).find(([, ids]) => ids.includes(selected))?.[0] : undefined;
     const layout = new Map<string, readonly [number, number]>();
     graph.nodes.forEach((node, index) => layout.set(node.id, [(index % 3) * 300, Math.floor(index / 3) * 220]));
     this.#sceneGraphView.set(graph.nodes, graph.links, layout);
+    if (groupedSelection) this.#sceneGraphView.select(groupedSelection);
     const diagnostics = validateGeneralSceneGraph(this.#sceneGraphModel!);
     const detail = diagnostics.map(diagnostic => `Ligne ${diagnostic.line} : ${diagnostic.message}`).join(' ');
     this.#sceneGraphSummary.textContent = this.#sceneGraphModel!.editable
-      ? `Graphe éditable : ${graph.nodes.length} nœuds, ${graph.links.length} liens.${detail ? ` ${detail}` : ''}`
+      ? `Graphe éditable : ${graph.nodes.length} nœuds, ${graph.links.length} liens ; ` +
+        `${graph.effectOrder.length} instructions conservées.${detail ? ` ${detail}` : ''}`
       : `Graphe en lecture seule : ${detail || 'instructions non représentables.'}`;
   }
 

@@ -1,0 +1,127 @@
+import type { BackendKind } from '../render/viewer.ts';
+import type { RasterQuality } from '../render/raster/ir-forward.ts';
+import type { ViewerUiActions, ViewerUiState } from '../viewer-ui.ts';
+
+export type RenderPreset = 'draft' | 'balanced' | 'final';
+
+export interface PresetSettings {
+  resolution: number;
+  quality?: RasterQuality;
+  depth?: number;
+}
+
+export function renderPreset(backend: BackendKind, preset: RenderPreset): PresetSettings {
+  const index = preset === 'draft' ? 0 : preset === 'balanced' ? 1 : 2;
+  return backend === 'raster'
+    ? { resolution: [256, 512, 1024][index]!, quality: index === 2 ? 'reference' : 'interactive' }
+    : { resolution: [256, 512, 1024][index]!, depth: [4, 12, 24][index]! };
+}
+
+export function createRenderSettingsPanel(canvas: HTMLCanvasElement): HTMLElement {
+  const root = document.createElement('section');
+  root.className = 'mx-render-settings';
+  root.setAttribute('aria-label', 'Rendu');
+  root.innerHTML = `
+    <style>
+      .mx-render-settings { box-sizing: border-box; display: block; overflow: auto; padding: 12px; color: #eee; background: #14141b; }
+      .mx-render-settings h2 { margin: 0 0 10px; font-size: 16px; }
+      .mx-render-settings label { display: block; margin: 9px 0 4px; }
+      .mx-render-settings select { width: 100%; min-height: 36px; }
+      .mx-render-settings p { margin: 8px 0; font-size: 12px; line-height: 1.4; }
+      .mx-render-settings details { margin-top: 12px; }
+      .mx-render-settings summary { cursor: pointer; min-height: 36px; }
+      .mx-render-settings #ui { width: 100%; height: 800px; }
+      @media (max-width: 700px) { .mx-render-settings select, .mx-render-settings summary { min-height: 44px; } }
+    </style>
+    <h2>Rendu</h2>
+    <label for="render-backend">Moteur</label>
+    <select id="render-backend"><option value="raster">Raster</option><option value="pathtracing">Path tracing</option><option value="disney">Disney</option></select>
+    <label for="render-preset">Préréglage</label>
+    <select id="render-preset"><option value="">Personnalisé</option><option value="draft">Brouillon</option><option value="balanced">Équilibré</option><option value="final">Final</option></select>
+    <p>Un préréglage modifie la résolution et la qualité raster ou la profondeur de rebonds ; les autres réglages sont conservés. Une modification peut réinitialiser l’accumulation.</p>
+    <label for="render-resolution">Résolution interactive</label>
+    <select id="render-resolution"><option value="128">128 × 128</option><option value="256">256 × 256</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option><option value="1024x768">1024 × 768</option></select>
+    <div data-render="raster"><label for="render-quality">Qualité raster</label><select id="render-quality"><option value="interactive">Interactive</option><option value="reference">Référence</option></select></div>
+    <div data-render="tracer"><label for="render-depth">Profondeur de rebonds</label><select id="render-depth"></select></div>
+    <p id="render-compatibility" role="status"></p>
+    <details><summary>Réglages avancés, scène et matériaux</summary></details>`;
+  root.querySelector('details')!.append(canvas);
+  return root;
+}
+
+export class RenderSettingsPanel {
+  readonly #state: ViewerUiState;
+  readonly #backend: HTMLSelectElement;
+  readonly #preset: HTMLSelectElement;
+  readonly #resolution: HTMLSelectElement;
+  readonly #quality: HTMLSelectElement;
+  readonly #depth: HTMLSelectElement;
+  readonly #raster: HTMLElement;
+  readonly #tracer: HTMLElement;
+  readonly #compatibility: HTMLElement;
+
+  constructor(root: HTMLElement, state: ViewerUiState, actions: ViewerUiActions, applyPreset: (preset: RenderPreset) => void) {
+    const get = <T extends Element>(selector: string): T => {
+      const element = root.querySelector<T>(selector);
+      if (!element) throw new Error(`Réglage de rendu manquant : ${selector}.`);
+      return element;
+    };
+    this.#state = state;
+    this.#backend = get('#render-backend');
+    this.#preset = get('#render-preset');
+    this.#resolution = get('#render-resolution');
+    this.#quality = get('#render-quality');
+    this.#depth = get('#render-depth');
+    this.#raster = get('[data-render="raster"]');
+    this.#tracer = get('[data-render="tracer"]');
+    this.#compatibility = get('#render-compatibility');
+    this.#backend.addEventListener('change', () => {
+      const value = this.#backend.value;
+      if (value === 'raster' || value === 'pathtracing' || value === 'disney') actions.backend(value);
+    });
+    this.#preset.addEventListener('change', () => {
+      const value = this.#preset.value;
+      if (value === 'draft' || value === 'balanced' || value === 'final') applyPreset(value);
+    });
+    this.#resolution.addEventListener('change', () => {
+      const value = this.#resolution.value;
+      actions.resolution(value === '1024x768' ? value : Number(value));
+    });
+    this.#quality.addEventListener('change', () => {
+      const value = this.#quality.value;
+      if (value === 'interactive' || value === 'reference') actions.quality(value);
+    });
+    this.#depth.addEventListener('change', () => actions.pathTracingDepth(Number(this.#depth.value)));
+    this.update();
+  }
+
+  update(): void {
+    const { backend, resolution, rasterQuality, pathTracingDepth, busy } = this.#state;
+    this.#backend.value = backend;
+    const size = String(resolution);
+    if (![...this.#resolution.options].some(option => option.value === size)) {
+      this.#resolution.add(new Option(`${size} × ${size}`, size));
+    }
+    this.#resolution.value = size;
+    this.#quality.value = rasterQuality;
+    const depths = [...new Set([pathTracingDepth, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64])].sort((a, b) => a - b);
+    if (this.#depth.options.length !== depths.length || depths.some((depth, index) => this.#depth.options[index]?.value !== String(depth))) {
+      this.#depth.replaceChildren(...depths.map(depth => new Option(`${depth} rebonds`, String(depth))));
+    }
+    this.#depth.value = String(pathTracingDepth);
+    const match = (['draft', 'balanced', 'final'] as const).find(preset => {
+      const settings = renderPreset(backend, preset);
+      return resolution === settings.resolution && (backend === 'raster'
+        ? rasterQuality === settings.quality : pathTracingDepth === settings.depth);
+    });
+    this.#preset.value = match ?? '';
+    this.#raster.hidden = backend !== 'raster';
+    this.#tracer.hidden = backend === 'raster';
+    this.#compatibility.textContent = backend === 'raster'
+      ? 'Les rebonds, le débruitage et les options de path tracing ne s’appliquent pas au raster.'
+      : backend === 'disney'
+        ? 'La qualité raster, le débruitage neuronal et l’échantillonnage adaptatif ne s’appliquent pas au backend Disney.'
+        : 'La qualité raster ne s’applique pas au path tracing. Les réglages avancés restent conservés.';
+    for (const control of [this.#backend, this.#preset, this.#resolution, this.#quality, this.#depth]) control.disabled = busy;
+  }
+}

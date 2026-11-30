@@ -1,6 +1,7 @@
 # Cuisson et export des matériaux
 
-Le graphe du matériau offre trois actions de cuisson et d'export :
+Le graphe du matériau offre trois actions de cuisson et d'export. L'assistant
+**Exporter → Scène** donne également accès aux exports glTF et USD :
 
 - **Cuire les cartes** télécharge une archive ZIP avec un document MaterialX
   relié aux cartes `baseColor`, `roughness`, `metalness`, `normal` et `height`.
@@ -28,9 +29,11 @@ constantes raster disponibles. L'USDA conserve la hiérarchie composée, les
 attributs de scène, les caméras et les lumières ; les maillages rendus sont
 écrits comme géométrie triangulée à la pose courante. L'export glTF reste un
 GLB avec géométries visibles, transformations et matériaux PBR cuits.
+Le GLB ne conserve ni l'environnement ni les animations.
 L'USDA sérialise la composition déjà résolue plutôt que les arcs vers les
 couches USD sources ; les maillages exportés ne conservent donc pas leur
-animation de géométrie.
+animation de géométrie. Les animations lumineuses de la scène source sont
+conservées, mais pas nécessairement leurs modifications interactives.
 
 Les sorties numériques `float`, `integer`, `boolean`, `color3` et `vector3` des
 aperçus de nœuds sont évaluées en CPU comme une image UV plane, sans déformation

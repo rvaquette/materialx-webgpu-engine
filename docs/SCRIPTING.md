@@ -10,22 +10,24 @@ l'agrandissent. La disposition est conservée d'une visite à l'autre.
 
 Sur ordinateur, **Disposition** propose les espaces Création, Matériaux,
 Animation et Rendu, ainsi que la réinitialisation de la disposition.
-Sur téléphone, la navigation **Vue / Scène / Script / Rendu** affiche un
-panneau à la fois ; le retour sur un écran large restaure la disposition
+Sur téléphone, la navigation **Vue / Scène / Créer / Rendre / Projet /
+Exporter** affiche les panneaux et actions correspondants ; un seul panneau est
+visible à la fois. Sur ordinateur, les mêmes parcours sont accessibles depuis
+la barre d'outils. Le retour sur un écran large restaure la disposition
 ordinateur. La section **Caméra et vues**, repliée au-dessus de l'image,
 contient les réglages de caméra et les vues enregistrées.
 
-Sur téléphone, **Script** ouvre un atelier avec les commandes Exécuter,
+Sur téléphone, **Créer / Script** ouvre un atelier avec les commandes Exécuter,
 Pause / Reprendre, Arrêter et Enregistrer ; **Outils** donne accès au nom,
 aux scripts enregistrés, aux exemples et aux autres actions. Les vues **Code**,
 **Paramètres**, **Graphe**, **Console** et **Résultat** restent accessibles en
-haut. Résultat rejoint la vue de rendu ; revenir par **Script**. La barre de
+haut. Résultat rejoint la vue de rendu ; revenir par **Créer / Script**. La barre de
 saisie insère les caractères à la sélection et propose l'annulation. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
 
 Dans **Graphe**, choisir **Graphe** pour les shaders ou **Scène** pour le
-prototype de scène. Sur petit écran, sélectionner un nœud dans la liste pour
+graphe de scène. Sur petit écran, sélectionner un nœud dans la liste pour
 modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
 le graphe** retrouve le canevas. Le graphe MaterialX du matériau utilise le
 même formulaire. Le graphe de script ne modifie que les entrées représentables
@@ -46,6 +48,23 @@ Ces boutons n'arrêtent pas le script ni une capture ou vidéo indépendante :
 utiliser **Arrêter** dans l'éditeur pour un script et sa vidéo, ou **Annuler
 la capture** dans le panneau Rendu pour une capture turntable. Un script qui
 attend le rendu interactif peut rester en attente pendant son arrêt.
+
+Le panneau **Rendre** regroupe le choix du moteur, la résolution et les
+préréglages **Brouillon**, **Équilibré** et **Final**. On peut modifier ensuite
+la résolution, la qualité raster ou la profondeur de rebonds ; les autres
+réglages restent inchangés. **Réglages avancés, scène et matériaux** ouvre les
+contrôles historiques. Changer les paramètres de rendu peut réinitialiser
+l'accumulation.
+
+**Exporter** ouvre l'assistant d'image, vidéo ou scène. Il indique la
+résolution courante, les capacités et restrictions avant le lancement ; les
+fichiers sont téléchargés dans la destination configurée dans le navigateur.
+La vidéo est encodée en MP4 ou WebM avec WebCodecs et un codec compatible ;
+elle fonctionne en raster et en path tracing, pas avec Disney. Les exports de
+scène utilisent des matériaux cuits ; l'animation et la fidélité des shaders
+ne sont pas garanties, et le GLB ne conserve pas l'environnement. L'exemple
+[p31-rendu-export.js](../examples/scripts/p31-rendu-export.js) illustre une
+image, une scène et une vidéo de caméra animée.
 
 La liste complète des commandes, avec leurs arguments et valeurs de retour, est dans
 [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md).
@@ -85,6 +104,11 @@ dans ces sauvegardes et dans les projets `.mxproject`. Un export `.js` ou un
 lien de partage ne contient que le code : il ne conserve pas ces informations.
 **Générer le script** ne lance pas de rendu.
 
+Les affectations d'initialisation sans ambiguïté apparaissent comme des entrées
+de leur objet, avec leurs valeurs ou connexions. Les affectations répétées ou
+séparées par des effets restent des instructions distinctes pour préserver
+l'ordre et le comportement du script.
+
 Pour relier une entrée à un élément d'un résultat de requête, choisissez
 **Connecter un résultat indexé**, le nom du nœud source et un chemin JSON
 constant tel que `[0, "path"]`. Un indice ou un résultat optionnel peut ne pas
@@ -108,8 +132,10 @@ une extension du moteur, pas un nœud MaterialX ; voir le guide
 
 ## Enregistrer et rouvrir un projet
 
-Après exécution d'un script qui crée des primitives, **Enregistrer projet**
-télécharge un fichier JSON versionné `.mxproject`. **Ouvrir projet** restaure
+Sur ordinateur comme sur mobile, **Projet** ouvre les actions **Enregistrer le
+projet** et **Ouvrir un projet**. Après exécution d'un script qui crée des
+primitives, la sauvegarde télécharge un fichier JSON versionné `.mxproject`,
+dont le nom est modifiable dans le dialogue. L'ouverture restaure
 sans réexécuter le script son texte éditable, la scène et ses matériaux
 MaterialX incorporés, leurs modifications de graphe et de paramètres, les
 transformations, visibilités et lumières modifiées, le temps, le cadrage

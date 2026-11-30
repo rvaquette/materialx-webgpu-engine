@@ -7,7 +7,7 @@
     <style>
       html, body { margin: 0; height: 100%; background: #101014; color: #e6e6e6; font-family: system-ui, sans-serif; }
       #app { display: flex; height: 100%; height: 100dvh; min-height: 0; }
-      #activity-bar { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; box-sizing: border-box; background: #18181f; border-right: 1px solid #2c2c36; }
+      #activity-bar { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; box-sizing: border-box; background: #18181f; border-right: 1px solid #2c2c36; overflow-y: auto; }
       #activity-bar > div { display: contents; }
       #activity-bar .activity-separator { width: 40px; height: 1px; margin: 4px 0; background: #3a3a46; }
       #layout-select { width: 58px; color: #ddd; background: #252531; border: 1px solid #596278; border-radius: 6px; font-size: 10px; }
@@ -20,6 +20,21 @@
       #activity-bar button.activity[hidden] { display: none; }
       #activity-bar button.activity[aria-pressed="true"], #activity-bar button.activity[aria-expanded="true"] { color: #fff; }
       #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { content: ''; position: absolute; left: -4px; top: 6px; bottom: 6px; width: 2px; background: #4fc1ff; border-radius: 1px; }
+      #export-dialog, #project-dialog { box-sizing: border-box; width: min(94vw, 580px); max-height: 90dvh; overflow: auto; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
+      #export-dialog::backdrop, #project-dialog::backdrop { background: #000a; }
+      #project-dialog label { display: grid; gap: 4px; }
+      #project-dialog input, #project-dialog button { min-height: 44px; font: inherit; }
+      #project-dialog input { box-sizing: border-box; width: 100%; color: inherit; background: #252531; border: 1px solid #596278; border-radius: 4px; padding: 6px; }
+      #project-dialog output { display: block; margin: 10px 0; white-space: pre-wrap; }
+      #export-dialog form { display: grid; gap: 10px; }
+      #export-dialog label { display: grid; gap: 4px; }
+      #export-dialog input, #export-dialog select, #export-dialog button { min-height: 44px; font: inherit; }
+      #export-dialog input, #export-dialog select { box-sizing: border-box; width: 100%; color: inherit; background: #252531; border: 1px solid #596278; border-radius: 4px; padding: 6px; }
+      #export-dialog fieldset { display: grid; gap: 8px; border: 1px solid #596278; }
+      #export-dialog [hidden] { display: none; }
+      #export-dialog p, #export-dialog output { margin: 0; overflow-wrap: anywhere; }
+      #export-dialog .export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+      #export-dialog button { padding: 6px 12px; }
       #ui { width: 100%; height: 100%; display: block; touch-action: none; }
       /* Panels of the dockable workbench (src/ui/workbench.ts). */
       #panel-store { display: none; }
@@ -118,7 +133,7 @@
       #mobile-scene select, #mobile-scene button { min-height: 44px; max-width: 100%; }
       @media (max-width: 700px) {
         #app { flex-direction: column; }
-        #activity-bar { width: 100%; height: 56px; flex-direction: row; justify-content: flex-start; padding: 0 6px; border-right: 0; border-bottom: 1px solid #2c2c36; overflow-x: auto; }
+        #activity-bar { width: 100%; height: 56px; flex-direction: row; justify-content: flex-start; padding: 0 6px; border-right: 0; border-bottom: 1px solid #2c2c36; overflow-x: auto; overflow-y: hidden; }
         #activity-bar button { min-width: 44px; min-height: 44px; }
         #activity-bar .activity-separator { width: 1px; height: 28px; margin: 0 4px; }
         #layout-select { display: none; }
@@ -126,8 +141,8 @@
         #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { left: 6px; right: 6px; top: auto; bottom: -4px; width: auto; height: 2px; }
         #ui { width: 100%; height: 100%; }
         #view { width: auto; height: 100%; max-width: 100%; }
-        #mobile-nav { display: flex; flex: none; padding-bottom: env(safe-area-inset-bottom); background: #18181f; }
-        #mobile-nav button { flex: 1; min-height: 48px; color: inherit; background: none; border: 0; border-top: 2px solid transparent; }
+        #mobile-nav { display: flex; flex: none; overflow-x: auto; padding-bottom: env(safe-area-inset-bottom); background: #18181f; }
+        #mobile-nav button { flex: 1; min-width: 62px; min-height: 48px; color: inherit; background: none; border: 0; border-top: 2px solid transparent; }
         #mobile-nav button[aria-pressed="true"] { border-color: #4fc1ff; background: #2a2a36; }
         #render-controls button, #camera-panel summary, #camera-controls button { min-height: 44px; }
         #camera-panel { max-height: 55%; }
@@ -171,6 +186,12 @@
   <body>
     <div id="app">
       <nav id="activity-bar" role="toolbar" aria-orientation="vertical" aria-label="Panneaux et outils">
+        <div role="group" aria-label="Parcours principaux">
+          <button id="workflow-project" type="button" aria-haspopup="dialog" disabled>Projet</button>
+          <button id="workflow-create" type="button">Créer</button>
+          <button id="workflow-render" type="button">Rendre</button>
+          <button id="open-export" type="button" aria-haspopup="dialog" disabled>Exporter</button>
+        </div>
         <div id="activity-panels">
           <button id="toggle-view-panel" type="button" aria-pressed="true">Vue</button>
           <button id="toggle-render-panel" type="button" aria-controls="ui" aria-pressed="true">Rendu interactif</button>
@@ -179,8 +200,6 @@
         <span class="activity-separator" aria-hidden="true"></span>
         <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Bibliothèque de matériaux</button>
         <button id="open-material-graph" type="button" hidden>Voir le graphe</button>
-        <button id="save-project" type="button" title="La scène de primitives et ses matériaux sans textures sont incorporés. Les dépendances du script ne sont pas enregistrées pour une réexécution." hidden>Enregistrer projet</button>
-        <button id="open-project" type="button" hidden>Ouvrir projet</button>
         <button id="export-diagnostics" type="button" hidden>Exporter les diagnostics</button>
         <select id="layout-select" aria-label="Disposition de l'atelier" title="Disposition de l'atelier">
           <option value="">Disposition…</option>
@@ -196,10 +215,41 @@
       <nav id="mobile-nav" aria-label="Navigation mobile">
         <button type="button" data-panel="view" aria-pressed="true">Vue</button>
         <button type="button" data-panel="mobile-scene" aria-pressed="false">Scène</button>
-        <button type="button" data-panel="script" aria-pressed="false">Script</button>
-        <button type="button" data-panel="render" aria-pressed="false">Rendu</button>
+        <button type="button" data-panel="script" aria-pressed="false">Créer / Script</button>
+        <button type="button" data-panel="render" aria-pressed="false">Rendre</button>
+        <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Projet</button>
+        <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Exporter</button>
       </nav>
     </div>
+    <dialog id="project-dialog" aria-labelledby="project-title">
+      <h2 id="project-title">Projet</h2>
+      <p>Les projets incorporent les scènes de primitives scriptées et leurs matériaux sans textures. Les dépendances externes du script ne sont pas incorporées.</p>
+      <label>Nom du fichier (sans extension) <input id="project-name" value="project" maxlength="80" required /></label>
+      <output id="project-status" role="status" aria-live="polite"></output>
+      <div class="export-actions"><button id="open-project" type="button">Ouvrir un projet</button><button id="save-project" type="button">Enregistrer le projet</button><button id="close-project" type="button">Fermer</button></div>
+    </dialog>
+    <dialog id="export-dialog" aria-labelledby="export-title">
+      <form id="export-form">
+        <h2 id="export-title">Assistant d’export</h2>
+        <label>Contenu <select id="export-kind"><option value="image">Image</option><option value="video">Vidéo</option><option value="scene">Scène</option></select></label>
+        <label>Format <select id="export-format"></select></label>
+        <label>Nom du fichier (sans extension) <input id="export-name" value="export" maxlength="80" required /></label>
+        <label id="export-resolution-label">Résolution du rendu (modifie aussi le rendu interactif)
+          <select id="export-resolution"><option value="128">128 × 128</option><option value="256">256 × 256</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option><option value="1024x768">1024 × 768</option></select>
+        </label>
+        <fieldset id="export-video-options" hidden>
+          <legend>Animation</legend>
+          <label>Début (codes temporels) <input id="export-start" type="number" step="any" value="0" required /></label>
+          <label>Fin exclusive (codes temporels) <input id="export-end" type="number" step="any" value="24" required /></label>
+          <label>Images par seconde <input id="export-fps" type="number" min="0.01" max="120" step="any" value="24" required /></label>
+        </fieldset>
+        <label id="export-samples-label">Qualité : échantillons par image <input id="export-samples" type="number" min="1" step="1" value="32" required /></label>
+        <p>Destination : téléchargement du navigateur (dossier choisi par ses réglages).</p>
+        <p id="export-capabilities" aria-live="polite"></p>
+        <output id="export-status" role="status" aria-live="polite"></output>
+        <div class="export-actions"><button id="export-submit" type="submit">Lancer l’export</button><button id="export-cancel" type="button" hidden>Annuler la vidéo</button><button id="export-close" type="button">Fermer</button></div>
+      </form>
+    </dialog>
     <div id="panel-store">
       <canvas id="ui" aria-label="Contrôles Dear ImGui" tabindex="0"></canvas>
       <div id="mobile-scene">

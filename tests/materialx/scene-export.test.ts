@@ -6,7 +6,7 @@ import type { GeometryResource, SceneResources, VertexStream } from '../../src/r
 import { NEUTRAL_SURFACE, type SceneFramePlan } from '../../src/render/raster/scene-frame.ts';
 import { createMeshBakeSampler } from '../../src/materialx/bake.ts';
 import { exportSceneUsdZip } from '../../src/materialx/scene-export.ts';
-import type { SceneAsset, ScenePrim } from '../../src/scene/types.ts';
+import type { PrimAttribute, SceneAsset, ScenePrim } from '../../src/scene/types.ts';
 import { importUsdStage } from '../../src/usd/importer.ts';
 
 describe('scene USD export', () => {
@@ -81,7 +81,7 @@ describe('scene USD export', () => {
 
     const makePrim = (
       path: string, name: string, typeName: string | undefined, children: readonly string[] = [],
-      attributes: readonly { name: string; typeName: string; value: number | string }[] = [],
+      attributes: readonly PrimAttribute[] = [],
     ): ScenePrim => ({
       path, name, specifier: 'def', ...(typeName ? { typeName } : {}), apiSchemas: [], inherits: [], references: [], payloads: [],
       attributes: new Map(attributes.map(attribute => [attribute.name, attribute])),
@@ -96,9 +96,10 @@ describe('scene USD export', () => {
         ['/World/Camera', makePrim('/World/Camera', 'Camera', 'Camera', [], [
           { name: 'focalLength', typeName: 'float', value: 50 },
         ])],
-        ['/World/Key', makePrim('/World/Key', 'Key', 'DistantLight', [], [
-          { name: 'intensity', typeName: 'float', value: 2 },
-        ])],
+        ['/World/Key', { ...makePrim('/World/Key', 'Key', 'DistantLight', [], [
+          { name: 'intensity', typeName: 'float', timeSamples: [{ time: 0, value: 2 }, { time: 24, value: 4 }] },
+        ]), xformOps: [{ op: 'xformOp:rotateXYZ', typeName: 'float3', invert: false,
+          timeSamples: [{ time: 0, value: [0, 0, 0] }, { time: 24, value: [0, 90, 0] }] }] }],
         ['/World/Mesh', makePrim('/World/Mesh', 'Mesh', 'Mesh')],
       ]),
       roots: ['/World'],
@@ -115,9 +116,14 @@ describe('scene USD export', () => {
     expect(usda).toContain('def Xform "World"');
     expect(usda).toContain('def Camera "Camera"');
     expect(usda).toContain('def DistantLight "Key"');
+    expect(usda).toContain('float intensity.timeSamples = {');
+    expect(usda).toContain('float3 xformOp:rotateXYZ.timeSamples = {');
     expect(usda).toContain('def Mesh "Mesh"');
     expect(usda).toContain('faceVertexIndices = [0, 1, 2]');
     expect(usda).toContain('rel material:binding = </__BakedLooks/mesh>');
+    const key = roundTrip.prims.get('/World/Key');
+    expect(key?.attributes.get('intensity')?.timeSamples).toEqual([{ time: 0, value: 2 }, { time: 24, value: 4 }]);
+    expect(key?.xformOps[0]?.timeSamples).toEqual([{ time: 0, value: [0, 0, 0] }, { time: 24, value: [0, 90, 0] }]);
     expect(usda).toContain('@materials/mesh/mesh.mtlx@');
     expect(roundTrip.prims.has('/World/Camera')).toBe(true);
     expect(roundTrip.prims.has('/World/Key')).toBe(true);

@@ -1,5 +1,5 @@
 import {
-  AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, Group, Mesh,
+  BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, Group, Mesh,
   MeshStandardMaterial, SRGBColorSpace,
 } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -119,10 +119,14 @@ export async function exportSceneGlb(
 
   const root = new Group();
   root.name = 'MaterialX Scene';
-  root.add(new AmbientLight(0xffffff, Math.max(0.05, frame.environment.radiance.reduce((sum, value) => sum + value, 0) / 3)));
+  // glTF punctual lights do not represent ambient light: GLTFExporter ignored the former AmbientLight.
   const light = new DirectionalLight(0xffffff, Math.max(0, frame.light.intensity));
   light.color.setRGB(...frame.light.color);
   light.position.set(...frame.light.direction).negate();
+  // glTF uses the node's local -Z, not Three.js's separate light target.
+  light.lookAt(0, 0, 0);
+  light.target.position.set(0, 0, -1);
+  light.add(light.target);
   root.add(light);
 
   for (const draw of frame.draws) {
