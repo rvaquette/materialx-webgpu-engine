@@ -1488,9 +1488,12 @@ async function main(): Promise<void> {
             if ([...scene.parameters.keys()].some(path => !materials.some(([key]) => key === path))) {
               throw new Error('Un matériau modifié ne possède pas de graphe éditable.');
             }
+            const editor = await scriptEditor!.editor;
+            const sceneGraph = editor.sceneGraphState();
             const project: Project = {
               format: 'materialx-webgpu-project', version: 1,
-              script: (await scriptEditor!.editor).script,
+              script: editor.script,
+              ...(sceneGraph ? { sceneGraph } : {}),
               stage: { usda: projectStage.usda, materials: [...projectStage.materials] },
               overrides, materials,
               scene: { time: scene.time, camera: projectCamera(scene.orbit),
@@ -1511,6 +1514,8 @@ async function main(): Promise<void> {
           if (!file || operationBusy || deviceLost) return;
           void operation('Ouverture du projet :', async () => {
             const project = decodeProject(await file.text());
+            const editor = await scriptEditor!.editor;
+            await editor.validateSceneGraphState(project.script, project.sceneGraph);
             forgetHistory();
             cameraTimelinePlaying = false;
             if (state.animation?.playing) {
@@ -1559,7 +1564,7 @@ async function main(): Promise<void> {
             state.exposure = project.settings.exposure ?? 0;
             state.tonemap = project.settings.tonemap;
             state.objectPath = project.objectPath;
-            (await scriptEditor!.editor).script = project.script;
+            editor.restoreSceneGraphState(project.script, project.sceneGraph);
             refreshObjects();
             refreshAnimation();
             hasLoadedScene = true;

@@ -173,6 +173,7 @@ export class NodeGraphView {
   #updating = false;
   #pendingInputs = new Set<string>();
   #fitted = false;
+  #forgetCurrentPositions = false;
   #selected: string | undefined;
 
   constructor(container: HTMLElement, handlers: NodeGraphHandlers = {}) {
@@ -283,7 +284,10 @@ export class NodeGraphView {
   /** Replaces the shown graph; nodes keep the position they had (or `layout`'s for new ones). */
   set(nodes: readonly GraphNode[], links: readonly GraphLink[], layout?: ReadonlyMap<string, readonly [number, number]>): void {
     // Keep nodes where they are drawn now (litegraph may have adjusted them since the last set()).
-    for (const [id, node] of this.#nodes) this.#positions.set(id, [node.pos[0], node.pos[1]]);
+    if (!this.#forgetCurrentPositions) {
+      for (const [id, node] of this.#nodes) this.#positions.set(id, [node.pos[0], node.pos[1]]);
+    }
+    this.#forgetCurrentPositions = false;
     this.#model = { nodes, links };
     this.#updating = true;
     try {
@@ -497,6 +501,12 @@ export class NodeGraphView {
   resetPositions(): void {
     this.#positions.clear();
     this.#fitted = false;
+    this.#forgetCurrentPositions = true;
+  }
+
+  restorePositions(positions: ReadonlyMap<string, readonly [number, number]>): void {
+    this.resetPositions();
+    for (const [id, position] of positions) this.#positions.set(id, [position[0], position[1]]);
   }
 
   get viewport(): GraphViewport {

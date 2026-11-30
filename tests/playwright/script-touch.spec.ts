@@ -12,7 +12,7 @@ test('script mobile : saisie, paramètres, graphes, résultat et brouillon', asy
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
+    await expect(page.locator('#busy-indicator')).toHaveAttribute('hidden', '', { timeout: 120_000 });
     await page.locator('#mobile-nav [data-panel="script"]').tap();
     const panel = page.locator('#script-editor-panel');
     const status = panel.getByTestId('script-status');
@@ -177,6 +177,7 @@ await render(1);`;
     await expect.poll(script).not.toContain('sceneCameras(');
     await panel.getByTestId('scene-graph-to-script').tap();
     await expect.poll(script).toContain('radius: 0.9');
+    const savedNodeIds = await nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value));
     await panel.locator('[data-action="show-result"]').tap();
     await expect(page.locator('#view')).toBeVisible();
     await page.locator('#mobile-nav [data-panel="script"]').tap();
@@ -184,15 +185,42 @@ await render(1);`;
     const changed = await script();
     await page.reload();
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await page.locator('#mobile-nav [data-panel="view"]').tap();
+    await expect(page.locator('#busy-indicator')).toHaveAttribute('hidden', '', { timeout: 120_000 });
     await page.locator('#mobile-nav [data-panel="script"]').tap();
     await expect.poll(script, { timeout: 60_000 }).toBe(changed);
+    await panel.locator('[data-mobile-view="graph"]').tap();
+    await panel.getByTestId('script-tab-scene-graph').tap();
+    await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
+      .toEqual(savedNodeIds);
+    await panel.getByTestId('script-apply').tap();
+    await expect(status).toHaveText('Script exécuté.', { timeout: 120_000 });
+    const projectDownload = page.waitForEvent('download', { timeout: 120_000 });
+    await page.locator('#save-project').evaluate(button => (button as HTMLButtonElement).click());
+    const projectPath = await (await projectDownload).path();
+    expect(projectPath).toBeTruthy();
+    await setCode('temporary = new Sphere();');
+    await page.locator('#project-file').setInputFiles(projectPath!);
+    await expect.poll(script, { timeout: 120_000 }).toBe(changed);
+    await panel.locator('[data-mobile-view="graph"]').tap();
+    await panel.getByTestId('script-tab-scene-graph').tap();
+    await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
+      .toEqual(savedNodeIds);
 
     await panel.locator('[data-mobile-view="code"]').tap();
     await panel.locator('[data-action="mobile-more"]').tap();
     await panel.getByTestId('script-name').fill('atelier tactile');
     await panel.getByTestId('script-save').tap();
     await expect(status).toContainText('enregistré dans Mes scripts');
+    await setCode('temporary = new Sphere();');
+    await panel.getByTestId('script-library').selectOption('atelier tactile');
+    await expect.poll(script).toBe(changed);
+    await panel.locator('[data-mobile-view="graph"]').tap();
+    await panel.getByTestId('script-tab-scene-graph').tap();
+    await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
+      .toEqual(savedNodeIds);
 
+    await panel.locator('[data-mobile-view="code"]').tap();
     await setCode('a = 1;\nb = a + 1;\nlog(b);');
     await expect(status).toContainText('Script valide');
     await panel.locator('.cm-breakpoint-gutter .cm-gutterElement').nth(2).tap();

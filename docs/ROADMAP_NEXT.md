@@ -17,10 +17,10 @@ post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 18 (déformation volumique), 20 (particules animées), 21 (poils et cheveux),
 22 (build minimal du Core WASM), 23 (paramètres de shaders déclarés par
 script), 25 (graphe de scène équivalent au script), 26 (caméras), 28
-(compatibilité MaterialX), 29 (atelier adaptatif) et 30 (scripting tactile)
-sont traitées. Le chantier des surfaces implicites SDF et l'étude du chargement
-des bibliothèques MaterialX sans WASM sont également terminés ; leur historique
-est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
+(compatibilité MaterialX), 29 (atelier adaptatif), 30 (scripting tactile) et
+30bis (graphe de scène complet) sont traitées. Le chantier des surfaces
+implicites SDF et l'étude du chargement des bibliothèques MaterialX sans WASM
+sont également terminés ; leur historique est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
 Les limites connues sont recensées dans
 [INTEGRATION.md](INTEGRATION.md#limites-connues).
 
@@ -28,44 +28,6 @@ Les priorités suivantes visent à passer d'un moteur de rendu MaterialX à un
 outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
-
-## Priorité 30bis : graphe de scène complet pour les scripts
-
-**Implémentation en cours.** Le graphe représente
-les constructeurs de scène et les commandes publiques, conserve les références
-et l'ordre des instructions et synchronise ses modifications avec le script.
-Les constructions JavaScript non représentables, notamment les fonctions SDF,
-restent conservées mais verrouillent l'édition graphique. Les ressources et
-les contraintes dépendant de l'exécution ne sont pas toutes vérifiées à
-l'import ; les nœuds incomplets sont signalés. La persistance des identifiants
-internes des instructions lors d'une réouverture reste à terminer.
-
-- Remplacer le prototype à deux sphères par un graphe de scène éditable de
-  taille variable : ajouter, supprimer et relier des nœuds, partager les
-  matériaux, définir les propriétés et organiser les dépendances. Conserver
-  l'accès au code et les formulaires utilisables sur téléphone.
-- Inventorier et prendre en charge les objets et opérations déjà disponibles
-  en script : primitives, lumières, volumes, booléens, SDF, déformeurs,
-  particules et cheveux, matériaux et graphes MaterialX, transformations,
-  caméra, animation, réglages et opérations de rendu et d'export. Réutiliser
-  les définitions et validations existantes pour éviter les écarts de types,
-  de valeurs par défaut et de comportement.
-- Générer un script exécutable et importer les constructions représentables,
-  sans exécution automatique ni perte silencieuse d'instructions. Les
-  expressions, fonctions, boucles et effets de bord JavaScript sans équivalent
-  graphique doivent être conservés ou refusés explicitement avec diagnostic,
-  sans écraser le script ou le graphe existant.
-- Préserver l'identité des nœuds, les références partagées, les ressources,
-  l'ordre des opérations et les modifications lors des conversions et de la
-  sauvegarde ; signaler les dépendances et types non pris en charge.
-- Tester chaque famille de nœuds et de commandes contre les scripts existants,
-  les graphes invalides, les conversions aller-retour, les scènes non triviales
-  et l'édition desktop et mobile ; comparer les rendus lorsque pertinent.
-
-L'[exemple de scène](../examples/scripts/p30bis-graphe-scene.js) partage un
-matériau entre plusieurs primitives :
-
-![Scène du graphe étendu](images/p30bis/p30bis-graphe-scene.png)
 
 ## Priorité 31 : parcours de rendu et d'export unifiés
 

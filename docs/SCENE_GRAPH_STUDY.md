@@ -107,9 +107,12 @@ Les fonctions SDF, boucles et autres constructions JavaScript arbitraires
 restent en lecture seule. La validation graphique n'est pas une garantie
 d'exécution : des nœuds incomplets peuvent être construits progressivement et
 certaines contraintes de simulation, ressources et géométrie restent vérifiées
-au lancement. Les identifiants internes des instructions peuvent changer après
-un réimport. Les ressources et leurs données ne sont pas embarquées par le
-graphe lui-même.
+au lancement. Le brouillon, les scripts enregistrés et les projets conservent
+un manifeste d'identité et la disposition ; le manifeste est refusé si son
+script ou sa structure ne correspond plus. Un fichier `.js` ou un lien de
+partage ne transporte que le code : un nouvel import peut attribuer d'autres
+identifiants aux instructions anonymes. Les ressources et leurs données ne
+sont pas embarquées par le graphe lui-même.
 
 Reproduction :
 

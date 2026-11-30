@@ -9,6 +9,7 @@ import { PATH_TRACE_VIEWS } from './render/pathtracing/display.ts';
 import {
   cameraPose, isCameraKeyframe, isCameraView, type CameraKeyframe, type CameraPose, type CameraView,
 } from './scene/camera-timeline.ts';
+import { validateStoredSceneGraph, type StoredSceneGraph } from './materialx/scene-graph-persistence.ts';
 
 type SceneSnapshot = NonNullable<ViewerSnapshot['scene']>;
 
@@ -16,6 +17,7 @@ export interface Project {
   format: 'materialx-webgpu-project';
   version: 1;
   script: string;
+  sceneGraph?: StoredSceneGraph;
   stage: { usda: string; materials: Array<[string, string]> };
   overrides: Array<[string, { xml: string; materialName: string }]>;
   materials: Array<[string, StoredMaterialVariant]>;
@@ -54,6 +56,7 @@ export function validateProject(project: unknown): asserts project is Project {
   if (!record(project) || project.format !== 'materialx-webgpu-project' || project.version !== 1) fail('format ou version non pris en charge.');
   if (typeof project.script !== 'string' || typeof project.objectPath !== 'string' || !record(project.stage)
     || typeof project.stage.usda !== 'string' || !pairs(project.stage.materials, v => typeof v === 'string')) fail('scène ou script invalide.');
+  if (project.sceneGraph !== undefined) validateStoredSceneGraph(project.sceneGraph, project.script);
   const stage = project.stage as Project['stage'];
   const materialPaths = new Set(stage.materials.map(([path]) => path));
   if (stage.usda.split(/\r?\n/).some(line => {

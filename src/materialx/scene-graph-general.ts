@@ -61,7 +61,7 @@ export type GeneralSceneValue =
 
 export interface GeneralSceneDiagnostic {
   readonly severity: 'error' | 'warning';
-  readonly code: 'opaque' | 'syntax' | 'duplicate' | 'reference' | 'order' | 'type' | 'cycle' | 'property' | 'incomplete';
+  readonly code: 'opaque' | 'syntax' | 'duplicate' | 'reference' | 'order' | 'type' | 'cycle' | 'property' | 'incomplete' | 'identity';
   readonly message: string;
   readonly node?: string;
   /** One-based source line. */
@@ -116,6 +116,25 @@ export interface GeneralSceneGraph {
   readonly diagnostics: readonly GeneralSceneDiagnostic[];
   /** False if ANY opaque instruction or static error is present. */
   readonly editable: boolean;
+}
+
+export interface GeneralSceneInstructionIdentity {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** JSON sidecar; includes the complete source, which is never rewritten.
+ * structure is a canonical snapshot, not an authentication/security signature.
+ * Persist this JSON alongside the exact script to retain IDs across reopening.
+ */
+export interface GeneralSceneIdentityManifest {
+  readonly format: 'materialx-general-scene-identity';
+  readonly version: 1;
+  readonly source: string;
+  readonly nextId: number;
+  readonly instructions: readonly GeneralSceneInstructionIdentity[];
+  readonly structure: string;
 }
 
 export interface GeneralSceneAddNode {
@@ -206,6 +225,12 @@ interface Internal {
   ranges: Map<string, Map<string, Range>>;
   nextId: number;
   initializers: Map<string, { range: Range; prefix: string; suffix: string }>;
+}
+function allocateInstructionId(data: Internal): string {
+  if (!Number.isSafeInteger(data.nextId) || data.nextId < 1 || data.nextId >= Number.MAX_SAFE_INTEGER) {
+    return identityFailure('The instruction ID allocation counter is exhausted or invalid.');
+  }
+  return `@${data.nextId++}`;
 }
 const internals = new WeakMap<GeneralSceneGraph, Internal>();
 const port = (name: string, type: string): ScriptPortDef => ({ name, type });
@@ -499,7 +524,7 @@ function readGraph(
   for (const statement of program.body) {
     const ranges = new Map<string, Range>();
     let node: GeneralSceneNode = {
-      id: hints.get(statement.start) ?? `@${data.nextId++}`, kind: 'opaque', type: 'JavaScript',
+      id: hints.get(statement.start) ?? allocateInstructionId(data), kind: 'opaque', type: 'JavaScript',
       inputs: {}, start: statement.start, end: statement.end, line: lineAt(statement.start),
       raw: source.slice(statement.start, statement.end), awaited: false,
     };
@@ -1215,6 +1240,157 @@ export function validateGeneralSceneGraph(graph: GeneralSceneGraph): readonly Ge
 export function compileGeneralSceneGraph(graph: GeneralSceneGraph): string {
   state(graph);
   return graph.source;
+}
+
+function identityFailure(message: string): never {
+  throw new GeneralSceneGraphError(`Identity manifest refused: ${message}`, [{
+    severity: 'error', code: 'identity', line: 1, message,
+  }]);
+}
+
+// Tagged primitives distinguish -0, nonfinite metadata and undefined without
+// collisions with ordinary string/object values. Object key order is irrelevant.
+function identityValue(value: unknown): unknown {
+  if (value === null) return ['null'];
+  if (typeof value === 'number') return ['number', Object.is(value, -0) ? '-0' : String(value)];
+  if (typeof value === 'undefined') return ['undefined'];
+  if (typeof value === 'string' || typeof value === 'boolean') return [typeof value, value];
+  if (Array.isArray(value)) return ['array', value.map(identityValue)];
+  if (typeof value === 'object') return ['object', Object.entries(value)
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    .map(([key, entry]) => [key, identityValue(entry)])];
+  return identityFailure('The graph contains non-JSON metadata.');
+}
+
+function identityStructure(graph: GeneralSceneGraph): string {
+  const usedTypes = new Set(graph.nodes.flatMap(node => [node.type, ...(node.resultType ? [node.resultType] : [])]));
+  const renderSettings = Object.fromEntries(graph.nodes.filter(node => node.target === 'render')
+    .flatMap(node => Object.keys(node.inputs).map(name => [name, RENDER_SETTINGS[name]])));
+  return JSON.stringify(identityValue({
+    nextId: state(graph).nextId,
+    nodes: graph.nodes,
+    types: graph.types.filter(type => usedTypes.has(type.id))
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    renderSettings, diagnostics: graph.diagnostics, editable: graph.editable,
+  }));
+}
+
+function identityRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function identityKeys(record: Record<string, unknown>, expected: readonly string[]): boolean {
+  return Object.keys(record).length === expected.length && expected.every(key => Object.hasOwn(record, key));
+}
+
+function identityManifestProblem(value: unknown): string | undefined {
+  if (!identityRecord(value) ||
+      !identityKeys(value, ['format', 'version', 'source', 'nextId', 'instructions', 'structure']) ||
+      value.format !== 'materialx-general-scene-identity' || value.version !== 1 ||
+      typeof value.source !== 'string' || typeof value.structure !== 'string' ||
+      typeof value.nextId !== 'number' || !Number.isSafeInteger(value.nextId) || value.nextId < 1 ||
+      !Array.isArray(value.instructions)) {
+    return 'Unsupported version/format or malformed manifest structure.';
+  }
+  const ids = new Set<string>();
+  let end = 0;
+  for (const entry of value.instructions as unknown[]) {
+    if (!identityRecord(entry) || !identityKeys(entry, ['id', 'start', 'end']) ||
+        typeof entry.id !== 'string' || !entry.id.length ||
+        typeof entry.start !== 'number' || !Number.isSafeInteger(entry.start) || entry.start < end ||
+        typeof entry.end !== 'number' || !Number.isSafeInteger(entry.end) ||
+        entry.end <= entry.start || entry.end > value.source.length) {
+      return 'Malformed, overlapping or unordered instruction spans.';
+    }
+    if (ids.has(entry.id)) return 'Duplicate instruction IDs are ambiguous.';
+    ids.add(entry.id);
+    if (entry.id.startsWith('@')) {
+      const allocated = Number(entry.id.slice(1));
+      if (!/^@[1-9]\d*$/.test(entry.id) || !Number.isSafeInteger(allocated) || allocated >= value.nextId) {
+        return 'The internal ID format/counter is invalid and could reuse an existing ID.';
+      }
+    }
+    end = entry.end;
+  }
+  return undefined;
+}
+
+/** Validate a parsed JSON value without ScriptLibrary, parsing or executing source.
+ * Checks version, exact keys, ordered/nonoverlapping spans, unique IDs and counter.
+ * It is NOT a source/AST/schema verification. Before restoring, compare .source
+ * to the exact script; restoreGeneralSceneIdentityManifest performs full checks.
+ */
+export function isGeneralSceneIdentityManifest(value: unknown): value is GeneralSceneIdentityManifest {
+  return identityManifestProblem(value) === undefined;
+}
+
+/** Export versioned JSON, including source, structure and the allocation counter.
+ * Opaque/invalid graphs can be archived unless duplicate IDs make them ambiguous.
+ * Does not execute a script, alter its bytes, or persist anything automatically.
+ */
+export function exportGeneralSceneIdentityManifest(graph: GeneralSceneGraph): string {
+  const data = state(graph);
+  if (new Set(graph.nodes.map(node => node.id)).size !== graph.nodes.length) {
+    identityFailure('Duplicate instruction IDs are ambiguous.');
+  }
+  const manifest: GeneralSceneIdentityManifest = {
+    format: 'materialx-general-scene-identity', version: 1,
+    source: graph.source, nextId: data.nextId,
+    instructions: graph.nodes.map(({ id, start, end }) => ({ id, start, end })),
+    structure: identityStructure(graph),
+  };
+  const problem = identityManifestProblem(manifest);
+  if (problem) return identityFailure(problem);
+  return JSON.stringify(manifest);
+}
+
+/** Restore IDs from an exact-source JSON sidecar, with no fuzzy matching.
+ * Rejects source/structure/schema mismatches, malformed maps and ambiguous IDs.
+ * Uses the current ScriptLibrary and pure validation; never executes/fetches.
+ * Old manifests are not applicable after external source edits: import anew
+ * explicitly, or preserve identity by performing edits through the graph API.
+ */
+export function restoreGeneralSceneIdentityManifest(
+  source: string, json: string, library?: ScriptLibrary,
+): GeneralSceneGraph {
+  let document: unknown;
+  if (typeof json !== 'string') return identityFailure('Expected a JSON string.');
+  try { document = JSON.parse(json) as unknown; }
+  catch { return identityFailure('Malformed JSON.'); }
+  if (!isGeneralSceneIdentityManifest(document)) return identityFailure(identityManifestProblem(document)!);
+  if (source !== document.source) return identityFailure('Source differs from the archived script; no IDs were restored.');
+  let parsed: GeneralSceneGraph;
+  try { parsed = readGraph(source, library); }
+  catch { return identityFailure('The archived source cannot be parsed with the current parser/library.'); }
+  if (document.instructions.length !== parsed.nodes.length) return identityFailure('Instruction count differs.');
+  const hints = new Map<number, string>();
+  const ids = new Set<string>();
+  for (let index = 0; index < parsed.nodes.length; index++) {
+    const entry: unknown = document.instructions[index];
+    const node = parsed.nodes[index]!;
+    if (!identityRecord(entry) || !identityKeys(entry, ['id', 'start', 'end']) ||
+        typeof entry.id !== 'string' || typeof entry.start !== 'number' || typeof entry.end !== 'number' ||
+        entry.start !== node.start || entry.end !== node.end) {
+      return identityFailure(`Instruction ${index} has a different or malformed source span.`);
+    }
+    if (ids.has(entry.id)) return identityFailure('Duplicate instruction IDs are ambiguous.');
+    ids.add(entry.id);
+    if (producer(node) && !node.anonymous) {
+      if (entry.id !== node.id) return identityFailure(`Named binding differs at instruction ${index}.`);
+    } else {
+      if (!/^@[1-9]\d*$/.test(entry.id)) return identityFailure('An internal instruction ID must have the form @N.');
+      const allocated = Number(entry.id.slice(1));
+      if (!Number.isSafeInteger(allocated) || allocated >= document.nextId) {
+        return identityFailure('The allocation counter would reuse an existing ID.');
+      }
+    }
+    hints.set(entry.start, entry.id);
+  }
+  const restored = readGraph(source, library, hints, document.nextId);
+  if (restored.nodes.some((node, index) => node.id !== document.instructions[index]?.id) ||
+      identityStructure(restored) !== document.structure) {
+    return identityFailure('Graph structure, validation or used type schemas differ from the archive.');
+  }
+  return restored;
 }
 
 function writable(graph: GeneralSceneGraph): void {

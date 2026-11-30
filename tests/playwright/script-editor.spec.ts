@@ -474,6 +474,43 @@ test('sépare le graphe MaterialX du graphe scène et génère sans exécuter', 
   await expect(e.panel.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
 });
 
+test('conserve la disposition du graphe de scène dans le brouillon', async ({ page }) => {
+  const e = await openEditor(page);
+  await setScript(e, 'ball = new Sphere();\nawait render(1);');
+  await expect(e.status).toContainText('Script valide');
+  await e.panel.getByTestId('script-tab-scene-graph').click();
+  await e.panel.getByTestId('script-to-scene-graph').click();
+  const graph = e.panel.getByTestId('scene-graph').locator('.mx-node-graph');
+  const position = () => graph.evaluate(element => {
+    const view = (element as HTMLElement & { mxGraph: {
+      positions: ReadonlyMap<string, readonly [number, number]>;
+    } }).mxGraph;
+    return view.positions.get('ball');
+  });
+  const point = await graph.evaluate(element => {
+    const view = (element as HTMLElement & { mxGraph: {
+      select(id: string, center: boolean): void;
+      point(id: string, kind: 'title'): { x: number; y: number } | undefined;
+    } }).mxGraph;
+    view.select('ball', true);
+    return view.point('ball', 'title');
+  });
+  expect(point).toBeDefined();
+  const before = await position();
+  await page.mouse.move(point!.x, point!.y);
+  await page.mouse.down();
+  await page.mouse.move(point!.x + 80, point!.y + 60, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(position).not.toEqual(before);
+  const moved = await position();
+  await page.reload();
+  await expect(page.locator('#open-script-editor')).toBeVisible();
+  if (!await e.panel.isVisible()) await page.locator('#open-script-editor').click();
+  await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
+  await e.panel.getByTestId('script-tab-scene-graph').click();
+  await expect.poll(position).toEqual(moved);
+});
+
 test.describe('paramètres de shaders déclarés', () => {
   test('modifie surface et image dans le rendu sans réexécuter', async ({ baseURL }) => {
     test.setTimeout(300_000);

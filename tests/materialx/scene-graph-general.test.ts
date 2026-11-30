@@ -5,13 +5,14 @@ import { ScriptLibrary } from '../../src/materialx/script-api.ts';
 import { ENGINE_SHADER_LIBRARY_XML } from '../../src/materialx/engine-shaders.ts';
 import {
   GeneralSceneGraphError, addGeneralSceneCommand, addGeneralSceneNode, addGeneralSceneProperty,
-  compileGeneralSceneGraph, generalSceneCommandTemplate, generalSceneGraphTypes,
+  compileGeneralSceneGraph, exportGeneralSceneIdentityManifest,
+  generalSceneCommandTemplate, generalSceneGraphTypes,
   generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
-  importGeneralSceneGraph, isGeneralSceneCommandName,
+  importGeneralSceneGraph, isGeneralSceneCommandName, isGeneralSceneIdentityManifest,
   moveGeneralSceneInstruction, removeGeneralSceneLink, removeGeneralSceneNode,
-  reorderGeneralSceneInstructions,
+  reorderGeneralSceneInstructions, restoreGeneralSceneIdentityManifest,
   setGeneralSceneLink, setGeneralSceneValue, validateGeneralSceneCommandInputs, validateGeneralSceneGraph,
-  type GeneralSceneCommandName, type GeneralSceneGraph, type GeneralSceneValue,
+  type GeneralSceneCommandName, type GeneralSceneGraph, type GeneralSceneIdentityManifest, type GeneralSceneValue,
 } from '../../src/materialx/scene-graph-general.ts';
 
 const library = ScriptLibrary.fromXml([`<materialx version="1.39">
@@ -42,6 +43,151 @@ const arr = (...items: GeneralSceneValue[]): GeneralSceneValue => ({ kind: 'arra
 const obj = (entries: Record<string, GeneralSceneValue>): GeneralSceneValue => ({ kind: 'record', entries });
 const property = (graph: GeneralSceneGraph, target: string, input: string, occurrence = 0): string =>
   graph.nodes.filter(node => node.kind === 'property' && node.target === target && input in node.inputs)[occurrence]!.id;
+
+describe('persisted general scene instruction identity', () => {
+  const parsedManifest = (graph: GeneralSceneGraph): GeneralSceneIdentityManifest => {
+    const value: unknown = JSON.parse(exportGeneralSceneIdentityManifest(graph));
+    if (!isGeneralSceneIdentityManifest(value)) throw new Error('Invalid exported identity manifest');
+    return value;
+  };
+
+  it('restores IDs after CRUD/reordering and retains allocation history without changing any source byte', () => {
+    let graph = importGeneralSceneGraph(
+      '// preserved CRLF\r\nconst a = new Sphere();\r\nconst b = new Cube();\r\n' +
+      'new Sphere({radius: .5});\r\nawait render(1);\r\nawait render(1);\r\n',
+      library,
+    );
+    const anonymous = graph.nodes.find(node => node.anonymous)!;
+    graph = addGeneralSceneNode(graph, { type: 'Cube', id: 'kept', before: anonymous.id });
+    graph = addGeneralSceneNode(graph, { type: 'Sphere', id: 'temporary', before: anonymous.id });
+    graph = moveGeneralSceneInstruction(graph, 'b', 'a');
+    graph = setGeneralSceneValue(graph, anonymous.id, 'radius', lit(0.7));
+    graph = addGeneralSceneProperty(graph, 'b', 'size', lit(2));
+    graph = removeGeneralSceneNode(graph, graph.nodes.at(-1)!.id);
+    graph = removeGeneralSceneNode(graph, 'temporary');
+    const source = compileGeneralSceneGraph(graph);
+    const expected = graph.nodes.map(node => node.id);
+    expect(importGeneralSceneGraph(source, library).nodes.map(node => node.id)).not.toEqual(expected);
+
+    const json = exportGeneralSceneIdentityManifest(graph);
+    const restored = restoreGeneralSceneIdentityManifest(source, json, library);
+    expect(restored.nodes).toEqual(graph.nodes);
+    expect(restored.diagnostics).toEqual(graph.diagnostics);
+    expect(compileGeneralSceneGraph(restored)).toBe(source);
+    expect(exportGeneralSceneIdentityManifest(restored)).toBe(json);
+    expect(addGeneralSceneProperty(restored, 'a', 'radius', lit(2)).nodes.at(-1)!.id)
+      .toBe(addGeneralSceneProperty(graph, 'a', 'radius', lit(2)).nodes.at(-1)!.id);
+    expect(graph.nodes.map(node => node.id)).toEqual(expected);
+  });
+
+  it('maps identical anonymous creations and repeated effects by exact ordered spans, not fuzzy matching', () => {
+    let graph = importGeneralSceneGraph('new Sphere(); new Sphere(); await render(1); await render(1);', library);
+    graph = addGeneralSceneNode(graph, { type: 'Cube', id: 'prefix', before: graph.nodes[0]!.id });
+    const restored = restoreGeneralSceneIdentityManifest(graph.source, exportGeneralSceneIdentityManifest(graph), library);
+    expect(restored.nodes.map(node => [node.id, node.raw])).toEqual(graph.nodes.map(node => [node.id, node.raw]));
+    expect(new Set(restored.nodes.map(node => node.id)).size).toBe(restored.nodes.length);
+  });
+
+  it('preserves query aliases, selector ports and warnings, and checks used schemas rather than library object identity', () => {
+    const graph = importGeneralSceneGraph(
+      'const surface = new StandardSurface(); const selected = node("surface"); ' +
+      'new Sphere({material: selected}); const cameras = sceneCameras(); await selectSceneCamera(cameras[0].path);',
+      library,
+    );
+    const json = exportGeneralSceneIdentityManifest(graph);
+    const equivalent = new ScriptLibrary([...library.namedDefinitions]);
+    const restored = restoreGeneralSceneIdentityManifest(graph.source, json, equivalent);
+    expect(restored.nodes).toEqual(graph.nodes);
+    expect(generalSceneGraphView(restored)).toEqual(generalSceneGraphView(graph));
+    const changed = new ScriptLibrary([...library.namedDefinitions].map(definition => definition.name === 'ND_surface'
+      ? { ...definition, inputs: definition.inputs.map(input => input.name === 'roughness' ? { ...input, type: 'integer' } : input) }
+      : definition));
+    expect(() => restoreGeneralSceneIdentityManifest(graph.source, json, changed)).toThrow(/schemas differ/);
+    expect(() => restoreGeneralSceneIdentityManifest(graph.source, json)).toThrow(GeneralSceneGraphError);
+  });
+
+  it('archives opaque recovery documents and empty scripts without granting editability or executing source', () => {
+    for (const source of ['', '// only trivia\r\n', 'const update = position => position;']) {
+      const graph = importGeneralSceneGraph(source, library);
+      const restored = restoreGeneralSceneIdentityManifest(source, exportGeneralSceneIdentityManifest(graph), library);
+      expect(restored.nodes).toEqual(graph.nodes);
+      expect(restored.editable).toBe(graph.editable);
+      expect(compileGeneralSceneGraph(restored)).toBe(source);
+    }
+    const ambiguous = importGeneralSceneGraph('a = new Sphere(); a = new Cube();', library);
+    expect(() => exportGeneralSceneIdentityManifest(ambiguous)).toThrow(/ambiguous/);
+  });
+
+  it('offers an independent shape guard without confusing a shape/source match with full structural verification', () => {
+    const graph = importGeneralSceneGraph('const a = new Sphere(); await render(1);', library);
+    const value: unknown = JSON.parse(exportGeneralSceneIdentityManifest(graph));
+    expect(isGeneralSceneIdentityManifest(value)).toBe(true);
+    if (!isGeneralSceneIdentityManifest(value)) throw new Error('Manifest did not narrow');
+    expect(value.source === graph.source).toBe(true);
+    expect(value.source === `${graph.source}\n`).toBe(false);
+    const shapeOnly = { ...value, structure: 'not the original structural snapshot' };
+    expect(isGeneralSceneIdentityManifest(shapeOnly)).toBe(true);
+    expect(() => restoreGeneralSceneIdentityManifest(graph.source, JSON.stringify(shapeOnly), library)).toThrow(/structure/);
+    for (const invalid of [undefined, null, [], {}, exportGeneralSceneIdentityManifest(graph),
+      { ...value, version: 2 }, { ...value, nextId: 0 },
+      { ...value, instructions: [...value.instructions, value.instructions[0]] },
+    ]) expect(isGeneralSceneIdentityManifest(invalid)).toBe(false);
+  });
+
+  it('refuses any external source divergence, including whitespace-only edits, without replacing the graph', () => {
+    const graph = importGeneralSceneGraph('new Sphere();\r\nawait render(1);', library);
+    const json = exportGeneralSceneIdentityManifest(graph);
+    for (const changed of [graph.source + '\n', graph.source.replace('\r\n', '\n'),
+      graph.source.replace('render(1)', 'render(2)'), graph.source.replace('new Sphere();', 'new Cube();')]) {
+      expect(() => restoreGeneralSceneIdentityManifest(changed, json, library)).toThrow(/Source differs/);
+    }
+    expect(graph.source).toBe('new Sphere();\r\nawait render(1);');
+  });
+
+  it.each([
+    ['unknown fields', (value: GeneralSceneIdentityManifest) => ({ ...value, extra: true })],
+    ['wrong version', (value: GeneralSceneIdentityManifest) => ({ ...value, version: 2 })],
+    ['wrong format', (value: GeneralSceneIdentityManifest) => ({ ...value, format: 'other' })],
+    ['noninteger counter', (value: GeneralSceneIdentityManifest) => ({ ...value, nextId: 1.5 })],
+    ['counter rollback', (value: GeneralSceneIdentityManifest) => ({ ...value, nextId: 1 })],
+    ['counter tampering', (value: GeneralSceneIdentityManifest) => ({ ...value, nextId: value.nextId + 100 })],
+    ['missing instructions', (value: GeneralSceneIdentityManifest) => ({ ...value, instructions: value.instructions.slice(1) })],
+    ['reordered instructions', (value: GeneralSceneIdentityManifest) => ({ ...value, instructions: [...value.instructions].reverse() })],
+    ['duplicate IDs', (value: GeneralSceneIdentityManifest) => ({
+      ...value, instructions: value.instructions.map((entry, index) => index === 1 ? { ...entry, id: value.instructions[0]!.id } : entry),
+    })],
+    ['wrong span', (value: GeneralSceneIdentityManifest) => ({
+      ...value, instructions: value.instructions.map((entry, index) => index === 0 ? { ...entry, start: entry.start + 1 } : entry),
+    })],
+    ['binding rename', (value: GeneralSceneIdentityManifest) => ({
+      ...value, instructions: value.instructions.map((entry, index) => index === 0 ? { ...entry, id: 'renamed' } : entry),
+    })],
+    ['internal ID rename', (value: GeneralSceneIdentityManifest) => ({
+      ...value, instructions: value.instructions.map((entry, index) => index === 1 ? { ...entry, id: 'notAnInternalId' } : entry),
+    })],
+    ['swapped internal IDs', (value: GeneralSceneIdentityManifest) => ({
+      ...value, instructions: value.instructions.map((entry, index) => index === 1 ? { ...entry, id: value.instructions[2]!.id }
+        : index === 2 ? { ...entry, id: value.instructions[1]!.id } : entry),
+    })],
+    ['corrupt structure', (value: GeneralSceneIdentityManifest) => ({ ...value, structure: '{}' })],
+  ])('refuses %s with an explicit identity diagnostic', (_name, corrupt) => {
+    const graph = importGeneralSceneGraph('const a = new Sphere(); new Sphere(); new Sphere(); await render(1);', library);
+    const json = JSON.stringify(corrupt(parsedManifest(graph)));
+    try {
+      restoreGeneralSceneIdentityManifest(graph.source, json, library);
+      throw new Error('Corrupt manifest was accepted');
+    } catch (error) {
+      expect(error).toBeInstanceOf(GeneralSceneGraphError);
+      expect((error as GeneralSceneGraphError).diagnostics).toContainEqual(
+        expect.objectContaining({ severity: 'error', code: 'identity' }),
+      );
+    }
+  });
+
+  it('refuses malformed JSON explicitly', () => {
+    expect(() => restoreGeneralSceneIdentityManifest('', '{')).toThrow(/Malformed JSON/);
+  });
+});
 
 describe('ordered public query results', () => {
   it('round-trips all public queries and uses typed camera, time, variant and material results', () => {

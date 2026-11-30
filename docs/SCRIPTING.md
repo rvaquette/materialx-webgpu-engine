@@ -80,7 +80,10 @@ mobile permet de modifier leurs entrées et connexions et de les supprimer.
 Les flèches déplacent l'instruction sélectionnée lorsque ses dépendances et
 l'ordre des effets le permettent. Les modifications acceptées sont reportées dans le
 script ; elles peuvent ainsi être enregistrées avec **Mes scripts** et le
-brouillon. **Générer le script** ne lance pas de rendu.
+brouillon. Les identifiants internes et la disposition sont aussi conservés
+dans ces sauvegardes et dans les projets `.mxproject`. Un export `.js` ou un
+lien de partage ne contient que le code : il ne conserve pas ces informations.
+**Générer le script** ne lance pas de rendu.
 
 Pour relier une entrée à un élément d'un résultat de requête, choisissez
 **Connecter un résultat indexé**, le nom du nœud source et un chemin JSON
@@ -90,7 +93,8 @@ le vérifier.
 
 Le graphe conserve l'ordre des instructions, les références et les commentaires.
 Si le code change après l'import, reconvertissez-le avant de modifier le graphe :
-il ne remplacera pas les modifications du code. Les expressions calculées,
+il ne remplacera pas les modifications du code. Les identifiants des instructions
+modifiées séparément ne peuvent pas être rapprochés automatiquement. Les expressions calculées,
 fonctions, boucles et autres instructions non représentables sont conservées ;
 leur présence verrouille le graphe en lecture seule et affiche un diagnostic.
 L'édition graphique n'effectue pas toutes les vérifications faites à l'exécution.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeProject, encodeProject, projectCamera, restoreCamera, type Project } from '../src/project.ts';
 import { OrbitCamera } from '../src/scene/orbit-camera.ts';
 import { importUsdaLayer } from '../src/render/usd-scene-assets.ts';
+import { exportGeneralSceneIdentityManifest, importGeneralSceneGraph, restoreGeneralSceneIdentityManifest } from '../src/materialx/scene-graph-general.ts';
 
 function project(): Project {
   const orbit = OrbitCamera.fromEyeTarget([3, 4, 5], [0, 0, 0], 1);
@@ -25,6 +26,19 @@ function project(): Project {
 }
 
 describe('single-file project', () => {
+  it('preserves scene graph identities and layout, and rejects metadata from another script', () => {
+    const value = project();
+    const graph = importGeneralSceneGraph(value.script);
+    value.sceneGraph = { identity: exportGeneralSceneIdentityManifest(graph), positions: [['ball', 120, 45]] };
+    const restored = decodeProject(encodeProject(value));
+    expect(restored.sceneGraph).toEqual(value.sceneGraph);
+    expect(restoreGeneralSceneIdentityManifest(restored.script, restored.sceneGraph!.identity).nodes.map(node => node.id))
+      .toEqual(graph.nodes.map(node => node.id));
+    expect(() => encodeProject({ ...value, script: 'ball = new Cube();' })).toThrow('ne correspond pas au script');
+    expect(() => encodeProject({ ...value, sceneGraph: { ...value.sceneGraph!, positions: [['missing', 0, 0]] } }))
+      .toThrow('Disposition du graphe');
+  });
+
   it('round-trips editable stage, script, scene overrides, camera and render settings', async () => {
     const original = project();
     const restored = decodeProject(encodeProject(original));

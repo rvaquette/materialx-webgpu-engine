@@ -1,8 +1,10 @@
 // Persistence of material scripts: the editor draft (localStorage), named scripts (IndexedDB)
 // and share links (`#script=` with the deflate-compressed script in base64url).
 import { openDB, type IDBPDatabase } from 'idb';
+import { validateStoredSceneGraph, type StoredSceneGraph } from './scene-graph-persistence.ts';
 
 const DRAFT_KEY = 'materialx-webgpu-engine.script-draft.v1';
+const DRAFT_PREFIX = 'materialx-script-draft-v2:';
 const DATABASE = 'materialx-webgpu-engine-scripts';
 const STORE = 'scripts';
 /** Longest script accepted from a link, once decompressed. */
@@ -11,16 +13,34 @@ const MAX_SHARED_SCRIPT = 512 * 1024;
 export interface StoredScript {
   name: string;
   code: string;
+  sceneGraph?: StoredSceneGraph;
   /** Milliseconds since the epoch. */
   updated: number;
 }
 
-export function loadDraft(): string | undefined {
-  try { return localStorage.getItem(DRAFT_KEY) ?? undefined; } catch { return undefined; }
+export interface StoredDraft {
+  code: string;
+  sceneGraph?: StoredSceneGraph;
 }
 
-export function saveDraft(code: string): void {
-  localStorage.setItem(DRAFT_KEY, code);
+export function loadDraft(): StoredDraft | undefined {
+  let raw: string | null;
+  try { raw = localStorage.getItem(DRAFT_KEY); } catch { return undefined; }
+  if (raw === null) return undefined;
+  if (!raw.startsWith(DRAFT_PREFIX)) return { code: raw };
+  let draft: unknown;
+  try { draft = JSON.parse(raw.slice(DRAFT_PREFIX.length)); }
+  catch { throw new Error('Brouillon de script invalide.'); }
+  if (!draft || typeof draft !== 'object' || Array.isArray(draft)) throw new Error('Brouillon de script invalide.');
+  const record = draft as Record<string, unknown>;
+  if (typeof record.code !== 'string') throw new Error('Brouillon de script invalide.');
+  if (record.sceneGraph !== undefined) validateStoredSceneGraph(record.sceneGraph, record.code);
+  return { code: record.code, ...(record.sceneGraph !== undefined ? { sceneGraph: record.sceneGraph } : {}) };
+}
+
+export function saveDraft(code: string, sceneGraph?: StoredSceneGraph): void {
+  if (sceneGraph) validateStoredSceneGraph(sceneGraph, code);
+  localStorage.setItem(DRAFT_KEY, DRAFT_PREFIX + JSON.stringify({ code, ...(sceneGraph ? { sceneGraph } : {}) }));
 }
 
 /** Named scripts of this browser. */
@@ -41,8 +61,9 @@ export class ScriptStore {
     return await (await this.#open()).get(STORE, name) as StoredScript | undefined;
   }
 
-  async save(name: string, code: string): Promise<void> {
-    await (await this.#open()).put(STORE, { name, code, updated: Date.now() } satisfies StoredScript);
+  async save(name: string, code: string, sceneGraph?: StoredSceneGraph): Promise<void> {
+    if (sceneGraph) validateStoredSceneGraph(sceneGraph, code);
+    await (await this.#open()).put(STORE, { name, code, updated: Date.now(), ...(sceneGraph ? { sceneGraph } : {}) } satisfies StoredScript);
   }
 
   async remove(name: string): Promise<void> {

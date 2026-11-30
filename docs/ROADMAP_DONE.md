@@ -3,6 +3,30 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 30bis : graphe de scène complet pour les scripts
+
+Le graphe représente les constructeurs de scène et les commandes publiques,
+conserve les références et l'ordre des instructions et synchronise ses
+modifications avec le script, sans exécution automatique. Il permet d'ajouter,
+supprimer et relier des nœuds, d'éditer leurs propriétés et d'organiser les
+instructions, sur ordinateur et mobile.
+
+Les constructions JavaScript non représentables, notamment les fonctions SDF,
+restent conservées mais verrouillent l'édition graphique. Les ressources et
+les contraintes dépendant de l'exécution ne sont pas toutes vérifiées à
+l'import ; les nœuds incomplets sont signalés. Le brouillon, les scripts
+enregistrés et les projets préservent les identifiants et la disposition ; les
+exports `.js` et liens de partage transportent uniquement le code.
+
+Les tests couvrent les familles de nœuds et de commandes, les conversions, la
+persistance et les parcours desktop et mobile en navigateur émulé. Aucun test
+sur téléphone physique n'a été effectué. La priorité est validée par l'utilisateur.
+
+L'[exemple de scène](../examples/scripts/p30bis-graphe-scene.js) partage un
+matériau entre plusieurs primitives :
+
+![Scène du graphe étendu](images/p30bis/p30bis-graphe-scene.png)
+
 ## Priorité 30 : scripting tactile et édition guidée
 
 Sur mobile, l'éditeur propose les vues Code, Paramètres, Graphe, Console et
