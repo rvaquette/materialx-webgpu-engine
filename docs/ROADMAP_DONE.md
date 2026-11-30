@@ -3,6 +3,26 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 30 : scripting tactile et édition guidée
+
+Sur mobile, l'éditeur propose les vues Code, Paramètres, Graphe, Console et
+Résultat, une barre de saisie et des commandes d'exécution, de pause, d'arrêt
+et de sauvegarde. Les paramètres exposés sont modifiables sans réécrire le
+code ; les graphes proposent une sélection et des formulaires tactiles.
+Le brouillon est enregistré automatiquement et les erreurs permettent de
+revenir à la ligne concernée.
+
+Le graphe de scène reste un prototype à import limité ; son extension fait
+l'objet de la priorité 30bis. Les parcours ont été testés sur ordinateur et
+en navigateur émulant un mobile, y compris sur le build statique. Aucun test
+automatisé sur téléphone physique n'a été effectué, faute d'appareil connecté.
+La priorité est validée par l'utilisateur.
+
+L'[exemple paramétrable](../examples/scripts/p30-atelier-tactile.js) expose la
+couleur et la rugosité de la sphère :
+
+![Sphère de l'atelier tactile](images/p30/p30-atelier-tactile.png)
+
 ## Priorité 29 : atelier adaptatif et pilotage du rendu
 
 L'atelier propose sur ordinateur les dispositions Création, Matériaux,

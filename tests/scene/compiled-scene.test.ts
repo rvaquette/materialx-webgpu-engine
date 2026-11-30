@@ -376,6 +376,21 @@ describe('compiled scene binary codec', () => {
 });
 
 describe('prepared scene export and direct loading', () => {
+  it('loads the shipped simple shader ball with the current buffer layout', async () => {
+    const entry = 'https://example.test/scenes/compiled/standard-shader-ball/openpbr-rva-standard-shader-ball/scene.json';
+    const fetchResource: typeof fetch = async input => {
+      const path = new URL(String(input)).pathname;
+      const bytes = await readFile(join(...path.slice(1).split('/')));
+      return new Response(new Uint8Array(bytes));
+    };
+    vi.stubGlobal('document', { baseURI: 'https://example.test/' });
+    const sink = vi.fn();
+    const loaded = await loadCompiledScene(entry, sink, fetchResource);
+    expect(loaded.precompiled).toBe(true);
+    expect(loaded.compiled?.pathTrace.triangleCount).toBeGreaterThan(0);
+    expect(sink).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
+  });
+
   it.each([
     '#usda 1.0\ndef Xform "World" {}',
     `#usda 1.0

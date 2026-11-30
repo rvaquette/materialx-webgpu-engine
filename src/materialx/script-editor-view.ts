@@ -26,10 +26,13 @@ import {
 } from './script-editor.ts';
 import { layoutScriptGraph } from './script-graph-layout.ts';
 import {
-  compileSceneGraph, P25_MATERIAL_GRAPH_SCRIPT, P25_SCENE_GRAPH, P25_SCENE_GRAPH_LAYOUT, removeSceneGraphLink, sceneGraphViewNodes,
-  setSceneGraphLink, setSceneGraphValue, type SceneGraph,
-} from './scene-graph.ts';
-import { scriptToSceneGraph } from './scene-graph-script.ts';
+  addGeneralSceneCommand, addGeneralSceneNode, compileGeneralSceneGraph, generalSceneCommandTemplate,
+  generalSceneGraphTypes, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
+  importGeneralSceneGraph, isGeneralSceneCommandName,
+  moveGeneralSceneInstruction, removeGeneralSceneLink, removeGeneralSceneNode, setGeneralSceneLink,
+  setGeneralSceneValue, validateGeneralSceneGraph, type GeneralSceneCommandField, type GeneralSceneGraph,
+  type GeneralSceneResultSchema, type GeneralSceneValue,
+} from './scene-graph-general.ts';
 import { loadDraft, saveDraft, ScriptStore, shareLink } from './script-store.ts';
 import { SCRIPT_TEMPLATES } from './script-templates.ts';
 import { requestNodeReference } from './node-reference.ts';
@@ -39,7 +42,7 @@ import {
   type RemoteJobAction, type RemoteRenderSettings,
 } from '../remote-render.ts';
 import { ICON_BUTTON_STYLE, iconButton, setIconButton } from '../ui/icons.ts';
-import { NodeGraphView, type GraphInput, type GraphLink, type GraphNode, type GraphWidget, type PickerGroup } from '../ui/node-graph-view.ts';
+import { NodeGraphView, type GraphInput, type GraphLink, type GraphNode, type GraphValue, type GraphWidget, type PickerGroup } from '../ui/node-graph-view.ts';
 
 const STYLE = `
 #script-editor-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(600px, 100vw); z-index: 1000;
@@ -104,7 +107,7 @@ ${ICON_BUTTON_STYLE}
 .mx-graph-canvas { flex: 1; min-height: 160px; }
 .mx-scene-graph { display: flex; flex-direction: column; overflow: hidden; }
 .mx-scene-graph[hidden] { display: none; }
-.mx-scene-graph-toolbar { display: flex; gap: 6px; align-items: center; padding: 4px 6px; }
+.mx-scene-graph-toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 6px; }
 .mx-scene-graph-toolbar p { margin: 0 auto 0 0; color: #888; font-size: 11px; }
 .mx-scene-graph-canvas { flex: 1; min-height: 160px; }
 .mx-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -235,10 +238,12 @@ export class MaterialXScriptEditor {
   readonly #sceneGraphCanvas: HTMLElement;
   readonly #sceneGraphSummary: HTMLElement;
   readonly #sceneGraphError: HTMLElement;
+  readonly #sceneGraphTypes: HTMLSelectElement;
+  readonly #sceneGraphName: HTMLInputElement;
   #sceneGraphView: NodeGraphView | undefined;
-  #sceneGraphModel: SceneGraph = P25_SCENE_GRAPH;
-  #sceneGraphMaterial = P25_MATERIAL_GRAPH_SCRIPT;
-  #sceneGraphSource: { script: string; scene: string } | undefined;
+  #sceneGraphModel: GeneralSceneGraph | undefined;
+  #sceneGraphSource: string | undefined;
+  #sceneGraphSelection: string | undefined;
   readonly #examples: HTMLSelectElement;
   readonly #library_: HTMLSelectElement;
   readonly #scriptName: HTMLInputElement;
@@ -350,11 +355,15 @@ export class MaterialXScriptEditor {
       </div>
       <div class="mx-tab-panel mx-scene-graph" role="tabpanel" data-panel="scene-graph" hidden>
         <div class="mx-scene-graph-toolbar">
-          <p>Prototype de scène : deux sphères partageant un matériau, caméra, rendu et sauvegarde PNG.
-            « Script → scène » importe seulement ce sous-ensemble ; « Réinitialiser » restaure le prototype sans modifier le code.</p>
+          <p>Édition de scène sans exécution.</p>
           ${iconButton('graph', 'Convertir le script courant en graphe de scène sans l’exécuter', { 'data-action': 'script-to-scene-graph', 'data-testid': 'script-to-scene-graph' }, 'Script → scène')}
-          ${iconButton('file', 'Remplacer le script par le graphe sans l’exécuter', { 'data-action': 'scene-graph-to-script', 'data-testid': 'scene-graph-to-script' }, 'Générer le script')}
-          ${iconButton('restore', 'Réinitialiser le prototype', { 'data-action': 'scene-graph-reset', 'data-testid': 'scene-graph-reset' }, 'Réinitialiser')}
+          ${iconButton('file', 'Synchroniser le graphe avec le script sans l’exécuter', { 'data-action': 'scene-graph-to-script', 'data-testid': 'scene-graph-to-script' }, 'Générer le script')}
+          ${iconButton('restore', 'Commencer une scène vide', { 'data-action': 'scene-graph-reset', 'data-testid': 'scene-graph-reset' }, 'Nouveau')}
+          <select aria-label="Type de nœud de scène" data-testid="scene-graph-type"><option value="">Type de nœud…</option></select>
+          <input type="text" aria-label="Nom du nœud" placeholder="Nom (facultatif)" data-testid="scene-graph-name">
+          ${iconButton('graph', 'Ajouter le nœud sélectionné', { 'data-action': 'scene-graph-add', 'data-testid': 'scene-graph-add' }, 'Ajouter')}
+          <button type="button" data-action="scene-graph-earlier" title="Déplacer l’instruction sélectionnée plus tôt" aria-label="Déplacer plus tôt">↑</button>
+          <button type="button" data-action="scene-graph-later" title="Déplacer l’instruction sélectionnée plus tard" aria-label="Déplacer plus tard">↓</button>
         </div>
         <div class="mx-scene-graph-canvas" data-testid="scene-graph"></div>
         <p class="mx-graph-help" role="status" data-testid="scene-graph-summary"></p>
@@ -378,6 +387,13 @@ export class MaterialXScriptEditor {
     this.#sceneGraphCanvas = $('scene-graph');
     this.#sceneGraphSummary = $('scene-graph-summary');
     this.#sceneGraphError = $('scene-graph-error');
+    this.#sceneGraphTypes = $('scene-graph-type');
+    this.#sceneGraphName = $('scene-graph-name');
+    this.#sceneGraphTypes.addEventListener('change', () => {
+      const name = this.#sceneGraphTypes.value.replace(/^command:/, '');
+      this.#sceneGraphName.disabled = this.#sceneGraphTypes.value.startsWith('command:')
+        && (!isGeneralSceneCommandName(name) || !generalSceneCommandTemplate(name).outputs.length);
+    });
     this.#examples = $('script-examples');
     this.#library_ = $('script-library');
     this.#scriptName = $('script-name');
@@ -424,8 +440,21 @@ export class MaterialXScriptEditor {
     void this.#refreshLibrary();
     options.library.then((library) => {
       this.#library = library;
+      const groups = new Map<string, HTMLOptGroupElement>();
+      const labels = { object: 'Objets', deformer: 'Déformeurs', shader: 'MaterialX', command: 'Commandes' };
+      for (const type of generalSceneGraphTypes(library)) {
+        let group = groups.get(type.kind);
+        if (!group) {
+          group = document.createElement('optgroup');
+          group.label = labels[type.kind];
+          groups.set(type.kind, group);
+          this.#sceneGraphTypes.append(group);
+        }
+        group.append(new Option(type.kind === 'shader' ? type.id : type.definition.className ?? type.id, type.id));
+      }
       this.#view.dispatch({ effects: this.#tokens.reconfigure(this.#tokenExtension()) });
       forceLinting(this.#view);
+      if (this.element.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
     }, (error: unknown) => this.#setStatus(`Bibliothèque MaterialX indisponible : ${error instanceof Error ? error.message : String(error)}`, true));
   }
 
@@ -1134,48 +1163,168 @@ export class MaterialXScriptEditor {
   }
 
   #showSceneGraph(): void {
+    if (!this.#sceneGraphModel) {
+      if (!this.#library) {
+        this.#sceneGraphSummary.textContent = 'Chargement de la bibliothèque MaterialX…';
+        return;
+      }
+      this.#sceneGraphModel = importGeneralSceneGraph(this.script, this.#library);
+      this.#sceneGraphSource = this.script;
+    }
     if (!this.#sceneGraphView) {
       this.#sceneGraphView = new NodeGraphView(this.#sceneGraphCanvas, {
+        onSelect: id => { this.#sceneGraphSelection = id; },
         onValue: (id, input, value) => this.#updateSceneGraph(() => {
-          this.#sceneGraphModel = setSceneGraphValue(this.#sceneGraphModel, id, input, value);
+          return setGeneralSceneValue(this.#sceneGraphModel!, id, input, this.#sceneGraphLiteral(value));
         }),
         onLink: link => this.#updateSceneGraph(() => {
-          this.#sceneGraphModel = setSceneGraphLink(this.#sceneGraphModel, link);
+          return setGeneralSceneLink(this.#sceneGraphModel!, link);
         }),
         onUnlink: (id, input) => this.#updateSceneGraph(() => {
-          this.#sceneGraphModel = removeSceneGraphLink(this.#sceneGraphModel, id, input);
+          return removeGeneralSceneLink(this.#sceneGraphModel!, id, input);
+        }),
+        canConnectIndexed: () => {
+          const graph = this.#sceneGraphModel;
+          if (!graph) return false;
+          const hasArray = (schema: GeneralSceneResultSchema): boolean => Boolean(schema.items)
+            || Object.values(schema.fields ?? {}).some(hasArray);
+          return graph.nodes.some(node => {
+            const schema = generalSceneResultSchema(graph, node.id);
+            return schema !== undefined && hasArray(schema);
+          });
+        },
+        onConnectIndexed: (id, input) => {
+          const from = prompt('Nom du nœud de résultat :');
+          if (from === null) return;
+          const text = prompt('Chemin JSON, par exemple [0,"path"] :');
+          if (text === null) return;
+          try {
+            const access: unknown = JSON.parse(text);
+            if (!Array.isArray(access) || !access.length || !access.every(part =>
+              (typeof part === 'string' && part.length > 0) || (typeof part === 'number' && Number.isInteger(part) && part >= 0))) {
+              throw new Error('Le chemin doit être un tableau JSON de noms et d’indices positifs.');
+            }
+            this.#updateSceneGraph(() => setGeneralSceneLink(this.#sceneGraphModel!, {
+              from, output: generalSceneResultOutput(access), to: id, input,
+            }));
+          } catch (error) {
+            this.#reportSceneGraphError(error);
+          }
+        },
+        onRemove: id => {
+          if (confirm(`Supprimer « ${id} » et ses affectations ? Les autres dépendances doivent être retirées d’abord.`)) {
+            this.#updateSceneGraph(() => {
+              let graph = this.#sceneGraphModel!;
+              const assignments = graph.nodes.filter(node => node.kind === 'property' && node.target === id).reverse();
+              for (const assignment of assignments) graph = removeGeneralSceneNode(graph, assignment.id);
+              return removeGeneralSceneNode(graph, id);
+            });
+          }
+        },
+        onAddInput: (id, input) => this.#updateSceneGraph(() => {
+          const model = this.#sceneGraphModel!;
+          const node = model.nodes.find(candidate => candidate.id === id && (candidate.kind === 'create' || candidate.kind === 'command'));
+          if (!node) throw new Error('Sélectionner un objet.');
+          if (model.nodes.some(candidate => candidate.kind === 'property' && candidate.target === id && input in candidate.inputs)) {
+            throw new Error('Modifier l’affectation existante de cette propriété.');
+          }
+          const type = model.types.find(candidate => candidate.id === node.type);
+          const ports = node.kind === 'command' ? type?.resultInputs : type?.definition.inputs;
+          const value = ports?.find(port => port.name === input)?.default;
+          if (value === undefined) throw new Error('Cette entrée nécessite une valeur ou une connexion explicite.');
+          return setGeneralSceneValue(model, id, input, this.#sceneGraphLiteral(value));
         }),
       });
     }
+    const graph = generalSceneGraphView(this.#sceneGraphModel);
     const layout = new Map<string, readonly [number, number]>();
-    let sphereIndex = 0;
-    for (const node of this.#sceneGraphModel.nodes) {
-      const prototypeId = node.kind === 'sphere' ? (sphereIndex++ === 0 ? 'sphereA' : 'sphereB') : node.kind;
-      const position = P25_SCENE_GRAPH_LAYOUT.get(prototypeId);
-      if (position) layout.set(node.id, position);
-    }
-    this.#sceneGraphView.set(
-      sceneGraphViewNodes(this.#sceneGraphModel),
-      this.#sceneGraphModel.links,
-      layout,
-    );
-    try {
-      compileSceneGraph(this.#sceneGraphModel);
-      this.#sceneGraphSummary.textContent =
-        `Prototype valide : ${this.#sceneGraphModel.nodes.length} nœuds, ${this.#sceneGraphModel.links.length} liens.`;
-    } catch (error) {
-      this.#sceneGraphSummary.textContent = `Graphe incomplet : ${this.#describe(error)}`;
-    }
+    graph.nodes.forEach((node, index) => layout.set(node.id, [(index % 3) * 300, Math.floor(index / 3) * 220]));
+    this.#sceneGraphView.set(graph.nodes, graph.links, layout);
+    const diagnostics = validateGeneralSceneGraph(this.#sceneGraphModel);
+    const detail = diagnostics.map(diagnostic => `Ligne ${diagnostic.line} : ${diagnostic.message}`).join(' ');
+    this.#sceneGraphSummary.textContent = this.#sceneGraphModel.editable
+      ? `Graphe éditable : ${graph.nodes.length} nœuds, ${graph.links.length} liens.${detail ? ` ${detail}` : ''}`
+      : `Graphe en lecture seule : ${detail || 'instructions non représentables.'}`;
   }
 
-  #updateSceneGraph(update: () => void): void {
+  #sceneGraphLiteral(value: GraphValue): GeneralSceneValue {
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return { kind: 'literal', value };
+    }
+    return { kind: 'array', items: value.map(component => ({ kind: 'literal', value: component })) };
+  }
+
+  #sceneGraphJson(value: unknown): GeneralSceneValue {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean'
+        || (typeof value === 'number' && Number.isFinite(value))) return { kind: 'literal', value };
+    if (Array.isArray(value)) return { kind: 'array', items: value.map(item => this.#sceneGraphJson(item)) };
+    if (typeof value === 'object') {
+      return { kind: 'record', entries: Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.#sceneGraphJson(item)])) };
+    }
+    throw new Error('Valeur JSON non prise en charge.');
+  }
+
+  #sceneGraphCommandValue(field: GeneralSceneCommandField, answer: string): GeneralSceneValue {
+    const graph = this.#sceneGraphModel!;
+    const node = graph.nodes.find(candidate => candidate.id === answer);
+    if (field.acceptsReference && node) {
+      const output = field.name === 'node' || ['command:load', 'command:material'].includes(node.type) ? undefined
+        : ['object', 'light', 'path'].includes(field.name) ? 'path'
+          : generalSceneGraphView(graph).nodes.find(candidate => candidate.id === answer)
+            ?.outputs.find(candidate => candidate.type === field.type)?.name ?? 'out';
+      return { kind: 'reference', node: answer, ...(output ? { output } : {}) };
+    }
+    if (!field.acceptsLiteral) throw new Error(`${field.name} doit référencer un nœud existant.`);
+    if (field.type === 'boolean') {
+      if (answer !== 'true' && answer !== 'false') throw new Error(`${field.name} attend true ou false.`);
+      return { kind: 'literal', value: answer === 'true' };
+    }
+    if (field.type === 'float' || field.type === 'integer') {
+      const value = Number(answer);
+      if (!Number.isFinite(value) || (field.type === 'integer' && !Number.isInteger(value))) {
+        throw new Error(`${field.name} attend un nombre valide.`);
+      }
+      return { kind: 'literal', value };
+    }
+    if (field.type === 'object' || field.type === 'array' || field.type.startsWith('vector') || field.type.startsWith('color')) {
+      let value: unknown;
+      try { value = JSON.parse(answer); }
+      catch { throw new Error(`${field.name} attend une valeur JSON valide.`); }
+      return this.#sceneGraphJson(value);
+    }
+    return { kind: 'literal', value: answer };
+  }
+
+  #moveSceneGraphSelection(direction: -1 | 1): void {
+    this.#updateSceneGraph(() => {
+      const graph = this.#sceneGraphModel!;
+      const index = graph.nodes.findIndex(node => node.id === this.#sceneGraphSelection);
+      if (index < 0) throw new Error('Sélectionner une instruction à déplacer.');
+      const target = index + direction;
+      if (target < 0 || target >= graph.nodes.length) throw new Error('Cette instruction est déjà en limite de séquence.');
+      const before = direction < 0 ? graph.nodes[target]!.id : graph.nodes[target + 1]?.id;
+      return moveGeneralSceneInstruction(graph, graph.nodes[index]!.id, before);
+    });
+  }
+
+  #updateSceneGraph(update: () => GeneralSceneGraph): boolean {
     try {
-      update();
+      if (this.#state() !== 'idle') throw new Error('Modification impossible pendant une exécution.');
+      if (!this.#sceneGraphModel || this.#sceneGraphSource !== this.script) {
+        throw new Error('Le script a changé depuis sa conversion. Convertissez-le à nouveau avant de modifier le graphe.');
+      }
+      const next = update();
+      const source = compileGeneralSceneGraph(next);
+      this.#sceneGraphModel = next;
+      this.script = source;
+      this.#sceneGraphSource = source;
       this.#sceneGraphError.hidden = true;
       this.#showSceneGraph();
+      return true;
     } catch (error) {
       this.#reportSceneGraphError(error);
       this.#showSceneGraph();
+      return false;
     }
   }
 
@@ -1190,21 +1339,11 @@ export class MaterialXScriptEditor {
   #sceneGraphToScript(): void {
     try {
       if (this.#state() !== 'idle') throw new Error('Conversion impossible pendant une exécution.');
-      let material = this.#sceneGraphMaterial;
-      if (this.#sceneGraphSource && this.script !== this.#sceneGraphSource.script) {
-        if (!this.#library) throw new Error('La bibliothèque MaterialX n’est pas encore chargée.');
-        const current = scriptToSceneGraph(this.script, this.#library);
-        if (compileSceneGraph(current.graph) !== this.#sceneGraphSource.scene) {
-          throw new Error('Le script de scène a changé depuis sa conversion. Convertissez-le à nouveau avant de générer.');
-        }
-        material = current.materialScript;
+      if (!this.#sceneGraphModel || this.script !== this.#sceneGraphSource) {
+        throw new Error('Le script a changé depuis sa conversion. Convertissez-le à nouveau avant de générer.');
       }
-      const scene = compileSceneGraph(this.#sceneGraphModel);
-      if (!this.#sceneGraphSource && this.script.trim() &&
-          !confirm('Remplacer le script courant par le prototype de graphe de scène ?')) return;
-      this.script = `${material.trimEnd()}\n\n${scene}`;
-      this.#sceneGraphMaterial = material;
-      this.#sceneGraphSource = { script: this.script, scene };
+      this.script = compileGeneralSceneGraph(this.#sceneGraphModel);
+      this.#sceneGraphSource = this.script;
       this.#sceneGraphError.hidden = true;
       this.#notice = 'Script généré depuis le graphe ; il n’a pas été exécuté.';
       this.#setStatus(this.#notice);
@@ -1218,15 +1357,13 @@ export class MaterialXScriptEditor {
     try {
       if (this.#state() !== 'idle') throw new Error('Conversion impossible pendant une exécution.');
       if (!this.#library) throw new Error('La bibliothèque MaterialX n’est pas encore chargée.');
-      const imported = scriptToSceneGraph(this.script, this.#library);
-      this.#sceneGraphModel = imported.graph;
-      this.#sceneGraphMaterial = imported.materialScript;
-      this.#sceneGraphSource = { script: this.script, scene: compileSceneGraph(imported.graph) };
+      this.#sceneGraphModel = importGeneralSceneGraph(this.script, this.#library);
+      this.#sceneGraphSource = this.script;
       this.#sceneGraphError.hidden = true;
       this.#sceneGraphView?.resetPositions();
       this.#showSceneGraph();
       this.#setStatus('Script converti en graphe de scène sans exécution.');
-      this.#log('info', 'Script converti en graphe de scène ; le graphe MaterialX reste séparé.');
+      this.#log('info', 'Script converti en graphe de scène sans exécution.');
     } catch (error) {
       this.#reportSceneGraphError(error);
     }
@@ -1514,13 +1651,61 @@ export class MaterialXScriptEditor {
       else if (action === 'run-example') void this.runExample();
       else if (action === 'script-to-scene-graph') this.#scriptToSceneGraph();
       else if (action === 'scene-graph-to-script') this.#sceneGraphToScript();
+      else if (action === 'scene-graph-add') {
+        const type = this.#sceneGraphTypes.value;
+        if (!type) this.#reportSceneGraphError(new Error('Choisir un type de nœud.'));
+        else if (type.startsWith('command:')) {
+          const name = type.slice('command:'.length);
+          if (!isGeneralSceneCommandName(name)) {
+            this.#reportSceneGraphError(new Error(`Commande inconnue : ${name}.`));
+            return;
+          }
+          const inputs: Record<string, GeneralSceneValue> = {};
+          try {
+            for (const field of generalSceneCommandTemplate(name).requiredFields) {
+              const answer = prompt(`${name} : ${field.name} (${field.type})${field.acceptsReference ? ' — nom de nœud possible' : ''}`);
+              if (answer === null) return;
+              if (!answer.trim()) throw new Error(`${field.name} est requis.`);
+              inputs[field.name] = this.#sceneGraphCommandValue(field, answer.trim());
+            }
+          } catch (error) {
+            this.#reportSceneGraphError(error);
+            return;
+          }
+          const id = this.#sceneGraphName.disabled ? '' : this.#sceneGraphName.value.trim();
+          if (this.#updateSceneGraph(() => {
+            const graph = this.#sceneGraphModel!;
+            const before = name === 'scene' ? graph.nodes[0]?.id
+              : ['render', 'save', 'video', 'capture', 'converge', 'log', 'check'].includes(name) ? undefined
+                : graph.nodes.find(node => node.kind === 'command' && /^command:(render|capture|save|video|export)/i.test(node.type))?.id;
+            return addGeneralSceneCommand(graph, name, inputs, { ...(id ? { id } : {}), ...(before ? { before } : {}) });
+          })) {
+            this.#sceneGraphName.value = '';
+          }
+        } else if (this.#updateSceneGraph(() => {
+          const graph = this.#sceneGraphModel!;
+          const before = graph.nodes.find(node =>
+            node.kind === 'command' && /^command:(render|capture|save|video|export)/i.test(node.type))?.id;
+          let index = 1;
+          while (graph.nodes.some(node => node.id === `node${index}`)) index++;
+          return addGeneralSceneNode(graph, { type, id: this.#sceneGraphName.value.trim() || `node${index}`, ...(before ? { before } : {}) });
+        })) this.#sceneGraphName.value = '';
+      }
+      else if (action === 'scene-graph-earlier') this.#moveSceneGraphSelection(-1);
+      else if (action === 'scene-graph-later') this.#moveSceneGraphSelection(1);
       else if (action === 'scene-graph-reset') {
-        this.#sceneGraphModel = P25_SCENE_GRAPH;
-        this.#sceneGraphMaterial = P25_MATERIAL_GRAPH_SCRIPT;
-        this.#sceneGraphSource = undefined;
-        this.#sceneGraphError.hidden = true;
-        this.#sceneGraphView?.resetPositions();
-        this.#showSceneGraph();
+        if (this.#state() !== 'idle') this.#reportSceneGraphError(new Error('Modification impossible pendant une exécution.'));
+        else if (this.script.trim() && !confirm('Remplacer le script courant par une scène vide ?')) return;
+        else if (!this.#library) this.#reportSceneGraphError(new Error('La bibliothèque MaterialX n’est pas encore chargée.'));
+        else {
+          this.script = '';
+          this.#sceneGraphModel = importGeneralSceneGraph('', this.#library);
+          this.#sceneGraphSource = '';
+          this.#sceneGraphSelection = undefined;
+          this.#sceneGraphError.hidden = true;
+          this.#sceneGraphView?.resetPositions();
+          this.#showSceneGraph();
+        }
       }
       else if (action === 'remote') void this.renderRemote();
       else if (action === 'clear-console') this.#console.replaceChildren();

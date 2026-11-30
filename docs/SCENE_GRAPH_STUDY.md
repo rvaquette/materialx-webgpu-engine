@@ -57,20 +57,16 @@ les exposer comme des sous-graphes réutilisables.
 
 ## Contrat de conversion
 
-**Graphe vers script** est déterministe pour le sous-ensemble pris en charge :
-validation des ports et des références, tri topologique stable, déclaration
-d’un nœud une seule fois, puis génération des connexions et des opérations dans
-l’ordre. La génération n’exécute pas le script ; l’utilisateur peut le relire,
-le modifier ou le lancer avec le contrôle déjà fourni par l’éditeur.
+**Script vers graphe** analyse un sous-ensemble déclaratif par AST sans
+exécution. Les créations, affectations et commandes sont représentées dans
+leur ordre source, avec leurs références partagées. Les instructions non
+représentables restent dans le texte ; leur présence verrouille le graphe et
+produit un diagnostic. Ce n'est pas une conversion du JavaScript général.
 
-**Script vers graphe** analyse maintenant un sous-ensemble déclaratif par AST,
-sans exécuter le script : constructeurs MaterialX, propriétés littérales et
-connexions directes, suivis de deux sphères partageant un matériau, d'une
-caméra, des réglages de rendu, d'un rendu et d'une sauvegarde PNG. Les
-constructions non prises en charge (expressions calculées, conditions,
-boucles, fonctions, accès dynamiques, autres objets ou commandes) sont
-refusées avec un diagnostic ; le script et le graphe existants restent
-inchangés. Cette conversion n'est pas une conversion du JavaScript général.
+Les modifications graphiques sont atomiques et réécrivent le script sans
+l'exécuter. Elles conservent les instructions et commentaires non modifiés.
+Le déplacement d'une instruction est refusé s'il casse les dépendances ou
+franchit des effets dont l'ordre doit être conservé.
 
 Une représentation intermédiaire commune pourra relier les deux interfaces,
 mais elle doit distinguer les valeurs évaluables, les références de scène et
@@ -98,37 +94,29 @@ qui ne contient ni le workflow de rendu ni le script JavaScript.
    les liens, l’ordre des actions et les références d’assets dans les projets.
    L’annuler/rétablir doit porter sur une transaction de graphe cohérente.
 
-## Prototype livré et portée
+## État de l'éditeur de scène
 
-L’éditeur conserve deux graphes spécialisés : **Graphe** reste consacré aux
-nœuds et terminaux MaterialX ; le nouvel onglet **Scène** ne montre que la
-référence au matériau MaterialX, deux `Sphere`, `Scene`, `Camera`, `Render` et
-`Save`. Un même nœud de référence MaterialX est connecté aux deux sphères. Les
-valeurs de scène et les liens sont modifiables ; types incompatibles et entrées
-requises absentes sont refusés. **Script → scène** importe le script courant
-dans ce graphe ; **Générer le script** conserve ses instructions MaterialX et
-génère la scène sans l’exécuter. La validation du script met à jour le graphe
-MaterialX dédié, où l’on inspecte les nœuds de surface et de déplacement.
-Si le code de scène a été modifié après l'import, la génération est refusée
-jusqu'à une nouvelle conversion ; les modifications limitées au matériau
-MaterialX sont reprises. Les commentaires de la partie scène ne sont pas
-conservés lors de la génération. Le script d’exemple et le graphe de scène
-produisent le même rendu de référence.
+L'onglet **Scène** représente les instructions de création, de propriété et
+de commande. Le catalogue et les ports proviennent des définitions script et
+MaterialX. Les objets, déformeurs et matériaux peuvent partager des références.
+L'édition est disponible sur le canevas et dans le formulaire mobile. Les
+changements acceptés sont immédiatement reportés dans le texte ; si celui-ci
+change séparément, une nouvelle conversion est nécessaire.
 
-Le prototype n’est pas encore un éditeur général : ses nœuds et nombres
-d’objets sont fixes ; il ne charge pas de graphe depuis un fichier et n’encode
-pas les opérations JavaScript
-arbitraires, l’animation, les assets, l’import d’objets ni tous les paramètres
-des backends. La caméra, le rendu et l’enregistrement sont couverts par ce
-premier workflow, pas les autres actions de la bibliothèque de script.
+Les fonctions SDF, boucles et autres constructions JavaScript arbitraires
+restent en lecture seule. La validation graphique n'est pas une garantie
+d'exécution : des nœuds incomplets peuvent être construits progressivement et
+certaines contraintes de simulation, ressources et géométrie restent vérifiées
+au lancement. Les identifiants internes des instructions peuvent changer après
+un réimport. Les ressources et leurs données ne sont pas embarquées par le
+graphe lui-même.
 
 Reproduction :
 
 ```powershell
-npm run script -- examples\scripts\p25-scene-graph.js --out docs\images\p25
-npx vitest run tests\materialx\scene-graph.test.ts
+npm run script -- examples\scripts\p30bis-graphe-scene.js --out docs\images\p30bis
+npx vitest run tests\materialx\scene-graph-general.test.ts
 ```
 
-Le test vérifie que le code généré depuis le graphe est identique à l’exemple,
-que les deux objets partagent bien leur matériau et que les entrées et
-connexions invalides sont diagnostiquées.
+Le test vérifie notamment la conservation du code et des références, les
+modifications, les dépendances et les diagnostics.

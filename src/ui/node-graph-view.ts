@@ -58,6 +58,9 @@ export interface NodeGraphHandlers {
   /** The link into `id.input` was removed. */
   onUnlink?(id: string, input: string): void;
   onAddInput?(id: string, input: string): void;
+  onRemove?(id: string): void;
+  onConnectIndexed?(id: string, input: string): void;
+  canConnectIndexed?(id: string, input: string): boolean;
   onMove?(id: string, position: readonly [number, number]): void;
   /** Nodes that can feed `id.input` (already filtered by its type), offered by « Ajouter un nœud en amont ». */
   upstreamChoices?(id: string, input: string): readonly PickerGroup[];
@@ -101,8 +104,8 @@ const PICKER_STYLE = `
   .mx-node-graph .mx-graph-mobile { display: flex; position: absolute; inset: 0; flex-direction: column; gap: 8px;
     overflow: auto; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #ddd; font: 14px system-ui, sans-serif; }
   .mx-node-graph.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 48px; overflow: hidden; background: transparent; }
-  .mx-graph-mobile label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .mx-graph-mobile label > span { flex-basis: 100%; }
+  .mx-graph-mobile label, .mx-graph-mobile .mx-graph-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .mx-graph-mobile label > span, .mx-graph-mobile .mx-graph-input > span { flex-basis: 100%; }
   .mx-graph-mobile select, .mx-graph-mobile input, .mx-graph-mobile button { min-height: 44px; max-width: 100%;
     box-sizing: border-box; color: #eee; background: #252526; border: 1px solid #596278; border-radius: 6px; padding: 6px; }
   .mx-graph-mobile input[type="number"] { width: 5.5em; }
@@ -190,13 +193,15 @@ export class NodeGraphView {
       toggle.textContent = showing ? 'Afficher le formulaire' : 'Afficher le graphe';
       if (showing) this.fit();
     });
-    const label = document.createElement('label');
+    const label = document.createElement('div');
+    label.className = 'mx-graph-input';
     label.append(Object.assign(document.createElement('span'), { textContent: 'Nœud' }));
     this.#mobileNodes = document.createElement('select');
     this.#mobileNodes.setAttribute('aria-label', 'Choisir un nœud du graphe');
     this.#mobileNodes.addEventListener('change', () => {
       this.#selected = this.#mobileNodes.value || undefined;
       if (this.#selected) this.select(this.#selected, true);
+      else this.#handlers.onSelect?.(undefined);
       this.#renderMobileForm();
     });
     label.append(this.#mobileNodes);
@@ -326,6 +331,10 @@ export class NodeGraphView {
       }
       for (const [id, node] of this.#nodes) this.#positions.set(id, [node.pos[0], node.pos[1]]);
       if (selected && this.#nodes.has(selected)) this.#view.selectNode(this.#nodes.get(selected)!);
+      else if (selected) {
+        this.#selected = undefined;
+        this.#handlers.onSelect?.(undefined);
+      }
     } finally {
       this.#updating = false;
     }
@@ -351,8 +360,14 @@ export class NodeGraphView {
     if (!node.editable) this.#mobileForm.append(Object.assign(document.createElement('p'), {
       textContent: 'Ce nœud est en lecture seule ; modifier le code ou le matériau pour le changer.',
     }));
+    if (node.editable && this.#handlers.onRemove) {
+      const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Supprimer ce nœud' });
+      remove.addEventListener('click', () => this.#handlers.onRemove?.(node.id));
+      this.#mobileForm.append(remove);
+    }
     for (const input of node.inputs) {
-      const label = document.createElement('label');
+      const label = document.createElement('div');
+      label.className = 'mx-graph-input';
       label.append(Object.assign(document.createElement('span'), { textContent: `${input.name} (${input.type})` }));
       const link = this.#model.links.find(candidate => candidate.to === node.id && candidate.input === input.name);
       if (link) {
@@ -432,6 +447,11 @@ export class NodeGraphView {
           });
           label.append(chooser);
         }
+      }
+      if (node.editable && this.#handlers.onConnectIndexed && (this.#handlers.canConnectIndexed?.(node.id, input.name) ?? true)) {
+        const connect = Object.assign(document.createElement('button'), { type: 'button', textContent: `Connecter un résultat indexé à ${input.name}` });
+        connect.addEventListener('click', () => this.#handlers.onConnectIndexed?.(node.id, input.name));
+        label.append(connect);
       }
       this.#mobileForm.append(label);
     }
@@ -743,6 +763,18 @@ export class NodeGraphView {
     if (!id || !model) return [];
     const items: IContextMenuValue<string>[] = [];
     if (this.#handlers.onActivate) items.push({ content: 'Aller au nœud', callback: () => { this.#handlers.onActivate!(id); } });
+    if (model.editable && this.#handlers.onRemove) {
+      items.push({ content: 'Supprimer le nœud', callback: () => { this.#handlers.onRemove!(id); } });
+    }
+    const indexedInputs = model.inputs.filter(input => this.#handlers.canConnectIndexed?.(id, input.name) ?? true);
+    if (model.editable && indexedInputs.length && this.#handlers.onConnectIndexed) {
+      items.push({
+        content: 'Connecter un résultat indexé à', has_submenu: true,
+        submenu: { options: indexedInputs.map(input => ({
+          content: input.name, callback: () => { this.#handlers.onConnectIndexed!(id, input.name); },
+        })) },
+      } as IContextMenuValue<string>);
+    }
     if (model.editable && model.optionalInputs?.length && this.#handlers.onAddInput) {
       items.push({
         content: 'Ajouter une entrée', has_submenu: true,

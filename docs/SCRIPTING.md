@@ -29,8 +29,8 @@ prototype de scène. Sur petit écran, sélectionner un nœud dans la liste pour
 modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
 le graphe** retrouve le canevas. Le graphe MaterialX du matériau utilise le
 même formulaire. Le graphe de script ne modifie que les entrées représentables
-dans le code, et le graphe de scène n'importe que le sous-ensemble décrit plus
-bas ; les scripts plus complexes restent modifiables en code. Les paramètres
+dans le code ; le graphe de scène conserve les instructions qu'il ne peut pas
+éditer. Les scripts plus complexes restent modifiables en code. Les paramètres
 exposés ne réécrivent pas le code et sont disponibles après exécution.
 L'exemple [p30-atelier-tactile.js](../examples/scripts/p30-atelier-tactile.js)
 expose la couleur et la rugosité d'une sphère.
@@ -72,20 +72,31 @@ limites et le cycle de vie des contrôles.
 
 ## Conversion entre script et graphe de scène
 
-L'onglet **Graphe** reste dédié aux shaders MaterialX. Dans l'onglet **Scène**,
-**Script → scène** analyse le script courant sans l'exécuter, puis
-**Générer le script** convertit les modifications du graphe en script en
-conservant les instructions MaterialX. Le prototype accepte le sous-ensemble
-de l'exemple [p25-scene-graph.js](../examples/scripts/p25-scene-graph.js) :
-deux sphères partageant un matériau, une caméra, des réglages de rendu, un rendu
-et une sauvegarde PNG. Les expressions calculées, boucles et autres commandes
-de scène ne sont pas converties ; une erreur est affichée sans modifier le
-script ni le graphe. Les commentaires de scène ne sont pas conservés.
+L'onglet **Graphe** reste dédié aux shaders MaterialX. Dans **Scène**,
+**Script → scène** analyse le script sans l'exécuter. Le sélecteur permet
+d'ajouter des nœuds en indiquant éventuellement leur nom ; certaines commandes
+demandent un chemin ou un nom de fichier. Le menu contextuel ou le formulaire
+mobile permet de modifier leurs entrées et connexions et de les supprimer.
+Les flèches déplacent l'instruction sélectionnée lorsque ses dépendances et
+l'ordre des effets le permettent. Les modifications acceptées sont reportées dans le
+script ; elles peuvent ainsi être enregistrées avec **Mes scripts** et le
+brouillon. **Générer le script** ne lance pas de rendu.
 
-Si le script de scène change après son import, il faut le reconvertir avant de
-générer ; les changements MaterialX seuls sont conservés. Le prototype initial
-demande confirmation avant de remplacer le script courant. Les détails et
-limites sont dans [SCENE_GRAPH_STUDY.md](SCENE_GRAPH_STUDY.md).
+Pour relier une entrée à un élément d'un résultat de requête, choisissez
+**Connecter un résultat indexé**, le nom du nœud source et un chemin JSON
+constant tel que `[0, "path"]`. Un indice ou un résultat optionnel peut ne pas
+exister au moment de l'exécution ; le graphe ne charge pas les ressources pour
+le vérifier.
+
+Le graphe conserve l'ordre des instructions, les références et les commentaires.
+Si le code change après l'import, reconvertissez-le avant de modifier le graphe :
+il ne remplacera pas les modifications du code. Les expressions calculées,
+fonctions, boucles et autres instructions non représentables sont conservées ;
+leur présence verrouille le graphe en lecture seule et affiche un diagnostic.
+L'édition graphique n'effectue pas toutes les vérifications faites à l'exécution.
+L'exemple [p30bis-graphe-scene.js](../examples/scripts/p30bis-graphe-scene.js)
+illustre des objets et matériaux partagés. Les limites sont détaillées dans
+[SCENE_GRAPH_STUDY.md](SCENE_GRAPH_STUDY.md).
 
 `HairSystem` crée des mèches sous forme d'un maillage triangulé borné. C'est
 une extension du moteur, pas un nœud MaterialX ; voir le guide

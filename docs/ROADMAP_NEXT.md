@@ -17,10 +17,10 @@ post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 18 (déformation volumique), 20 (particules animées), 21 (poils et cheveux),
 22 (build minimal du Core WASM), 23 (paramètres de shaders déclarés par
 script), 25 (graphe de scène équivalent au script), 26 (caméras), 28
-(compatibilité MaterialX) et 29 (atelier adaptatif) sont traitées. Le chantier
-des surfaces implicites SDF et l'étude du chargement des bibliothèques MaterialX
-sans WASM sont également terminés ; leur historique est dans
-[ROADMAP_DONE.md](ROADMAP_DONE.md).
+(compatibilité MaterialX), 29 (atelier adaptatif) et 30 (scripting tactile)
+sont traitées. Le chantier des surfaces implicites SDF et l'étude du chargement
+des bibliothèques MaterialX sans WASM sont également terminés ; leur historique
+est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
 Les limites connues sont recensées dans
 [INTEGRATION.md](INTEGRATION.md#limites-connues).
 
@@ -29,22 +29,16 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
 
-## Priorité 30 : scripting tactile et édition guidée
-
-- Adapter l'éditeur existant au plein écran mobile, avec Exécuter, Pause /
-  Reprendre, Arrêter, Enregistrer et un accès direct à la console et aux
-  erreurs. Ajouter une barre de saisie tactile pour les caractères et
-  commandes fréquents.
-- Proposer des vues Code, Paramètres, Graphe et Résultat. Les paramètres
-  exposés par les scripts deviennent modifiables par des contrôles adaptés,
-  sans imposer l'édition du code.
-- Permettre la sélection et la modification par formulaires dans les graphes
-  sur petit écran, sans exiger des déplacements précis. Préserver l'accès au
-  code et expliquer les limites de l'édition graphique.
-- Vérifier la saisie avec clavier virtuel, l'exécution et son arrêt, la
-  navigation vers une erreur et la conservation du brouillon.
-
 ## Priorité 30bis : graphe de scène complet pour les scripts
+
+**Implémentation en cours.** Le graphe représente
+les constructeurs de scène et les commandes publiques, conserve les références
+et l'ordre des instructions et synchronise ses modifications avec le script.
+Les constructions JavaScript non représentables, notamment les fonctions SDF,
+restent conservées mais verrouillent l'édition graphique. Les ressources et
+les contraintes dépendant de l'exécution ne sont pas toutes vérifiées à
+l'import ; les nœuds incomplets sont signalés. La persistance des identifiants
+internes des instructions lors d'une réouverture reste à terminer.
 
 - Remplacer le prototype à deux sphères par un graphe de scène éditable de
   taille variable : ajouter, supprimer et relier des nœuds, partager les
@@ -67,6 +61,11 @@ continuer à optimiser le runtime livré au navigateur.
 - Tester chaque famille de nœuds et de commandes contre les scripts existants,
   les graphes invalides, les conversions aller-retour, les scènes non triviales
   et l'édition desktop et mobile ; comparer les rendus lorsque pertinent.
+
+L'[exemple de scène](../examples/scripts/p30bis-graphe-scene.js) partage un
+matériau entre plusieurs primitives :
+
+![Scène du graphe étendu](images/p30bis/p30bis-graphe-scene.png)
 
 ## Priorité 31 : parcours de rendu et d'export unifiés
 

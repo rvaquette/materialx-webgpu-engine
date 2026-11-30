@@ -92,6 +92,13 @@ The manifest is written last; failed writes are reported, not marked successful.
 The command requires a fresh directory to avoid mixing payloads from older exports.
 Earlier v1 packages must be converted or regenerated; this loader does not read
 the old per-resource directory layout. `-SkipExisting` does not upgrade existing packages.
+Packages with an obsolete buffer layout must be regenerated from their source;
+merging v1 packages does not update their buffers or shaders. To rebuild a
+catalog scene even when its package already exists, for example:
+
+```powershell
+npm run compile:scenes -- --scenes-only --filter openpbr-rva-standard-shader-ball.usda --force
+```
 
 ### Merging Existing v1 Packages
 
