@@ -19,7 +19,8 @@ post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 script), 25 (graphe de scène équivalent au script), 26 (caméras), 28
 (compatibilité MaterialX), 29 (atelier adaptatif), 30 (scripting tactile),
 30bis (graphe de scène complet), 31 (rendu et export unifiés), 32 (suivi des
-tâches locales et distantes) et 33 (projets portables) sont traitées.
+tâches locales et distantes), 33 (projets portables) et 35 (étude de
+reconstruction de scène) sont traitées.
 Le chantier des surfaces
 implicites SDF et l'étude du chargement des bibliothèques MaterialX sans WASM
 sont également terminés ; leur historique est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
@@ -31,52 +32,22 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
 
-  
-## Priorité 35 : étude d'un agent local de reconstruction de scène
-
-- Étudier un mode de création dont l'entrée est une image de référence et
-  dont la sortie est une scène 3D éditable : objets, géométrie,
-  transformations, matériaux MaterialX, caméra et éclairage estimés.
-  Réutiliser les primitives, les graphes de scène et de matériaux, ainsi que
-  le rendu du moteur plutôt que produire uniquement une image.
-- Étudier un outil exécuté sur le poste de développement et s'appuyant sur
-  Copilot, plutôt qu'une inférence dans le navigateur de l'application.
-  Comparer un agent dédié et des skills spécialisées avec les mécanismes
-  disponibles dans l'environnement Copilot, sans présumer de la
-  disponibilité des modèles multimodaux ni de leur prise en charge vidéo.
-  Préciser les prérequis, les coûts, les limites et les performances.
-- Étudier des skills séparées pour analyser la composition et la caméra,
-  proposer les formes et objets, construire les graphes MaterialX, générer
-  la scène, puis comparer le rendu à la référence et l'améliorer. Définir
-  leurs entrées, sorties, responsabilités et outils partagés ; les skills
-  guident l'agent et n'impliquent pas l'entraînement de modèles.
-- Définir l'échange avec le moteur : outils locaux de validation de scènes et
-  graphes, génération de scripts et rendus, diagnostic et comparaison.
-  Valider les sorties structurées et contrôler les fichiers et commandes
-  accessibles ; ne pas exécuter automatiquement du code arbitraire produit
-  par l'agent.
-- L'outil et les traitements de fichiers sont locaux, mais Copilot ou le
-  modèle choisi peuvent utiliser un service distant. Identifier les données
-  transmises, obtenir l'accord explicite nécessaire avant tout envoi et
-  respecter les politiques de confidentialité ; ne pas présenter cette
-  architecture comme une inférence entièrement locale.
-- Une image ne détermine pas de manière unique la profondeur, les faces
-  cachées, les matériaux et l'éclairage. Représenter les hypothèses et leur
-  incertitude, permettre de les corriger et ne pas présenter une estimation
-  comme une mesure de la scène réelle.
-- Définir un corpus de références autorisées et des critères de comparaison :
-  fidélité de la vue reconstruite, identification et position des objets,
-  matériaux, temps et mémoire. Mesurer un état initial et fixer des seuils
-  réalistes avant de choisir le modèle, les skills et le périmètre du
-  prototype.
-
 ## Priorité 36 : reconstruction éditable d'une scène depuis une image
+
+Un [prototype local](RECONSTRUCTION.md) permet la sélection rectangulaire
+des seuls objets à conserver, un masquage manuel complémentaire, l'analyse
+Copilot avec accord explicite, la correction structurée et un rendu
+comparatif. Les essais réels sur le corpus franchissent certains seuils
+d'image après plusieurs tentatives, mais pas tous les seuils de matériaux ;
+les IoU, budgets et la réouverture restent à valider. Le masquage n'est pas
+une segmentation automatique.
 
 - Depuis l'outil local, charger une image, identifier les objets visibles et
   proposer pour chacun une forme globale, une position et une échelle, ainsi
   qu'une caméra et un éclairage approximatifs. Commencer par un ensemble
   limité de formes et matériaux ; indiquer les objets que le système ne sait
-  pas reconstruire.
+  pas reconstruire. Approximer les objets complexes, notamment les humains,
+  par des parties plus simples conservant leur appartenance à l'objet choisi.
 - Produire une représentation structurée et validée de la scène, puis des
   objets et matériaux modifiables dans les outils existants. Ne pas exécuter
   automatiquement du code arbitraire généré par un modèle.
@@ -96,6 +67,8 @@ continuer à optimiser le runtime livré au navigateur.
   rugosité et caractère métallique lorsque l'observation le permet.
   Distinguer autant que possible texture de surface, ombres et éclairage ;
   signaler les paramètres indéterminés et les approximations.
+  Pour les objets décomposés en primitives, conserver des matériaux éditables
+  par partie et la cohérence de l'apparence entre les parties.
 - Comparer les matériaux proposés au rendu de référence, permettre leur
   remplacement ou leur ajustement dans les éditeurs existants et conserver
   leurs affectations aux objets. Réutiliser la bibliothèque et les nœuds
@@ -114,6 +87,8 @@ continuer à optimiser le runtime livré au navigateur.
   dans le temps, sans supposer qu'une vidéo monoculaire permet de retrouver
   exactement les surfaces cachées ou la dynamique. Signaler les limites et
   laisser l'utilisateur corriger la scène et l'animation.
+  Étudier des articulations et mouvements éditables pour les objets complexes
+  approximés par plusieurs parties, sans inventer de mouvement absent des vues.
 - Traiter la vidéo dans l'outil local avec progression, annulation et limites
   explicites de durée, mémoire et compatibilité. Étudier l'extraction locale
   d'images représentatives lorsque le modèle ne prend pas directement la

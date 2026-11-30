@@ -3,6 +3,24 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 35 : étude d'un agent local de reconstruction de scène
+
+L'[étude](RECONSTRUCTION_STUDY.md) propose une orchestration locale, des
+contrats d'étapes et des garde-fous pour construire une scène éditable depuis
+une image avec Copilot, sans confondre traitement local et inférence distante.
+Elle expose les incertitudes, les prérequis et le consentement avant tout envoi.
+
+Une scène aveugle fixe a été comparée à trois images synthétiques internes ;
+les mesures, leurs limites et des seuils pour le futur prototype sont
+documentés. Aucun modèle n'a été testé ni choisi, et la reconstruction
+automatique reste à réaliser en priorité 36. Les matériaux détaillés et la
+vidéo restent des travaux ultérieurs.
+
+L'[exemple](../examples/scripts/p35-reference-aveugle.js) est la scène aveugle
+utilisée pour cette comparaison :
+
+![Rendu de la scène aveugle de calibration](images/p35/p35-reference-aveugle.png)
+
 ## Priorité 33 : projets portables et sauvegarde des ressources
 
 Les projets `.mxproject` version 2 incorporent les scènes scriptées, les

@@ -1,0 +1,3299 @@
+{
+  "version": 1,
+  "model": "gpt-5.6-luna",
+  "vendor": "OpenAI",
+  "baselineSha256": "eb7dcaa4dbc2b6b7d26b957ba62308a15e3fa8fc085587d52dfb0fdf3b2d5a9d",
+  "note": "Essais adaptatifs sur le corpus de réglage ; comparaisons non indépendantes.",
+  "cases": {
+    "p30bis": {
+      "reference": "docs/images/p30bis/p30bis-graphe-scene.png",
+      "threshold": 0.0891,
+      "truth": {
+        "objet_gauche": {
+          "kind": "sphere",
+          "color": [
+            0.06,
+            0.3,
+            0.72
+          ],
+          "roughness": 0.25
+        },
+        "objet_centre": {
+          "kind": "cube",
+          "color": [
+            0.06,
+            0.3,
+            0.72
+          ],
+          "roughness": 0.25
+        },
+        "objet_droite": {
+          "kind": "torus",
+          "color": [
+            0.8,
+            0.42,
+            0.08
+          ],
+          "roughness": 0.22
+        }
+      },
+      "referenceSha256": "b6a58a8a49a2a9a10c71f0e5511d98728f528c92d964c5c44f23962b48b8ecd1",
+      "maskedSha256": "ca5cd82d32ca9be18e019e00fbe966f5e6fbe2b5a2c93a3857c91e219205ac76",
+      "targets": [
+        {
+          "id": "objet_gauche",
+          "label": "objet gauche",
+          "rect": [
+            0.21484375,
+            0.359375,
+            0.203125,
+            0.21875
+          ]
+        },
+        {
+          "id": "objet_centre",
+          "label": "objet centre",
+          "rect": [
+            0.375,
+            0.390625,
+            0.2421875,
+            0.25390625
+          ]
+        },
+        {
+          "id": "objet_droite",
+          "label": "objet droite",
+          "rect": [
+            0.5703125,
+            0.3828125,
+            0.234375,
+            0.26171875
+          ]
+        },
+        {
+          "id": "sol",
+          "label": "sol",
+          "rect": [
+            0,
+            0.34375,
+            1,
+            0.5078125
+          ]
+        }
+      ],
+      "trials": [
+        {
+          "version": 1,
+          "elapsedSeconds": 8.299,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.8,
+                5
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 35
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.9,
+                  0.5,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.35,
+                  0.8,
+                  0.95
+                ],
+                "roughness": 0.25,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_center",
+                "target": "objet_centre",
+                "kind": "cube",
+                "position": [
+                  0,
+                  0.5,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.05,
+                  0.45,
+                  0.7
+                ],
+                "roughness": 0.35,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique visible"
+              },
+              {
+                "id": "torus_right",
+                "target": "objet_droite",
+                "kind": "torus",
+                "position": [
+                  1,
+                  0.55,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.25,
+                  1.25,
+                  1.25
+                ],
+                "color": [
+                  1,
+                  0.72,
+                  0.04
+                ],
+                "roughness": 0.22,
+                "metalness": 0.05,
+                "confidence": "medium",
+                "reason": "anneau torique clairement visible"
+              },
+              {
+                "id": "ground_plane",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5,
+                  1,
+                  3
+                ],
+                "color": [
+                  0.45,
+                  0.52,
+                  0.57
+                ],
+                "roughness": 0.8,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane visible sous les objets"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "b4ec9ec72bae29ed4e35d2a4df8057cafa1119a2d47f58ca4e76875302cbc22c"
+        },
+        {
+          "version": 2,
+          "elapsedSeconds": 8.097,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.4,
+                5
+              ],
+              "target": [
+                0,
+                0.45,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 35
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_gauche",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -1.05,
+                  0.55,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.05,
+                  1.05,
+                  1.05
+                ],
+                "color": [
+                  0.45,
+                  0.82,
+                  0.95
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_centre",
+                "target": "objet_centre",
+                "kind": "cube",
+                "position": [
+                  0,
+                  0.55,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.05,
+                  1.1,
+                  1.05
+                ],
+                "color": [
+                  0.08,
+                  0.55,
+                  0.72
+                ],
+                "roughness": 0.38,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique visible malgré les reflets"
+              },
+              {
+                "id": "torus_droite",
+                "target": "objet_droite",
+                "kind": "torus",
+                "position": [
+                  1.05,
+                  0.62,
+                  0
+                ],
+                "rotation": [
+                  90,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.82,
+                  0.82,
+                  0.82
+                ],
+                "color": [
+                  0.95,
+                  0.67,
+                  0.08
+                ],
+                "roughness": 0.25,
+                "metalness": 0.05,
+                "confidence": "medium",
+                "reason": "anneau dressé avec ouverture visible"
+              },
+              {
+                "id": "plan_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  -0.02,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  4.5,
+                  3.2,
+                  1
+                ],
+                "color": [
+                  0.38,
+                  0.48,
+                  0.55
+                ],
+                "roughness": 0.72,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane horizontale visible"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "ecde6af1f0face70025e835e26a0f7e3382a90fe2a9d222784181f3eedb5d92d"
+        },
+        {
+          "version": 3,
+          "elapsedSeconds": 13.279,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.6,
+                5
+              ],
+              "target": [
+                0,
+                0.45,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 45
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.85,
+                  0.5,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.95,
+                  0.95,
+                  0.95
+                ],
+                "color": [
+                  0.16,
+                  0.62,
+                  0.82
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique et couleur visibles"
+              },
+              {
+                "id": "cube_center",
+                "target": "objet_centre",
+                "kind": "cube",
+                "position": [
+                  0,
+                  0.55,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1.1,
+                  0.95
+                ],
+                "color": [
+                  0.1,
+                  0.48,
+                  0.68
+                ],
+                "roughness": 0.42,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique identifiable"
+              },
+              {
+                "id": "torus_right",
+                "target": "objet_droite",
+                "kind": "torus",
+                "position": [
+                  0.9,
+                  0.62,
+                  0
+                ],
+                "rotation": [
+                  90,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.9,
+                  0.9,
+                  0.9
+                ],
+                "color": [
+                  0.82,
+                  0.58,
+                  0.04
+                ],
+                "roughness": 0.24,
+                "metalness": 0.05,
+                "confidence": "medium",
+                "reason": "anneau dressé clairement visible"
+              },
+              {
+                "id": "ground_plane",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5,
+                  3,
+                  1
+                ],
+                "color": [
+                  0.42,
+                  0.48,
+                  0.52
+                ],
+                "roughness": 0.78,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface horizontale rectangulaire visible"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "37f34e64126ff747e4be8a26d57402b410704e6eb6b8fdbc813b09c7fbbb1852"
+        },
+        {
+          "version": 4,
+          "elapsedSeconds": 9.395,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.6,
+                5
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 80
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_gauche",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -1,
+                  0.5,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.18,
+                  0.72,
+                  0.92
+                ],
+                "roughness": 0.28,
+                "metalness": 0.02,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_centre",
+                "target": "objet_centre",
+                "kind": "cube",
+                "position": [
+                  0,
+                  0.5,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.04,
+                  0.48,
+                  0.68
+                ],
+                "roughness": 0.35,
+                "metalness": 0.02,
+                "confidence": "medium",
+                "reason": "volume cubique visible malgré les reflets"
+              },
+              {
+                "id": "torus_droite",
+                "target": "objet_droite",
+                "kind": "torus",
+                "position": [
+                  1.05,
+                  0.65,
+                  0
+                ],
+                "rotation": [
+                  90,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.25,
+                  1.25,
+                  1.25
+                ],
+                "color": [
+                  0.95,
+                  0.62,
+                  0.03
+                ],
+                "roughness": 0.25,
+                "metalness": 0.08,
+                "confidence": "medium",
+                "reason": "anneau dressé clairement identifiable"
+              },
+              {
+                "id": "plan_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  -0.03,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5.5,
+                  1,
+                  3.5
+                ],
+                "color": [
+                  0.32,
+                  0.38,
+                  0.42
+                ],
+                "roughness": 0.72,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "surface plane estimée depuis la perspective"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "b81e90ad3d4fa9f2a1be6c5c57e259144f5d09c0d02b1bea62ea5da425f518a6"
+        },
+        {
+          "version": 5,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 1,
+          "elapsedSeconds": 52.632,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                13,
+                8.7,
+                20.2
+              ],
+              "target": [
+                0,
+                0.82,
+                0
+              ],
+              "fov": 12
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                3
+              ],
+              "color": [
+                1,
+                0.98,
+                0.94
+              ],
+              "intensity": 95
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -1.64,
+                  0.56,
+                  -0.66
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.12,
+                  1.12,
+                  1.12
+                ],
+                "color": [
+                  0.15,
+                  0.66,
+                  0.79
+                ],
+                "roughness": 0.23,
+                "metalness": 0.04,
+                "confidence": "high",
+                "reason": "La silhouette presque circulaire correspond à une sphère dont le bord droit est partiellement masqué par le cube."
+              },
+              {
+                "id": "cube_bleu",
+                "target": "objet_centre",
+                "kind": "cube",
+                "position": [
+                  -0.59,
+                  0.42,
+                  -0.84
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.84,
+                  0.84,
+                  0.84
+                ],
+                "color": [
+                  0.18,
+                  0.53,
+                  0.72
+                ],
+                "roughness": 0.29,
+                "metalness": 0.05,
+                "confidence": "high",
+                "reason": "Trois faces planes sont visibles. Leurs écarts de luminosité sont attribués surtout à l’éclairage."
+              },
+              {
+                "id": "tore_dore",
+                "target": "objet_droite",
+                "kind": "torus",
+                "position": [
+                  0.65,
+                  0.64,
+                  -0.82
+                ],
+                "rotation": [
+                  90,
+                  0,
+                  -12
+                ],
+                "scale": [
+                  0.98,
+                  0.96,
+                  0.98
+                ],
+                "color": [
+                  0.87,
+                  0.58,
+                  0.09
+                ],
+                "roughness": 0.23,
+                "metalness": 0.76,
+                "confidence": "high",
+                "reason": "L’ouverture ovale et le contour arrondi indiquent un tore dressé, vu légèrement de biais."
+              },
+              {
+                "id": "dalle_reflechissante",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  -1.37,
+                  0,
+                  -1.41
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  7.12,
+                  1,
+                  4.62
+                ],
+                "color": [
+                  0.24,
+                  0.28,
+                  0.33
+                ],
+                "roughness": 0.19,
+                "metalness": 0.62,
+                "confidence": "medium",
+                "reason": "Les bords visibles et les reflets sous les objets indiquent une surface plane finie. Les coins hors cadre sont extrapolés."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "f5287f6a91270dd5e2395809330a6683416325d370d971a9d46f5ae57ed605d7"
+        }
+      ]
+    },
+    "p31": {
+      "reference": "docs/images/p31/p31-rendu-export.png",
+      "threshold": 0.0516,
+      "truth": {
+        "objet_gauche": {
+          "kind": "sphere",
+          "color": [
+            0.08,
+            0.34,
+            0.75
+          ],
+          "roughness": 0.25
+        },
+        "objet_droite": {
+          "kind": "cube",
+          "color": [
+            0.08,
+            0.34,
+            0.75
+          ],
+          "roughness": 0.25
+        }
+      },
+      "referenceSha256": "c3aa78dc215e481134823ff48f1b48678d43304ee3b2aa241c2b2dadd7ac2499",
+      "maskedSha256": "5774509bdef8d75b49dfe3598d99b2ba05bc4e898a71d095b9996d8f127fe2a6",
+      "targets": [
+        {
+          "id": "objet_gauche",
+          "label": "objet gauche",
+          "rect": [
+            0.27734375,
+            0.3046875,
+            0.32421875,
+            0.328125
+          ]
+        },
+        {
+          "id": "objet_droite",
+          "label": "objet droite",
+          "rect": [
+            0.5390625,
+            0.46875,
+            0.21875,
+            0.23046875
+          ]
+        },
+        {
+          "id": "sol",
+          "label": "sol",
+          "rect": [
+            0,
+            0.3984375,
+            1,
+            0.45703125
+          ]
+        }
+      ],
+      "trials": [
+        {
+          "version": 1,
+          "elapsedSeconds": 8.083,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.6,
+                5
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.65,
+                  0.62,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.1,
+                  1.1,
+                  1.1
+                ],
+                "color": [
+                  0.25,
+                  0.78,
+                  0.9
+                ],
+                "roughness": 0.35,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.55,
+                  0.38,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.72,
+                  0.72,
+                  0.72
+                ],
+                "color": [
+                  0.3,
+                  0.72,
+                  0.86
+                ],
+                "roughness": 0.4,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme cubique clairement visible"
+              },
+              {
+                "id": "plane_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5,
+                  1,
+                  4
+                ],
+                "color": [
+                  0.42,
+                  0.46,
+                  0.52
+                ],
+                "roughness": 0.8,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane horizontale visible"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "530333d77f990022b2435c0dcf115eb6e37efc8684d4714866ce1143a1bd1d45"
+        },
+        {
+          "version": 2,
+          "elapsedSeconds": 9.933,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.5,
+                5
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 35
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.55,
+                  0.72,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.2,
+                  1.2,
+                  1.2
+                ],
+                "color": [
+                  0.28,
+                  0.72,
+                  0.85
+                ],
+                "roughness": 0.35,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.55,
+                  0.38,
+                  0.05
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.68,
+                  0.68,
+                  0.68
+                ],
+                "color": [
+                  0.3,
+                  0.7,
+                  0.86
+                ],
+                "roughness": 0.4,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique clairement visible"
+              },
+              {
+                "id": "plane_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5,
+                  1,
+                  4
+                ],
+                "color": [
+                  0.38,
+                  0.43,
+                  0.5
+                ],
+                "roughness": 0.8,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane horizontale visible"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "780181115dfccc91d47b1832a76d46c52054af39fec6f0bb2f5d2c22ad3d6587"
+        },
+        {
+          "version": 3,
+          "elapsedSeconds": 7.261,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.4,
+                4
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.45,
+                  0.62,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.05,
+                  1.05,
+                  1.05
+                ],
+                "color": [
+                  0.25,
+                  0.72,
+                  0.82
+                ],
+                "roughness": 0.32,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.52,
+                  0.34,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.68,
+                  0.68,
+                  0.68
+                ],
+                "color": [
+                  0.28,
+                  0.62,
+                  0.78
+                ],
+                "roughness": 0.4,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique clairement visible"
+              },
+              {
+                "id": "ground_plane",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  4,
+                  1,
+                  3
+                ],
+                "color": [
+                  0.28,
+                  0.32,
+                  0.38
+                ],
+                "roughness": 0.8,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane visible sous les objets"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "33d2a87eed2b0ed1931becfd08347565d080540cf7c38d13a8edbfa4f3668bd9"
+        },
+        {
+          "version": 4,
+          "elapsedSeconds": 10.28,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.6,
+                4.5
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 35
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.45,
+                  0.52,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.32,
+                  0.72,
+                  0.82
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.42,
+                  0.33,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.65,
+                  0.65,
+                  0.65
+                ],
+                "color": [
+                  0.38,
+                  0.7,
+                  0.82
+                ],
+                "roughness": 0.45,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "cube aux arêtes et faces visibles"
+              },
+              {
+                "id": "plane_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  8,
+                  1,
+                  6
+                ],
+                "color": [
+                  0.3,
+                  0.34,
+                  0.4
+                ],
+                "roughness": 0.8,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane horizontale visible"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "3afc74f30dfd149a4095200e373c55e7cdec2dd6c66095835070d950928e2788"
+        },
+        {
+          "version": 5,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 1,
+          "elapsedSeconds": 37.59,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                7.61,
+                26.1
+              ],
+              "target": [
+                0,
+                0.59,
+                0
+              ],
+              "fov": 10
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                0.98,
+                0.95
+              ],
+              "intensity": 95
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 6
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.28,
+                  0.77,
+                  0.12
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.53,
+                  1.53,
+                  1.53
+                ],
+                "color": [
+                  0.22,
+                  0.59,
+                  0.7
+                ],
+                "roughness": 0.3,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Le contour presque circulaire et le reflet ponctuel suggèrent une sphère légèrement brillante."
+              },
+              {
+                "id": "cube_cyan",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.7,
+                  0.37,
+                  0.8
+                ],
+                "rotation": [
+                  0,
+                  -32,
+                  0
+                ],
+                "scale": [
+                  0.73,
+                  0.73,
+                  0.73
+                ],
+                "color": [
+                  0.24,
+                  0.54,
+                  0.66
+                ],
+                "roughness": 0.62,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Les trois faces visibles suggèrent un cube ; la face la plus claire est probablement la plus éclairée."
+              },
+              {
+                "id": "plan_gris_bleute",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  -0.26,
+                  0,
+                  0.05
+                ],
+                "rotation": [
+                  0,
+                  -34,
+                  0
+                ],
+                "scale": [
+                  5.52,
+                  1,
+                  5.61
+                ],
+                "color": [
+                  0.23,
+                  0.26,
+                  0.31
+                ],
+                "roughness": 0.88,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "Le quadrilatère gris bleuté est modélisé comme un plan horizontal, dont les bords latéraux sont coupés par le cadrage."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "6055d0d467912dd1adf2aced003e3b15421b01387edbb2043b82672927640230"
+        },
+        {
+          "version": 6,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 2,
+          "elapsedSeconds": 42.789,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                5.25,
+                17
+              ],
+              "target": [
+                0,
+                0.35,
+                0
+              ],
+              "fov": 10
+            },
+            "light": {
+              "position": [
+                -2.4,
+                3.2,
+                4
+              ],
+              "color": [
+                1,
+                0.98,
+                0.95
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.18,
+                  0.5,
+                  0.13
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.19,
+                  0.62,
+                  0.76
+                ],
+                "roughness": 0.27,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "La silhouette presque circulaire occupe environ un tiers de la hauteur de l’image, ce qui correspond à un diamètre de 1 à cette profondeur."
+              },
+              {
+                "id": "cube_cyan",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.46,
+                  0.225,
+                  0.49
+                ],
+                "rotation": [
+                  0,
+                  -37,
+                  0
+                ],
+                "scale": [
+                  0.45,
+                  0.45,
+                  0.45
+                ],
+                "color": [
+                  0.22,
+                  0.64,
+                  0.79
+                ],
+                "roughness": 0.52,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Les trois faces visibles indiquent un cube orienté de biais, légèrement en avant de la sphère."
+              },
+              {
+                "id": "plan_gris",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  -0.11,
+                  0,
+                  -0.07
+                ],
+                "rotation": [
+                  0,
+                  -37,
+                  0
+                ],
+                "scale": [
+                  3.48,
+                  1,
+                  3.55
+                ],
+                "color": [
+                  0.26,
+                  0.29,
+                  0.35
+                ],
+                "roughness": 0.82,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Les bords obliques délimitent une surface plane gris bleuté dont les extrémités latérales sortent du cadre."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "0978dd70e002396c43ca10a9a28dae6c21291c3a229dab168ea6b185cd33664c"
+        },
+        {
+          "version": 7,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 3,
+          "elapsedSeconds": 35.671,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                15.75,
+                9.14,
+                22.93
+              ],
+              "target": [
+                0,
+                0.9,
+                0
+              ],
+              "fov": 10
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                3
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_gauche",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.77,
+                  0.81,
+                  -0.58
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.62,
+                  1.62,
+                  1.62
+                ],
+                "color": [
+                  0.28,
+                  0.65,
+                  0.77
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Silhouette presque circulaire ; le reflet blanc ne représente pas la couleur du matériau."
+              },
+              {
+                "id": "cube_droite",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.47,
+                  0.375,
+                  -0.64
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.75,
+                  0.75,
+                  0.75
+                ],
+                "color": [
+                  0.23,
+                  0.53,
+                  0.69
+                ],
+                "roughness": 0.73,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Trois faces planes visibles ; leurs différences de luminosité sont attribuées principalement à l'éclairage."
+              },
+              {
+                "id": "plan_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  -0.78,
+                  0,
+                  -0.58
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5.65,
+                  1,
+                  5.65
+                ],
+                "color": [
+                  0.27,
+                  0.3,
+                  0.35
+                ],
+                "roughness": 0.88,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Le quadrilatère gris bleuté est modélisé par un plan ; ses coins latéraux sont hors cadre."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "259b823c78fd00aad65c83e5458ca543475666aa021b129bbe0d5951670e6157"
+        },
+        {
+          "version": 8,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 4,
+          "elapsedSeconds": 37.16,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                5.49,
+                3.2,
+                7.89
+              ],
+              "target": [
+                0,
+                0.42,
+                0
+              ],
+              "fov": 12
+            },
+            "light": {
+              "position": [
+                -2.4,
+                3.1,
+                3.8
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 28
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.38,
+                  0.35,
+                  -0.31
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.7,
+                  0.7,
+                  0.7
+                ],
+                "color": [
+                  0.19,
+                  0.59,
+                  0.72
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "La silhouette presque circulaire correspond à un diamètre projeté d’environ 82 pixels."
+              },
+              {
+                "id": "cube_bleu",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.13,
+                  0.16,
+                  -0.38
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.32,
+                  0.32,
+                  0.32
+                ],
+                "color": [
+                  0.24,
+                  0.59,
+                  0.74
+                ],
+                "roughness": 0.62,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Trois faces planes sont visibles ; leurs arêtes sont approximativement alignées avec celles du sol."
+              },
+              {
+                "id": "plan_gris",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  -0.475,
+                  0,
+                  -0.44
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  2.49,
+                  1,
+                  2.42
+                ],
+                "color": [
+                  0.25,
+                  0.28,
+                  0.34
+                ],
+                "roughness": 0.85,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Le contour gris correspond à un plan horizontal dont les bords latéraux sortent du cadre et dont le coin arrière est masqué."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "5d9dce099d1398940939be9c77e82b6dd858aa1fdc72030adb48a5ee06827585"
+        }
+      ]
+    },
+    "p32": {
+      "reference": "docs/images/p32/p32-suivi-taches.png",
+      "threshold": 0.0658,
+      "truth": {
+        "objet_gauche": {
+          "kind": "sphere",
+          "color": [
+            0.06,
+            0.3,
+            0.68
+          ],
+          "roughness": 0.24
+        },
+        "objet_droite": {
+          "kind": "cube",
+          "color": [
+            0.9,
+            0.3,
+            0.06
+          ],
+          "roughness": 0.32
+        }
+      },
+      "referenceSha256": "6b53c3ec4c595c98f5bd03abbfa201b81fdd3ffa91b662436fd321c35c6dcea2",
+      "maskedSha256": "97a8fc811afeeb7dd7d1dd4cf01ad4399cc513c4a6bedd191ccea8231795a057",
+      "targets": [
+        {
+          "id": "objet_gauche",
+          "label": "objet gauche",
+          "rect": [
+            0.234375,
+            0.328125,
+            0.28125,
+            0.27734375
+          ]
+        },
+        {
+          "id": "objet_droite",
+          "label": "objet droite",
+          "rect": [
+            0.5,
+            0.40625,
+            0.2578125,
+            0.28125
+          ]
+        },
+        {
+          "id": "sol",
+          "label": "sol",
+          "rect": [
+            0,
+            0.40234375,
+            1,
+            0.42578125
+          ]
+        }
+      ],
+      "trials": [
+        {
+          "version": 1,
+          "elapsedSeconds": 7.79,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.4,
+                4
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 35
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.7,
+                  0.62,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.05,
+                  1.05,
+                  1.05
+                ],
+                "color": [
+                  0.32,
+                  0.78,
+                  0.92
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.55,
+                  0.48,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.82,
+                  0.96,
+                  0.72
+                ],
+                "color": [
+                  1,
+                  0.82,
+                  0.36
+                ],
+                "roughness": 0.65,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique approximatif"
+              },
+              {
+                "id": "plane_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  8,
+                  1,
+                  6
+                ],
+                "color": [
+                  0.42,
+                  0.49,
+                  0.56
+                ],
+                "roughness": 0.9,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "surface plane visible mais profondeur ambiguë"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "e3ffe6947c5af51e201454b5be316c97107c84d860010cd3fae87652bd12b4da"
+        },
+        {
+          "version": 2,
+          "elapsedSeconds": 13.582,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.4,
+                4.5
+              ],
+              "target": [
+                0,
+                0.55,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_gauche",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.65,
+                  0.62,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.9,
+                  0.9,
+                  0.9
+                ],
+                "color": [
+                  0.22,
+                  0.68,
+                  0.82
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_droite",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.55,
+                  0.48,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.82,
+                  0.88,
+                  0.82
+                ],
+                "color": [
+                  0.78,
+                  0.58,
+                  0.18
+                ],
+                "roughness": 0.72,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique et faces visibles"
+              },
+              {
+                "id": "plan_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  -0.04,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5,
+                  1,
+                  3
+                ],
+                "color": [
+                  0.3,
+                  0.37,
+                  0.46
+                ],
+                "roughness": 0.9,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "surface plane visible mais profondeur ambiguë"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "ebafbf7b158d700432b5e00fdc183be3ed5de6558b9c2f85d4d1c94d942b8c19"
+        },
+        {
+          "version": 3,
+          "elapsedSeconds": 7.543,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.5,
+                5
+              ],
+              "target": [
+                0,
+                0.6,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.75,
+                  0.78,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.95,
+                  0.95,
+                  0.95
+                ],
+                "color": [
+                  0.32,
+                  0.72,
+                  0.82
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.55,
+                  0.55,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.02,
+                  1.05,
+                  1.02
+                ],
+                "color": [
+                  0.92,
+                  0.78,
+                  0.35
+                ],
+                "roughness": 0.65,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique approximatif visible"
+              },
+              {
+                "id": "floor_plane",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  5,
+                  1,
+                  4
+                ],
+                "color": [
+                  0.28,
+                  0.35,
+                  0.42
+                ],
+                "roughness": 0.85,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "surface plane visible sous les objets"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "9ddee0da37ada334181d31cf75788328b5dc3f2b1bd9f8d8ab10ca90c4fdebd7"
+        },
+        {
+          "version": 4,
+          "elapsedSeconds": 9.755,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                3,
+                2.5,
+                5
+              ],
+              "target": [
+                0,
+                0.6,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                4
+              ],
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 35
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_left",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.65,
+                  0.95,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "color": [
+                  0.22,
+                  0.68,
+                  0.82
+                ],
+                "roughness": 0.28,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "forme sphérique clairement visible"
+              },
+              {
+                "id": "cube_right",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.65,
+                  0.55,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.85,
+                  1,
+                  0.85
+                ],
+                "color": [
+                  0.82,
+                  0.62,
+                  0.16
+                ],
+                "roughness": 0.7,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "volume cubique avec face supérieure visible"
+              },
+              {
+                "id": "floor_plane",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  7,
+                  1,
+                  6
+                ],
+                "color": [
+                  0.27,
+                  0.34,
+                  0.42
+                ],
+                "roughness": 0.85,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "surface plane estimée depuis la projection du sol"
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "869ea6a97b579972ff865750ae4559052fc56cf1c0c88be61392b5cebe1e28e8"
+        },
+        {
+          "version": 5,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 1,
+          "elapsedSeconds": 42.209,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                3.35,
+                9.6
+              ],
+              "target": [
+                0,
+                0.55,
+                0
+              ],
+              "fov": 20
+            },
+            "light": {
+              "position": [
+                -3.1,
+                3.6,
+                5.2
+              ],
+              "color": [
+                1,
+                0.98,
+                0.95
+              ],
+              "intensity": 95
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.49,
+                  0.5,
+                  -0.64
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.99,
+                  0.99,
+                  0.99
+                ],
+                "color": [
+                  0.19,
+                  0.63,
+                  0.79
+                ],
+                "roughness": 0.24,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Le contour presque circulaire et le reflet ponctuel indiquent une sphère lisse ; son diamètre projeté est proche de 68 pixels."
+              },
+              {
+                "id": "bloc_jaune",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.44,
+                  0.36,
+                  0.28
+                ],
+                "rotation": [
+                  0,
+                  -11,
+                  0
+                ],
+                "scale": [
+                  0.72,
+                  0.72,
+                  0.71
+                ],
+                "color": [
+                  0.85,
+                  0.65,
+                  0.29
+                ],
+                "roughness": 0.79,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "La face avant presque carrée, le dessus visible et l’étroite face droite indiquent un bloc légèrement tourné."
+              },
+              {
+                "id": "plan_gris_bleu",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  -0.11,
+                  0,
+                  -0.93
+                ],
+                "rotation": [
+                  0,
+                  56.5,
+                  0
+                ],
+                "scale": [
+                  3.68,
+                  1,
+                  3.68
+                ],
+                "color": [
+                  0.26,
+                  0.31,
+                  0.37
+                ],
+                "roughness": 0.9,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Les bords obliques et le sommet avant sont compatibles avec un plan carré horizontal dont les coins latéraux sortent du cadre."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "72a68005ecfb8fc59c54e35a095f09e2ae3d57dcca5c3bfb22c77c7c62e08d5a"
+        },
+        {
+          "version": 6,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 2,
+          "elapsedSeconds": 62.873,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                2.03,
+                5
+              ],
+              "target": [
+                0,
+                0.5,
+                0
+              ],
+              "fov": 42
+            },
+            "light": {
+              "position": [
+                -2.4,
+                3.6,
+                3.2
+              ],
+              "color": [
+                1,
+                0.96,
+                0.89
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_gauche",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.53,
+                  0.55,
+                  -0.25
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.1,
+                  1.1,
+                  1.1
+                ],
+                "color": [
+                  0.14,
+                  0.57,
+                  0.73
+                ],
+                "roughness": 0.24,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "La silhouette circulaire et le reflet ponctuel suggèrent une sphère lisse. Le diamètre projeté est proche de 68 pixels."
+              },
+              {
+                "id": "bloc_droit",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.47,
+                  0.38,
+                  0.23
+                ],
+                "rotation": [
+                  0,
+                  -14,
+                  0
+                ],
+                "scale": [
+                  0.76,
+                  0.76,
+                  0.76
+                ],
+                "color": [
+                  0.82,
+                  0.65,
+                  0.31
+                ],
+                "roughness": 0.65,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Trois faces planes sont visibles. La face supérieure et l’étroite face droite guident l’orientation du bloc."
+              },
+              {
+                "id": "plan_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0.06,
+                  0,
+                  -0.63
+                ],
+                "rotation": [
+                  0,
+                  -37,
+                  0
+                ],
+                "scale": [
+                  3.25,
+                  1,
+                  3.2
+                ],
+                "color": [
+                  0.25,
+                  0.3,
+                  0.37
+                ],
+                "roughness": 0.85,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Le plan gris bleuté est ajusté au coin avant visible et à la zone occupée dans le cadrage. Les bords masqués ou coupés restent approximatifs."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "1e93e7e1d56e2a60e9cb9f70505ca4395c96686cb67849a104379c25905557dc"
+        },
+        {
+          "version": 7,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 3,
+          "elapsedSeconds": 39.942,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                4.2,
+                13.5
+              ],
+              "target": [
+                0,
+                0.2,
+                0
+              ],
+              "fov": 16
+            },
+            "light": {
+              "position": [
+                -2.4,
+                2.1,
+                4
+              ],
+              "color": [
+                1,
+                0.98,
+                0.94
+              ],
+              "intensity": 28
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_bleue",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.5,
+                  0.52,
+                  0.6
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.01,
+                  1.01,
+                  1.01
+                ],
+                "color": [
+                  0.12,
+                  0.56,
+                  0.72
+                ],
+                "roughness": 0.24,
+                "metalness": 0.04,
+                "confidence": "medium",
+                "reason": "La silhouette circulaire et le reflet localisé évoquent une sphère lisse. Le diamètre projeté est proche de 27 % de la hauteur de l’image."
+              },
+              {
+                "id": "bloc_jaune",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.48,
+                  0.39,
+                  1.14
+                ],
+                "rotation": [
+                  0,
+                  -9,
+                  0
+                ],
+                "scale": [
+                  0.79,
+                  0.78,
+                  0.76
+                ],
+                "color": [
+                  0.83,
+                  0.64,
+                  0.34
+                ],
+                "roughness": 0.66,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "La face avant presque carrée et les faces supérieure et droite visibles suggèrent un bloc légèrement tourné."
+              },
+              {
+                "id": "plan_gris",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0.1,
+                  0,
+                  0.74
+                ],
+                "rotation": [
+                  0,
+                  -35,
+                  0
+                ],
+                "scale": [
+                  3.95,
+                  1,
+                  4.45
+                ],
+                "color": [
+                  0.21,
+                  0.25,
+                  0.31
+                ],
+                "roughness": 0.85,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "Les bords obliques délimitent un plan rectangulaire en perspective. Les extrémités latérales sont hors cadre, ce qui rend ses dimensions incertaines."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "54f115f0fe94f10d0909f9ba32899d2bf9574fba92c9875c0aacffd816fb6dc0"
+        },
+        {
+          "version": 8,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 4,
+          "elapsedSeconds": 47.773,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                6.65,
+                22.2
+              ],
+              "target": [
+                0,
+                0.8,
+                0
+              ],
+              "fov": 10
+            },
+            "light": {
+              "position": [
+                -3,
+                5,
+                3.5
+              ],
+              "color": [
+                1,
+                0.98,
+                0.94
+              ],
+              "intensity": 30
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.55,
+                  0.565,
+                  -1.5
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1.13,
+                  1.13,
+                  1.13
+                ],
+                "color": [
+                  0.25,
+                  0.7,
+                  0.82
+                ],
+                "roughness": 0.23,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Le contour quasi circulaire donne le diamètre apparent ; le reflet blanc est distinct du matériau cyan. La profondeur est estimée en supposant un contact avec le sol."
+              },
+              {
+                "id": "bloc_jaune",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.53,
+                  0.41,
+                  -0.75
+                ],
+                "rotation": [
+                  0,
+                  -11,
+                  0
+                ],
+                "scale": [
+                  0.85,
+                  0.82,
+                  0.88
+                ],
+                "color": [
+                  0.86,
+                  0.65,
+                  0.35
+                ],
+                "roughness": 0.68,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Les faces avant, supérieure et droite indiquent un bloc presque cubique légèrement tourné ; la profondeur est moins bien contrainte que la largeur."
+              },
+              {
+                "id": "plateau_sol",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0,
+                  0,
+                  -1.5
+                ],
+                "rotation": [
+                  0,
+                  -40,
+                  0
+                ],
+                "scale": [
+                  4.78,
+                  1,
+                  4.28
+                ],
+                "color": [
+                  0.23,
+                  0.27,
+                  0.32
+                ],
+                "roughness": 0.9,
+                "metalness": 0,
+                "confidence": "low",
+                "reason": "Le quadrilatère gris bleuté est modélisé par un plan fini. Ses coins latéraux sont hors cadre et son bord arrière est en partie masqué."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "e6131cc351ed63804cbb645dc7823b380045f59d22c55eaf7820a15dd079edc8"
+        },
+        {
+          "version": 9,
+          "model": "gpt-6.2-sol",
+          "modelTrial": 5,
+          "elapsedSeconds": 46.479,
+          "scene": {
+            "version": 1,
+            "camera": {
+              "eye": [
+                0,
+                5.052,
+                15.29
+              ],
+              "target": [
+                0,
+                0.332,
+                0
+              ],
+              "fov": 10
+            },
+            "light": {
+              "position": [
+                -2.1,
+                2.8,
+                3.2
+              ],
+              "color": [
+                1,
+                0.98,
+                0.94
+              ],
+              "intensity": 26
+            },
+            "ground": {
+              "enabled": false,
+              "color": [
+                0.2,
+                0.2,
+                0.2
+              ],
+              "size": 5
+            },
+            "objects": [
+              {
+                "id": "sphere_cyan",
+                "target": "objet_gauche",
+                "kind": "sphere",
+                "position": [
+                  -0.367,
+                  0.38,
+                  -0.176
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  0.76,
+                  0.76,
+                  0.76
+                ],
+                "color": [
+                  0.16,
+                  0.58,
+                  0.72
+                ],
+                "roughness": 0.23,
+                "metalness": 0,
+                "confidence": "high",
+                "reason": "Silhouette circulaire presque entière ; le reflet blanc est distinct de la teinte cyan."
+              },
+              {
+                "id": "bloc_creme",
+                "target": "objet_droite",
+                "kind": "cube",
+                "position": [
+                  0.35,
+                  0.29,
+                  0.27
+                ],
+                "rotation": [
+                  0,
+                  -9,
+                  0
+                ],
+                "scale": [
+                  0.58,
+                  0.58,
+                  0.57
+                ],
+                "color": [
+                  0.84,
+                  0.65,
+                  0.33
+                ],
+                "roughness": 0.7,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Bloc crème à trois faces visibles ; la bande latérale étroite suggère une faible rotation."
+              },
+              {
+                "id": "plan_gris",
+                "target": "sol",
+                "kind": "plane",
+                "position": [
+                  0.05,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  -35,
+                  0
+                ],
+                "scale": [
+                  2.77,
+                  1,
+                  2.77
+                ],
+                "color": [
+                  0.28,
+                  0.33,
+                  0.4
+                ],
+                "roughness": 0.93,
+                "metalness": 0,
+                "confidence": "medium",
+                "reason": "Le quadrilatère gris bleuté sous les objets est interprété comme un plan horizontal, tronqué sur les côtés par le cadrage."
+              }
+            ],
+            "unsupported": []
+          },
+          "renderSha256": "eac73a3e206d19ab66355285df869a101e501e1d6229afe89e73ebc2c0da89f4"
+        }
+      ]
+    }
+  }
+}
