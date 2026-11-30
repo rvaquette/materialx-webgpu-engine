@@ -16,7 +16,7 @@ import { nodePreviewScript } from './materialx/node-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
 import { Workbench, type WorkbenchPreset } from './ui/workbench.ts';
-import { describeInteractiveRender, RenderControls } from './ui/render-controls.ts';
+import { describeInteractiveRender, interactiveTaskState, RenderControls } from './ui/render-controls.ts';
 import { TaskCenter, type TaskHandle } from './ui/tasks.ts';
 import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset } from './ui/render-settings.ts';
 import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
@@ -132,7 +132,18 @@ async function main(): Promise<void> {
     assignMaterial: (object, material) => readyHost().assignMaterial(object, material),
     render: samples => scriptOperation(`Rendu du script local${samples ? ` — ${samples} échantillons` : ''}`,
       'La pause et l’arrêt sont commandés depuis la tâche du script ; relancer depuis le script.',
-      () => readyHost().render(samples), undefined, task => { scriptRenderTask = task; }, 'Image disponible dans la vue.'),
+      async () => {
+        const host = readyHost();
+        const target = viewer;
+        const revision = sceneRevision;
+        const device = currentGpu.device;
+        const result = await host.render(samples);
+        await device.queue.onSubmittedWorkDone();
+        if (deviceLost || viewer !== target || currentGpu.device !== device || sceneRevision !== revision) {
+          throw new Error('Périphérique ou scène changé pendant le rendu.');
+        }
+        return result;
+      }, undefined, task => { scriptRenderTask = task; }, 'Image disponible dans la vue.'),
     saveImage: name => scriptOperation(`Image du script — ${name}`, 'Capture non interruptible ; relancer depuis le script.', () => readyHost().saveImage(name)),
     saveText: (name, text) => scriptOperation(`Fichier du script — ${name}`, 'Export non interruptible ; relancer depuis le script.', () => readyHost().saveText(name, text)),
     objectMaterial: object => viewerHost?.objectMaterial(object),
@@ -1424,6 +1435,9 @@ async function main(): Promise<void> {
     }); },
   };
   const interactiveTask = tasks.create('Rendu interactif', 'La pause conserve l’accumulation tant que la scène ne change pas. Relancer réinitialise les échantillons.', true);
+  let interactiveCompletionReady = false;
+  let interactiveCompletionError = '';
+  let pendingInteractiveCompletion: object | undefined;
   const stopInteractive = (): void => {
     forgetHistory();
     state.pathTracingStopped = true;
@@ -1435,13 +1449,33 @@ async function main(): Promise<void> {
     const status = state.status;
     const available = !!status && status.backend !== 'raster' && status.pathTracer === 'ready'
       && !status.fallback && !operationBusy && !deviceLost;
-    const stateName = deviceLost || status?.fallback || status?.pathTracer === 'error' ? 'error'
-      : !status || (status.backend !== 'raster' && status.pathTracer !== 'ready') ? 'queued'
-        : status.backend === 'raster' ? 'running'
-          : state.pathTracingStopped ? 'stopped'
-            : status.pathTracingProgress?.stopReason ? 'finished'
-              : status.pathTracingPaused ? 'paused' : 'running';
-    interactiveTask.update({ state: stateName, progress: deviceLost ? 'Périphérique WebGPU perdu.' : describeInteractiveRender(status, !!state.pathTracingStopped),
+    const candidate = !!status && status.backend !== 'raster' && status.pathTracer === 'ready' && !status.fallback
+      && !state.pathTracingStopped && !deviceLost && !!status.pathTracingProgress?.stopReason;
+    if (!candidate) {
+      pendingInteractiveCompletion = undefined;
+      interactiveCompletionReady = false;
+      interactiveCompletionError = '';
+    } else if (!interactiveCompletionReady && !interactiveCompletionError && !pendingInteractiveCompletion) {
+      const marker = {};
+      const device = currentGpu.device;
+      const target = viewer;
+      pendingInteractiveCompletion = marker;
+      void device.queue.onSubmittedWorkDone().then(() => {
+        if (pendingInteractiveCompletion !== marker) return;
+        pendingInteractiveCompletion = undefined;
+        if (deviceLost || currentGpu.device !== device || viewer !== target) return;
+        interactiveCompletionReady = true;
+        updateInteractiveTask();
+      }, (error: unknown) => {
+        if (pendingInteractiveCompletion !== marker) return;
+        pendingInteractiveCompletion = undefined;
+        interactiveCompletionError = `Finalisation GPU impossible : ${error instanceof Error ? error.message : String(error)}`;
+        updateInteractiveTask();
+      });
+    }
+    const stateName = interactiveTaskState(status, !!state.pathTracingStopped, deviceLost, interactiveCompletionReady, !!interactiveCompletionError);
+    interactiveTask.update({ state: stateName, progress: deviceLost ? 'Périphérique WebGPU perdu.'
+      : interactiveCompletionError || describeInteractiveRender(status, !!state.pathTracingStopped),
       result: stateName === 'finished' ? 'Image disponible dans la vue.' : '',
       actions: available ? [
         ...(!state.pathTracingStopped && !status.pathTracingProgress?.stopReason
@@ -1563,33 +1597,52 @@ async function main(): Promise<void> {
       const projectStatus = required(document.querySelector<HTMLOutputElement>('#project-status'));
       const closeProjectButton = required(document.querySelector<HTMLButtonElement>('#close-project'));
       let projectRunning = false;
-      async function saveProject(name: string): Promise<void> {
+      async function saveProject(name: string): Promise<string> {
             await Promise.all([...pendingTimeUpdates]);
             const snapshot = viewer.snapshotState();
             const scene = snapshot.scene;
-            if (!scene || state.entry !== scriptStageEntry() || !projectStage) {
-              throw new Error('Seules les scènes de primitives créées par un script sont prises en charge ; les scènes externes et glTF ne sont pas incorporées.');
-            }
+            if (!scene) throw new Error('Aucune scène chargée.');
             if (scene.compiledOverrides.size || scene.options.variantSelections?.size) {
               throw new Error('Les matériaux compilés et sélections de variantes USD ne sont pas pris en charge.');
+            }
+            const { ProjectAssetCollector } = await import('./project-assets.ts');
+            const collector = new ProjectAssetCollector();
+            let source: NonNullable<Project['source']>;
+            let stage: Project['stage'];
+            if (state.entry === scriptStageEntry() && projectStage) {
+              source = { kind: 'script' };
+              stage = { usda: projectStage.usda, materials: await Promise.all([...projectStage.materials].map(async ([path, xml]) =>
+                [path, await collector.xml(xml, new URL(path, scene.entry).href)] as [string, string])) };
+            } else if (localScene?.localFiles && localScene.entry === state.entry) {
+              const { entry, files } = localScene.localFiles;
+              const pathOf = (file: File): string => (file.webkitRelativePath || file.name).replaceAll('\\', '/');
+              source = { kind: 'gltf', entry: pathOf(entry), files: await Promise.all(files.map(async file => {
+                return { path: pathOf(file), data: await collector.file(file) };
+              })) };
+              stage = { usda: '#usda 1.0', materials: [] };
+            } else {
+              if (!/^https?:/i.test(scene.entry)) throw new Error(`Scène non portable : ${scene.entry}.`);
+              source = { kind: 'external', url: scene.entry,
+                ...(scene.options.textureRoot ? { textureRoot: new URL(scene.options.textureRoot, document.baseURI).href } : {}) };
+              stage = { usda: '#usda 1.0', materials: [] };
             }
             const overrides: Project['overrides'] = [];
             for (const [path, override] of scene.overrides) {
               const response = await fetch(override.assetPath);
               if (!response.ok) throw new Error(`Matériau inaccessible : ${override.assetPath}`);
-              overrides.push([path, { xml: await response.text(), materialName: override.materialName }]);
+              overrides.push([path, { xml: await collector.xml(await response.text(), override.assetPath), materialName: override.materialName }]);
             }
-            const materials = viewer.projectMaterials();
+            const materials = await collector.materials(viewer.projectMaterials(), (path, file) => viewer.objectTextureExportSource(path, file));
             if ([...scene.parameters.keys()].some(path => !materials.some(([key]) => key === path))) {
               throw new Error('Un matériau modifié ne possède pas de graphe éditable.');
             }
             const editor = await scriptEditor!.editor;
             const sceneGraph = editor.sceneGraphState();
             const project: Project = {
-              format: 'materialx-webgpu-project', version: 1,
+              format: 'materialx-webgpu-project', version: 2, source,
               script: editor.script,
               ...(sceneGraph ? { sceneGraph } : {}),
-              stage: { usda: projectStage.usda, materials: [...projectStage.materials] },
+              stage,
               overrides, materials,
               scene: { time: scene.time, camera: projectCamera(scene.orbit),
                 cameraViews: namedCameraViews, cameraKeyframes,
@@ -1600,6 +1653,10 @@ async function main(): Promise<void> {
             };
             const json = encodeProject(project);
             downloadBlob(new Blob([json], { type: 'application/json' }), name);
+            return `Textures incorporées : ${collector.dependencies.size}${collector.dependencies.size ? `\n${[...collector.dependencies].join('\n')}` : ''}.\n${source.kind === 'gltf'
+              ? `Fichiers glTF incorporés : ${source.files.map(file => file.path).join(', ')}.`
+              : source.kind === 'external' ? `Scène externe référencée : ${source.url}. Ses dépendances transitives restent externes et doivent être accessibles.`
+                : 'Scène de script incorporée.'} Le script peut nécessiter ses propres ressources pour être réexécuté.`;
       }
       if (saveProjectButton && openProjectButton && projectInput) {
         required(document.querySelector<HTMLButtonElement>('#workflow-project')).disabled = false;
@@ -1612,7 +1669,7 @@ async function main(): Promise<void> {
         }
         closeProjectButton.onclick = () => { if (!projectRunning) projectDialog.close(); };
         projectDialog.addEventListener('cancel', event => { if (projectRunning) event.preventDefault(); });
-        const projectOperation = async (message: string, success: string, action: () => Promise<void>): Promise<void> => {
+        const projectOperation = async (message: string, success: string, action: () => Promise<void | string>): Promise<void> => {
           if (operationBusy || deviceLost || projectRunning) {
             projectStatus.textContent = 'Le viewer est occupé ou indisponible.';
             return;
@@ -1622,8 +1679,8 @@ async function main(): Promise<void> {
           projectStatus.textContent = message;
           setBusy(true, message);
           try {
-            await action();
-            projectStatus.textContent = success;
+            const detail = await action();
+            projectStatus.textContent = detail ? `${success}\n${detail}` : success;
           } catch (error) {
             const detail = `${message} ${error instanceof Error ? error.message : String(error)}`;
             projectStatus.textContent = detail;
@@ -1663,51 +1720,83 @@ async function main(): Promise<void> {
               cancelPlayback();
             }
             await Promise.all([...pendingTimeUpdates]);
-            const entry = scriptStageEntry();
-            const { importUsdaLayer } = await import('./render/usd-scene-assets.ts');
+            let entry = scriptStageEntry();
             const stage = { usda: project.stage.usda, materials: new Map(project.stage.materials) };
-            const options: SceneLoadOptions = { imported: await importUsdaLayer(entry, stage.usda, stage.materials) };
-            if (options.imported!.scene.materials.some(material => !stage.materials.has(material.assetPath))) {
-              throw new Error('Une référence de matériau de la scène n’est pas incorporée.');
+            let options: SceneLoadOptions;
+            let imported: LocalGltfScene | undefined;
+            if (project.source?.kind === 'gltf') {
+              const { projectFile } = await import('./project-assets.ts');
+              const source = project.source;
+              const files = source.files.map(file => projectFile(file.path, file.data));
+              const entryFile = files.find(file => file.name === source.entry);
+              const { importLocalGltf } = await import('./scene/local-gltf.ts');
+              imported = await importLocalGltf(files, entryFile);
+              entry = imported.entry;
+              options = imported.options;
+            } else if (project.source?.kind === 'external') {
+              entry = project.source.url;
+              const response = await fetch(entry);
+              if (!response.ok) throw new Error(`Scène externe inaccessible : ${entry} (HTTP ${response.status}).`);
+              if (/\.(gltf|glb)$/i.test(new URL(entry).pathname)) {
+                const { importLocalGltf } = await import('./scene/local-gltf.ts');
+                imported = await importLocalGltf([], undefined, entry);
+                options = imported.options;
+              } else options = { ...(project.source.textureRoot ? { textureRoot: project.source.textureRoot } : {}) };
+            } else {
+              const { importUsdaLayer } = await import('./render/usd-scene-assets.ts');
+              options = { imported: await importUsdaLayer(entry, stage.usda, stage.materials) };
+              if (options.imported!.scene.materials.some(material => !stage.materials.has(material.assetPath))) {
+                throw new Error('Une référence de matériau de la scène n’est pas incorporée.');
+              }
             }
-            const overrides = new Map(project.overrides.map(([path, material]) => [path, {
-              assetPath: URL.createObjectURL(new Blob([material.xml], { type: 'application/xml' })), materialName: material.materialName,
-            }]));
-            const size = project.resolution;
-            sceneRevision++;
-            await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
-            await viewer.setMemoryBudget(project.memoryBudget ?? undefined);
-            await viewer.setEnvironmentShader(project.shaders.environment);
-            viewer.setImageShader(undefined);
-            await viewer.restoreState({
-              scene: { entry, options, overrides, compiledOverrides: new Map(), time: project.scene.time,
-                orbit: restoreCamera(project.scene.camera, canvas.width / canvas.height),
-                transforms: new Map(project.scene.transforms as Array<[string, import('./scene/transforms.ts').Mat4]>),
-                visibility: new Map(project.scene.visibility), lights: new Map(project.scene.lights), parameters: new Map() },
-              settings: project.settings,
-            });
-            namedCameraViews = project.scene.cameraViews ?? [];
-            cameraKeyframes = project.scene.cameraKeyframes ?? [];
-            refreshCameraControls();
-            viewer.setImageShader(project.shaders.image);
-            await viewer.restoreProjectMaterials(project.materials);
-            scriptStage = options;
-            projectStage = stage;
-            localScene?.dispose();
-            localScene = undefined;
-            state.entry = entry;
-            if (!state.scenes.some(scene => scene.entry === entry)) state.scenes.push({ entry, label: 'Script - primitives' });
-            state.resolution = size;
-            state.pathTracingDepth = viewer.pathTracingDepth;
-            state.rasterQuality = project.settings.rasterQuality;
-            state.denoise = project.settings.denoise;
-            state.exposure = project.settings.exposure ?? 0;
-            state.tonemap = project.settings.tonemap;
-            state.objectPath = project.objectPath;
-            editor.restoreSceneGraphState(project.script, project.sceneGraph);
-            refreshObjects();
-            refreshAnimation();
-            hasLoadedScene = true;
+            options = { ...options, strictTextures: true };
+            try {
+              const overrides = new Map(project.overrides.map(([path, material]) => [path, {
+                assetPath: URL.createObjectURL(new Blob([material.xml], { type: 'application/xml' })), materialName: material.materialName,
+              }]));
+              const size = project.resolution;
+              sceneRevision++;
+              await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
+              await viewer.setMemoryBudget(project.memoryBudget ?? undefined);
+              await viewer.setEnvironmentShader(project.shaders.environment);
+              viewer.setImageShader(undefined);
+              await viewer.restoreState({
+                scene: { entry, options, overrides, compiledOverrides: new Map(), time: project.scene.time,
+                  orbit: restoreCamera(project.scene.camera, canvas.width / canvas.height),
+                  transforms: new Map(project.scene.transforms as Array<[string, import('./scene/transforms.ts').Mat4]>),
+                  visibility: new Map(project.scene.visibility), lights: new Map(project.scene.lights), parameters: new Map() },
+                settings: project.settings,
+              });
+              namedCameraViews = project.scene.cameraViews ?? [];
+              cameraKeyframes = project.scene.cameraKeyframes ?? [];
+              refreshCameraControls();
+              viewer.setImageShader(project.shaders.image);
+              await viewer.restoreProjectMaterials(project.materials);
+              scriptStage = project.source?.kind === 'gltf' || project.source?.kind === 'external' ? undefined : options;
+              projectStage = scriptStage ? stage : undefined;
+              localScene?.dispose();
+              localScene = imported;
+              state.entry = entry;
+              if (!state.scenes.some(scene => scene.entry === entry)) state.scenes.push({ entry,
+                label: imported ? `Local - ${imported.name}` : project.source?.kind === 'external' ? entry : 'Script - primitives' });
+              state.resolution = size;
+              state.pathTracingDepth = viewer.pathTracingDepth;
+              state.rasterQuality = project.settings.rasterQuality;
+              state.denoise = project.settings.denoise;
+              state.exposure = project.settings.exposure ?? 0;
+              state.tonemap = project.settings.tonemap;
+              state.objectPath = project.objectPath;
+              editor.restoreSceneGraphState(project.script, project.sceneGraph);
+              refreshObjects();
+              refreshAnimation();
+              hasLoadedScene = true;
+              return project.source?.kind === 'external'
+                ? `Scène externe : ${entry}. Ses dépendances transitives doivent rester accessibles.`
+                : 'Ressources incorporées restaurées. Le script peut nécessiter ses propres ressources pour être réexécuté.';
+            } catch (error) {
+              if (imported && localScene !== imported) imported.dispose();
+              throw error;
+            }
           });
         };
       }

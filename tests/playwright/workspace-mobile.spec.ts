@@ -64,6 +64,17 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(renderTask).toContainText('En cours');
     await page.locator('[data-tasks-close]').tap();
 
+    const limited = await page.evaluate(async () => {
+      const run = (globalThis as { __mxRunScript?: (code: string) => Promise<{ ok: boolean }> }).__mxRunScript;
+      if (!run) throw new Error('Exécution de script indisponible.');
+      return run('render.timeBudget = 0.1;');
+    });
+    expect(limited.ok).toBe(true);
+    await page.locator('#mobile-tasks').tap();
+    await expect(renderTask).toContainText('Terminé', { timeout: 120_000 });
+    await expect(renderTask).toContainText('Image disponible dans la vue.');
+    await page.locator('[data-tasks-close]').tap();
+
     const switched = await page.evaluate(async () => {
       const run = (globalThis as { __mxRunScript?: (code: string) => Promise<{ ok: boolean }> }).__mxRunScript;
       if (!run) throw new Error('Exécution de script indisponible.');

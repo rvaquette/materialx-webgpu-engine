@@ -51,6 +51,12 @@ describe('local glTF resources', () => {
     expect(resolveLocalGltfFile([entry, first, second], 'second/color.png', entry)).toBe(second);
   });
 
+  it('resolves a unique basename after restoring bundled folder paths as file names', () => {
+    const entry = new File([], 'model/scene.gltf');
+    const resource = new File([], 'model/other/geometry.bin');
+    expect(resolveLocalGltfFile([entry, resource], 'textures/geometry.bin', entry)).toBe(resource);
+  });
+
   it('imports GLB geometry, transforms, mirrored winding, shared materials and generated XML', async () => {
     vi.stubGlobal('document', { baseURI: 'http://localhost/app/' });
     const scene = await importLocalGltf([glb()]);

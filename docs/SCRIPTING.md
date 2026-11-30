@@ -80,12 +80,12 @@ pas comme enregistré sur disque.
 |---|---|
 | Rendu interactif path tracing ou Disney | Pause/Reprendre conserve l'accumulation tant que la scène et les réglages ne changent pas. Arrêter fige le rendu ; **Relancer** repart de zéro après confirmation si nécessaire. Le raster reste interactif sans ces commandes. |
 | Script local | La pause suspend le script à la prochaine instruction et l'accumulation interactive, mais pas une capture ou vidéo déjà lancée. L'arrêt attend la fin des opérations non interruptibles ; relancer dans l'éditeur reprend le script depuis le début. |
-| Script distant | Pause/Reprendre fonctionne lorsque le serveur exécute la tâche. Arrêter annule le script ; fermer la page ou perdre la connexion interrompt le flux et le serveur annule la tâche. Une reconnexion ne permet pas de reprendre : il faut relancer le script. Les fichiers déjà reçus restent téléchargés. |
+| Script distant | Pause/Reprendre suspend le rendu interactif et le script à la prochaine instruction, pas une capture ou vidéo déjà lancée. Arrêter annule le script ; fermer la page ou perdre la connexion interrompt le flux et le serveur annule la tâche. Une reconnexion ne permet pas de reprendre : il faut relancer le script. Les fichiers déjà reçus restent téléchargés. |
 | Vidéo et turntable | Arrêt possible, sans reprise partielle ; une relance recommence au début. La vidéo d'un script est arrêtée avec le script. |
 | Image, AOV, scène, matériau et baking | Les captures et exports ne sont pas interruptibles ; relancer depuis leur interface après la fin ou une erreur. Si le graphe du matériau est fermé ou remplacé avant la fin de son export, le téléchargement est abandonné. |
 
-L'historique est propre à l'onglet et disparaît au rechargement ; il conserve
-au plus 100 entrées terminées en plus des tâches actives. Les aperçus internes,
+L'historique est propre à l'onglet et disparaît au rechargement ; à chaque
+nouvelle tâche, il est limité à 100 entrées sans supprimer de tâche active. Les aperçus internes,
 diagnostics et sauvegardes de projet ne sont pas des tâches de rendu/export
 suivies. L'exemple [p32-suivi-taches.js](../examples/scripts/p32-suivi-taches.js)
 produit un rendu, une image et une vidéo visibles dans cette vue.
@@ -157,8 +157,7 @@ une extension du moteur, pas un nœud MaterialX ; voir le guide
 ## Enregistrer et rouvrir un projet
 
 Sur ordinateur comme sur mobile, **Projet** ouvre les actions **Enregistrer le
-projet** et **Ouvrir un projet**. Après exécution d'un script qui crée des
-primitives, la sauvegarde télécharge un fichier JSON versionné `.mxproject`,
+projet** et **Ouvrir un projet**. La sauvegarde télécharge un fichier JSON versionné `.mxproject`,
 dont le nom est modifiable dans le dialogue. L'ouverture restaure
 sans réexécuter le script son texte éditable, la scène et ses matériaux
 MaterialX incorporés, leurs modifications de graphe et de paramètres, les
@@ -167,12 +166,32 @@ courant, les vues nommées et les poses clés de caméra, la résolution et les
 réglages de rendu, y compris environnement et post-traitement procéduraux. Le
 moteur et ses bibliothèques MaterialX standard restent nécessaires.
 
-La scène courante doit être une scène de primitives créée par script. Les scènes
-externes USD/glTF, les textures, inclusions MaterialX, couches USD externes,
-matériaux compilés et sélections de variantes USD ne sont pas pris en charge :
-la sauvegarde affiche une erreur au lieu de créer un projet incomplet.
-Le texte du script est conservé tel quel : ses éventuelles dépendances externes
-ne sont pas incorporées pour une **réexécution**, qui peut nécessiter ces fichiers.
+Les projets version 1 existants restent lisibles. En version 2 :
+
+- Une scène de primitives scriptée, ses documents MaterialX et les textures
+  simples récupérables sont incorporés. Les glTF/GLB locaux sont incorporés
+  avec leurs fichiers utilisés (sélectionner aussi les `.bin` et textures).
+- Une scène USD ou glTF chargée par URL reste une **référence externe** : son
+  URL et, le cas échéant, la racine des textures sont conservées. Ses couches,
+  maillages, volumes et autres dépendances transitives restent sur le serveur ;
+  elles ne sont pas toutes inventoriées. L'autre appareil doit pouvoir y
+  accéder et leur contenu peut avoir changé. Le dialogue l'indique explicitement.
+  Les graphes éditables et leurs textures simples sont néanmoins incorporés.
+- Les fichiers manquants, inclusions MaterialX, textures à substitutions
+  (UDIM, séquences, jetons), matériaux compilés assignés et sélections de
+  variantes USD non pris en charge sont signalés à l'enregistrement. À
+  l'ouverture, les textures manquantes sont des erreurs, pas des substituts.
+  Les ressources récupérées sont limitées à 256 Mio et le JSON à 360 millions
+  de caractères ; l'encodage base64 augmente la taille du fichier.
+
+Le dialogue affiche les fichiers glTF et textures incorporés et les références
+externes. Le texte du script est conservé tel quel, sans analyse complète de
+ses dépendances : une **réexécution** nécessite les fichiers et services qu'il
+utilise, même lorsque la scène affichée est incorporée. En rendu distant, ces
+ressources doivent aussi être disponibles dans le `dist/` du serveur ; les
+fichiers locaux du projet ne sont pas transférés au serveur. Voir
+[Rendu distant](REMOTE_RENDER.md). Vérifier toute URL contenant des paramètres
+privés avant de partager un projet.
 Les instantanés A/B, captures turntable, historique et échantillons accumulés ne
 font pas partie du projet. Une erreur d'ouverture est affichée ; si elle se
 produit pendant la reconstruction, recharger la scène précédente manuellement.

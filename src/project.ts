@@ -15,7 +15,10 @@ type SceneSnapshot = NonNullable<ViewerSnapshot['scene']>;
 
 export interface Project {
   format: 'materialx-webgpu-project';
-  version: 1;
+  version: 1 | 2;
+  source?: { kind: 'script' }
+    | { kind: 'gltf'; entry: string; files: Array<{ path: string; data: string }> }
+    | { kind: 'external'; url: string; textureRoot?: string };
   script: string;
   sceneGraph?: StoredSceneGraph;
   stage: { usda: string; materials: Array<[string, string]> };
@@ -51,9 +54,40 @@ function pairs(value: unknown, check: (v: unknown) => boolean): boolean {
 }
 function oneOf(value: unknown, choices: readonly unknown[]): boolean { return choices.includes(value); }
 
-/** The supported subset deliberately excludes assets which would need packaging. */
+function isDataUrl(value: string): boolean {
+  const comma = value.indexOf(',');
+  if (comma < 0 || !/^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64$/i.test(value.slice(0, comma))) return false;
+  const data = value.slice(comma + 1);
+  return data.length % 4 === 0 && /^[a-z0-9+/]*={0,2}$/i.test(data);
+}
+function externalUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
+}
+
 export function validateProject(project: unknown): asserts project is Project {
-  if (!record(project) || project.format !== 'materialx-webgpu-project' || project.version !== 1) fail('format ou version non pris en charge.');
+  if (!record(project) || project.format !== 'materialx-webgpu-project' || !oneOf(project.version, [1, 2])) fail('format ou version non pris en charge.');
+  if (project.version === 1 && project.source !== undefined) fail('source incompatible avec la version 1.');
+  if (project.version === 2) {
+    const source = project.source;
+    if (!record(source)) fail('source de scène absente.');
+    if (source.kind === 'gltf') {
+      if (typeof source.entry !== 'string' || !Array.isArray(source.files) || source.files.length === 0
+        || !source.files.every(file => record(file) && typeof file.path === 'string'
+          && !!file.path && !file.path.startsWith('/') && !file.path.includes('\\')
+          && !file.path.split('/').some(part => !part || part === '.' || part === '..')
+          && typeof file.data === 'string' && isDataUrl(file.data))
+        || new Set(source.files.map(file => file.path)).size !== source.files.length
+        || !source.files.some(file => file.path === source.entry && /\.(gltf|glb)$/i.test(file.path))) {
+        fail('fichiers glTF incorporés invalides ou manquants.');
+      }
+    } else if (source.kind === 'external') {
+      if (!externalUrl(source.url) || (source.textureRoot !== undefined && !externalUrl(source.textureRoot))) {
+        fail('référence de scène externe invalide.');
+      }
+    } else if (source.kind !== 'script') fail('source de scène non prise en charge.');
+  }
   if (typeof project.script !== 'string' || typeof project.objectPath !== 'string' || !record(project.stage)
     || typeof project.stage.usda !== 'string' || !pairs(project.stage.materials, v => typeof v === 'string')) fail('scène ou script invalide.');
   if (project.sceneGraph !== undefined) validateStoredSceneGraph(project.sceneGraph, project.script);
@@ -66,8 +100,17 @@ export function validateProject(project: unknown): asserts project is Project {
   })
     || /(?:subLayers|payload)\s*=/.test(stage.usda)) fail('dépendance USD externe non prise en charge.');
   const checkXml = (xml: string): void => {
-    if (/&(?:#\d+|#x[\da-f]+|[a-z][\w.-]*);|<!DOCTYPE|<!ENTITY|<\s*(?:\w+:)?include\b|\b(?:href|file)\s*=|\btype\s*=\s*['"]filename['"]/i.test(xml)) {
+    if (/&(?:#\d+|#x[\da-f]+|[a-z][\w.-]*);|<!DOCTYPE|<!ENTITY|<\s*(?:\w+:)?include\b|\b(?:href|file)\s*=/i.test(xml)
+      || (project.version === 1 && /\btype\s*=\s*['"]filename['"]/i.test(xml))) {
       fail('textures, inclusions et autres dépendances MaterialX externes non prises en charge.');
+    }
+    if (project.version === 2 && /\btype\s*=\s*['"]filename['"]/i.test(xml)) {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      if (doc.querySelector('parsererror')) fail('document MaterialX invalide.');
+      for (const input of doc.querySelectorAll('[type="filename"][value]')) {
+        const value = input.getAttribute('value');
+        if (value && !isDataUrl(value)) fail(`texture non incorporée : ${value.slice(0, 120)}.`);
+      }
     }
   };
   stage.materials.forEach(([, xml]) => checkXml(xml));
@@ -76,9 +119,12 @@ export function validateProject(project: unknown): asserts project is Project {
   if (!pairs(project.materials, isStoredMaterialVariant)) fail('graphes de matériaux invalides.');
   for (const [, material] of project.materials as Project['materials']) {
     if (material.graph.nodes.some(node => typeof node.category !== 'string'
-      || node.inputs.some(input => !record(input) || typeof input.type !== 'string')
-      || node.inputs.some(input => input.type === 'filename')
-      || /^(?:image|tiledimage|environment)$/i.test(node.category))) fail('textures dans les graphes non prises en charge.');
+      || node.inputs.some(input => !record(input) || typeof input.type !== 'string' || !record(input.source))
+      || node.inputs.some(input => input.type === 'filename' && (project.version === 1
+        || (input.source.kind === 'value' && !!input.source.value && !isDataUrl(input.source.value))
+        || (input.editorOriginalSource?.kind === 'value' && !!input.editorOriginalSource.value
+          && !isDataUrl(input.editorOriginalSource.value))))
+      || (project.version === 1 && /^(?:image|tiledimage|environment)$/i.test(node.category)))) fail('textures dans les graphes non prises en charge ou non incorporées.');
   }
   if (!record(project.scene) || !finite(project.scene.time) || !record(project.scene.camera)) fail('état de scène invalide.');
   const scene = project.scene;
@@ -137,11 +183,13 @@ export function encodeProject(project: Project): string {
       && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) fail('objet runtime non sérialisable.');
     return value;
   });
+  if (json.length > 360_000_000) fail('fichier trop volumineux (limite : 360 millions de caractères).');
   validateProject(JSON.parse(json));
   return json;
 }
 
 export function decodeProject(json: string): Project {
+  if (json.length > 360_000_000) fail('fichier trop volumineux (limite : 360 millions de caractères).');
   let value: unknown;
   try { value = JSON.parse(json); } catch { return fail('JSON invalide.'); }
   validateProject(value);

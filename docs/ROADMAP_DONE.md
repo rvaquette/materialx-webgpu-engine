@@ -3,6 +3,27 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 33 : projets portables et sauvegarde des ressources
+
+Les projets `.mxproject` version 2 incorporent les scènes scriptées, les
+textures simples et les glTF locaux avec leurs fichiers utilisés. Les scènes
+en ligne restent des références explicites, dont les dépendances transitives
+doivent rester accessibles. Le dialogue présente les ressources et les
+erreurs ; les projets version 1 restent lisibles. Les limites, notamment les
+substitutions de textures et les ressources nécessaires à la réexécution des
+scripts et au rendu distant, sont précisées dans [SCRIPTING.md](SCRIPTING.md#enregistrer-et-rouvrir-un-projet).
+
+La restauration d'une scène texturée a été vérifiée entre contextes navigateur
+isolés puis sur un téléphone Android physique : le projet créé sur ordinateur
+a été transmis à l'entrée de fichier du téléphone par l'outil de test, rouvert
+sans la texture d'origine et réenregistré. Le sélecteur de fichiers natif et
+un transfert manuel ne sont pas couverts par ce test automatisé.
+
+L'[exemple](../examples/scripts/p33-projet-portable.js) utilise une texture
+incorporée lors de la sauvegarde du projet :
+
+![Rendu de l'exemple de projet portable](images/p33/p33-projet-portable.png)
+
 ## Priorité 32 : suivi des tâches locales et distantes
 
 La vue **Tâches**, accessible sur ordinateur et mobile, rassemble le rendu
@@ -22,8 +43,8 @@ Les téléchargements sont signalés comme lancés et non comme terminés sur di
 Les possibilités et limites détaillées figurent dans [SCRIPTING.md](SCRIPTING.md#suivi-des-tâches).
 
 Les tests couvrent les transitions, erreurs, annulations, déconnexion, résultats
-et commandes sur ordinateur et mobile émulé. Aucun téléphone physique n'a été
-testé.
+et commandes sur ordinateur et mobile émulé ; les événements du serveur distant
+sont simulés. Aucun téléphone physique n'a été testé.
 
 L'[exemple](../examples/scripts/p32-suivi-taches.js) produit un rendu, une image
 et une vidéo, suivis dans la vue commune :

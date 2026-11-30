@@ -96,10 +96,31 @@ describe('single-file project', () => {
 
   it('rejects unknown versions, malformed data and runtime objects', () => {
     expect(() => decodeProject('{')).toThrow('JSON invalide');
-    expect(() => decodeProject(JSON.stringify({ ...project(), version: 2 }))).toThrow('version');
+    expect(() => decodeProject(JSON.stringify({ ...project(), version: 3 }))).toThrow('version');
     expect(() => decodeProject(JSON.stringify({ ...project(), scene: { ...project().scene, transforms: [['p', [1]]] } }))).toThrow('scène invalides');
     expect(() => decodeProject(JSON.stringify({ ...project(), materials: [['p', { version: 1, graph: { nodes: [{ id: 'a', inputs: [null] }], terminals: [] }, surface: { inputs: [] }, parameters: [] }]] }))).toThrow();
     expect(() => encodeProject({ ...project(), shaders: { image: new Map() as never } })).toThrow('runtime');
     expect(() => encodeProject({ ...project(), scene: { ...project().scene, time: NaN } })).toThrow('non fini');
+  });
+
+  it('validates portable source manifests and retains version 1 compatibility', () => {
+    const original = project();
+    expect(decodeProject(encodeProject(original))).toEqual(original);
+    const source = { kind: 'gltf' as const, entry: 'model/scene.gltf',
+      files: [{ path: 'model/scene.gltf', data: 'data:application/octet-stream;base64,e30=' }] };
+    const portable: Project = { ...original, version: 2, source };
+    expect(decodeProject(encodeProject(portable)).source).toEqual(source);
+    expect(() => encodeProject({ ...portable, source: { ...source, files: [] } })).toThrow('glTF');
+    expect(() => encodeProject({ ...portable, source: { ...source, files: [{ path: '../scene.gltf', data: source.files[0]!.data }] } })).toThrow('glTF');
+    expect(() => encodeProject({ ...portable, source: { ...source, files: [{ ...source.files[0]!, data: 'data:application/octet-stream;base64,!' }] } })).toThrow('glTF');
+    expect(() => encodeProject({ ...portable, source: { kind: 'external', url: 'blob:invalid' } })).toThrow('externe');
+    expect(() => encodeProject({ ...portable, source: { kind: 'external', url: 'https://user:pass@example.com/scene.usda' } })).toThrow('externe');
+  });
+
+  it('validates a large embedded file without overflowing the regular expression stack', () => {
+    const data = `data:application/octet-stream;base64,${'A'.repeat(10_000_000)}`;
+    const value: Project = { ...project(), version: 2,
+      source: { kind: 'gltf', entry: 'scene.glb', files: [{ path: 'scene.glb', data }] } };
+    expect(decodeProject(encodeProject(value)).source?.kind).toBe('gltf');
   });
 });

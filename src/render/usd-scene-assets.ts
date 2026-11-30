@@ -210,6 +210,7 @@ export async function loadMtlxSceneContext(
   materialTexts?: ReadonlyMap<string, string>,
   runtimeAssets?: RuntimeAssetUrls,
   prelowered?: PreviewSurfaceLowering,
+  strictTextures = false,
 ): Promise<MtlxSceneContext & { documents: Awaited<ReturnType<typeof loadMaterialXDocuments>> }> {
   const baseDir = dirOf(entry);
   const surfaces = new Map<string, RasterSurface>();
@@ -277,6 +278,7 @@ export async function loadMtlxSceneContext(
           throw error;
         }
       }
+      if (strictTextures) throw new Error(`Texture introuvable : ${fileRef}`);
       line(`Texture introuvable: ${fileRef}`);
       return undefined;
     },
@@ -358,6 +360,7 @@ export async function loadEnvironment(
   entry: string,
   sink: DiagnosticSink,
   fetchResource: typeof fetch = fetch,
+  strict = false,
 ): Promise<LoadedEnvironment | undefined> {
   const dome = lights.find((l) => l.type === 'dome' && l.textureFile);
   if (!dome?.textureFile) return undefined;
@@ -401,6 +404,7 @@ export async function loadEnvironment(
       return image;
     } catch (e) {
       sink({ level: 'warning', message: `Failed to load envmap ${url}`, detail: String((e as Error)?.message ?? e) });
+      if (strict) throw new Error(`Environnement inaccessible : ${url} (${String(e)}).`);
       return undefined;
     }
   };
@@ -485,6 +489,8 @@ export interface SceneLoadOptions {
   parameterMode?: 'literal' | 'uniform';
   /** Explicit root for scene-authored MaterialX texture paths, not runtime overrides. */
   textureRoot?: string;
+  /** Fail instead of rendering a placeholder when a project texture is missing. */
+  strictTextures?: boolean;
   /** Variant selections by authored prim path, stronger than the stage's own selections. */
   variantSelections?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   /** Time code at which an animated stage is loaded (default: its start time code). */
@@ -576,7 +582,7 @@ export async function loadUsdScene(
   // MaterialX, the environment and geometry load concurrently; geometry does not wait for the runtime.
   const lowering = lowerScenePreviewSurfaces(scene, sink);
   const gate = options.progress?.materialsGate?.();
-  const loadMtlx = () => loadMtlxSceneContext(scene, entry, sink, line, options.textureRoot, materialTexts, options.runtimeAssets, lowering);
+  const loadMtlx = () => loadMtlxSceneContext(scene, entry, sink, line, options.textureRoot, materialTexts, options.runtimeAssets, lowering, options.strictTextures);
   const mtlxLoad = gate ? gate.then(loadMtlx) : loadMtlx();
   let mtlxReady: Awaited<typeof mtlxLoad> | undefined;
   const materialsLoaded = mtlxLoad.then(mtlx => {
@@ -586,7 +592,7 @@ export async function loadUsdScene(
   });
   materialsLoaded.catch(() => undefined);
   let environmentReady: LoadedEnvironment | undefined;
-  const environmentLoad = loadEnvironment(lights, entry, sink).then(environment => (environmentReady = environment));
+  const environmentLoad = loadEnvironment(lights, entry, sink, fetch, options.strictTextures).then(environment => (environmentReady = environment));
   environmentLoad.catch(() => undefined);
   const progress = options.progress;
   // Partial scenes use the final material form, so their pipelines are reused by the complete scene.

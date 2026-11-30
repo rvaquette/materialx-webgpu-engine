@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ViewerStatus } from '../src/render/viewer.ts';
-import { describeInteractiveRender } from '../src/ui/render-controls.ts';
+import { describeInteractiveRender, interactiveTaskState } from '../src/ui/render-controls.ts';
 
 function status(changes: Partial<ViewerStatus> = {}): ViewerStatus {
   return {
@@ -36,5 +36,16 @@ describe('interactive render status', () => {
     const { pathTracingProgress: _progress, ...disney } = status({ backend: 'disney' });
     expect(describeInteractiveRender(disney, false))
       .toBe('Rendu interactif : Disney — en cours · 32 spp');
+  });
+
+  it('only completes an interactive task after the GPU result is ready', () => {
+    const converged = status({ pathTracingProgress: { elapsedSeconds: 5, stopReason: 'convergence' } });
+    expect(interactiveTaskState(converged, false, false, false, false)).toBe('running');
+    expect(interactiveTaskState(converged, false, false, true, false)).toBe('finished');
+    expect(interactiveTaskState(converged, false, false, false, true)).toBe('error');
+    expect(interactiveTaskState(converged, true, false, true, false)).toBe('stopped');
+    expect(interactiveTaskState(status({ backend: 'raster', pathTracer: 'error' }), false, false, false, false)).toBe('running');
+    expect(interactiveTaskState(status({ pathTracingPaused: true }), false, false, false, false)).toBe('paused');
+    expect(interactiveTaskState(status(), false, true, false, false)).toBe('error');
   });
 });

@@ -12,6 +12,7 @@ export interface LocalGltfScene {
   options: SceneLoadOptions;
   warnings: readonly string[];
   materialTexts: ReadonlyMap<string, string>;
+  localFiles?: { entry: File; files: readonly File[] };
   dispose(): void;
 }
 
@@ -26,7 +27,7 @@ export function resolveLocalGltfFile(files: readonly File[], uri: string, entry:
   const exact = files.filter(file => pathOf(file) === normalized);
   if (exact.length === 1) return exact[0]!;
   const basename = normalized.split('/').at(-1);
-  const matches = files.filter(file => file.name === basename);
+  const matches = files.filter(file => pathOf(file).split('/').at(-1) === basename);
   if (matches.length !== 1) throw new Error(`Missing or ambiguous glTF resource: ${uri}. Select its .bin and texture files, or select the containing folder.`);
   return matches[0]!;
 }
@@ -196,7 +197,9 @@ export async function importLocalGltf(files: readonly File[], entryFile?: File, 
     prims.set('/World/Looks', { ...prim('/World/Looks', 'Scope'), children: [...materialPaths.values()] });
     prims.set('/World', { ...world, children: ['/World/Looks', ...meshes.keys()] });
     const imported = { scene: { ...scene, prims, materials }, meshSource: { meshFor: (path: string) => meshes.get(path) }, materialTexts };
-    return { entry: entryUri, name: entry.name, options: { imported }, warnings: [...warnings], materialTexts, dispose };
+    return { entry: entryUri, name: entry.name, options: { imported }, warnings: [...warnings], materialTexts,
+      ...(!sourceUrl ? { localFiles: { entry, files: [entry, ...[...resources.keys()].filter(file => file !== entry)] } } : {}),
+      dispose };
   } catch (error) {
     dispose();
     throw error;

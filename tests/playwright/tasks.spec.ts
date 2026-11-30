@@ -1,4 +1,32 @@
 import { chromium, expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+test('task history retains the interactive task and never revives completed jobs', async ({ page }) => {
+  const html = readFileSync('index.html', 'utf8');
+  const dialog = html.match(/<dialog id="tasks-dialog"[\s\S]*?<\/dialog>/)?.[0];
+  if (!dialog) throw new Error('Task dialog missing');
+  await page.route('**/__task_history_test__', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><button id="open-tasks">Tâches</button>${dialog}`,
+  }));
+  await page.goto('/__task_history_test__');
+  await page.evaluate(async () => {
+    const { TaskCenter } = await (new Function('return import("/src/ui/tasks.ts")')() as Promise<typeof import('../../src/ui/tasks.ts')>);
+    const center = new TaskCenter(document.querySelector<HTMLDialogElement>('#tasks-dialog')!, [document.querySelector<HTMLButtonElement>('#open-tasks')!]);
+    const interactive = center.create('Rendu interactif', '', true);
+    interactive.update({ state: 'finished' });
+    for (let i = 0; i < 105; i++) {
+      const task = center.create(`Export ${i}`, '');
+      task.update({ state: 'finished', result: 'Résultat prêt.' });
+      task.update({ state: 'running', result: 'Trop tard.' });
+    }
+    interactive.update({ state: 'running' });
+  });
+  await page.locator('#open-tasks').click();
+  await expect(page.locator('.task-card')).toHaveCount(100);
+  await expect(page.locator('.task-card').filter({ hasText: 'Rendu interactif' })).toContainText('En cours');
+  await expect(page.locator('.task-card').filter({ hasText: 'Export 104' })).toContainText('Résultat prêt.');
+  await expect(page.locator('.task-card').filter({ hasText: 'Trop tard.' })).toHaveCount(0);
+});
 
 test('remote task follows server events, controls, results and disconnection', async ({ baseURL }) => {
   test.setTimeout(240_000);

@@ -26,7 +26,7 @@ const terminal = (state: TaskState): boolean => state === 'finished' || state ==
 export class TaskCenter {
   readonly #list: HTMLElement;
   readonly #empty: HTMLElement;
-  readonly #entries: { state: TaskState; element: HTMLElement }[] = [];
+  readonly #entries: { state: TaskState; element: HTMLElement; keep: boolean }[] = [];
 
   constructor(dialog: HTMLDialogElement, buttons: readonly HTMLButtonElement[]) {
     const list = dialog.querySelector<HTMLElement>('[data-tasks-list]');
@@ -50,18 +50,20 @@ export class TaskCenter {
     const error = document.createElement('p');
     const actions = document.createElement('div');
     heading.textContent = title;
+    state.setAttribute('aria-live', 'polite');
+    result.setAttribute('role', 'status');
     explanation.textContent = details;
     error.setAttribute('role', 'alert');
     actions.className = 'task-actions';
     element.append(heading, state, progress, result, explanation, error, actions);
     this.#list.prepend(element);
     this.#empty.hidden = true;
-    const entry = { state: 'queued' as TaskState, element };
+    const entry = { state: 'queued' as TaskState, element, keep: reversible };
     this.#entries.unshift(entry);
     // Keep active jobs even when the history exceeds the limit.
     while (this.#entries.length > 100) {
       let index = this.#entries.length - 1;
-      while (index >= 0 && (!terminal(this.#entries[index]!.state) || this.#entries[index] === entry)) index--;
+      while (index >= 0 && (!terminal(this.#entries[index]!.state) || this.#entries[index]!.keep || this.#entries[index] === entry)) index--;
       if (index < 0) break;
       this.#entries.splice(index, 1)[0]!.element.remove();
     }
@@ -92,7 +94,7 @@ export class TaskCenter {
     const update = (change: TaskUpdate): void => {
       if (!reversible && terminal(entry.state)) return;
       if (change.state !== undefined) entry.state = change.state;
-      state.textContent = labels[entry.state];
+      if (state.textContent !== labels[entry.state]) state.textContent = labels[entry.state];
       if (change.progress !== undefined) progress.textContent = change.progress;
       if (change.result !== undefined) result.textContent = change.result;
       if (change.actions !== undefined) currentActions = change.actions;

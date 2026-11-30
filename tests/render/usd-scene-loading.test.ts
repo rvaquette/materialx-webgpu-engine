@@ -115,4 +115,20 @@ over "World" {
       expect(environment?.image.height).toBe(2);
     } finally { vi.unstubAllGlobals(); }
   });
+
+  it('reports a missing environment as an error when restoring a project', async () => {
+    vi.stubGlobal('document', { baseURI: 'https://example.test/' });
+    const fetchResource = vi.fn(async () => new Response('', { status: 404 }));
+    const lights = [{
+      path: '/World/dome', type: 'dome' as const, usdType: 'DomeLight',
+      color: [1, 1, 1] as [number, number, number], intensity: 1, exposure: 0,
+      normalize: false, transform: IDENTITY4, textureFile: 'missing.hdr',
+    }];
+    try {
+      await expect(loadEnvironment(lights, 'https://example.test/scene.usda', vi.fn(), fetchResource, true))
+        .rejects.toThrow('Environnement inaccessible');
+      await expect(loadEnvironment(lights, 'https://example.test/scene.usda', vi.fn(), fetchResource))
+        .resolves.toBeUndefined();
+    } finally { vi.unstubAllGlobals(); }
+  });
 });

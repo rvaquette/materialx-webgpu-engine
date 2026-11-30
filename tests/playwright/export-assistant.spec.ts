@@ -5,6 +5,27 @@ import { chromium, expect, test } from '@playwright/test';
 import type { Project } from '../../src/project.ts';
 import { strFromU8, unzipSync } from 'three/addons/libs/fflate.module.js';
 
+test('project resources report missing files and unsupported substitutions', async ({ page }) => {
+  await page.route('**/__project_assets_test__', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.route('**/missing.png', route => route.fulfill({ status: 404, body: 'missing' }));
+  await page.goto('/__project_assets_test__');
+  const errors = await page.evaluate(async () => {
+    const { ProjectAssetCollector } = await (new Function('return import("/src/project-assets.ts")')() as Promise<typeof import('../../src/project-assets.ts')>);
+    const collector = new ProjectAssetCollector();
+    const errors: string[] = [];
+    for (const file of ['missing.png', 'tile.<UDIM>.png']) {
+      try {
+        await collector.xml(`<materialx><image><input type="filename" name="file" value="${file.replace('<', '&lt;').replace('>', '&gt;')}"/></image></materialx>`,
+          new URL('/models/material.mtlx', location.href).href);
+      } catch (error) { errors.push(String(error)); }
+    }
+    return errors;
+  });
+  expect(errors[0]).toContain('Texture inaccessible');
+  expect(errors[0]).toContain('missing.png');
+  expect(errors[1]).toContain('substitution non prise en charge');
+});
+
 test('assistant checks codecs and reports progress, cancellation and errors on mobile', async ({ page }) => {
   const html = readFileSync('index.html', 'utf8');
   const dialog = html.match(/<dialog id="export-dialog"[\s\S]*?<\/dialog>/)?.[0];
@@ -153,8 +174,15 @@ test('exports GLB and USD and saves and reopens a project', async ({ baseURL }) 
     await page.locator('#save-project').click();
     await expect(page.locator('#project-status')).toContainText('nom de fichier valide');
     await page.locator('#project-name').fill('scene');
+    const externalDownload = page.waitForEvent('download', { timeout: 120_000 });
     await page.locator('#save-project').click();
-    await expect(page.locator('#project-status')).toContainText('Seules les scènes de primitives créées par un script');
+    const externalProject = await externalDownload;
+    await expect(page.locator('#project-status')).toContainText('Scène externe référencée');
+    const externalChooser = page.waitForEvent('filechooser');
+    await page.locator('#open-project').click();
+    await (await externalChooser).setFiles((await externalProject.path())!);
+    await expect(page.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 90_000 });
+    await expect(page.locator('#project-status')).toContainText('dépendances transitives');
     await page.locator('#close-project').click();
 
     await page.locator('#workflow-create').click();
@@ -255,7 +283,8 @@ await render();`;
     const projectText = new TextDecoder().decode(projectBytes);
     const project: Project = JSON.parse(projectText);
     expect(project.format).toBe('materialx-webgpu-project');
-    expect(project.version).toBe(1);
+    expect(project.version).toBe(2);
+    expect(project.source).toEqual({ kind: 'script' });
     expect(project.script).toBe(script);
     expect(project.stage.usda).toContain('Cube');
     expect(project.stage.materials.length).toBeGreaterThan(0);
@@ -274,12 +303,155 @@ await render();`;
     chooser = page.waitForEvent('filechooser');
     await page.locator('#open-project').click();
     await (await chooser).setFiles(projectPath);
-    await expect(page.locator('#project-status')).toHaveText('Projet ouvert.', { timeout: 60_000 });
+    await expect(page.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 60_000 });
     await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script), { timeout: 60_000 }).toBe(script);
     await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
     await page.locator('#close-project').click();
+
+    const localGlb = resolve(downloadsPath, 'scene.glb');
+    await writeFile(localGlb, glb);
+    await page.locator('#local-scene-files').setInputFiles(localGlb);
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await page.locator('#workflow-project').click();
+    await page.locator('#project-name').fill('portable-gltf');
+    const gltfDownload = page.waitForEvent('download', { timeout: 120_000 });
+    await page.locator('#save-project').click();
+    const gltfProject = await gltfDownload;
+    await expect(page.locator('#project-status')).toContainText('Fichiers glTF incorporés');
+    const gltfProjectPath = (await gltfProject.path())!;
+    const saved: Project = JSON.parse(readFileSync(gltfProjectPath, 'utf8'));
+    expect(saved.source?.kind).toBe('gltf');
+    expect(JSON.stringify(saved)).not.toContain('blob:');
+
+    const isolated = await browser.newContext({ acceptDownloads: true });
+    const otherPage = await isolated.newPage();
+    await otherPage.goto(new URL('/?res=128', baseURL).href);
+    await expect(otherPage.locator('#workflow-project')).toBeEnabled({ timeout: 90_000 });
+    await expect(otherPage.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await otherPage.locator('#workflow-project').click();
+    const otherChooser = otherPage.waitForEvent('filechooser');
+    await otherPage.locator('#open-project').click();
+    await (await otherChooser).setFiles(gltfProjectPath);
+    await expect(otherPage.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 90_000 });
+    await expect(otherPage.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await otherPage.locator('#project-name').fill('portable-reopened');
+    const resaved = otherPage.waitForEvent('download', { timeout: 120_000 });
+    await otherPage.locator('#save-project').click();
+    const reopened: Project = JSON.parse(readFileSync((await (await resaved).path())!, 'utf8'));
+    expect(reopened.source?.kind).toBe('gltf');
+    expect(reopened.materials.length).toBeGreaterThan(0);
+    await isolated.close();
   } finally {
     await browser?.close();
     await rm(downloadsPath, { recursive: true, force: true });
   }
+});
+
+test('a textured script project opens without its original texture in an isolated context', async ({ baseURL }, testInfo) => {
+  test.setTimeout(300_000);
+  const browser = await chromium.launch({ channel: 'chrome', headless: true,
+    args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu'] });
+  try {
+    const first = await browser.newContext({ acceptDownloads: true });
+    const page = await first.newPage();
+    await page.goto(new URL('/?res=128', baseURL).href);
+    await expect(page.locator('#workflow-project')).toBeEnabled({ timeout: 90_000 });
+    const script = readFileSync('examples/scripts/p33-projet-portable.js', 'utf8').replace('await save("p33-projet-portable.png");', '');
+    await page.locator('#workflow-create').click();
+    await page.locator('#script-editor-panel').evaluate((element, code) => {
+      (element as HTMLElement & { script: string }).script = code;
+    }, script);
+    const result = await page.evaluate(async code => (globalThis as typeof globalThis & {
+      __mxRunScript: (code: string) => Promise<{ ok: boolean; message?: string }>;
+    }).__mxRunScript(code), script);
+    expect(result.ok, result.message).toBe(true);
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    const before = await page.locator('#view').screenshot({ path: testInfo.outputPath('before.png') });
+    await page.locator('#workflow-project').click();
+    const download = page.waitForEvent('download', { timeout: 90_000 });
+    await page.locator('#save-project').click();
+    const path = (await (await download).path())!;
+    const saved: Project = JSON.parse(readFileSync(path, 'utf8'));
+    expect(saved.stage.materials.some(([, xml]) => xml.includes('data:image/png;base64,'))).toBe(true);
+
+    const second = await browser.newContext({ acceptDownloads: true });
+    await second.route('**/scenes/mtlx-library/nodes/image/textures/grid.png', route => route.abort());
+    const other = await second.newPage();
+    await other.goto(new URL('/?res=128', baseURL).href);
+    await expect(other.locator('#workflow-project')).toBeEnabled({ timeout: 90_000 });
+    await expect(other.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await other.locator('#workflow-project').click();
+    const chooser = other.waitForEvent('filechooser');
+    await other.locator('#open-project').click();
+    await (await chooser).setFiles(path);
+    await expect(other.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 90_000 });
+    await other.locator('#close-project').click();
+    await other.locator('#workflow-create').click();
+    await expect(other.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    const after = await other.locator('#view').screenshot({ path: testInfo.outputPath('after.png') });
+    expect(after.length === before.length && after.every((value: number, index: number) => value === before[index])).toBe(true);
+    await second.close();
+    await first.close();
+  } finally { await browser.close(); }
+});
+
+test('a local glTF project includes external buffers and rejects missing ones', async ({ baseURL }, testInfo) => {
+  test.setTimeout(300_000);
+  const gltfPath = testInfo.outputPath('scene.gltf');
+  const binPath = testInfo.outputPath('triangle.bin');
+  const binary = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  await writeFile(binPath, new Uint8Array(binary.buffer));
+  await writeFile(gltfPath, JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ uri: 'triangle.bin', byteLength: 36 }],
+  }));
+  const browser = await chromium.launch({ channel: 'chrome', headless: true,
+    args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu'] });
+  try {
+    const page = await browser.newPage({ acceptDownloads: true });
+    await page.goto(new URL('/?res=128', baseURL).href);
+    await expect(page.locator('#workflow-project')).toBeEnabled({ timeout: 90_000 });
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await page.locator('#local-scene-files').setInputFiles([gltfPath, binPath]);
+    await expect(page.locator('#mobile-scene-select option').filter({ hasText: 'Local - scene.gltf' })).toHaveCount(1, { timeout: 90_000 });
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await page.locator('#workflow-project').click();
+    const download = page.waitForEvent('download', { timeout: 90_000 });
+    await page.locator('#save-project').click();
+    const projectPath = (await (await download).path())!;
+    const project: Project = JSON.parse(readFileSync(projectPath, 'utf8'));
+    expect(project.source?.kind).toBe('gltf');
+    if (project.source?.kind !== 'gltf') throw new Error('Expected embedded glTF');
+    expect(project.source.files.map(file => file.path).sort()).toEqual(['scene.gltf', 'triangle.bin']);
+    const broken = { ...project, source: { ...project.source, files: project.source.files.filter(file => file.path !== 'triangle.bin') } };
+    const brokenPath = testInfo.outputPath('missing.mxproject');
+    await writeFile(brokenPath, JSON.stringify(broken));
+    const context = await browser.newContext();
+    const other = await context.newPage();
+    await other.goto(new URL('/?res=128', baseURL).href);
+    await expect(other.locator('#workflow-project')).toBeEnabled({ timeout: 90_000 });
+    await expect(other.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await other.locator('#workflow-project').click();
+    let chooser = other.waitForEvent('filechooser');
+    await other.locator('#open-project').click();
+    await (await chooser).setFiles(brokenPath);
+    await expect(other.locator('#project-status')).toContainText('Missing or ambiguous glTF resource', { timeout: 90_000 });
+    chooser = other.waitForEvent('filechooser');
+    await other.locator('#open-project').click();
+    await (await chooser).setFiles(projectPath);
+    await expect(other.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 90_000 });
+    const externalPath = testInfo.outputPath('external.mxproject');
+    await writeFile(externalPath, JSON.stringify({ ...project, source: {
+      kind: 'external', url: new URL('/missing-project.usda', baseURL).href,
+    } }));
+    await other.route('**/missing-project.usda', route => route.fulfill({ status: 404 }));
+    chooser = other.waitForEvent('filechooser');
+    await other.locator('#open-project').click();
+    await (await chooser).setFiles(externalPath);
+    await expect(other.locator('#project-status')).toContainText('Scène externe inaccessible', { timeout: 90_000 });
+    await expect(other.locator('#project-status')).toContainText('HTTP 404');
+    await context.close();
+  } finally { await browser.close(); }
 });

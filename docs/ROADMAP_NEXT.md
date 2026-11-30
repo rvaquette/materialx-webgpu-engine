@@ -18,8 +18,8 @@ post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 22 (build minimal du Core WASM), 23 (paramètres de shaders déclarés par
 script), 25 (graphe de scène équivalent au script), 26 (caméras), 28
 (compatibilité MaterialX), 29 (atelier adaptatif), 30 (scripting tactile),
-30bis (graphe de scène complet), 31 (rendu et export unifiés) et 32 (suivi des
-tâches locales et distantes) sont traitées.
+30bis (graphe de scène complet), 31 (rendu et export unifiés), 32 (suivi des
+tâches locales et distantes) et 33 (projets portables) sont traitées.
 Le chantier des surfaces
 implicites SDF et l'étude du chargement des bibliothèques MaterialX sans WASM
 sont également terminés ; leur historique est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
@@ -31,26 +31,7 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
 
-## Priorité 33 : projets portables et sauvegarde des ressources
-
-- Étendre la sauvegarde de projet pour inclure ou référencer explicitement les
-  ressources nécessaires, notamment les textures et scènes externes, avec un
-  rapport clair des dépendances manquantes ou non prises en charge.
-- Préserver la compatibilité des projets existants et ne jamais omettre
-  silencieusement une dépendance ; préciser ce qui est nécessaire pour
-  réexécuter un script sur un autre appareil ou en rendu distant.
-- Vérifier l'enregistrement et la réouverture sur un autre appareil, ainsi
-  que les erreurs de dépendances manquantes.
-
-## Priorité 34 : comparaison et présentation
-
-- Conserver deux images de référence et les comparer par curseur pour évaluer
-  matériaux, éclairage et réglages de rendu.
-- Proposer un mode présentation centré sur l'image et les paramètres choisis,
-  avec partage d'un résultat ou d'un projet sans exposer tout l'atelier.
-- Vérifier la comparaison et le mode présentation sur ordinateur et mobile,
-  ainsi que les limites de partage des ressources.
-
+  
 ## Priorité 35 : étude d'un agent local de reconstruction de scène
 
 - Étudier un mode de création dont l'entrée est une image de référence et

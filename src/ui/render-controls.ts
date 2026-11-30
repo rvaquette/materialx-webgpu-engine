@@ -1,4 +1,16 @@
 import type { ViewerStatus } from '../render/viewer.ts';
+import type { TaskState } from './tasks.ts';
+
+export function interactiveTaskState(
+  status: ViewerStatus | undefined, stopped: boolean, deviceLost: boolean, resultReady: boolean, completionError: boolean,
+): TaskState {
+  if (deviceLost || completionError || status?.fallback || (status?.backend !== 'raster' && status?.pathTracer === 'error')) return 'error';
+  if (!status || (status.backend !== 'raster' && status.pathTracer !== 'ready')) return 'queued';
+  if (status.backend === 'raster') return 'running';
+  if (stopped) return 'stopped';
+  if (status.pathTracingProgress?.stopReason) return resultReady ? 'finished' : 'running';
+  return status.pathTracingPaused ? 'paused' : 'running';
+}
 
 export function describeInteractiveRender(status: ViewerStatus | undefined, stopped: boolean): string {
   if (!status) return 'Rendu interactif : initialisation…';
