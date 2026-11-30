@@ -2,9 +2,6 @@
 
 ## Décision et état réel
 
-Un [prototype local de la priorité 36](RECONSTRUCTION.md) est en cours de
-validation ; les résultats de cette étude restent son état initial.
-
 L'entrée visée est une image autorisée ; la sortie est une scène **éditable**,
 avec formes, transformations, caméra, lumière et graphes MaterialX, et non une
 image générée. L'outil d'orchestration et les rendus sont envisagés sur le poste
@@ -179,8 +176,8 @@ rapporter la consommation effective. Aucun coût d'inférence n'a été mesuré.
 
 ## Contrats proposés
 
-Les objets ci-dessous sont des **contrats de conception**, à réaliser et
-tester en priorité 36, pas des API existantes. Chaque sortie versionnée
+Les objets ci-dessous sont des **contrats de conception** proposés,
+pas des API existantes. Chaque sortie versionnée
 contient un identifiant de travail, les entrées utilisées, diagnostics,
 incertitudes et références vers l'étape précédente ; erreurs, refus et
 annulation sont des états distincts, jamais des scènes vides présentées comme

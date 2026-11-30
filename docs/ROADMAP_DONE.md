@@ -12,8 +12,8 @@ Elle expose les incertitudes, les prérequis et le consentement avant tout envoi
 
 Une scène aveugle fixe a été comparée à trois images synthétiques internes ;
 les mesures, leurs limites et des seuils pour le futur prototype sont
-documentés. Aucun modèle n'a été testé ni choisi, et la reconstruction
-automatique reste à réaliser en priorité 36. Les matériaux détaillés et la
+documentés. Aucun modèle n'a été testé ni choisi dans cette étude, qui ne
+fournit pas de reconstruction automatique. Les matériaux détaillés et la
 vidéo restent des travaux ultérieurs.
 
 L'[exemple](../examples/scripts/p35-reference-aveugle.js) est la scène aveugle

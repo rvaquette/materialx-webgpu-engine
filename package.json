@@ -22,7 +22,6 @@
     "bench:engine": "node scripts/bench-engine.mjs",
     "preview": "vite preview",
     "script": "node scripts/run-material-script.mjs",
-    "reconstruct": "node scripts/reconstruction-server.mjs",
     "video:frames": "node scripts/frames-to-video.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && node --test scripts/*.test.mjs",
@@ -74,7 +73,6 @@
     "wgpu-matrix": "3.4.0"
   },
   "devDependencies": {
-    "@microsoft/copilot-sdk": "2.0.4",
     "@needle-tools/usd": "^1.1.2",
     "@playwright/test": "^1.65.1",
     "@types/three": "^0.186.0",
