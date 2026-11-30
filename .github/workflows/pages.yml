@@ -53,7 +53,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Test built site
-        run: npm run test:playwright -- node-reference.spec.ts
+        run: npm run test:playwright -- node-reference.spec.ts static-build.spec.ts
         env:
           PLAYWRIGHT_PREVIEW: '1'
 

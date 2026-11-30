@@ -96,6 +96,23 @@ const PICKER_STYLE = `
 .mx-graph-picker li[aria-selected="true"] { background: #04395e; color: #fff; }
 .mx-graph-picker li small { color: #8a93a8; margin-left: 6px; }
 .mx-graph-picker p { margin: 4px 8px; color: #8a93a8; }
+.mx-graph-mobile { display: none; }
+@media (max-width: 700px) {
+  .mx-node-graph .mx-graph-mobile { display: flex; position: absolute; inset: 0; flex-direction: column; gap: 8px;
+    overflow: auto; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #ddd; font: 14px system-ui, sans-serif; }
+  .mx-node-graph.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 48px; overflow: hidden; background: transparent; }
+  .mx-graph-mobile label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .mx-graph-mobile label > span { flex-basis: 100%; }
+  .mx-graph-mobile select, .mx-graph-mobile input, .mx-graph-mobile button { min-height: 44px; max-width: 100%;
+    box-sizing: border-box; color: #eee; background: #252526; border: 1px solid #596278; border-radius: 6px; padding: 6px; }
+  .mx-graph-mobile input[type="number"] { width: 5.5em; }
+  .mx-graph-mobile input[type="checkbox"] { width: 44px; }
+  .mx-graph-mobile select { flex: 1; min-width: 0; }
+  .mx-graph-mobile p { margin: 0; }
+  .mx-graph-mobile .mx-graph-form { display: flex; flex-direction: column; gap: 10px; }
+  .mx-graph-mobile [role="alert"] { color: #f48771; }
+  .mx-graph-show-canvas .mx-graph-mobile > :not(.mx-graph-toggle) { display: none; }
+}
 `;
 
 // litegraph appends its context menus to <body>, under a modal <dialog> (top layer): move them into it.
@@ -142,6 +159,9 @@ export class NodeGraphView {
   readonly #view: LGraphCanvas;
   readonly #handlers: NodeGraphHandlers;
   readonly #resize: ResizeObserver;
+  readonly #mobile: HTMLElement;
+  readonly #mobileNodes: HTMLSelectElement;
+  readonly #mobileForm: HTMLElement;
   readonly #nodes = new Map<string, LGraphNode>();
   readonly #ids = new Map<LGraphNode, string>();
   readonly #positions = new Map<string, [number, number]>();
@@ -162,6 +182,27 @@ export class NodeGraphView {
     this.#canvas.setAttribute('aria-label', 'Graphe des nœuds : glisser pour déplacer, molette pour zoomer, glisser d’une sortie vers une entrée pour connecter');
     this.#canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
     this.element.append(this.#canvas);
+    this.#mobile = document.createElement('div');
+    this.#mobile.className = 'mx-graph-mobile';
+    const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'mx-graph-toggle', textContent: 'Afficher le graphe' });
+    toggle.addEventListener('click', () => {
+      const showing = this.element.classList.toggle('mx-graph-show-canvas');
+      toggle.textContent = showing ? 'Afficher le formulaire' : 'Afficher le graphe';
+      if (showing) this.fit();
+    });
+    const label = document.createElement('label');
+    label.append(Object.assign(document.createElement('span'), { textContent: 'Nœud' }));
+    this.#mobileNodes = document.createElement('select');
+    this.#mobileNodes.setAttribute('aria-label', 'Choisir un nœud du graphe');
+    this.#mobileNodes.addEventListener('change', () => {
+      this.#selected = this.#mobileNodes.value || undefined;
+      if (this.#selected) this.select(this.#selected, true);
+      this.#renderMobileForm();
+    });
+    label.append(this.#mobileNodes);
+    this.#mobileForm = Object.assign(document.createElement('div'), { className: 'mx-graph-form' });
+    this.#mobile.append(toggle, label, this.#mobileForm);
+    this.element.append(this.#mobile);
     Object.defineProperty(this.element, 'mxGraph', { value: this });
     // litegraph's own shortcuts would change the graph behind the model's back (deleting, pasting,
     // undoing): they are stopped before its canvas listener, which runs in the capture phase.
@@ -195,6 +236,7 @@ export class NodeGraphView {
     this.#view.onNodeSelected = node => {
       this.#selected = node ? this.#ids.get(node) : undefined;
       this.#handlers.onSelect?.(this.#selected);
+      this.#renderMobileForm();
     };
     this.#view.onNodeDblClicked = (node) => {
       const id = this.#ids.get(node);
@@ -292,6 +334,112 @@ export class NodeGraphView {
       this.fit();
     }
     this.#view.setDirty(true, true);
+    this.#renderMobileForm();
+  }
+
+  #renderMobileForm(): void {
+    const selected = this.#selected;
+    this.#mobileNodes.replaceChildren(new Option('Choisir un nœud…', ''),
+      ...this.#model.nodes.map(node => new Option(node.title, node.id)));
+    this.#mobileNodes.value = selected ?? '';
+    this.#mobileForm.replaceChildren();
+    const node = this.#model.nodes.find(candidate => candidate.id === selected);
+    if (!node) {
+      this.#mobileForm.append(Object.assign(document.createElement('p'), { textContent: 'Choisir un nœud pour voir ses entrées.' }));
+      return;
+    }
+    if (!node.editable) this.#mobileForm.append(Object.assign(document.createElement('p'), {
+      textContent: 'Ce nœud est en lecture seule ; modifier le code ou le matériau pour le changer.',
+    }));
+    for (const input of node.inputs) {
+      const label = document.createElement('label');
+      label.append(Object.assign(document.createElement('span'), { textContent: `${input.name} (${input.type})` }));
+      const link = this.#model.links.find(candidate => candidate.to === node.id && candidate.input === input.name);
+      if (link) {
+        label.append(Object.assign(document.createElement('span'), { textContent: `Connecté à ${link.from}.${link.output}` }));
+        if (node.editable && this.#handlers.onUnlink) {
+          const unlink = Object.assign(document.createElement('button'), { type: 'button', textContent: `Déconnecter ${input.name}` });
+          unlink.addEventListener('click', () => this.#handlers.onUnlink?.(node.id, input.name));
+          label.append(unlink);
+        }
+      } else if (input.widget && input.value !== undefined) {
+        const values = Array.isArray(input.value) ? input.value : [input.value];
+        const controls: Array<HTMLInputElement | HTMLSelectElement> = [];
+        for (const value of values) {
+          let control: HTMLInputElement | HTMLSelectElement;
+          if (input.widget.kind === 'combo') {
+            const select = document.createElement('select');
+            for (const option of input.widget.values ?? [String(value)]) select.add(new Option(option, option));
+            select.value = String(value);
+            control = select;
+          } else {
+            const field = document.createElement('input');
+            field.type = typeof value === 'boolean' ? 'checkbox' : typeof value === 'number' ? 'number' : 'text';
+            if (field.type === 'checkbox') field.checked = Boolean(value);
+            else field.value = String(value);
+            if (field.type === 'number') {
+              field.step = input.widget.integer ? '1' : 'any';
+              if (input.widget.min !== undefined) field.min = String(input.widget.min);
+              if (input.widget.max !== undefined) field.max = String(input.widget.max);
+            }
+            control = field;
+          }
+          control.disabled = !node.editable || !this.#handlers.onValue;
+          control.setAttribute('aria-label', `${input.name}${values.length > 1 ? ` ${controls.length + 1}` : ''}`);
+          controls.push(control);
+          control.addEventListener('change', () => {
+            if (controls.some(item => !item.checkValidity())) {
+              error.textContent = 'Valeur invalide : vérifier le nombre et ses limites.';
+              return;
+            }
+            const parsed = controls.map(item => item instanceof HTMLSelectElement ? item.value
+              : item.type === 'checkbox' ? item.checked : item.type === 'number' ? item.valueAsNumber : item.value);
+            if (parsed.some(item => typeof item === 'number' && !Number.isFinite(item))) {
+              error.textContent = 'Valeur numérique requise.';
+              return;
+            }
+            error.textContent = '';
+            if (Array.isArray(input.value)) {
+              if (!parsed.every((item): item is number => typeof item === 'number')) {
+                error.textContent = 'Les composantes doivent être numériques.';
+                return;
+              }
+              this.#handlers.onValue?.(node.id, input.name, parsed);
+            } else {
+              this.#handlers.onValue?.(node.id, input.name, parsed[0]!);
+            }
+          });
+          label.append(control);
+        }
+      }
+      const error = document.createElement('span');
+      error.setAttribute('role', 'alert');
+      label.append(error);
+      if (node.editable && this.#handlers.onLink) {
+        const choices = this.#model.nodes.filter(candidate => candidate.id !== node.id)
+          .flatMap(candidate => candidate.outputs.filter(output => output.type === input.type)
+            .map(output => ({ node: candidate, output })));
+        if (choices.length) {
+          const chooser = document.createElement('select');
+          chooser.setAttribute('aria-label', `Connecter ${input.name}`);
+          chooser.add(new Option('Connecter à…', ''));
+          for (const [index, choice] of choices.entries()) chooser.add(new Option(`${choice.node.title} · ${choice.output.name}`, String(index)));
+          chooser.addEventListener('change', () => {
+            if (chooser.value === '') return;
+            const choice = choices[Number(chooser.value)];
+            if (choice) this.#handlers.onLink?.({ from: choice.node.id, output: choice.output.name, to: node.id, input: input.name });
+            chooser.value = '';
+          });
+          label.append(chooser);
+        }
+      }
+      this.#mobileForm.append(label);
+    }
+    for (const input of node.editable && this.#handlers.onAddInput ? node.optionalInputs ?? [] : []) {
+      const add = Object.assign(document.createElement('button'), { type: 'button', textContent: `Ajouter ${input.name} (${input.type})` });
+      add.addEventListener('click', () => this.#handlers.onAddInput?.(node.id, input.name));
+      this.#mobileForm.append(add);
+    }
   }
 
   /** Positions of the nodes, e.g. to remember a layout. */

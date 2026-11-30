@@ -20,7 +20,7 @@ export function loadDraft(): string | undefined {
 }
 
 export function saveDraft(code: string): void {
-  try { localStorage.setItem(DRAFT_KEY, code); } catch { /* storage disabled: the draft lasts for the page only */ }
+  localStorage.setItem(DRAFT_KEY, code);
 }
 
 /** Named scripts of this browser. */

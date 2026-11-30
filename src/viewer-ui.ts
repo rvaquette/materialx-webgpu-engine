@@ -19,6 +19,7 @@ export interface ViewerUiState {
   exposure: number;
   tonemap: 'none' | 'reinhard' | 'acesFilmic';
   status: ViewerStatus | undefined;
+  pathTracingStopped?: boolean;
   busy: boolean;
   busyMessage: string;
   error: string;
@@ -267,7 +268,7 @@ export async function startViewerUi(
           }
         });
         ImGui.BeginDisabled(state.backend !== 'pathtracing' && state.backend !== 'disney');
-        if (ImGui.Button(state.status?.pathTracingPaused ? 'Reprendre' : 'Pause')) actions.pause();
+        if (ImGui.Button(state.pathTracingStopped ? 'Relancer' : state.status?.pathTracingPaused ? 'Reprendre' : 'Pause')) actions.pause();
         ImGui.EndDisabled();
         if ((state.backend === 'pathtracing' || state.backend === 'disney') && state.status?.pathTracer === 'ready') {
           ImGui.SameLine();

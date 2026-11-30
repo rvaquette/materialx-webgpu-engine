@@ -3,6 +3,27 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 29 : atelier adaptatif et pilotage du rendu
+
+L'atelier propose sur ordinateur les dispositions Création, Matériaux,
+Animation et Rendu, avec réinitialisation et panneaux ancrables ou détachables.
+Sur mobile, la navigation Vue, Scène, Script et Rendu affiche un panneau à la
+fois ; les réglages de caméra restent accessibles.
+
+Les commandes proches de l'image indiquent l'état et la progression du rendu
+interactif. La pause conserve l'accumulation tant qu'elle est valide ; l'arrêt
+conserve l'image et la relance repart de zéro, avec confirmation si nécessaire.
+Ces commandes ne pilotent pas les scripts ni les captures indépendantes.
+
+La priorité est validée par l'utilisateur. Les parcours ont été testés sur
+ordinateur et en viewport mobile, notamment sur le build statique ; aucun test
+automatisé sur téléphone physique n'a été effectué, faute d'appareil connecté.
+
+L'[exemple de rendu progressif](../examples/scripts/p29-atelier.js) illustre
+l'atelier :
+
+![Rendu progressif de l'atelier](images/p29/p29-atelier.png)
+
 ## Priorité 21 : création et rendu de poils et de cheveux
 
 `HairSystem` génère, à graine fixe, des mèches en tubes triangulés depuis une

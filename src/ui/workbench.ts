@@ -10,6 +10,8 @@ import { icon, type IconName } from './icons.ts';
 
 const LAYOUT_KEY = 'materialx-webgpu-engine.workbench.v1';
 
+export type WorkbenchPreset = 'creation' | 'materials' | 'animation' | 'render';
+
 export interface PanelPlacement {
   /** Side of `reference` (the render view by default) where the panel opens. */
   direction: 'left' | 'right' | 'above' | 'below' | 'within';
@@ -28,6 +30,24 @@ export interface WorkbenchPanel {
   visible?: boolean;
 }
 
+// Animation controls are part of the render panel, rather than a separate panel.
+const PRESETS: Record<WorkbenchPreset, readonly { id: string; placement?: PanelPlacement }[]> = {
+  creation: [
+    { id: 'view' }, { id: 'render' }, { id: 'script' },
+  ],
+  materials: [
+    { id: 'view' }, { id: 'render' }, { id: 'graph' }, { id: 'nodes' },
+  ],
+  animation: [
+    { id: 'view' },
+    { id: 'render', placement: { direction: 'right', size: 380 } },
+    { id: 'script', placement: { direction: 'below', size: 300 } },
+  ],
+  render: [
+    { id: 'view' }, { id: 'render', placement: { direction: 'left', size: 440 } },
+  ],
+};
+
 const STYLE = `
 #workbench { position: relative; flex: 1; min-width: 0; min-height: 0; }
 #workbench .dv-dockview { --dv-background-color: #101014; --dv-group-view-background-color: #14141b;
@@ -45,8 +65,19 @@ const STYLE = `
 class PanelContent implements IContentRenderer {
   readonly element = Object.assign(document.createElement('div'), { className: 'mx-workbench-content' });
 
-  constructor(content: Promise<HTMLElement>) {
-    void content.then(child => this.element.append(child));
+  constructor(id: string, content: Promise<HTMLElement>) {
+    const loading = document.createElement('div');
+    loading.setAttribute('role', 'status');
+    loading.textContent = 'Chargement du panneau…';
+    this.element.append(loading);
+    void content.then(child => {
+      this.element.replaceChildren(child);
+      if (id === 'graph' && child instanceof HTMLDialogElement && !child.open && this.element.isConnected) child.show();
+    }, (error: unknown) => {
+      loading.setAttribute('role', 'alert');
+      loading.textContent = `Échec du chargement du panneau : ${error instanceof Error ? error.message : String(error)}`;
+      console.error('Échec du chargement du panneau', error);
+    });
   }
 
   init(): void {}
@@ -124,6 +155,9 @@ export class Workbench {
   readonly #listeners = new Set<(id: string, visible: boolean) => void>();
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #restoring = false;
+  #rebuilding = false;
+  #defaultLayout = false;
+  #compact: { desktop: SerializedDockview; selected: string } | undefined;
 
   constructor(host: HTMLElement, panels: readonly WorkbenchPanel[]) {
     if (!document.getElementById('mx-workbench-style')) {
@@ -132,7 +166,7 @@ export class Workbench {
     for (const panel of panels) this.#panels.set(panel.id, panel);
     this.api = createDockview(host, {
       theme: themeAbyss,
-      createComponent: ({ name }) => new PanelContent(this.#content(name)),
+      createComponent: ({ name }) => new PanelContent(name, this.#content(name)),
       createRightHeaderActionComponent: group => new GroupActions(group, this),
       getTabContextMenuItems: () => ['maximize', 'float', 'separator', 'close'],
     });
@@ -140,6 +174,7 @@ export class Workbench {
     this.api.onDidRemovePanel(panel => this.#notify(panel.id, false));
     this.api.onDidLayoutChange(() => this.#save());
     if (!this.#restore()) {
+      this.#defaultLayout = true;
       for (const panel of panels) if (panel.visible) this.show(panel.id, false);
     }
   }
@@ -149,20 +184,38 @@ export class Workbench {
     this.#panels.set(panel.id, panel);
     this.#waiting.get(panel.id)?.(panel);
     this.#waiting.delete(panel.id);
+    if (this.#compact) {
+      if (this.#defaultLayout && panel.visible && !this.#hiddenPending.has(panel.id) && !this.#pending.has(panel.id)) {
+        this.#pending.set(panel.id, undefined);
+      }
+      if (this.#compact.selected === panel.id) this.showCompact(panel.id);
+      return;
+    }
     if (this.#pending.has(panel.id)) {
-      this.#pending.delete(panel.id);
+      this.#flushPending();
+    } else if (this.#defaultLayout && panel.visible && !this.#hiddenPending.has(panel.id)) {
       this.show(panel.id, false);
     }
   }
 
-  /** Panels of a restored layout whose spec is registered later. */
-  readonly #pending = new Set<string>();
+  /** Requested panels whose specs are registered later. */
+  readonly #pending = new Map<string, PanelPlacement | undefined>();
+  readonly #hiddenPending = new Set<string>();
 
   isVisible(id: string): boolean {
     return this.api.getPanel(id) !== undefined;
   }
 
   show(id: string, focus = true): void {
+    if (this.#compact) {
+      this.showCompact(id);
+      return;
+    }
+    this.#hiddenPending.delete(id);
+    this.#show(id, focus);
+  }
+
+  #show(id: string, focus: boolean, placement?: PanelPlacement): void {
     const existing = this.api.getPanel(id);
     if (existing) {
       if (focus) existing.api.setActive();
@@ -170,10 +223,14 @@ export class Workbench {
     }
     const spec = this.#panels.get(id);
     if (!spec) {
-      this.#pending.add(id);
+      this.#pending.set(id, placement);
       return;
     }
-    const { direction, reference = 'view', size } = spec.placement;
+    const { direction, reference = 'view', size } = placement ?? spec.placement;
+    if (reference !== id && this.#pending.has(reference)) {
+      this.#pending.set(id, placement);
+      return;
+    }
     const anchor = reference !== id ? this.api.getPanel(reference) : undefined;
     const sized = size === undefined ? {} : direction === 'left' || direction === 'right' ? { initialWidth: size } : { initialHeight: size };
     this.api.addPanel({
@@ -184,7 +241,28 @@ export class Workbench {
     });
   }
 
+  #flushPending(): void {
+    let progress: boolean;
+    do {
+      progress = false;
+      for (const [id, placement] of this.#pending) {
+        const spec = this.#panels.get(id);
+        const reference = (placement ?? spec?.placement)?.reference ?? 'view';
+        if (!spec || (reference !== id && this.#pending.has(reference))) continue;
+        this.#pending.delete(id);
+        this.#show(id, false, placement);
+        progress = true;
+      }
+    } while (progress);
+  }
+
   hide(id: string): void {
+    if (this.#compact?.selected === id) {
+      if (id !== 'view') this.showCompact('view');
+      return;
+    }
+    this.#pending.delete(id);
+    this.#hiddenPending.add(id);
     const panel = this.api.getPanel(id);
     if (panel) this.api.removePanel(panel);
   }
@@ -192,6 +270,81 @@ export class Workbench {
   toggle(id: string): void {
     if (this.isVisible(id)) this.hide(id);
     else this.show(id);
+  }
+
+  /** Apply a desktop layout, retaining the panel contents for subsequent layouts. */
+  applyPreset(preset: WorkbenchPreset): void {
+    this.setCompactMode(false);
+    this.#defaultLayout = false;
+    this.#replaceLayout(PRESETS[preset]);
+  }
+
+  /** Restore the registered panels marked visible, using their original placements. */
+  resetLayout(): void {
+    this.setCompactMode(false);
+    this.#defaultLayout = true;
+    this.#replaceLayout([...this.#panels.values()].filter(panel => panel.visible).map(panel => ({ id: panel.id })));
+  }
+
+  #replaceLayout(panels: readonly { id: string; placement?: PanelPlacement }[]): void {
+    this.#pending.clear();
+    this.#hiddenPending.clear();
+    this.#changeLayout(() => {
+      this.api.clear();
+      for (const { id, placement } of panels) this.#show(id, false, placement);
+    });
+  }
+
+  /** Enter/leave single-panel mode without overwriting the desktop layout. */
+  setCompactMode(enabled: boolean): void {
+    if (enabled === !!this.#compact) return;
+    if (enabled) {
+      const desktop = this.api.toJSON();
+      const selected = this.isVisible('view') ? 'view' : this.api.activePanel?.id ?? this.api.panels[0]?.id ?? 'view';
+      clearTimeout(this.#saveTimer);
+      try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(desktop)); } catch { /* not remembered */ }
+      this.#compact = { desktop, selected };
+      this.showCompact(selected);
+    } else {
+      const desktop = this.#compact!.desktop;
+      this.#compact = undefined;
+      this.#changeLayout(() => {
+        this.api.clear();
+        this.api.fromJSON(desktop);
+        this.#flushPending();
+      });
+    }
+  }
+
+  /** Show a single maximized panel in compact mode, waiting for late registration if necessary. */
+  showCompact(id: string): void {
+    if (!this.#compact) this.setCompactMode(true);
+    this.#compact!.selected = id;
+    if (this.api.panels.length === 1 && this.isVisible(id) && this.api.getPanel(id)!.group.api.isMaximized()) return;
+    this.#changeLayout(() => {
+      this.api.clear();
+      if (this.#panels.has(id)) {
+        this.#show(id, false, { direction: 'within', reference: id });
+        const panel = this.api.getPanel(id);
+        if (panel) this.api.maximizeGroup(panel);
+      }
+    });
+  }
+
+  #changeLayout(change: () => void): void {
+    const before = new Set(this.api.panels.map(panel => panel.id));
+    this.#rebuilding = true;
+    this.#restoring = true;
+    try {
+      change();
+    } finally {
+      this.#restoring = false;
+      this.#rebuilding = false;
+      this.#save();
+    }
+    const after = new Set(this.api.panels.map(panel => panel.id));
+    for (const id of before) if (!after.has(id)) this.#notify(id, false);
+    for (const id of after) if (!before.has(id)) this.#notify(id, true);
   }
 
   onVisibilityChange(listener: (id: string, visible: boolean) => void): void {
@@ -213,11 +366,12 @@ export class Workbench {
   readonly #waiting = new Map<string, (panel: WorkbenchPanel) => void>();
 
   #notify(id: string, visible: boolean): void {
+    if (this.#rebuilding) return;
     for (const listener of this.#listeners) listener(id, visible);
   }
 
   #save(): void {
-    if (this.#restoring) return;
+    if (this.#restoring || this.#compact) return;
     clearTimeout(this.#saveTimer);
     this.#saveTimer = setTimeout(() => {
       try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(this.api.toJSON())); } catch { /* not remembered */ }

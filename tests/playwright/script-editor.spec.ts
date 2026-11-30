@@ -5,6 +5,237 @@ import { readFile } from 'node:fs/promises';
 
 const SOURCE_SCENE = '/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda';
 
+test('workbench : une erreur de chargement reste visible', async ({ page }) => {
+  await page.route('**/__workbench_test__', route => route.fulfill({
+    contentType: 'text/html', body: '<html><body><div id="host" style="width:800px;height:600px"></div></body></html>',
+  }));
+  await page.goto('/__workbench_test__');
+  await page.evaluate(async () => {
+    const modulePath = '/src/ui/workbench.ts';
+    const { Workbench } = await import(/* @vite-ignore */ modulePath) as typeof import('../../src/ui/workbench.ts');
+    localStorage.clear();
+    new Workbench(document.getElementById('host')!, [{
+      id: 'view', title: 'Vue', placement: { direction: 'within' }, visible: true,
+      create: async () => { throw new Error('module indisponible'); },
+    }]);
+  });
+  await expect(page.locator('.mx-workbench-content').getByRole('alert')).toContainText('module indisponible');
+});
+
+test('dispositions du workbench : panneaux, placement, contenu et réinitialisation', async ({ page }) => {
+  await page.route('**/__workbench_test__', route => route.fulfill({
+    contentType: 'text/html', body: '<html><body><div id="host" style="width:1200px;height:800px"></div></body></html>',
+  }));
+  await page.goto('/__workbench_test__');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/ui/workbench.ts';
+    const { Workbench } = await import(/* @vite-ignore */ modulePath) as typeof import('../../src/ui/workbench.ts');
+    type Panel = import('../../src/ui/workbench.ts').WorkbenchPanel;
+    const created: Record<string, number> = {};
+    const specs: Panel[] = [
+      { id: 'view', title: 'Vue', placement: { direction: 'within' }, visible: true },
+      { id: 'render', title: 'Rendu', placement: { direction: 'left', size: 380 }, visible: true },
+      { id: 'graph', title: 'Graphe', placement: { direction: 'below', size: 250 } },
+      { id: 'nodes', title: 'Nœuds', placement: { direction: 'right', size: 250 } },
+      { id: 'script', title: 'Script', placement: { direction: 'right', size: 300 } },
+      { id: 'custom', title: 'Autre', placement: { direction: 'below' }, visible: true },
+    ].map(spec => ({ ...spec, create: () => {
+      created[spec.id] = (created[spec.id] ?? 0) + 1;
+      const element = document.createElement(spec.id === 'graph' ? 'dialog' : 'div');
+      element.id = `content-${spec.id}`;
+      return element;
+    } })) as Panel[];
+    localStorage.clear();
+    const workbench = new Workbench(document.getElementById('host')!, specs);
+    workbench.api.layout(1200, 800);
+    const events: string[] = [];
+    workbench.onVisibilityChange((id, visible) => events.push(`${id}:${visible}`));
+    const ids = () => workbench.api.panels.map(panel => panel.id).sort();
+    const rect = (id: string) => {
+      const { x, y, width, height } = workbench.api.getPanel(id)!.group.element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    workbench.applyPreset('creation');
+    await Promise.resolve();
+    const viewContent = document.getElementById('content-view');
+    const creation = ids();
+    const creationEvents = [...events];
+    workbench.applyPreset('materials');
+    await Promise.resolve();
+    const materials = ids();
+    const graphOpen = (document.getElementById('content-graph') as HTMLDialogElement).open;
+    const materialRects = { view: rect('view'), graph: rect('graph'), nodes: rect('nodes') };
+    workbench.applyPreset('animation');
+    await Promise.resolve();
+    const animation = ids();
+    const animationRects = { view: rect('view'), render: rect('render'), script: rect('script') };
+    workbench.applyPreset('render');
+    await Promise.resolve();
+    const render = ids();
+    workbench.resetLayout();
+    await Promise.resolve();
+    const reset = ids();
+    const sameContent = viewContent === document.getElementById('content-view');
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const saved = JSON.parse(localStorage.getItem('materialx-webgpu-engine.workbench.v1')!);
+    return { creation, creationEvents, materials, graphOpen, materialRects, animation, animationRects, render, reset, sameContent, created, saved: Object.keys(saved.panels).sort() };
+  });
+  expect(result.creation).toEqual(['render', 'script', 'view']);
+  expect(result.creationEvents).toEqual(expect.arrayContaining(['custom:false', 'script:true']));
+  expect(result.creationEvents).not.toContain('view:false');
+  expect(result.materials).toEqual(['graph', 'nodes', 'render', 'view']);
+  expect(result.graphOpen).toBe(true);
+  expect(result.materialRects.graph.y).toBeGreaterThan(result.materialRects.view.y);
+  expect(result.materialRects.nodes.x).toBeGreaterThan(result.materialRects.view.x);
+  expect(result.animation).toEqual(['render', 'script', 'view']);
+  expect(result.animationRects.render.x).toBeGreaterThan(result.animationRects.view.x);
+  expect(result.animationRects.script.y).toBeGreaterThan(result.animationRects.view.y);
+  expect(result.render).toEqual(['render', 'view']);
+  expect(result.reset).toEqual(['custom', 'render', 'view']);
+  expect(result.sameContent).toBe(true);
+  expect(Object.values(result.created).every(count => count === 1)).toBe(true);
+  expect(result.saved).toEqual(result.reset);
+});
+
+test('dispositions du workbench : panneaux enregistrés tardivement et disposition restaurée', async ({ page }) => {
+  await page.route('**/__workbench_test__', route => route.fulfill({
+    contentType: 'text/html', body: '<html><body><div id="host" style="width:1200px;height:800px"></div></body></html>',
+  }));
+  await page.goto('/__workbench_test__');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/ui/workbench.ts';
+    const { Workbench } = await import(/* @vite-ignore */ modulePath) as typeof import('../../src/ui/workbench.ts');
+    type Panel = import('../../src/ui/workbench.ts').WorkbenchPanel;
+    const panel = (id: string, visible = false): Panel => ({
+      id, title: id, visible, placement: { direction: 'right' },
+      create: () => Object.assign(document.createElement('div'), { id: `content-${id}` }),
+    });
+    const host = document.getElementById('host')!;
+    localStorage.clear();
+    const first = new Workbench(host, [panel('view', true), panel('render', true)]);
+    first.api.layout(1200, 800);
+    first.applyPreset('animation');
+    first.register(panel('script'));
+    await Promise.resolve();
+    const lateScript = first.isVisible('script') && !!document.getElementById('content-script');
+    const scriptBelow = first.api.getPanel('script')!.group.element.getBoundingClientRect().y >
+      first.api.getPanel('view')!.group.element.getBoundingClientRect().y;
+    first.applyPreset('materials');
+    first.applyPreset('render');
+    first.register(panel('graph', true));
+    const stalePending = first.isVisible('graph');
+    first.resetLayout();
+    first.register(panel('extra', true));
+    const lateDefault = first.isVisible('extra');
+    first.applyPreset('materials');
+    first.hide('nodes');
+    first.register(panel('nodes'));
+    const explicitlyHidden = first.isVisible('nodes');
+    first.applyPreset('creation');
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const layout = localStorage.getItem('materialx-webgpu-engine.workbench.v1')!;
+    first.api.dispose();
+    host.replaceChildren();
+    localStorage.setItem('materialx-webgpu-engine.workbench.v1', layout);
+    const restored = new Workbench(host, [panel('view', true), panel('render', true)]);
+    const restoredScript = restored.isVisible('script');
+    restored.register(panel('script'));
+    await Promise.resolve();
+    await Promise.resolve();
+    const restoredContent = !!document.getElementById('content-script');
+    restored.api.dispose();
+    host.replaceChildren();
+    localStorage.clear();
+    const delayedView = new Workbench(host, [panel('render', true), panel('script')]);
+    delayedView.api.layout(1200, 800);
+    delayedView.applyPreset('animation');
+    const beforeView = delayedView.api.panels.length;
+    delayedView.register(panel('view', true));
+    const lateViewOrder = delayedView.api.panels.map(item => item.id).sort();
+    const lateViewRect = delayedView.api.getPanel('view')!.group.element.getBoundingClientRect();
+    const lateRenderRect = delayedView.api.getPanel('render')!.group.element.getBoundingClientRect();
+    const lateScriptRect = delayedView.api.getPanel('script')!.group.element.getBoundingClientRect();
+    return { lateScript, scriptBelow, stalePending, lateDefault, explicitlyHidden, restoredScript, restoredContent,
+      beforeView, lateViewOrder, lateRenderRight: lateRenderRect.x > lateViewRect.x, lateScriptBelow: lateScriptRect.y > lateViewRect.y };
+  });
+  expect(result).toEqual({
+    lateScript: true, scriptBelow: true, stalePending: false, lateDefault: true,
+    explicitlyHidden: false, restoredScript: true, restoredContent: true, beforeView: 0,
+    lateViewOrder: ['render', 'script', 'view'], lateRenderRight: true, lateScriptBelow: true,
+  });
+});
+
+test('mode compact : un panneau, enregistrement tardif et restauration du bureau flottant', async ({ page }) => {
+  await page.route('**/__workbench_test__', route => route.fulfill({
+    contentType: 'text/html', body: '<html><body><div id="host" style="width:1200px;height:800px"></div></body></html>',
+  }));
+  await page.goto('/__workbench_test__');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/ui/workbench.ts';
+    const { Workbench } = await import(/* @vite-ignore */ modulePath) as typeof import('../../src/ui/workbench.ts');
+    type Panel = import('../../src/ui/workbench.ts').WorkbenchPanel;
+    const counts: Record<string, number> = {};
+    const panel = (id: string, visible = false): Panel => ({
+      id, title: id, visible, placement: { direction: 'right', size: 300 },
+      create: () => {
+        counts[id] = (counts[id] ?? 0) + 1;
+        return Object.assign(document.createElement('div'), { id: `content-${id}` });
+      },
+    });
+    const key = 'materialx-webgpu-engine.workbench.v1';
+    localStorage.clear();
+    const workbench = new Workbench(document.getElementById('host')!, [panel('view', true), panel('render', true), panel('graph')]);
+    workbench.api.layout(1200, 800);
+    workbench.applyPreset('creation'); // script is registered later
+    workbench.show('graph');
+    workbench.api.addFloatingGroup(workbench.api.getPanel('graph')!, { width: 400, height: 300, position: { top: 20, left: 30 } });
+    await Promise.resolve();
+    const viewContent = document.getElementById('content-view');
+    workbench.setCompactMode(true);
+    const savedDesktop = localStorage.getItem(key);
+    const initialCompact = workbench.api.panels.map(item => item.id);
+    const maximized = workbench.api.getPanel('view')!.group.api.isMaximized();
+    workbench.showCompact('mobile-scene');
+    const waiting = workbench.api.panels.length === 0;
+    workbench.register(panel('mobile-scene'));
+    const lateCompact = workbench.api.panels.map(item => item.id);
+    const lateMaximized = workbench.api.getPanel('mobile-scene')!.group.api.isMaximized();
+    workbench.register(panel('script'));
+    const noDesktopPanelInCompact = !workbench.isVisible('script');
+    workbench.showCompact('script');
+    workbench.hide('script');
+    const closeReturnsToView = workbench.isVisible('view') && workbench.api.panels.length === 1;
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const savedUnchanged = localStorage.getItem(key) === savedDesktop;
+    workbench.setCompactMode(false);
+    await Promise.resolve();
+    const restored = workbench.api.panels.map(item => item.id).sort();
+    const floating = workbench.api.getPanel('graph')!.group.api.location.type === 'floating';
+    const sameContent = document.getElementById('content-view') === viewContent;
+    workbench.showCompact('render');
+    const automatic = workbench.api.panels.map(item => item.id);
+    workbench.setCompactMode(false);
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const persisted = Object.keys(JSON.parse(localStorage.getItem(key)!).panels).sort();
+    return { initialCompact, maximized, waiting, lateCompact, lateMaximized, noDesktopPanelInCompact,
+      closeReturnsToView, savedUnchanged, restored, floating, sameContent, automatic, persisted, counts };
+  });
+  expect(result.initialCompact).toEqual(['view']);
+  expect(result.maximized).toBe(true);
+  expect(result.waiting).toBe(true);
+  expect(result.lateCompact).toEqual(['mobile-scene']);
+  expect(result.lateMaximized).toBe(true);
+  expect(result.noDesktopPanelInCompact).toBe(true);
+  expect(result.closeReturnsToView).toBe(true);
+  expect(result.savedUnchanged).toBe(true);
+  expect(result.restored).toEqual(['graph', 'render', 'script', 'view']);
+  expect(result.floating).toBe(true);
+  expect(result.sameContent).toBe(true);
+  expect(result.automatic).toEqual(['render']);
+  expect(result.persisted).toEqual(result.restored);
+  expect(Object.values(result.counts).every(count => count === 1)).toBe(true);
+});
+
 interface Editor {
   panel: Locator;
   /** CodeMirror's editable content (typing, shortcuts). */

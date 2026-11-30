@@ -42,6 +42,8 @@ export interface AndroidTab {
   addInitScript(source: string): Promise<void>;
   /** Loads `url` in the tab and resolves on its load event. */
   navigate(url: string): Promise<void>;
+  /** Sends a touch tap in viewport CSS pixels. */
+  tap(x: number, y: number): Promise<void>;
   screenshot(): Promise<Uint8Array>;
   /** Console errors and uncaught exceptions of the page. */
   errors: string[];
@@ -140,6 +142,10 @@ export async function openAndroidTab(device: AndroidDevice, url: string, hostPor
         const load = new Promise<void>(resolve => { loaded = resolve; });
         await send('Page.navigate', { url: target });
         await Promise.race([load, new Promise((_, reject) => setTimeout(() => reject(new Error(`Load timeout: ${target}`)), 120_000))]);
+      },
+      async tap(x: number, y: number): Promise<void> {
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       },
       async screenshot(): Promise<Uint8Array> {
         const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };

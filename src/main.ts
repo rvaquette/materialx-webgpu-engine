@@ -15,7 +15,8 @@ import { NodeReferencePanel } from './materialx/node-reference-panel.ts';
 import { nodePreviewScript } from './materialx/node-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
-import { Workbench } from './ui/workbench.ts';
+import { Workbench, type WorkbenchPreset } from './ui/workbench.ts';
+import { RenderControls } from './ui/render-controls.ts';
 import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
 import { downloadBlob } from './assets/download.ts';
 import { DiagnosticJournal } from './diagnostics/journal.ts';
@@ -192,6 +193,7 @@ async function main(): Promise<void> {
     { id: 'render', title: 'Rendu interactif', create: () => panelContent('ui'), placement: { direction: 'left', size: 380 }, visible: true },
     { id: 'graph', title: 'Graphe du matériau', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
     { id: 'nodes', title: 'Référence des nœuds', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
+    { id: 'mobile-scene', title: 'Scène', create: () => panelContent('mobile-scene'), placement: { direction: 'within' } },
   ]);
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
@@ -243,6 +245,7 @@ async function main(): Promise<void> {
     filePrefix: scriptFilePrefix,
     examples: validationScripts,
     runControl: scriptControl,
+    onShowResult: () => workbench.showCompact('view'),
     remoteView: viewContainer,
     selectedObject: () => state.objectPath,
     onApply: (xml) => {
@@ -255,6 +258,46 @@ async function main(): Promise<void> {
     },
     host: scriptHost,
   });
+  const layoutSelect = document.getElementById('layout-select');
+  if (typeof HTMLSelectElement !== 'undefined' && layoutSelect instanceof HTMLSelectElement) {
+    layoutSelect.addEventListener('change', () => {
+      const value = layoutSelect.value;
+      if (value === 'reset') workbench.resetLayout();
+      else if (value === 'creation' || value === 'materials' || value === 'animation' || value === 'render') {
+        workbench.applyPreset(value satisfies WorkbenchPreset);
+      }
+      layoutSelect.value = '';
+    });
+  }
+  const mobileQuery = globalThis.matchMedia?.('(max-width: 700px)');
+  const mobileNav = document.getElementById('mobile-nav');
+  if (mobileQuery && mobileNav) {
+    const buttons = mobileNav.querySelectorAll<HTMLButtonElement>('button[data-panel]');
+    const markActive = (id: string): void => {
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.panel === id));
+    };
+    const viewport = window.visualViewport;
+    const resizeForKeyboard = (): void => {
+      document.getElementById('app')?.style.setProperty('--script-viewport-height', `${viewport?.height ?? window.innerHeight}px`);
+    };
+    viewport?.addEventListener('resize', resizeForKeyboard);
+    resizeForKeyboard();
+    for (const button of buttons) button.addEventListener('click', () => {
+      const id = button.dataset.panel;
+      if (!id) return;
+      workbench.showCompact(id);
+      markActive(id);
+    });
+    workbench.onVisibilityChange((id, visible) => {
+      if (mobileQuery.matches && visible) markActive(id);
+    });
+    const applyResponsiveLayout = (): void => {
+      workbench.setCompactMode(mobileQuery.matches);
+      if (mobileQuery.matches) markActive('view');
+    };
+    mobileQuery.addEventListener('change', applyResponsiveLayout);
+    applyResponsiveLayout();
+  }
   const params = new URLSearchParams(location.search);
   const initialEntry = params.get('entry') ?? (SCENE_CATALOG[0] ?? SOURCE_SCENE_CATALOG[0]!).entry;
   const initialBackend = params.get('backend') ?? 'raster';
@@ -388,6 +431,8 @@ async function main(): Promise<void> {
   let sceneChanging = false;
   let shaderBusy = false;
   let shaderBusyMessage = 'Préparation du path tracer...';
+  let renderControls: RenderControls | undefined;
+  let syncMobileScene = (): void => {};
   const viewerCallbacks: Pick<ConstructorParameters<typeof InteractiveViewer>[0], 'onStatus' | 'onShaderErrors' | 'onDiagnostic'> = {
     onDiagnostic: diagnostic => {
       journal.record(diagnostic);
@@ -398,6 +443,8 @@ async function main(): Promise<void> {
       if (deviceLost) return;
       state.status = status;
       state.backend = status.backend;
+      if (state.pathTracingStopped && (!status.pathTracingPaused || status.backend === 'raster')) state.pathTracingStopped = false;
+      renderControls?.update(status, !!state.pathTracingStopped, operationBusy || deviceLost);
       state.environmentEnabled = status.environmentEnabled;
       const pathTracerBackend = status.backend === 'pathtracing' || status.backend === 'disney';
       const spp = document.getElementById('pathtracing-spp');
@@ -899,6 +946,8 @@ async function main(): Promise<void> {
     showBusy(!statusIsError && (operationBusy || shaderBusy));
     if (localFiles) localFiles.disabled = busy;
     if (localFolder) localFolder.disabled = busy;
+    renderControls?.update(state.status, !!state.pathTracingStopped, busy || deviceLost);
+    syncMobileScene();
   }
 
   function refreshMaterialSelection(): void {
@@ -972,6 +1021,7 @@ async function main(): Promise<void> {
     if (!state.objects.some(object => object.path === state.objectPath)) state.objectPath = state.objects[0]?.path ?? '';
     refreshCameraControls();
     refreshMaterialSelection();
+    syncMobileScene();
   }
 
   selectedMaterial = () => {
@@ -1225,14 +1275,21 @@ async function main(): Promise<void> {
       });
     },
     limits: limits => recordUi('Limites de rendu', () => viewer.pathTracingLimits, value => viewer.setPathTracingLimits(value), limits),
-    restartPathTracing: () => viewer.restartPathTracing(),
+    restartPathTracing: () => {
+      if ((state.status?.samples ?? 0) > 0 && !globalThis.confirm('Relancer le rendu interactif ? L’accumulation actuelle sera perdue.')) return;
+      state.pathTracingStopped = false;
+      viewer.restartPathTracing();
+    },
     exposure: value => recordUi('Exposition', () => ({
       override: viewer.snapshotState().settings.exposure, display: state.exposure,
     }), next => { viewer.setExposure(next.override); state.exposure = next.display; }, { override: value, display: value }),
     tonemap: value => recordUi('Tonemapping', () => state.tonemap, async next => { await viewer.setTonemap(next); state.tonemap = next; }, value),
-    pause: () => recordUi('Pause du rendu', () => viewer.pathTracingPaused, value => viewer.setPathTracingPaused(value), !viewer.pathTracingPaused),
+    pause: () => {
+      if (state.pathTracingStopped) { actions.restartPathTracing(); return; }
+      recordUi('Pause du rendu', () => viewer.pathTracingPaused, value => viewer.setPathTracingPaused(value), !viewer.pathTracingPaused);
+    },
     openFiles: folder => (folder ? localFolder : localFiles)?.click(),
-    object: path => { state.objectPath = path; refreshCameraControls(); refreshMaterialSelection(); },
+    object: path => { state.objectPath = path; refreshCameraControls(); refreshMaterialSelection(); syncMobileScene(); },
     time: time => {
       if (!state.animation) return;
       forgetHistory();
@@ -1293,6 +1350,39 @@ async function main(): Promise<void> {
       finally { refreshObjects(); refreshAnimation(); }
     }); },
   };
+  const renderControlsElement = document.getElementById('render-controls');
+  if (typeof HTMLElement !== 'undefined' && renderControlsElement instanceof HTMLElement) {
+    renderControls = new RenderControls(renderControlsElement, {
+      pause: () => actions.pause(),
+      stop: () => {
+        forgetHistory();
+        state.pathTracingStopped = true;
+        viewer.setPathTracingPaused(true);
+        renderControls?.update(state.status, true, operationBusy || deviceLost);
+      },
+      restart: () => actions.restartPathTracing(),
+    });
+    renderControls.update(state.status, !!state.pathTracingStopped, operationBusy || deviceLost);
+  }
+  const sceneSelect = document.getElementById('mobile-scene-select');
+  const objectSelect = document.getElementById('mobile-object-select');
+  const openMobileFiles = document.getElementById('mobile-open-files');
+  if (typeof HTMLSelectElement !== 'undefined' && sceneSelect instanceof HTMLSelectElement
+    && objectSelect instanceof HTMLSelectElement && openMobileFiles instanceof HTMLButtonElement) {
+    syncMobileScene = () => {
+      sceneSelect.replaceChildren(...state.scenes.map(scene => new Option(scene.label, scene.entry)));
+      sceneSelect.value = state.entry;
+      sceneSelect.disabled = state.busy;
+      objectSelect.replaceChildren(...state.objects.map(object => new Option(object.path, object.path)));
+      objectSelect.value = state.objectPath;
+      objectSelect.disabled = state.busy || state.objects.length === 0;
+      openMobileFiles.disabled = state.busy;
+    };
+    sceneSelect.addEventListener('change', () => actions.scene(sceneSelect.value));
+    objectSelect.addEventListener('change', () => actions.object(objectSelect.value));
+    openMobileFiles.addEventListener('click', () => actions.openFiles(false));
+    syncMobileScene();
+  }
   timelinePlay.addEventListener('click', () => actions.play?.(!state.animation?.playing));
   timelineTime.addEventListener('input', () => actions.time?.(Number(timelineTime.value)));
   /**

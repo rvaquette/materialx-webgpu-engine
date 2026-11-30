@@ -44,6 +44,8 @@ export interface ScriptEditorOptions {
   remoteView?: HTMLElement | null;
   /** Pause/resume shared with the viewer; without it, pausing only holds the script. */
   runControl?: ScriptRunControl;
+  /** Show the rendered image from the compact script workspace. */
+  onShowResult?: () => void;
   /** Layout element the panel is docked in (as its last child); without it the panel floats over the page. */
   dock?: HTMLElement | null;
   /** Dockable workbench hosting the editor as its « script » panel (instead of `dock`). */

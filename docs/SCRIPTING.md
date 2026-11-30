@@ -8,6 +8,45 @@ panneau), on le redimensionne avec les séparateurs, et les boutons de son en-t�
 réduisent (il se rouvre depuis la barre latérale), le détachent en fenêtre flottante ou
 l'agrandissent. La disposition est conservée d'une visite à l'autre.
 
+Sur ordinateur, **Disposition** propose les espaces Création, Matériaux,
+Animation et Rendu, ainsi que la réinitialisation de la disposition.
+Sur téléphone, la navigation **Vue / Scène / Script / Rendu** affiche un
+panneau à la fois ; le retour sur un écran large restaure la disposition
+ordinateur. La section **Caméra et vues**, repliée au-dessus de l'image,
+contient les réglages de caméra et les vues enregistrées.
+
+Sur téléphone, **Script** ouvre un atelier avec les commandes Exécuter,
+Pause / Reprendre, Arrêter et Enregistrer ; **Outils** donne accès au nom,
+aux scripts enregistrés, aux exemples et aux autres actions. Les vues **Code**,
+**Paramètres**, **Graphe**, **Console** et **Résultat** restent accessibles en
+haut. Résultat rejoint la vue de rendu ; revenir par **Script**. La barre de
+saisie insère les caractères à la sélection et propose l'annulation. Le
+brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
+un message invite à exporter le script.
+
+Dans **Graphe**, choisir **Graphe** pour les shaders ou **Scène** pour le
+prototype de scène. Sur petit écran, sélectionner un nœud dans la liste pour
+modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
+le graphe** retrouve le canevas. Le graphe MaterialX du matériau utilise le
+même formulaire. Le graphe de script ne modifie que les entrées représentables
+dans le code, et le graphe de scène n'importe que le sous-ensemble décrit plus
+bas ; les scripts plus complexes restent modifiables en code. Les paramètres
+exposés ne réécrivent pas le code et sont disponibles après exécution.
+L'exemple [p30-atelier-tactile.js](../examples/scripts/p30-atelier-tactile.js)
+expose la couleur et la rugosité d'une sphère.
+
+La barre **Rendu interactif** près de l'image indique le backend, l'état et
+les échantillons, ainsi que le temps et une estimation lorsqu'ils sont
+disponibles. **Pause / Reprendre** conserve l'accumulation tant qu'elle n'est
+pas invalidée. **Arrêter le rendu** arrête l'accumulation interactive et
+conserve l'image affichée ; pour repartir, **Relancer le rendu** efface
+l'accumulation après confirmation si elle contient des échantillons. Une
+modification de caméra, de scène ou de matériau peut la réinitialiser.
+Ces boutons n'arrêtent pas le script ni une capture ou vidéo indépendante :
+utiliser **Arrêter** dans l'éditeur pour un script et sa vidéo, ou **Annuler
+la capture** dans le panneau Rendu pour une capture turntable. Un script qui
+attend le rendu interactif peut rester en attente pendant son arrêt.
+
 La liste complète des commandes, avec leurs arguments et valeurs de retour, est dans
 [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md).
 

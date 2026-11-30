@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import type { ViewerStatus } from '../src/render/viewer.ts';
+import { describeInteractiveRender } from '../src/ui/render-controls.ts';
+
+function status(changes: Partial<ViewerStatus> = {}): ViewerStatus {
+  return {
+    backend: 'pathtracing', pathTracer: 'ready', pathTracingPaused: false,
+    rasterQuality: 'interactive', environmentEnabled: true, pathTracingDenoise: false,
+    pathTracingAdaptive: false, pathTracingView: 'beauty', denoiser: { state: 'off' },
+    pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },
+    drawCount: 1, passes: [], samples: 32, warnings: 0,
+    pathTracingProgress: { elapsedSeconds: 5, stopReason: undefined },
+    ...changes,
+  };
+}
+
+describe('interactive render status', () => {
+  it('distinguishes paused, stopped and converged accumulations', () => {
+    expect(describeInteractiveRender(status({ pathTracingPaused: true }), false)).toContain('en pause · 32 spp');
+    expect(describeInteractiveRender(status({ pathTracingPaused: true }), true)).toContain('arrêté · 32 spp');
+    expect(describeInteractiveRender(status({
+      pathTracingProgress: { elapsedSeconds: 5, stopReason: 'convergence' },
+    }), false)).toContain('convergence atteinte');
+  });
+
+  it('uses sweep units and shows an estimate only while running', () => {
+    const adaptive = status({ pathTracingAdaptive: true, pathTracingMetrics: { budgetRemainingSeconds: 12.2, convergenceRemainingSeconds: 1 } });
+    expect(describeInteractiveRender(adaptive, false)).toContain('32 balayages · 5.0 s · ~13 s restantes');
+    expect(describeInteractiveRender({ ...adaptive, pathTracingPaused: true }, false)).not.toContain('restantes');
+  });
+
+  it('identifies raster fallback and does not invent a Disney duration', () => {
+    expect(describeInteractiveRender(status({
+      fallback: { from: 'pathtracing', to: 'raster', reason: 'mémoire insuffisante' },
+    }), false)).toContain('raster de remplacement — mémoire insuffisante');
+    const { pathTracingProgress: _progress, ...disney } = status({ backend: 'disney' });
+    expect(describeInteractiveRender(disney, false))
+      .toBe('Rendu interactif : Disney — en cours · 32 spp');
+  });
+});

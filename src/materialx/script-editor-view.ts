@@ -8,7 +8,7 @@ import {
   Decoration, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter,
   hoverTooltip, keymap, lineNumbers, ViewPlugin, type DecorationSet, type ViewUpdate,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, undo } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language';
 import { javascript } from '@codemirror/lang-javascript';
 import {
@@ -56,6 +56,8 @@ const STYLE = `
   border-radius: 8px; padding: 4px 6px; }
 #script-editor-panel .mx-remote[hidden] { display: none; }
 #script-editor-panel .mx-remote div { display: flex; gap: 6px; margin-top: 4px; }
+#script-editor-panel :where(.mx-script-options) { display: contents; }
+#script-editor-panel :where(.mx-mobile-views, .mx-touch-keys, .mx-mobile-more) { display: none; }
 ${ICON_BUTTON_STYLE}
 .mx-code { flex: 3; min-height: 160px; border: 1px solid #444; border-radius: 8px; overflow: hidden; display: flex; }
 .mx-code .cm-editor { flex: 1; min-width: 0; height: 100%; }
@@ -189,6 +191,7 @@ function breakpointLines(state: EditorState): Set<number> {
 
 type RunState = 'idle' | 'running' | 'paused';
 type Tab = 'console' | 'variables' | 'parameters' | 'graph' | 'scene-graph' | 'xml';
+type MobileView = 'code' | 'parameters' | 'graph' | 'console';
 
 interface LocalRun {
   controller: AbortController;
@@ -248,6 +251,7 @@ export class MaterialXScriptEditor {
   #validation = 0;
   #helperLine = -1;
   #draftTimer: ReturnType<typeof setTimeout> | undefined;
+  #draftDirty = false;
   #local: LocalRun | undefined;
   #remote: RemoteRun | undefined;
   #remoteFrames: RemoteRenderView | undefined;
@@ -263,6 +267,7 @@ export class MaterialXScriptEditor {
     }
     this.element = document.createElement('aside');
     this.element.id = 'script-editor-panel';
+    this.element.dataset['mobileView'] = 'code';
     this.element.setAttribute('aria-label', 'Éditeur de script MaterialX');
     const separator = '<span class="mx-separator" aria-hidden="true"></span>';
     this.element.innerHTML = `
@@ -283,7 +288,9 @@ export class MaterialXScriptEditor {
         ${iconButton('file', 'Exporter le script (.js)', { 'data-action': 'export-js', 'data-testid': 'script-export-js' }, 'Exporter')}
         ${iconButton('link', 'Copier un lien de partage du script', { 'data-action': 'share', 'data-testid': 'script-share' }, 'Partager')}
         ${iconButton('close', 'Fermer (Échap)', { 'data-action': 'close', 'data-testid': 'script-close', style: 'margin-left:auto' }, 'Fermer')}
+        <button type="button" class="mx-mobile-more" data-action="mobile-more" aria-expanded="false">Outils</button>
       </div>
+      <div class="mx-script-options">
       <div class="mx-bar">
         <select aria-label="Mes scripts" data-testid="script-library"><option value="">Mes scripts…</option></select>
         <input type="text" placeholder="Nom du script" aria-label="Nom du script" data-testid="script-name">
@@ -304,7 +311,24 @@ export class MaterialXScriptEditor {
           ${iconButton('cloud', 'Rendu distant : exécuter le script sur le serveur et afficher le rendu au fil de sa progression', { 'data-action': 'remote', 'data-testid': 'script-remote-run' }, 'Distant')}
         </div>
       </details>
+      </div>
+      <nav class="mx-mobile-views" aria-label="Vues du script">
+        <button type="button" data-mobile-view="code" aria-pressed="true">Code</button>
+        <button type="button" data-mobile-view="parameters" aria-pressed="false">Paramètres</button>
+        <button type="button" data-mobile-view="graph" aria-pressed="false">Graphe</button>
+        <button type="button" data-mobile-view="console" aria-pressed="false">Console</button>
+        <button type="button" data-action="show-result" ${options.onShowResult ? '' : 'disabled'}>Résultat</button>
+      </nav>
       <div class="mx-code" data-testid="script-code"></div>
+      <div class="mx-touch-keys" role="toolbar" aria-label="Saisie tactile">
+        <button type="button" data-insert="(">(</button><button type="button" data-insert=")">)</button>
+        <button type="button" data-insert="[">[</button><button type="button" data-insert="]">]</button>
+        <button type="button" data-insert="{">{</button><button type="button" data-insert="}">}</button>
+        <button type="button" data-insert=".">.</button><button type="button" data-insert=",">,</button>
+        <button type="button" data-insert=";">;</button><button type="button" data-insert="=">=</button>
+        <button type="button" data-insert="&quot;">"</button><button type="button" data-insert="await ">await</button>
+        <button type="button" data-action="touch-undo">Annuler</button>
+      </div>
       <div class="mx-helper" data-testid="script-value-helper" hidden></div>
       <div class="mx-status" role="status" data-testid="script-status"></div>
       <div class="mx-tabs" role="tablist" aria-label="Résultats du script">
@@ -326,7 +350,8 @@ export class MaterialXScriptEditor {
       </div>
       <div class="mx-tab-panel mx-scene-graph" role="tabpanel" data-panel="scene-graph" hidden>
         <div class="mx-scene-graph-toolbar">
-          <p>Prototype P25 · MaterialX reste dans « Graphe » ; modifier ici la scène sans lancer le rendu.</p>
+          <p>Prototype de scène : deux sphères partageant un matériau, caméra, rendu et sauvegarde PNG.
+            « Script → scène » importe seulement ce sous-ensemble ; « Réinitialiser » restaure le prototype sans modifier le code.</p>
           ${iconButton('graph', 'Convertir le script courant en graphe de scène sans l’exécuter', { 'data-action': 'script-to-scene-graph', 'data-testid': 'script-to-scene-graph' }, 'Script → scène')}
           ${iconButton('file', 'Remplacer le script par le graphe sans l’exécuter', { 'data-action': 'scene-graph-to-script', 'data-testid': 'scene-graph-to-script' }, 'Générer le script')}
           ${iconButton('restore', 'Réinitialiser le prototype', { 'data-action': 'scene-graph-reset', 'data-testid': 'scene-graph-reset' }, 'Réinitialiser')}
@@ -393,6 +418,8 @@ export class MaterialXScriptEditor {
     // Script text for automation and tests: `document.querySelector('#script-editor-panel').script`.
     Object.defineProperty(this.element, 'script', { get: () => this.script, set: (code: string) => { this.script = code; } });
     this.#bind();
+    window.addEventListener('pagehide', () => this.#saveDraft());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.#saveDraft(); });
     this.#setStatus('Chargement des NodeDefs MaterialX...');
     void this.#refreshLibrary();
     options.library.then((library) => {
@@ -568,10 +595,25 @@ export class MaterialXScriptEditor {
   #updated(update: ViewUpdate): void {
     if (update.docChanged) {
       this.#notice = undefined;
+      this.#draftDirty = true;
       clearTimeout(this.#draftTimer);
-      this.#draftTimer = setTimeout(() => saveDraft(this.script), 500);
+      this.#draftTimer = setTimeout(() => this.#saveDraft(), 500);
     }
     if (update.docChanged || update.selectionSet || update.focusChanged) this.#updateHelper();
+  }
+
+  #saveDraft(): void {
+    if (!this.#draftDirty) return;
+    clearTimeout(this.#draftTimer);
+    try {
+      saveDraft(this.script);
+      this.#draftDirty = false;
+    } catch (error) {
+      const message = `Brouillon non enregistré : ${this.#describe(error)}. Exporter le script pour le conserver.`;
+      this.#notice = message;
+      this.#setStatus(message, true);
+      this.#log('error', message);
+    }
   }
 
   // --- Running --------------------------------------------------------------------
@@ -926,7 +968,12 @@ export class MaterialXScriptEditor {
   async saveScript(): Promise<void> {
     await this.#guard('', async () => {
       const name = this.#scriptName.value.trim() || this.#library_.value;
-      if (!name) throw new Error('Donner un nom au script avant de l’enregistrer.');
+      if (!name) {
+        this.element.dataset['mobileTools'] = 'open';
+        this.element.querySelector<HTMLButtonElement>('[data-action="mobile-more"]')?.setAttribute('aria-expanded', 'true');
+        this.#scriptName.focus();
+        throw new Error('Donner un nom au script avant de l’enregistrer.');
+      }
       await this.#store.save(name, this.script);
       this.#scriptName.value = name;
       await this.#refreshLibrary(name);
@@ -1073,6 +1120,12 @@ export class MaterialXScriptEditor {
   }
 
   #selectTab(tab: Tab): void {
+    const mobileView: MobileView = tab === 'parameters' ? 'parameters'
+      : tab === 'graph' || tab === 'scene-graph' ? 'graph' : 'console';
+    this.element.dataset['mobileView'] = mobileView;
+    for (const button of this.element.querySelectorAll<HTMLButtonElement>('[data-mobile-view]')) {
+      button.setAttribute('aria-pressed', String(button.dataset['mobileView'] === mobileView));
+    }
     for (const button of this.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
       button.setAttribute('aria-selected', String(button.dataset['tab'] === tab));
     }
@@ -1204,6 +1257,7 @@ export class MaterialXScriptEditor {
     const doc = this.#view.state.doc;
     if (line < 1 || line > doc.lines) return;
     const target = doc.line(line);
+    this.#setMobileView('code');
     this.#view.dispatch({ selection: { anchor: target.from }, scrollIntoView: true });
     this.#view.focus();
   }
@@ -1414,6 +1468,7 @@ export class MaterialXScriptEditor {
       const line = error instanceof ScriptError ? error.line : undefined;
       this.#log('error', error instanceof Error ? error.message : String(error), line);
       this.#selectTab('console');
+      this.#setMobileView('console');
     }
   }
 
@@ -1428,8 +1483,17 @@ export class MaterialXScriptEditor {
   }
 
   #bind(): void {
+    this.element.querySelector('.mx-touch-keys')?.addEventListener('pointerdown', event => event.preventDefault());
     this.element.addEventListener('click', (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
+      const mobileView = button?.dataset['mobileView'] as MobileView | undefined;
+      if (mobileView) { this.#setMobileView(mobileView); return; }
+      const insert = button?.dataset['insert'];
+      if (insert !== undefined) {
+        this.#view.dispatch(this.#view.state.replaceSelection(insert));
+        this.#view.focus();
+        return;
+      }
       const tab = button?.dataset['tab'] as Tab | undefined;
       if (tab) { this.#selectTab(tab); return; }
       const action = button?.dataset['action'];
@@ -1460,6 +1524,13 @@ export class MaterialXScriptEditor {
       }
       else if (action === 'remote') void this.renderRemote();
       else if (action === 'clear-console') this.#console.replaceChildren();
+      else if (action === 'touch-undo') { undo(this.#view); this.#view.focus(); }
+      else if (action === 'show-result') this.#options.onShowResult?.();
+      else if (action === 'mobile-more') {
+        const open = this.element.dataset['mobileTools'] !== 'open';
+        this.element.dataset['mobileTools'] = open ? 'open' : 'closed';
+        button?.setAttribute('aria-expanded', String(open));
+      }
       else if (action === 'close') this.element.dispatchEvent(new CustomEvent('script-editor-close', { bubbles: true }));
     });
     // Keep viewer shortcuts from reacting to typing in the editor.
@@ -1471,6 +1542,17 @@ export class MaterialXScriptEditor {
       this.#importFile.value = '';
       if (file) void this.#importScript(file);
     });
+  }
+
+  #setMobileView(view: MobileView): void {
+    if (view !== 'code') {
+      this.#selectTab(view);
+      return;
+    }
+    this.element.dataset['mobileView'] = view;
+    for (const button of this.element.querySelectorAll<HTMLButtonElement>('[data-mobile-view]')) {
+      button.setAttribute('aria-pressed', String(button.dataset['mobileView'] === view));
+    }
   }
 
   // --- Value helpers ----------------------------------------------------------------------

@@ -105,7 +105,8 @@ export default defineConfig({
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
-            { name: 'materialx-compiler', test: /[\\/]src[\\/](compiler|materialx|render[\\/]bsdf)[\\/]/ },
+            // Scene graph definitions read hair defaults during compiler chunk initialization.
+            { name: 'materialx-compiler', test: /[\\/]src[\\/](?:(?:compiler|materialx|render[\\/]bsdf)[\\/]|scene[\\/]hair\.ts$)/ },
             { name: 'scene-assets', test: /[\\/]src[\\/](usd|geometry|assets)[\\/]/ },
             { name: 'pathtracing', test: /[\\/]src[\\/]render[\\/]pathtracing[\\/]/ },
           ],
