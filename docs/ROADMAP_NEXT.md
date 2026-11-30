@@ -39,9 +39,42 @@ des seuls objets à conserver, un masquage manuel complémentaire, l'analyse
 Copilot avec accord explicite, la correction structurée et un rendu
 comparatif. Les essais réels sur le corpus franchissent certains seuils
 d'image après plusieurs tentatives, mais pas tous les seuils de matériaux.
-Une proposition par cas du corpus a été rouverte et rendue ; les IoU, budgets
-et autres propositions restent à valider. Le masquage n'est pas une
+Une proposition par cas du corpus a été rouverte et rendue. L'outil permet
+aussi le rejet d'une partie, l'arrêt/relance de la comparaison et un affinage
+local réversible par rendus successifs, sans nouvel envoi d'image.
+Les IoU indicatives des propositions affinées dépassent 0,50 et les seuils
+d'image sont franchis, mais les rugosités P30bis et P31 échouent encore
+(écarts 0,38 et 0,75, maximum 0,20). La revue humaine des rectangles, les
+budgets complets et les autres propositions restent à valider. Le masquage n'est pas une
 segmentation automatique.
+
+Le parcours local TripoSR dispose désormais d'un
+[backend et d'une interface](RECONSTRUCTION.md#backend-local-triposr) :
+masques indépendants par sélection, recadrages isolés, tâches annulables et
+export GLB texturé importable dans le moteur. Il présente des objets isolés
+côte à côte, sans reconstruire leur placement dans la photographie.
+L'intégration ne clôt pas les critères de qualité et de ressources du pilote.
+Un premier objet synthétique a réellement produit un GLB sur CPU en 140 s
+avec une grille 64³ ; son import et sa réouverture portable sont vérifiés.
+L'apparence reste imparfaite et ce temps n'inclut pas le parcours navigateur
+complet : ne pas considérer ces mesures comme une clôture de P36.
+
+Un [mode de préparation Hunyuan3D-2.1](RECONSTRUCTION.md#préparation-locale-hunyuan3d-21)
+repère les sources locales fournies et les prérequis, sans import de leur code,
+installation, téléchargement de poids ni inférence. La génération est refusée
+explicitement, y compris si les modules et un gros GPU sont présents ;
+aucun repli vers TripoSR. Ce diagnostic ne constitue ni un backend Shape/Paint
+fonctionnel ni une validation des ressources ou des droits.
+
+Les [résultats détaillés](RECONSTRUCTION.md#affinage-local-et-qualification-séparée)
+et [scènes exactes](reconstruction-p36-local.json) distinguent réussite
+fonctionnelle, échec de qualité et mesure manquante. Une amélioration
+d'image ne garantit pas les bons paramètres physiques. L'étude TRELLIS
+ne remplace pas une exécution sur un matériel adapté.
+L'[exemple éditable](../examples/scripts/p36-reconstruction-editable.js)
+est accessible dans le menu Scripts :
+
+![Démonstration P36, reconstruction P32 affinée localement](images/p36/p36-reconstruction-editable.png)
 
 - Depuis l'outil local, charger une image, identifier les objets visibles et
   proposer pour chacun une forme globale, une position et une échelle, ainsi

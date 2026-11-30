@@ -41,14 +41,43 @@
     <label>Objet à sélectionner <input id="label" maxlength="80" placeholder="Ex. tissu, tasse"></label>
     <div class="columns">
       <div><h2>Image et sélections</h2><canvas id="selection" width="512" height="512" aria-label="Image : tracer les rectangles des objets à conserver"></canvas></div>
-      <div><h2>Image effectivement envoyée</h2><canvas id="masked" width="512" height="512" aria-label="Aperçu de l’image masquée envoyée"></canvas>
+      <div><h2>Masques inspectables</h2>
+        <label>Masque à corriger <select id="mask-target"><option value="">Ensemble des objets (gomme commune)</option></select></label>
+        <canvas id="masked" width="512" height="512" aria-label="Aperçu de l’image masquée envoyée"></canvas>
         <p>Seuls les rectangles sont visibles. Les images non carrées sont centrées sur fond gris
           sans déformation, pour correspondre au cadrage du rendu. Pour exclure une partie d'un autre objet à l'intérieur,
-          peignez directement sur cet aperçu ; les pixels masqués apparaissent en gris.</p>
+          peignez directement sur cet aperçu ; les pixels masqués apparaissent en gris.
+          Choisissez un objet pour corriger uniquement son masque, même si les rectangles se chevauchent.
+          L'analyse Copilot utilise l'ensemble ; TripoSR reçoit un recadrage distinct par objet.
+          Aucun détourage automatique n'est effectué.</p>
         <label>Taille de la gomme <input id="eraser-size" type="range" min="5" max="200" value="30"></label>
-        <button id="reset-mask" type="button">Effacer les coups de gomme</button></div>
+        <button id="reset-mask" type="button">Effacer les coups de gomme du masque actif</button></div>
     </div>
     <ul id="targets"></ul>
+  </fieldset>
+  <fieldset>
+    <legend>2. Alternative locale : maillages texturés</legend>
+    <p>Alternative indépendante de Copilot : reconstruit chaque objet masqué sur ce poste.
+      Nécessite un environnement Python et des poids locaux préparés selon
+      <a href="/docs/RECONSTRUCTION.md#backend-local-triposr">la documentation TripoSR</a>.
+      Aucun téléchargement de modèle ni envoi d'image distant n'est lancé par ces boutons.
+      La T500 de 2 Go ne garantit pas une exécution GPU ; le mode CPU est explicite.</p>
+    <p>Le backend <a href="/docs/RECONSTRUCTION.md#préparation-locale-hunyuan3d-21">Hunyuan3D-2.1</a>
+      est disponible en préparation uniquement : diagnostic des sources, de Python et du GPU,
+      sans chargement de modèle ni génération de maillage.</p>
+    <p>Les objets sont présentés côte à côte : leur placement dans la photo n'est pas déduit.
+      Les textures peuvent contenir des détails inventés et ne sont pas des cartes PBR estimées.
+      L'import remplace la scène affichée ; téléchargez ou enregistrez d'abord vos corrections dans le moteur.</p>
+    <button id="mesh-diagnose" type="button">Vérifier le backend local</button>
+    <p id="mesh-status" role="status" aria-live="polite">Backend local non vérifié.</p>
+    <label><input id="mesh-confirm" type="checkbox"> J'ai inspecté les masques de chaque objet ; seuls les objets à garder y restent visibles.</label>
+    <div><button id="mesh-start" type="button">Reconstruire les maillages localement</button>
+      <button id="mesh-cancel" type="button" disabled>Annuler la reconstruction locale</button>
+      <button id="mesh-download" type="button" disabled>Télécharger le GLB texturé</button>
+      <button id="mesh-import" type="button" disabled>Ouvrir le GLB dans le moteur</button></div>
+    <p>Après import, utilisez le graphe de scène et les éditeurs de matériaux du moteur,
+      puis Projet pour sauvegarder un <code>.mxproject</code> incorporant le GLB et ses textures.
+      Un résultat précédent reste disponible si une nouvelle tentative échoue.</p>
   </fieldset>
   <fieldset>
     <legend>2. Analyse Copilot</legend>
@@ -79,9 +108,16 @@
       <textarea id="scene" spellcheck="false" placeholder="La proposition apparaîtra ici."></textarea>
     </details>
     <div><button id="compare" type="button">Valider et comparer le rendu</button>
+      <button id="fit" type="button">Affiner localement contre l'image</button>
+      <button id="stop-render" type="button" disabled>Arrêter le rendu ou l'affinage</button>
+      <button id="undo-fit" type="button" disabled>Annuler le dernier affinage</button>
       <button id="export" type="button">Télécharger le script éditable</button>
       <a id="open-editor" target="_blank" rel="noopener" hidden>Ouvrir dans l'éditeur de script</a></div>
     <p>Le script est construit localement à partir des données validées ; aucune réponse libre du modèle n'est exécutée.</p>
+    <p>L'affinage ajuste localement les couleurs, positions, échelles et matériaux par rendus successifs,
+      dans la limite de 128 essais ou 60 secondes entre deux rendus. Il ne contacte aucun modèle IA.
+      Les pixels exclus ne participent pas au calcul. Une meilleure ressemblance ne prouve pas
+      la justesse physique des matériaux ni des faces cachées. Le résultat reste réversible.</p>
   </fieldset>
   <fieldset>
     <legend>4. Comparaison</legend>
@@ -93,8 +129,8 @@
     <p>La comparaison est visuelle : un rectangle ne garantit pas la séparation parfaite
       de deux objets qui se chevauchent. Le rendu utilise le raster en 256 × 256.
       La référence est cadrée sans déformation sur fond gris ; ses bandes grises
-      ne représentent pas nécessairement le fond de la scène reconstruite. Cette étape de rendu
-      n'est pas interruptible depuis cet outil.</p>
+      ne représentent pas nécessairement le fond de la scène reconstruite. L'arrêt est coopératif :
+      l'opération du moteur en cours se termine avant l'arrêt ; la proposition et les corrections sont conservées.</p>
   </fieldset>
 </main>
 <script type="module" src="/tools/reconstruction-ui.mjs"></script>

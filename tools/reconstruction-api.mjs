@@ -20,7 +20,7 @@ async function jsonBody(req) {
   catch { throw new Error('Requête JSON invalide.'); }
 }
 
-export function reconstructionApi({ token, origin, agent }) {
+export function reconstructionApi({ token, origin, agent, mesh }) {
   const expected = Buffer.from(`Bearer ${token}`);
   return async (req, res, next) => {
     if (!req.url?.startsWith(PREFIX)) return next();
@@ -35,6 +35,32 @@ export function reconstructionApi({ token, origin, agent }) {
         reply(res, 200, { models: await agent.listModels() });
       } else if (req.url === `${PREFIX}cancel` && req.method === 'POST') {
         reply(res, 200, { cancelled: await agent.cancel() });
+      } else if (req.url.startsWith(`${PREFIX}mesh/`) && req.method === 'POST') {
+        if (!mesh) throw new Error('Backend de reconstruction locale indisponible sur ce serveur.');
+        if (req.headers['content-type'] !== 'application/json') throw new Error('La requête doit être en JSON.');
+        const body = await jsonBody(req);
+        const operation = req.url.slice(`${PREFIX}mesh/`.length);
+        if (operation === 'diagnose') {
+          reply(res, 200, await mesh.diagnose());
+        } else if (operation === 'start') {
+          reply(res, 202, mesh.start(body));
+        } else {
+          if (!body || typeof body !== 'object' || Array.isArray(body)
+            || Object.keys(body).join(',') !== 'id' || typeof body.id !== 'string' || body.id.length > 64) {
+            throw new Error('Identifiant de tâche locale invalide.');
+          }
+          if (operation === 'status') reply(res, 200, mesh.status(body.id));
+          else if (operation === 'cancel') reply(res, 200, { cancelled: await mesh.cancel(body.id) });
+          else if (operation === 'result') {
+            const bytes = mesh.result(body.id);
+            res.writeHead(200, {
+              'Content-Type': 'model/gltf-binary', 'Content-Length': bytes.length,
+              'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+              'Content-Disposition': 'attachment; filename="reconstruction.glb"',
+            });
+            res.end(bytes);
+          } else reply(res, 404, { error: 'Opération locale inconnue.' });
+        }
       } else if (req.url === `${PREFIX}analyse` && req.method === 'POST') {
         if (req.headers['content-type'] !== 'application/json') throw new Error('La requête doit être en JSON.');
         const body = await jsonBody(req);

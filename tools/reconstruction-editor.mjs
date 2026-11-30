@@ -84,6 +84,21 @@ export function renderReconstructionEditor(container, raw, targets, onChange, on
     const reason = document.createElement('p');
     reason.textContent = `Confiance : ${object.confidence}. ${object.reason}`;
     part.append(reason);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Rejeter cette partie';
+    remove.addEventListener('click', () => {
+      try {
+        const next = structuredClone(scene);
+        next.objects = next.objects.filter(item => item.id !== object.id);
+        if (!next.objects.some(item => item.target === object.target)) {
+          next.unsupported.push({ id: object.target, label: target.label, reason: 'Hypothèse rejetée par l’utilisateur ; objet non reconstruit.' });
+        }
+        validateSelectedScene(next, targets);
+        onChange(next);
+      } catch (error) { onError(error); }
+    });
+    part.append(remove);
     const shapeLabel = document.createElement('label');
     shapeLabel.textContent = 'Forme ';
     const shape = document.createElement('select');

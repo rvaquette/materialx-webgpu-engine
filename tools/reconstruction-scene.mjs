@@ -127,8 +127,9 @@ export function validateSelectedScene(scene, targets) {
 }
 
 /** Generate only fixed engine instructions and validated numeric literals. */
-export function reconstructionScript(input, { capture = false } = {}) {
+export function reconstructionScript(input, { capture = false, exposeParameters = false, silhouetteTarget } = {}) {
   const scene = validateReconstruction(input);
+  if (!scene.objects.length && !scene.ground.enabled) throw new Error('Aucun objet reconstruit à rendre ou à exporter.');
   const literal = value => JSON.stringify(value);
   const lines = ['// Scène reconstruite : les paramètres sont des hypothèses modifiables.'];
   for (const object of scene.objects) {
@@ -137,6 +138,13 @@ export function reconstructionScript(input, { capture = false } = {}) {
     lines.push(`${material}.base_color = ${literal(object.color)};`);
     lines.push(`${material}.specular_roughness = ${object.roughness};`);
     lines.push(`${material}.metalness = ${object.metalness};`);
+    if (silhouetteTarget !== undefined) {
+      lines.push(`${material}.base = 0;`, `${material}.specular = 0;`, `${material}.metalness = 0;`,
+        `${material}.emission = 1;`, `${material}.emission_color = ${object.target === silhouetteTarget ? '[1,0,0]' : '[0,1,0]'};`);
+    }
+    if (exposeParameters) {
+      for (const input of ['base_color', 'specular_roughness', 'metalness']) lines.push(`expose(${material}, "${input}");`);
+    }
     lines.push(`object_${object.id} = new ${SHAPES.get(object.kind)}();`);
     lines.push(`object_${object.id}.translate = ${literal(object.position)};`);
     lines.push(`object_${object.id}.rotate = ${literal(object.rotation)};`);

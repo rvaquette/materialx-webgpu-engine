@@ -84,6 +84,9 @@ test('sélectionne uniquement les objets choisis et préserve les corrections', 
   await page.locator('#analyse').click();
   await expect(page.locator('#status')).toContainText('Proposition reçue');
   expect(analyses).toBe(1);
+  await page.locator('#scene-editor fieldset[data-object-id="membre"]').getByRole('button', { name: 'Rejeter cette partie' }).click();
+  expect(JSON.parse(await page.locator('#scene').inputValue()).objects).toHaveLength(1);
+  expect(JSON.parse(await page.locator('#scene').inputValue()).unsupported).toHaveLength(1);
   expect(sentImage.length).toBeGreaterThan(0);
   const sentPixel = await page.evaluate(async data => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
@@ -136,12 +139,31 @@ test('sélectionne uniquement les objets choisis et préserve les corrections', 
   await page.locator('#scene').fill(await page.locator('#scene').inputValue() + ' ');
   await expect(page.locator('#comparison-state')).toContainText('pas à jour');
   await expect(page.locator('#open-editor')).toBeHidden();
+  await frame.evaluate(() => {
+    let finish: ((result: { ok: boolean }) => void) | undefined;
+    Object.assign(window, {
+      __mxRunScript: () => new Promise(resolve => { finish = resolve; }),
+      __mxCancelScript: () => { finish?.({ ok: true }); return true; },
+    });
+  });
+  const corrected = await page.locator('#scene').inputValue();
+  await page.locator('#compare').click();
+  await expect(page.locator('#stop-render')).toBeEnabled();
+  await page.locator('#stop-render').click();
+  await expect(page.locator('#status')).toContainText('Comparaison arrêtée');
+  await expect(page.locator('#compare')).toBeEnabled();
+  await expect(page.locator('#open-editor')).toBeHidden();
+  expect(await page.locator('#scene').inputValue()).toBe(corrected);
+  await frame.evaluate(() => Object.assign(window, { __mxRunScript: async () => ({ ok: true }) }));
   await page.locator('#compare').click();
   await expect(page.locator('#status')).toContainText('Rendu terminé');
   await expect(page.locator('#comparison-state')).toContainText('hypothèses actuelles');
   expect(JSON.parse(await page.locator('#scene').inputValue()).objects[0].position[0]).toBe(1.25);
   await page.locator('#export').click();
   await expect(page.locator('#status')).toContainText('Script téléchargé');
+  await sphere.getByRole('button', { name: 'Rejeter cette partie' }).click();
+  expect(JSON.parse(await page.locator('#scene').inputValue()).objects).toEqual([]);
+  expect(JSON.parse(await page.locator('#scene').inputValue()).unsupported[0].reason).toContain('rejetée');
   await page.locator('#targets li').first().getByRole('button').click();
   expect(JSON.parse(await page.locator('#scene').inputValue()).objects).toEqual([]);
   await expect(page.locator('#targets li')).toHaveCount(0);

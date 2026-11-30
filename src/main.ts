@@ -19,7 +19,7 @@ import { Workbench, type WorkbenchPreset } from './ui/workbench.ts';
 import { describeInteractiveRender, interactiveTaskState, RenderControls } from './ui/render-controls.ts';
 import { TaskCenter, type TaskHandle } from './ui/tasks.ts';
 import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset } from './ui/render-settings.ts';
-import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
+import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptRun, type ScriptStats } from './materialx/script-api.ts';
 import { downloadBlob } from './assets/download.ts';
 import { DiagnosticJournal } from './diagnostics/journal.ts';
 import type { ResolvedGraph } from './materialx/graph.ts';
@@ -1172,9 +1172,7 @@ async function main(): Promise<void> {
     }
   }
 
-  async function openLocalFiles(input: HTMLInputElement): Promise<void> {
-    const files = Array.from(input.files ?? []);
-    if (!files.length) return;
+  async function importLocalFiles(files: readonly File[]): Promise<void> {
     parameterEditor.refresh();
     setBusy(true, 'Import des fichiers glTF...');
     let imported: LocalGltfScene | undefined;
@@ -1184,9 +1182,7 @@ async function main(): Promise<void> {
       imported = await importLocalGltf(files);
       localScene = imported;
       if (!await loadEntry(imported.entry)) {
-        localScene = previous;
-        imported.dispose();
-        return;
+        throw new Error(state.error || 'Échec du chargement glTF ; consultez les diagnostics du moteur.');
       }
       state.scenes = state.scenes.filter(scene => scene.entry !== previous?.entry);
       state.scenes.push({ label: `Local - ${imported.name}`, entry: imported.entry });
@@ -1194,6 +1190,14 @@ async function main(): Promise<void> {
     } catch (error) {
       localScene = previous;
       imported?.dispose();
+      throw error;
+    } finally { setBusy(false); }
+  }
+  async function openLocalFiles(input: HTMLInputElement): Promise<void> {
+    const files = Array.from(input.files ?? []);
+    if (!files.length) return;
+    try { await importLocalFiles(files); }
+    catch (error) {
       console.error('Local glTF import failed:', error);
       setStatus(`Echec de l'import glTF : ${error instanceof Error ? error.message : String(error)}`);
     } finally { input.value = ''; setBusy(false); }
@@ -2281,24 +2285,74 @@ async function main(): Promise<void> {
   // page's initial scene is loaded: otherwise that load would replace the scene a script loads.
   let initialSceneLoaded!: () => void;
   const initialScene = new Promise<void>(resolve => { initialSceneLoaded = resolve; });
+  (globalThis as { __mxImportGltf?: unknown }).__mxImportGltf = async (files: readonly File[]) => {
+    try {
+      await initialScene;
+      if (operationBusy || deviceLost) throw new Error('Le moteur est occupé ou son périphérique est indisponible.');
+      await importLocalFiles(files);
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Local glTF import failed:', error);
+      setStatus(`Echec de l'import glTF : ${message}`);
+      return { ok: false, message };
+    }
+  };
   // Polled by the runner to show the progress of long renders.
   (globalThis as { __mxProgress?: unknown }).__mxProgress = () => ({ ...viewerHost?.stats(), entry: state.entry, held: Boolean(held) });
   (globalThis as { __mxControl?: unknown }).__mxControl = (action: 'pause' | 'resume'): boolean =>
     action === 'pause' ? scriptControl.pause() : scriptControl.resume();
+  let runnerController: AbortController | undefined;
+  let parameterRun: ScriptRun | undefined;
+  (globalThis as { __mxCancelScript?: unknown }).__mxCancelScript = (): boolean => {
+    if (!runnerController) return false;
+    runnerController.abort();
+    scriptControl.resume();
+    return true;
+  };
+  (globalThis as { __mxSetScriptParameters?: unknown }).__mxSetScriptParameters = async (changes: readonly { id: string; value: unknown }[]) => {
+    if (runnerController) return { ok: false, message: 'Un script est déjà en cours.' };
+    const controller = new AbortController();
+    runnerController = controller;
+    try {
+      if (!parameterRun) throw new Error('Aucun script avec paramètres exposés.');
+      for (const change of changes) {
+        controller.signal.throwIfAborted();
+        await parameterRun.setParameter(change.id, change.value);
+      }
+      controller.signal.throwIfAborted();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    } finally { runnerController = undefined; }
+  };
   (globalThis as { __mxRunScript?: unknown }).__mxRunScript = async (code: string) => {
+    if (runnerController) return { ok: false, message: 'Un script est déjà en cours ; attendez sa fin ou son annulation.' };
+    const controller = new AbortController();
+    runnerController = controller;
     try {
       await initialScene;
       const library = await scriptLibrary;
+      controller.signal.throwIfAborted();
       const run = await runScript(code, library, {
-        host: scriptHost, filePrefix: scriptFilePrefix, hooks: { pausable: true, beforeLine: () => scriptControl.wait() },
+        host: scriptHost, filePrefix: scriptFilePrefix, hooks: {
+          pausable: true,
+          async beforeLine() {
+            await scriptControl.wait();
+            controller.signal.throwIfAborted();
+          },
+        },
       });
-      return { ok: true, nodes: run.nodes.length, viewerCommands: run.viewerCommands, logs: run.logs, xml: toXml(run, library) };
+      controller.signal.throwIfAborted();
+      const parameters = run.parameters();
+      if (parameters.length) parameterRun = run;
+      return { ok: true, nodes: run.nodes.length, viewerCommands: run.viewerCommands, logs: run.logs, parameters, xml: toXml(run, library) };
     } catch (error) {
       return {
         ok: false, message: error instanceof Error ? error.message : String(error),
         ...(error instanceof ScriptError && error.line !== undefined ? { line: error.line } : {}),
       };
-    }
+    } finally { runnerController = undefined; }
   };
   if (libraryButton && libraryDialog) {
     const openLibrary = bindMaterialLibrary(libraryDialog, MATERIAL_CATALOG, actions.material, {

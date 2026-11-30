@@ -1,0 +1,17 @@
+# Install PyTorch and then these dependencies before building torchmcubes (see RECONSTRUCTION.md).
+numpy==1.26.4
+Pillow==10.1.0
+trimesh==4.0.5
+omegaconf==2.3.0
+einops==0.7.0
+transformers==4.35.0
+huggingface-hub==0.17.3
+rembg==2.0.57
+onnxruntime==1.18.1
+imageio==2.36.1
+xatlas==0.0.9
+moderngl==5.10.0
+setuptools==75.3.0
+wheel==0.45.1
+pybind11==2.13.6
+ninja==1.11.1.3

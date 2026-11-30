@@ -42,3 +42,10 @@ test('refuse les valeurs hors bornes, propriétés inconnues et identifiants ex�
     assert.throws(() => validateReconstruction(value), /Reconstruction/);
   }
 });
+
+test('ne rend pas l’ancienne scène lorsqu’aucun objet n’est reconstruit', () => {
+  const value = scene();
+  value.objects = [];
+  value.ground.enabled = false;
+  assert.throws(() => reconstructionScript(value), /Aucun objet/);
+});

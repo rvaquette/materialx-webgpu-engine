@@ -29,12 +29,16 @@ permet pas de charger les modèles. Utiliser l'adresse complète affichée par
    On peut sélectionner aussi le sol si on souhaite le reconstruire. Retirer
    une sélection exclut l'objet correspondant. Peindre sur l'aperçu masqué
    pour exclure manuellement des pixels supplémentaires à l'intérieur des
-   rectangles ; la gomme peut être réinitialisée avant l'analyse.
+   rectangles. Le menu « Masque à corriger » permet une gomme commune ou un
+   masque indépendant pour chaque objet, y compris si les rectangles se
+   chevauchent. Inspecter chaque masque ; la gomme active peut être
+   réinitialisée avant l'analyse.
 2. Charger le catalogue Copilot : cette opération nécessite une connexion et
    une authentification Copilot, mais ne transmet pas l'image. Choisir un
    modèle annoncé comme acceptant les images. Si la connexion, les droits ou
    le modèle sont indisponibles, le message d'erreur est affiché.
-3. Vérifier le modèle, son fournisseur et l'aperçu masqué, puis donner
+3. Revenir à « Ensemble des objets », vérifier le modèle, son fournisseur
+   et l'aperçu masqué, puis donner
    explicitement l'accord pour l'analyse. L'image envoyée est un PNG réduit
    à 1 024 pixels maximum sur le plus grand côté, sans métadonnées ni nom
    de fichier : en dehors des rectangles elle est grise. Une image non carrée
@@ -52,7 +56,9 @@ permet pas de charger les modèles. Utiliser l'adresse complète affichée par
    représenté doit figurer dans `unsupported`, avec une explication. Modifier position, rotation,
    échelle, caméra, lumière ou matériau avec les commandes ou dans le JSON ; les paramètres
    `confidence` et `reason` expriment des hypothèses, pas une certitude
-   mesurée. Retirer une sélection supprime aussi sa proposition.
+   mesurée. « Rejeter cette partie » enlève une seule primitive ; le rejet de
+   la dernière partie signale explicitement l'objet comme non reconstruit.
+   Retirer une sélection supprime aussi sa proposition.
 5. Valider et comparer le rendu local avec l'image masquée. Les modifications
    sont conservées lors des relances. Le statut indique quand le rendu affiché
    ne correspond plus aux hypothèses. La référence non carrée est cadrée sans
@@ -62,30 +68,221 @@ permet pas de charger les modèles. Utiliser l'adresse complète affichée par
    l'application. Le script est construit par un générateur de confiance à
    partir des valeurs validées ; le code libre d'une réponse IA n'est jamais
    exécuté.
+6. Facultativement, lancer « Affiner localement contre l'image ». Le moteur
+   compare ses rendus aux seuls pixels conservés, sans requête Copilot ni
+   accès aux annotations du corpus. Il ajuste couleurs, positions, échelles,
+   rugosités, métallicités et intensité lumineuse par recherche bornée.
+   Les matériaux exposés sont mis à jour sans reconstruire toute la scène
+   lorsqu'aucune géométrie ne change. Limites : 128 évaluations ou 60 secondes
+   vérifiées entre deux rendus ; un rendu déjà commencé se termine.
+   Le meilleur candidat mesuré est conservé, pas simplement le dernier essai.
+   L'arrêt ou une erreur conserve le JSON initial ; le rendu intermédiaire
+   reste signalé comme non validé. « Annuler le dernier affinage » restaure
+   la proposition initiale. Cette commande est désactivée après une nouvelle
+   correction, un changement d'image ou de sélection pour ne pas les écraser.
+   Une meilleure image ne prouve pas une meilleure estimation physique :
+   rugosité, métal et éclairage peuvent se compenser.
 
 La sélection utilise des rectangles et une gomme manuelle, **pas une
-segmentation automatique par objet** : sans gommage précis, elle ne sépare
+segmentation automatique par objet** : sans gommage précis de chaque masque, elle ne sépare
 pas deux objets qui se chevauchent à l'intérieur d'un rectangle. Le modèle
 reçoit tous les pixels encore visibles et peut mal identifier un objet. Le
 contrôle de sortie interdit les identifiants non sélectionnés et le sol
 implicite ; il ne peut pas prouver que la forme proposée correspond bien au
 contenu de la sélection. Une nouvelle analyse nécessite de recharger l'image :
-elle ne remplace jamais silencieusement les corrections. Le rendu de
-comparaison n'est pas interruptible depuis ce prototype ; l'analyse, elle,
-peut être annulée, sans garantie d'effacement d'une image déjà transmise.
+elle ne remplace jamais silencieusement les corrections. Le bouton d'arrêt
+de comparaison et d'affinage est coopératif : l'opération du moteur en cours
+se termine, sans lancer l'étape suivante ni autoriser un script concurrent.
+La comparaison peut ensuite être relancée avec les corrections conservées.
+L'analyse peut être annulée, sans garantie d'effacement d'une image déjà transmise.
 Les parties d'un objet complexe restent des primitives indépendantes : ce
 prototype ne crée ni squelette ni animation, et ses matériaux constants ne
 reproduisent pas une texture photographique. Une image fixe ne permet pas
 d'observer le mouvement. L'estimation de textures et l'articulation ou le
 mouvement à partir de vues temporelles relèvent des priorités 37 et 38.
 
+## Backend local TripoSR
+
+Ce parcours est indépendant de Copilot : il ne demande pas de modèle vision
+distant et ne transmet pas les images à un fournisseur. Le serveur lance
+uniquement l'adaptateur Python du dépôt, avec des arguments fixes et des
+chemins d'environnement configurés au démarrage, jamais du code généré.
+L'environnement doit être préparé séparément ; les boutons ne téléchargent
+ni dépendances ni poids. Il ne s'agit pas d'une sandbox réseau : les variables
+hors ligne de Hugging Face et Transformers empêchent leurs téléchargements
+automatiques, mais une isolation réseau effective reste une responsabilité
+de l'environnement d'exécution.
+
+### Préparer un environnement
+
+Prévoir Python 3.10 ou plus récent dans un environnement dédié, le dépôt
+TripoSR propre au commit `107cefdc244c39106fa830359024f6a2f1c78871`,
+PyTorch et une extension `torchmcubes` compatible. Sur Windows, la
+compilation de cette extension nécessite les outils C++ de Visual Studio.
+Ne pas installer dans le Python global ni charger des poids de provenance
+inconnue. Exemple CPU avec `uv`, depuis la racine du moteur, en adaptant les
+chemins et en vérifiant les droits des dépendances :
+
+```powershell
+uv venv --python 3.11 C:\mx-triposr\env
+uv pip install --python C:\mx-triposr\env\Scripts\python.exe torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+uv pip install --python C:\mx-triposr\env\Scripts\python.exe -r tools\triposr-requirements.txt
+git clone https://github.com/VAST-AI-Research/TripoSR.git C:\mx-triposr\upstream
+git -C C:\mx-triposr\upstream checkout --detach 107cefdc244c39106fa830359024f6a2f1c78871
+```
+
+Compiler ensuite `torchmcubes` au commit
+`bc36b08c62c5931e1dfc666581b3a8589278647f`, avec le même interpréteur et
+PyTorch déjà installé. Dans un terminal développeur x64 Visual Studio :
+
+```powershell
+$env:DISTUTILS_USE_SDK = '1'
+$env:PYTHONUTF8 = '1'
+$env:MAX_JOBS = '2'
+uv pip install --python C:\mx-triposr\env\Scripts\python.exe --no-build-isolation 'git+https://github.com/tatsy/torchmcubes.git@bc36b08c62c5931e1dfc666581b3a8589278647f'
+```
+
+Préparer explicitement `config.yaml` et `model.ckpt` depuis
+[`stabilityai/TripoSR`, révision `5b521936b01fbe1890f6f9baed0254ab6351c04a`](https://huggingface.co/stabilityai/TripoSR/tree/5b521936b01fbe1890f6f9baed0254ab6351c04a)
+dans `C:\mx-triposr\model`. Le checkpoint annoncé par le dépôt pèse
+1 677 246 742 octets et son SHA-256 est
+`429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee`.
+Le worker vérifie l'empreinte configurée avant chargement et utilise
+`torch.load(..., weights_only=True, mmap=True)` avec affectation des tenseurs
+au modèle, sans seconde copie complète du checkpoint. Il vérifie aussi les classes de la
+configuration et conserve son empreinte dans le GLB.
+
+Pendant cette préparation réseau, mettre en cache la seule configuration
+`facebook/dino-vitb16/config.json`, requise par le code TripoSR même si tous
+les poids utiles sont dans le checkpoint :
+
+```powershell
+$env:HF_HOME = 'C:\mx-triposr\hf-cache'
+& C:\mx-triposr\env\Scripts\python.exe -c "from huggingface_hub import hf_hub_download; print(hf_hub_download('facebook/dino-vitb16', filename='config.json'))"
+```
+
+Ne pas effacer ce cache avant l'inférence. La préparation observée résout la
+révision DINO `f205d5d8e640a89a2b8ef0369670dfc37cc07fc2` ; conserver ce
+cache avec le protocole de mesure. Cette étape ne télécharge pas les poids
+complets de DINO et ne transmet aucune image de reconstruction.
+
+### Lancer et utiliser
+
+Dans le terminal qui démarre le serveur :
+
+```powershell
+$env:MX_TRIPOSR_PYTHON = 'C:\mx-triposr\env\Scripts\python.exe'
+$env:MX_TRIPOSR_ROOT = 'C:\mx-triposr\upstream'
+$env:MX_TRIPOSR_MODEL = 'C:\mx-triposr\model'
+$env:MX_TRIPOSR_WEIGHTS_SHA256 = '429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee'
+$env:MX_TRIPOSR_DEVICE = 'cpu'
+$env:HF_HOME = 'C:\mx-triposr\hf-cache'
+npm run reconstruct
+```
+
+Le choix `cuda:0` est explicite et exige une installation CUDA/PyTorch
+adaptée : le worker ne bascule pas silencieusement vers le CPU. Un diagnostic
+positif indique seulement que les chemins, le commit et les dépendances
+Python sont présents ; il ne garantit ni l'import effectif de toutes les
+extensions, ni OpenGL, ni la capacité mémoire, ni la qualité d'une inférence.
+Pour essayer une géométrie plus grossière sur CPU, définir explicitement
+`$env:MX_TRIPOSR_MC_RESOLUTION = '64'` avant de lancer le serveur ; les valeurs
+autorisées sont 64, 128 (défaut) et 256. Le diagnostic et les métadonnées du
+GLB indiquent le choix. Il ne s'agit pas d'une réduction automatique de
+qualité après un dépassement : chaque essai garde sa résolution annoncée et
+les mêmes critères de validation.
+
+1. Charger l'image et tracer seulement les objets à garder. Inspecter et
+   gommer chaque masque, puis confirmer cette inspection avec la case dédiée
+   au parcours local, distincte du consentement d'envoi Copilot.
+2. Lancer « Reconstruire les maillages localement ». Le navigateur prépare
+   pour chaque sélection un PNG RGBA de 512 × 512, sans étirement, avec une
+   marge de 15 % sur le plus grand côté. Le fond exclu est transparent ;
+   le worker compose ce masque sur gris sans lancer `rembg`.
+3. Suivre la phase, le nombre d'objets terminés et le temps écoulé.
+   L'annulation arrête le processus de cette tâche ; une erreur ou une
+   annulation ne remplace pas un GLB précédent encore disponible.
+4. Télécharger le vrai GLB texturé ou l'ouvrir dans le moteur affiché. Le
+   serveur vérifie la structure binaire, les identités sélectionnées et la
+   présence d'UV et de textures incorporées avant de publier le résultat.
+5. Modifier les objets et graphes MaterialX dans les outils existants, puis
+   enregistrer un projet. Les GLB locaux et leurs textures sont incorporés
+   dans le `.mxproject` v2 ; le script de primitives n'est pas remplacé par
+   une prétendue description paramétrique du maillage.
+
+Le mode initial utilise une grille d'extraction de 128, une texture de 512
+pixels et des chunks de 2 048. Le JIT Numba est désactivé dans ce seul worker :
+TripoSR importe `rembg/pymatting`, mais leur détourage et leurs noyaux Numba
+ne sont jamais appelés avec nos masques explicites. Cela évite de compiler
+ces noyaux inutilisés au démarrage sans modifier les calculs PyTorch du modèle.
+La tâche complète est limitée à 180 s, les
+recadrages à 8 Mio cumulés et le GLB à 64 Mio. Les fichiers de travail sont
+isolés dans un sous-dossier temporaire propre puis nettoyés ; le résultat
+validé reste en mémoire jusqu'à une nouvelle tâche ou l'arrêt du serveur.
+Il faut le télécharger ou enregistrer le projet pour le conserver.
+
+**Limites importantes :** ce parcours reconstruit des objets isolés,
+présentés côte à côte, pas leur pose, leur échelle métrique ni leur caméra
+dans la photographie. La conversion Z-up vers Y-up et la normalisation de
+taille sont appliquées à l'import de l'atlas ; l'orientation fine reste à
+corriger. La cuisson produit un atlas couleur, pas des propriétés PBR
+estimées. Les objets complexes restent des maillages statiques non articulés.
+Les seuils du pilote, notamment le budget RAM et la fidélité des matériaux,
+ne sont pas validés par la seule réussite technique d'un export GLB.
+
+### Essai technique réalisé
+
+Essai local du 30 novembre 2026, sans soumission d'image à Copilot ni à un
+autre service d'inférence : sphère du rendu synthétique P31, recadrée avec
+un masque elliptique manuel. Python 3.11.15, PyTorch 2.5.1 CPU, modèle et
+code aux révisions indiquées ci-dessus :
+
+| Mesure | Résultat |
+| --- | --- |
+| Extraction / atlas | 64³ / 512 × 512 |
+| Tâche backend complète, contrôle de l'environnement et nettoyage inclus | 140,063 s |
+| Working sets du lanceur Node et de ses descendants, pic échantillonné | 2 295,98 Mio, 99 sondages |
+| GLB produit | 1 061 324 octets, un maillage identifié `sphere`, UV et PNG incorporé |
+| Provenance dans `scenes[0].extras.reconstruction` | code, poids, configuration, empreinte du recadrage, versions et paramètres |
+| Import, rendu GPU et projet portable | vérifiés sur le résultat réel, puis réouverture et nouveau rendu dans un contexte navigateur distinct |
+
+La mesure mémoire est une somme de working sets, susceptible de compter
+des pages partagées et de manquer des pics entre sondages ; elle exclut le
+navigateur. La mémoire GPU n'est pas mesurée : le modèle tourne sur CPU,
+mais OpenGL sert au bake. Le temps ci-dessus exclut la sélection dans l'UI,
+l'import, le rendu du moteur et la sauvegarde. Ces chiffres **ne valident
+donc pas le budget de bout en bout de P35/P36**.
+
+Un essai précédent en 128³ a atteint la cuisson mais dépassé 180 s ; il a été
+annulé sans publier de résultat partiel. Le mode 64³ est un essai explicitement
+distinct, pas un changement des seuils ni une preuve de qualité équivalente.
+Le rendu réel conserve des défauts d'apparence visibles, notamment une couleur
+trop claire et des artefacts ; la réussite technique ne vaut pas validation
+de fidélité. Ni les IoU annotées, ni les seuils de matériaux, ni la
+généralisation à de nouvelles photographies ne sont démontrés par cet essai.
+
+Tests ciblés : contrats Node, préparation et vrai export GLB Python,
+conversion glTF/MaterialX, masques chevauchants et annulation dans le navigateur.
+Le test GPU couvre un GLB multi-objets synthétique et accepte aussi le chemin
+du résultat réel, sans relancer d'inférence :
+
+```powershell
+node --test scripts\reconstruction-api.test.mjs scripts\reconstruction-agent.test.mjs scripts\reconstruction-scene.test.mjs scripts\reconstruction-mesh.test.mjs scripts\reconstruction-fit.test.mjs scripts\reconstruction-evaluation.test.mjs
+& C:\mx-triposr\env\Scripts\python.exe -B scripts\reconstruction-triposr.test.py
+npx playwright test 'reconstruction\.spec\.ts|reconstruction-mesh\.spec\.ts|reconstruction-fit\.spec\.ts' --project=chromium
+$env:MX_RUN_RECONSTRUCTION_GPU = '1'
+$env:MX_RECONSTRUCTION_GLB = 'C:\chemin\resultat-reel.glb'
+npx playwright test 'reconstruction-gpu\.spec\.ts' --project=chromium
+```
+
 ## Étude : TripoSR et Hunyuan3D-2.1 puis reconnaissance MaterialX
 
-Étude de code au 30 novembre 2026 ; **aucune inférence TripoSR, installation,
-génération de maillage ni analyse MaterialX n'a été effectuée**. Le modèle
-reste une piste à valider, et l'agent MaterialX décrit ci-dessous n'existe pas
+Étude de code initiale au 30 novembre 2026, antérieure au backend local
+décrit ci-dessus. Ses observations amont et son protocole restent la base de
+comparaison ; l'agent d'estimation MaterialX décrit ci-dessous n'existe pas
 encore. Le prototype Copilot actuel propose des valeurs constantes, pas un
-graphe inféré.
+graphe inféré. La conversion glTF vers MaterialX du parcours local importe
+un matériau texturé : elle n'est pas cette estimation par agent.
 
 ### Ce que fournit TripoSR
 
@@ -123,9 +320,9 @@ couleur à l'import.
 ### Intégration proposée
 
 1. **Isoler chaque sélection.** Conserver l'identifiant de l'objet et son
-   rectangle dans l'image d'origine. Ajouter un masque par objet, inspectable
-   et corrigeable : la gomme actuelle est commune et ne sépare pas exactement
-   les objets superposés. Préparer pour chaque objet une image carrée centrée,
+   rectangle dans l'image d'origine. Les masques manuels par objet sont
+   désormais inspectables et corrigeables ; leur précision reste à vérifier
+   pour les objets superposés. Préparer pour chaque objet une image carrée centrée,
    avec marge et fond gris ; composer explicitement son masque avant
    `--no-remove-bg`. Ne pas considérer `rembg` comme une garantie qu'aucun
    autre objet ne subsiste. Les objets sélectionnés mais impossibles à isoler
@@ -252,6 +449,65 @@ puis vérifier que le graphe `gltf_pbr` obtenu et ses textures restent
 éditables et persistés. Ne pas entraîner ni améliorer un autre modèle avec
 ces sorties en l'absence de droits explicites.
 
+### Préparation locale Hunyuan3D-2.1
+
+Un mode **préparation uniquement** permet de repérer une copie locale de
+Hunyuan sans importer son code, lancer son serveur API ni charger ses poids.
+Ce n'est pas encore un adaptateur d'inférence Shape/Paint : aucun GLB Hunyuan
+n'est produit et aucun résultat de reconstruction n'est revendiqué.
+Les conditions d'utilisation citées ci-dessus ne sont pas levées par la
+présence d'une copie locale.
+
+Dans `.env.local` à la racine du moteur (ignoré par Git) :
+
+```dotenv
+MX_RECONSTRUCTION_MESH_BACKEND=hunyuan3d21
+MX_HUNYUAN_ROOT='D:\Hunyuan3D-2.1'
+```
+
+Le serveur `npm run reconstruct` charge les variables `MX_` depuis les
+fichiers d'environnement Vite de développement ; celles du terminal restent
+prioritaires. Redémarrer ce serveur après modification, puis ouvrir sa
+nouvelle adresse complète avec jeton. Dans la rubrique « Alternative locale »,
+cliquer « Vérifier le backend local ». Ce bouton ne soumet aucune image.
+
+Le diagnostic lit et calcule les empreintes de cinq sources et configurations,
+repère les fichiers de licence et le poids RealESRGAN attendu, et interroge
+`nvidia-smi`. Il accepte une archive sans métadonnées Git. Facultativement,
+`MX_HUNYUAN_PYTHON` peut désigner le chemin absolu d'un Python **déjà installé** :
+le diagnostic utilise uniquement la bibliothèque standard pour relever sa
+version et repérer les modules, sans les importer. Il n'installe rien et ne
+réutilise pas implicitement l'environnement TripoSR.
+
+La réponse distingue sources repérées, modules absents, échecs du diagnostic
+et capacité mémoire GPU. Une présence de modules ne prouve ni le fonctionnement
+de CUDA ni celui des extensions natives. Les poids Shape/Paint/DINO ne sont
+pas vérifiés et les disques ne sont pas parcourus pour les rechercher.
+`ready` et `inferenceEnabled` restent explicitement à `false`, même avec un
+gros GPU. L'interface désactive la reconstruction après ce diagnostic ;
+le serveur refuse également tout démarrage direct, sans tâche ni repli
+silencieux vers TripoSR.
+
+Sur l'installation fournie, les sources sont présentes, mais aucun Python
+Hunyuan dédié n'est configuré. La T500 de 2 048 Mio reste très inférieure aux
+besoins annoncés. Aucun modèle n'a été téléchargé, aucune dépendance installée
+et aucune inférence Hunyuan n'a été exécutée.
+L'activation future exige un environnement GPU adapté, les poids et versions
+vérifiés, les droits applicables, puis un véritable worker hors ligne borné
+et annulable et des tests d'export PBR/import/persistance. Le serveur
+`api_server.py` local n'est pas lancé : ses garanties d'annulation et d'échec
+ne correspondent pas au contrat de l'outil.
+
+Pour retrouver le backend TripoSR existant sans modifier le fichier local :
+
+```powershell
+$env:MX_RECONSTRUCTION_MESH_BACKEND = 'triposr'
+npm run reconstruct
+```
+
+Ses variables `MX_TRIPOSR_*` restent nécessaires. Sans sélection de backend
+dans les fichiers d'environnement ni dans le terminal, TripoSR reste le défaut.
+
 ## Étude : blueprint NVIDIA et TRELLIS
 
 Étude documentaire au 30 novembre 2026 du
@@ -370,7 +626,7 @@ du consentement, le refus des accès locaux sans jeton et l'annulation ont été
 testés avec un modèle simulé. Le parcours de sélection et les corrections
 ont été testés dans le navigateur, et un script généré a été rendu sur GPU.
 
-Un seul essai réel a été effectué avec l'accord explicite de l'utilisateur :
+Un premier essai réel a été effectué avec l'accord explicite de l'utilisateur :
 le rendu public [Fabric022 d'ambientCG](https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/2048-WEBP/Fabric022.webp),
 ramené à 1 024 × 1 024 et composé sur fond gris, avec une sélection « tissu »
 couvrant toute l'image. Le catalogue a confirmé le modèle vision
@@ -428,7 +684,7 @@ est respectivement 0,37 et 0,38, pour un maximum de 0,20 ; celle de couleur
 du cube P32 est 0,227, pour un maximum de 0,20.
 
 Les IoU des rectangles de sortie n'ont pas été annotées ni validées par un
-annotateur indépendant ; le temps de bout en bout, le working set et la
+annotateur indépendant dans ces essais initiaux ; le temps de bout en bout, le working set et la
 mémoire GPU n'ont pas été mesurés. Un test GPU a vérifié l'ouverture dans
 l'éditeur, l'application, la sauvegarde et la réouverture d'un projet pour
 une proposition de test simulée, suivies d'un nouveau rendu. Le même parcours
@@ -454,6 +710,94 @@ l'empreinte diffère des essais enregistrés et ne prétend pas mesurer l'IoU
 ni les budgets. Le rendu peut varier selon le navigateur et le GPU. Les
 meilleurs résultats de ce petit corpus synthétique ne démontrent pas la
 généralisation aux photographies ou aux objets complexes.
+
+### Affinage local et qualification séparée
+
+Les dernières propositions enregistrées (P30bis v5, P31 v8, P32 v9) ont
+ensuite été affinées localement, sans nouvel envoi d'image. L'algorithme
+reçoit uniquement proposition, sélections et pixels ; les valeurs
+`truth` sont utilisées après coup par un autre module d'évaluation.
+Il n'effectue ni recalage ni recadrage des images de comparaison.
+Ces essais restent une **calibration sur le corpus déjà utilisé**, pas une
+évaluation indépendante. Les scènes exactes, paramètres de recherche,
+empreintes des sources et résultats sont archivés dans
+[reconstruction-p36-local.json](reconstruction-p36-local.json).
+
+| Cas | Évaluations | RMSE blocs après affinage / seuil | F1 | IoU indicatives des objets | Écart maximal de rugosité / seuil |
+| --- | ---: | --- | ---: | --- | --- |
+| P30bis | 62 | 0,0711 / 0,0891 | 1,0 | 0,858 ; 0,834 ; 0,779 | **0,38 / 0,20 : échec** |
+| P31 | 65 | 0,0306 / 0,0516 | 1,0 | 0,941 ; 0,834 | **0,75 / 0,20 : échec** |
+| P32 | 81 | 0,0395 / 0,0658 | 1,0 | 0,708 ; 0,886 | 0,02 / 0,20 |
+
+Toutes les MAE `base_color` sont inférieures à 0,20 sur ces objets ; cela
+ne compense pas les échecs de rugosité. L'affinage a même aggravé certaines
+estimations physiques tout en améliorant l'image : la sphère P30bis passe
+à 0,63 et le cube P31 à 1,00 de rugosité. Ne pas remplacer ces résultats par
+les valeurs connues des scènes sources pour faire réussir le test.
+
+Les rectangles candidats proviennent de rendus raster émissifs : objet
+mesuré rouge, autres objets verts, même caméra et géométrie. Le test des
+pixels dominants rouges exclut le fond blanc/gris et tient compte des
+occlusions entre ces primitives opaques. Les références restent les
+rectangles de sélection indicatifs. **Aucune validation humaine n'est
+revendiquée** ; le critère de position reste `null` tant que les rectangles
+n'ont pas été revus, même si les IoU indicatives dépassent 0,50.
+
+Le parcours local, ouverture de page et rendu final inclus, a pris
+96,70 s, 73,63 s et 70,20 s respectivement pendant la validation de
+développement. Les analyses distantes historiques ont duré séparément
+52,632 s, 37,160 s et 46,479 s. Ce rejeu ne mesure ni une nouvelle analyse
+distante ni la sélection, la sauvegarde et le working set complet ;
+additionner ces durées **ne valide pas** les budgets de 180 s / 3 072 Mio.
+Les rendus de silhouettes et la qualification sont chronométrés séparément.
+
+Pour refaire l'affinage et ses mesures, sans appel IA, puis vérifier le
+rapport à partir des fichiers exacts sans régénérer les images à annoter :
+
+```powershell
+node scripts\reconstruction-pilot.mjs refine C:\mx-p36-local
+node scripts\reconstruction-pilot.mjs report-refined C:\mx-p36-local
+```
+
+`refine` écrit les scènes, scripts, images, silhouettes et qualifications.
+`qualify` réexécute seulement les rendus et silhouettes à partir des scènes
+affinées présentes dans le dossier. `report-refined` est entièrement hors
+ligne, vérifie les empreintes des scènes, références et captures puis
+recalcule les critères. `snapshot` archive ces résultats vérifiés dans
+`docs/reconstruction-p36-local.json`. Le budget temporel peut arrêter la
+recherche à un nombre d'évaluations différent selon le poste ; conserver
+le JSON produit pour rejouer exactement une scène.
+
+La revue facultative utilise `annotations.json`, version 1, avec un objet
+`cases`. Chaque cas revu fournit `reviewed: true`, les empreintes
+`referenceSha256` et `renderSha256` du rapport, ainsi que les dictionnaires
+`reference` et `rendered` de rectangles normalisés `[x, y, largeur, hauteur]`
+par identifiant d'objet. Un objet candidat invisible est `null`.
+Seul un annotateur ayant réellement inspecté les images doit confirmer la
+revue ; une annotation incomplète ou périmée est refusée.
+Utiliser ensuite `report-refined`, qui ne modifie pas les captures.
+
+Une mesure facultative par cas, `<cas>-measurements.json`, doit déclarer
+`protocol: "node-descendant-working-sets-v1"`, `liveEndToEnd: true`,
+`includesBrowser: true`, `endToEndMs`, `sampledWorkingSetPeakMiB` et `samples`.
+Ces valeurs doivent venir du protocole de l'étude, sur la même machine,
+avec mémoire GPU mesurée lorsqu'un outil fiable existe et limites annoncées.
+Un rejeu ou une mesure backend seule ne doit jamais être déclaré de bout
+en bout. L'absence de mesure complète laisse le critère de budget à `null`.
+
+Les tests ciblés couvrent désormais 23 contrats Node, six parcours
+navigateur (dont affinage réversible et arrêt/relance) et six parcours GPU
+avec le GLB réel préparé. La vérification TypeScript et le rendu de
+l'[exemple éditable P36](../examples/scripts/p36-reconstruction-editable.js),
+automatiquement proposé dans le menu Scripts, ont réussi :
+
+![Proposition P32 après affinage local, paramètres encore hypothétiques](images/p36/p36-reconstruction-editable.png)
+
+**Décision : P36 reste ouverte.** L'implémentation et les tests fonctionnels
+ne suffisent pas à franchir les portes de qualité : matériaux P30bis/P31
+en échec, rectangles non revus, budgets complets non mesurés. L'exécution
+TRELLIS sur un poste adapté et la qualification sur de nouvelles références
+ne sont pas démontrées ; aucune généralisation n'est revendiquée.
 
 Le runtime Copilot est lancé localement avec une liste d'outils vide, des
 permissions refusées et sans instructions de dépôt ni contexte Git. Cela ne
