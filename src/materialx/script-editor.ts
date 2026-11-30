@@ -13,6 +13,7 @@ import type { MaterialXScriptEditor } from './script-editor-view.ts';
 import { sharedScriptOf } from './script-store.ts';
 import { activityButton, panelVisible, rememberPanel } from '../ui/layout.ts';
 import type { Workbench } from '../ui/workbench.ts';
+import type { TaskCenter } from '../ui/tasks.ts';
 
 /**
  * Pause and resume of running scripts shared with the viewer: pausing also stops the path
@@ -44,6 +45,7 @@ export interface ScriptEditorOptions {
   remoteView?: HTMLElement | null;
   /** Pause/resume shared with the viewer; without it, pausing only holds the script. */
   runControl?: ScriptRunControl;
+  tasks?: TaskCenter;
   /** Show the rendered image from the compact script workspace. */
   onShowResult?: () => void;
   /** Layout element the panel is docked in (as its last child); without it the panel floats over the page. */

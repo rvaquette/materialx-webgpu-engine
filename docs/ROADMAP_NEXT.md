@@ -18,7 +18,8 @@ post-traitement), 13 (baking et export de scènes), 14 (lookdev et projets),
 22 (build minimal du Core WASM), 23 (paramètres de shaders déclarés par
 script), 25 (graphe de scène équivalent au script), 26 (caméras), 28
 (compatibilité MaterialX), 29 (atelier adaptatif), 30 (scripting tactile),
-30bis (graphe de scène complet) et 31 (rendu et export unifiés) sont traitées.
+30bis (graphe de scène complet), 31 (rendu et export unifiés) et 32 (suivi des
+tâches locales et distantes) sont traitées.
 Le chantier des surfaces
 implicites SDF et l'étude du chargement des bibliothèques MaterialX sans WASM
 sont également terminés ; leur historique est dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
@@ -29,18 +30,6 @@ Les priorités suivantes visent à passer d'un moteur de rendu MaterialX à un
 outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
-
-## Priorité 32 : suivi des tâches locales et distantes
-
-- Présenter les rendus et exports dans une vue commune : en attente, en
-  cours, en pause, terminé, arrêté ou en erreur, avec progression, résultat
-  et commandes applicables à chaque opération.
-- Définir les possibilités réelles d'arrêt et de reprise pour chaque type de
-  tâche ; distinguer la reprise d'une accumulation conservée d'une relance.
-  Ne pas promettre la reprise d'un rendu distant après déconnexion : le
-  protocole actuel annule le script lorsque la connexion est fermée.
-- Vérifier les transitions, les erreurs, les annulations et la déconnexion,
-  sans annoncer qu'une tâche est terminée avant disponibilité de son résultat.
 
 ## Priorité 33 : projets portables et sauvegarde des ressources
 

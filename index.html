@@ -20,8 +20,12 @@
       #activity-bar button.activity[hidden] { display: none; }
       #activity-bar button.activity[aria-pressed="true"], #activity-bar button.activity[aria-expanded="true"] { color: #fff; }
       #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { content: ''; position: absolute; left: -4px; top: 6px; bottom: 6px; width: 2px; background: #4fc1ff; border-radius: 1px; }
-      #export-dialog, #project-dialog { box-sizing: border-box; width: min(94vw, 580px); max-height: 90dvh; overflow: auto; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
-      #export-dialog::backdrop, #project-dialog::backdrop { background: #000a; }
+      #export-dialog, #project-dialog, #tasks-dialog { box-sizing: border-box; width: min(94vw, 580px); max-height: 90dvh; overflow: auto; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
+      #export-dialog::backdrop, #project-dialog::backdrop, #tasks-dialog::backdrop { background: #000a; }
+      #tasks-dialog button { min-height: 44px; padding: 6px 12px; font: inherit; }
+      #tasks-dialog .task-card { margin: 10px 0; padding: 10px; border: 1px solid #596278; border-radius: 6px; overflow-wrap: anywhere; }
+      #tasks-dialog h3, #tasks-dialog p { margin: 4px 0; }
+      #tasks-dialog .task-actions { display: flex; flex-wrap: wrap; gap: 6px; }
       #project-dialog label { display: grid; gap: 4px; }
       #project-dialog input, #project-dialog button { min-height: 44px; font: inherit; }
       #project-dialog input { box-sizing: border-box; width: 100%; color: inherit; background: #252531; border: 1px solid #596278; border-radius: 4px; padding: 6px; }
@@ -191,6 +195,7 @@
           <button id="workflow-create" type="button">Créer</button>
           <button id="workflow-render" type="button">Rendre</button>
           <button id="open-export" type="button" aria-haspopup="dialog" disabled>Exporter</button>
+          <button id="open-tasks" type="button" aria-haspopup="dialog">Tâches</button>
         </div>
         <div id="activity-panels">
           <button id="toggle-view-panel" type="button" aria-pressed="true">Vue</button>
@@ -219,8 +224,16 @@
         <button type="button" data-panel="render" aria-pressed="false">Rendre</button>
         <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Projet</button>
         <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Exporter</button>
+        <button type="button" id="mobile-tasks" aria-haspopup="dialog">Tâches</button>
       </nav>
     </div>
+    <dialog id="tasks-dialog" aria-labelledby="tasks-title">
+      <h2 id="tasks-title">Tâches de rendu et d’export</h2>
+      <p>Historique de cette page uniquement. Fermer ou recharger la page interrompt les tâches distantes et efface cette liste.</p>
+      <button type="button" data-tasks-close autofocus>Fermer</button>
+      <p data-tasks-empty>Aucune tâche.</p>
+      <div data-tasks-list></div>
+    </dialog>
     <dialog id="project-dialog" aria-labelledby="project-title">
       <h2 id="project-title">Projet</h2>
       <p>Les projets incorporent les scènes de primitives scriptées et leurs matériaux sans textures. Les dépendances externes du script ne sont pas incorporées.</p>
@@ -247,7 +260,7 @@
         <p>Destination : téléchargement du navigateur (dossier choisi par ses réglages).</p>
         <p id="export-capabilities" aria-live="polite"></p>
         <output id="export-status" role="status" aria-live="polite"></output>
-        <div class="export-actions"><button id="export-submit" type="submit">Lancer l’export</button><button id="export-cancel" type="button" hidden>Annuler la vidéo</button><button id="export-close" type="button">Fermer</button></div>
+        <div class="export-actions"><button id="export-submit" type="submit">Lancer l’export</button><button id="export-cancel" type="button" hidden>Annuler la vidéo</button><button id="export-tasks" type="button">Voir les tâches</button><button id="export-close" type="button">Fermer</button></div>
       </form>
     </dialog>
     <div id="panel-store">

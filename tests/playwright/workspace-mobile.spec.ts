@@ -49,6 +49,20 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     page.once('dialog', dialog => dialog.accept());
     await page.locator('#render-restart').tap();
     await expect(progress).toContainText('en cours');
+    await page.locator('#mobile-tasks').tap();
+    const renderTask = page.locator('.task-card').filter({ hasText: 'Rendu interactif' });
+    await expect(renderTask).toContainText('En cours');
+    await renderTask.getByRole('button', { name: 'Pause', exact: true }).tap();
+    await expect(renderTask).toContainText('En pause');
+    await expect(renderTask).toContainText('conserve l’accumulation');
+    await renderTask.getByRole('button', { name: 'Reprendre' }).tap();
+    await expect(renderTask).toContainText('En cours');
+    await renderTask.getByRole('button', { name: 'Arrêter' }).tap();
+    await expect(renderTask).toContainText('Arrêté');
+    page.once('dialog', dialog => dialog.accept());
+    await renderTask.getByRole('button', { name: 'Relancer' }).tap();
+    await expect(renderTask).toContainText('En cours');
+    await page.locator('[data-tasks-close]').tap();
 
     const switched = await page.evaluate(async () => {
       const run = (globalThis as { __mxRunScript?: (code: string) => Promise<{ ok: boolean }> }).__mxRunScript;

@@ -38,6 +38,7 @@ import { validateStoredSceneGraph, type StoredSceneGraph } from './scene-graph-p
 import { SCRIPT_TEMPLATES } from './script-templates.ts';
 import { requestNodeReference } from './node-reference.ts';
 import { downloadBlob } from '../assets/download.ts';
+import type { TaskHandle } from '../ui/tasks.ts';
 import {
   controlRemoteJob, describeRemoteProgress, loadRemoteSettings, RemoteRenderView, runRemoteScript, saveRemoteSettings,
   type RemoteJobAction, type RemoteRenderSettings,
@@ -207,6 +208,7 @@ interface LocalRun {
   /** Editor-held pause when the viewer offers no run control. */
   hold?: { promise: Promise<void>; release: () => void } | undefined;
   userPaused: boolean;
+  task?: TaskHandle | undefined;
 }
 
 interface RemoteRun {
@@ -215,6 +217,8 @@ interface RemoteRun {
   id?: string;
   paused: boolean;
   view: RemoteRenderView;
+  stage: 'queued' | 'loading' | 'running' | 'paused';
+  task?: TaskHandle | undefined;
 }
 
 export class MaterialXScriptEditor {
@@ -716,12 +720,22 @@ export class MaterialXScriptEditor {
       if (button) button.disabled = busy;
     }
     const pause = this.#buttons['pause']!;
-    pause.disabled = !running || (this.#remote !== undefined && this.#remote.id === undefined);
+    pause.disabled = !running || (this.#remote !== undefined && this.#remote.stage !== 'running' && this.#remote.stage !== 'paused');
     const paused = state === 'paused';
     setIconButton(pause, paused ? 'play' : 'pause', paused ? 'Reprendre (F6, F8)' : 'Mettre en pause le script et le rendu (F6)', paused ? 'Reprendre' : 'Pause');
     pause.dataset['testid'] = 'script-pause';
     this.#buttons['step']!.disabled = !(this.#local?.debug && paused);
     this.#buttons['stop']!.disabled = !running;
+    const task = this.#local?.task ?? this.#remote?.task;
+    if (task) {
+      const remote = this.#remote;
+      const canPause = !remote || remote.stage === 'running' || remote.stage === 'paused';
+      task.update({ actions: this.#local?.controller.signal.aborted || remote?.controller.signal.aborted ? [] : [
+        ...(canPause ? [{ label: paused ? 'Reprendre' : 'Pause',
+          run: () => remote ? this.#controlRemote(paused ? 'resume' : 'pause') : this.togglePause() }] : []),
+        { label: 'Arrêter', run: () => remote ? this.#controlRemote('cancel') : this.stop() },
+      ] });
+    }
   }
 
   /**
@@ -741,7 +755,10 @@ export class MaterialXScriptEditor {
     if (this.#state() !== 'idle' || this.#parameterBusy) return;
     this.#parameterRun = undefined;
     this.#showParameters();
-    const run: LocalRun = { controller: new AbortController(), debug, stepping: false, userPaused: false };
+    const run: LocalRun = { controller: new AbortController(), debug, stepping: false, userPaused: false,
+      task: this.#options.tasks?.create(debug ? 'Débogage local' : 'Script local',
+        'La pause conserve l’accumulation interactive et suspend le script à la prochaine instruction, mais pas une capture ou vidéo déjà lancée. L’arrêt attend les opérations non interruptibles ; relancer depuis le script.') };
+    run.task?.update({ state: 'running', progress: 'Exécution du script…' });
     this.#local = run;
     this.#refreshButtons();
     this.#setStatus(debug ? 'Débogage du script…' : 'Exécution du script…');
@@ -749,10 +766,10 @@ export class MaterialXScriptEditor {
     if (debug) this.#selectTab('variables');
     const logs: string[] = [];
     await this.#guard('Matériau appliqué.', async () => {
-      const library = this.#library ?? await this.#options.library;
-      const prefix = this.#options.filePrefix;
-      const host = this.#options.host;
       try {
+        const library = this.#library ?? await this.#options.library;
+        const prefix = this.#options.filePrefix;
+        const host = this.#options.host;
         const result = await runScript(this.script, library, {
           ...(host ? {
             host: {
@@ -777,13 +794,16 @@ export class MaterialXScriptEditor {
         }
         this.#parameterRun = result;
         this.#showParameters();
+        run.task?.update({ state: 'finished', progress: '', result: result.viewerCommands ? 'Script exécuté.' : 'Matériau appliqué.' });
         if (result.viewerCommands) return `Script exécuté.${output}`;
         return `Matériau appliqué.${output}`;
       } catch (error) {
         if (run.controller.signal.aborted) {
           const line = error instanceof ScriptError ? error.line : undefined;
+          run.task?.update({ state: 'stopped', progress: '', result: `Script arrêté${line ? ` à la ligne ${line}` : ''}.` });
           return `Script arrêté${line ? ` à la ligne ${line}` : ''}.`;
         }
+        run.task?.update({ state: 'error', progress: '', result: this.#describe(error) });
         // Keep the messages logged before the failure visible.
         if (error instanceof Error && logs.length) error.message += `\n${logs.slice(-12).join('\n')}`;
         throw error;
@@ -805,6 +825,7 @@ export class MaterialXScriptEditor {
     }
     this.#markLine({ line, paused: true });
     this.#showVariables(variables(), line);
+    run.task?.update({ state: 'paused', progress: `Pause ligne ${line}.` });
     const pauses: Promise<void>[] = external ? [external] : [];
     if (breakpoint) {
       run.stepping = false;
@@ -817,6 +838,7 @@ export class MaterialXScriptEditor {
       run.release = undefined;
       this.#markLine({ line, paused: false });
       this.#setStatus(run.debug ? 'Débogage du script…' : 'Exécution du script…');
+      run.task?.update({ state: run.userPaused ? 'paused' : 'running', progress: 'Exécution du script…' });
       this.#refreshButtons();
     });
   }
@@ -871,11 +893,13 @@ export class MaterialXScriptEditor {
       }
       this.#setStatus('En pause : le script attend avant sa prochaine instruction et le path tracer n’accumule plus.');
       this.#log('info', 'Pause.');
+      run.task?.update({ progress: 'Pause demandée ; attente de la prochaine instruction.' });
     } else {
       control?.resume();
       run.hold?.release();
       run.hold = undefined;
       this.#log('info', 'Reprise.');
+      run.task?.update({ state: 'running', progress: 'Exécution du script…' });
     }
     this.#refreshButtons();
   }
@@ -887,6 +911,7 @@ export class MaterialXScriptEditor {
     run.controller.abort();
     if (run.userPaused) this.#setUserPause(run, false);
     run.release?.();
+    run.task?.update({ progress: 'Arrêt demandé ; attente des opérations en cours.', actions: [] });
     this.#log('info', 'Arrêt demandé.');
   }
 
@@ -905,10 +930,16 @@ export class MaterialXScriptEditor {
     }
     try {
       await controlRemoteJob(remote.settings, remote.id, action);
+      if (action === 'cancel') remote.task?.update({ progress: 'Arrêt demandé au serveur ; attente de confirmation.', actions: [] });
     } catch (error) {
       // Cancelling must work even when the control request fails: closing the stream cancels the job.
       if (action === 'cancel') remote.controller.abort();
-      else this.#log('error', `Rendu distant : ${error instanceof Error ? error.message : String(error)}`);
+      else {
+        const message = `Commande distante impossible : ${error instanceof Error ? error.message : String(error)}`;
+        remote.task?.update({ progress: message });
+        this.#setStatus(message, true);
+        this.#log('error', message);
+      }
     }
   }
 
@@ -921,7 +952,10 @@ export class MaterialXScriptEditor {
     if (!container || this.#state() !== 'idle') return;
     const settings = this.#remoteSettings();
     const view = this.#remoteFrames ??= new RemoteRenderView(container);
-    const remote: RemoteRun = { settings, controller: new AbortController(), paused: false, view };
+    const remote: RemoteRun = { settings, controller: new AbortController(), paused: false, view, stage: 'queued',
+      task: this.#options.tasks?.create('Script de rendu distant',
+        'Pause et reprise possibles pendant la connexion. Une déconnexion annule le script : aucune reprise distante ; relancer depuis le script.') };
+    remote.task?.update({ state: 'queued', progress: 'Envoi du script…' });
     this.#remote = remote;
     view.onAction = action => void this.#controlRemote(action);
     view.start();
@@ -934,6 +968,7 @@ export class MaterialXScriptEditor {
       progress = text;
       view.status(text);
       this.#setStatus(`Rendu distant : ${text}`);
+      remote.task?.update({ progress: text });
     };
     await this.#guard('Rendu distant terminé.', async () => {
       try {
@@ -941,10 +976,12 @@ export class MaterialXScriptEditor {
         const result = await runRemoteScript(settings, this.script, (event) => {
           if (event.type === 'job') {
             remote.id = event.id;
-            view.controllable(true);
             this.#refreshButtons();
           } else if (event.type === 'status') {
+            remote.stage = event.stage;
             remote.paused = event.stage === 'paused';
+            view.controllable(event.stage === 'running' || event.stage === 'paused');
+            remote.task?.update({ state: event.stage === 'paused' ? 'paused' : event.stage === 'queued' || event.stage === 'loading' ? 'queued' : 'running' });
             view.paused(remote.paused);
             this.#refreshButtons();
             show(event.stage === 'queued' ? `en file d’attente (${event.position ?? 1} avant)`
@@ -963,13 +1000,16 @@ export class MaterialXScriptEditor {
         }, remote.controller.signal);
         if (!result.ok) throw new ScriptError(result.message ?? 'Échec du script distant.', result.line);
         view.finish(`Terminé. ${progress}`);
+        remote.task?.update({ state: 'finished', progress: '', result: `Script terminé. ${files} fichier(s) reçus et téléchargement(s) lancé(s).` });
         return `Rendu distant terminé.${files ? `\n${files} fichier(s) téléchargé(s).` : ''}`;
       } catch (error) {
         if (remote.controller.signal.aborted || (error instanceof Error && /Cancelled by the client/.test(error.message))) {
           view.finish(`Rendu distant arrêté. ${progress}`);
+          remote.task?.update({ state: 'stopped', progress: '', result: `Script arrêté. ${files} fichier(s) déjà reçu(s).` });
           return 'Rendu distant arrêté.';
         }
         view.finish(`Échec : ${error instanceof Error ? error.message : String(error)}`);
+        remote.task?.update({ state: 'error', progress: '', result: `${error instanceof Error ? error.message : String(error)} ${files} fichier(s) déjà reçu(s).` });
         throw error;
       } finally {
         this.#remote = undefined;

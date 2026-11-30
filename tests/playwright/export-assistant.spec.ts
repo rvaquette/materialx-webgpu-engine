@@ -8,15 +8,18 @@ import { strFromU8, unzipSync } from 'three/addons/libs/fflate.module.js';
 test('assistant checks codecs and reports progress, cancellation and errors on mobile', async ({ page }) => {
   const html = readFileSync('index.html', 'utf8');
   const dialog = html.match(/<dialog id="export-dialog"[\s\S]*?<\/dialog>/)?.[0];
-  if (!dialog) throw new Error('Export dialog missing');
+  const taskDialog = html.match(/<dialog id="tasks-dialog"[\s\S]*?<\/dialog>/)?.[0];
+  if (!dialog || !taskDialog) throw new Error('Dialog missing');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('**/__export_assistant_test__', route => route.fulfill({
     contentType: 'text/html',
-    body: `<!doctype html><button id="open-export">Exporter</button><button id="mobile-export">Exporter mobile</button>${dialog}`,
+    body: `<!doctype html><button id="open-export">Exporter</button><button id="mobile-export">Exporter mobile</button><button id="open-tasks">Tâches</button>${dialog}${taskDialog}`,
   }));
   await page.goto('/__export_assistant_test__');
   await page.evaluate(async () => {
     const { bindExportAssistant } = await (new Function('return import("/src/ui/export-assistant.ts")')() as Promise<typeof import('../../src/ui/export-assistant.ts')>);
+    const { TaskCenter } = await (new Function('return import("/src/ui/tasks.ts")')() as Promise<typeof import('../../src/ui/tasks.ts')>);
+    const tasks = new TaskCenter(document.querySelector<HTMLDialogElement>('#tasks-dialog')!, [document.querySelector<HTMLButtonElement>('#open-tasks')!]);
     const testWindow = window as typeof window & {
       progress: (text: string) => void; calls: string[];
       setDisney: (state: 'compiling' | 'ready' | 'error', samples: number) => void;
@@ -27,6 +30,7 @@ test('assistant checks codecs and reports progress, cancellation and errors on m
     let disneySamples = 0;
     testWindow.setDisney = (state, samples) => { disneyState = state; disneySamples = samples; };
     testWindow.progress = bindExportAssistant({
+      tasks,
       context: () => ({
         backend: disneyState ? 'disney' : 'raster', width, height: width, outputFormat: 'bgra8unorm', busy: false,
         ...(disneyState ? { disneyState, disneySamples } : {}),
@@ -52,12 +56,22 @@ test('assistant checks codecs and reports progress, cancellation and errors on m
   await expect(page.locator('#export-capabilities')).toContainText('Disponible');
   await page.locator('#export-submit').click();
   await expect(page.locator('#export-status')).toContainText('image 1 / 24');
-  await expect(page.locator('#export-close')).toBeDisabled();
-  await page.locator('#export-cancel').click();
-  await expect(page.locator('#export-status')).toContainText('annulé');
+  await expect(page.locator('#export-close')).toBeEnabled();
+  await page.locator('#export-tasks').click();
+  const videoTask = page.locator('.task-card').filter({ hasText: 'Export video' });
+  await expect(videoTask).toContainText('En cours');
+  await expect(videoTask).toContainText('image 1 / 24');
+  await videoTask.getByRole('button', { name: 'Arrêter' }).click();
+  await expect(videoTask).toContainText('Arrêté');
+  await page.locator('[data-tasks-close]').click();
+  await page.locator('#mobile-export').click();
   await page.locator('#export-kind').selectOption('image');
   await page.locator('#export-submit').click();
   await expect(page.locator('#export-status')).toContainText('échec simulé');
+  await page.locator('#export-tasks').click();
+  await expect(page.locator('.task-card').filter({ hasText: 'Export image' })).toContainText('En erreur');
+  await page.locator('[data-tasks-close]').click();
+  await page.locator('#mobile-export').click();
   expect(await page.evaluate(() => (window as typeof window & { calls: string[] }).calls)).toEqual(['video:webm', 'image:png']);
   await page.evaluate(() => (window as typeof window & { setDisney: (state: 'error' | 'ready', samples: number) => void }).setDisney('error', 0));
   await expect(page.locator('#export-capabilities')).toContainText('Disney est en erreur');
@@ -162,6 +176,19 @@ await render();`;
       return run(code);
     }, script);
     expect(result.ok, result.message).toBe(true);
+
+    await page.locator('#open-material-graph').click();
+    await expect(page.locator('#export-material-graph')).toBeVisible({ timeout: 60_000 });
+    const materialDownload = page.waitForEvent('download', { timeout: 60_000 });
+    await page.locator('#export-material-graph').click();
+    const materialFile = await materialDownload;
+    await expect(page.locator('#material-graph-export-status')).toContainText('Téléchargement lancé');
+    await page.locator('#open-tasks').click();
+    const materialTask = page.locator('.task-card').filter({ hasText: 'Export matériau' }).first();
+    await expect(materialTask).toContainText('Terminé');
+    await expect(materialTask).toContainText(materialFile.suggestedFilename());
+    await page.locator('[data-tasks-close]').click();
+    await page.locator('#material-graph header button').click();
 
     await page.locator('#open-export').click();
     const exportFile = async (format: string, filename: string): Promise<{ bytes: Uint8Array; path: string }> => {

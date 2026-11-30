@@ -16,7 +16,8 @@ import { nodePreviewScript } from './materialx/node-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
 import { Workbench, type WorkbenchPreset } from './ui/workbench.ts';
-import { RenderControls } from './ui/render-controls.ts';
+import { describeInteractiveRender, RenderControls } from './ui/render-controls.ts';
+import { TaskCenter, type TaskHandle } from './ui/tasks.ts';
 import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset } from './ui/render-settings.ts';
 import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
 import { downloadBlob } from './assets/download.ts';
@@ -46,6 +47,7 @@ const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', 
 let ui: ViewerUiState | undefined;
 let statusIsError = false;
 let exportProgress: ((message: string) => void) | undefined;
+let scriptVideoTask: TaskHandle | undefined;
 
 function setDiagnostics(kind: 'shader' | 'import', text: string): void {
   const messages = document.getElementById(`${kind}-messages`);
@@ -62,6 +64,7 @@ function showBusy(busy: boolean): void {
 
 function setBusyMessage(text: string): void {
   exportProgress?.(text);
+  if (text) scriptVideoTask?.update({ progress: text });
   const indicator = document.getElementById('busy-indicator');
   if (indicator && text) indicator.textContent = text;
   if (ui) ui.busyMessage = text;
@@ -77,6 +80,28 @@ function setStatus(text: string, error = true): void {
 }
 
 async function main(): Promise<void> {
+  const tasks = new TaskCenter(
+    document.querySelector<HTMLDialogElement>('#tasks-dialog')!,
+    [document.querySelector<HTMLButtonElement>('#open-tasks')!, document.querySelector<HTMLButtonElement>('#mobile-tasks')!],
+  );
+  let scriptRenderTask: TaskHandle | undefined;
+  const scriptOperation = async <T>(title: string, details: string, action: () => Promise<T>, signal?: AbortSignal,
+    track?: (task: TaskHandle | undefined) => void, success = 'Fichier enregistré ou téléchargement lancé.'): Promise<T> => {
+    const task = tasks.create(title, details);
+    track?.(task);
+    task.update({ state: 'running', progress: 'En cours…' });
+    try {
+      const result = await action();
+      task.update({ state: 'finished', progress: '', result: success });
+      return result;
+    } catch (error) {
+      task.update({ state: signal?.aborted ? 'stopped' : 'error', progress: '',
+        result: signal?.aborted ? 'Arrêté.' : error instanceof Error ? error.message : String(error) });
+      throw error;
+    } finally {
+      track?.(undefined);
+    }
+  };
   // The script editor works without WebGPU; applying a material needs the viewer.
   let applyScriptMaterial: ((xml: string) => Promise<void>) | undefined;
   let selectedMaterial: (() => { graph: ResolvedGraph; name: string }) | undefined;
@@ -105,15 +130,32 @@ async function main(): Promise<void> {
     setImageShader: settings => readyHost().setImageShader(settings),
     setPathTracingView: view => readyHost().setPathTracingView(view),
     assignMaterial: (object, material) => readyHost().assignMaterial(object, material),
-    render: samples => readyHost().render(samples),
-    saveImage: name => readyHost().saveImage(name),
-    saveText: (name, text) => readyHost().saveText(name, text),
+    render: samples => scriptOperation(`Rendu du script local${samples ? ` — ${samples} échantillons` : ''}`,
+      'La pause et l’arrêt sont commandés depuis la tâche du script ; relancer depuis le script.',
+      () => readyHost().render(samples), undefined, task => { scriptRenderTask = task; }, 'Image disponible dans la vue.'),
+    saveImage: name => scriptOperation(`Image du script — ${name}`, 'Capture non interruptible ; relancer depuis le script.', () => readyHost().saveImage(name)),
+    saveText: (name, text) => scriptOperation(`Fichier du script — ${name}`, 'Export non interruptible ; relancer depuis le script.', () => readyHost().saveText(name, text)),
     objectMaterial: object => viewerHost?.objectMaterial(object),
     stats: () => viewerHost?.stats(),
     waitForStop: timeout => readyHost().waitForStop(timeout),
-    capture: (name, options) => readyHost().capture(name, options),
-    video: (name, options, signal) => readyHost().video(name, options, signal),
-    saveAov: name => readyHost().saveAov(name),
+    capture: (name, options) => scriptOperation(`Capture du script — ${name}`, 'Capture non interruptible ; relancer depuis le script.', () => readyHost().capture(name, options)),
+    video: async (name, options, signal) => {
+      const task = tasks.create(`Vidéo du script — ${name}`, 'Arrêter le script pour annuler la vidéo. La relance recommence au début.');
+      task.update({ state: 'running', progress: 'Préparation de la vidéo…' });
+      const ownsProgress = !scriptVideoTask;
+      if (ownsProgress) scriptVideoTask = task;
+      try {
+        await readyHost().video(name, options, signal);
+        task.update({ state: 'finished', progress: '', result: `Fichier ${name} disponible ou téléchargement lancé.` });
+      } catch (error) {
+        task.update({ state: signal?.aborted ? 'stopped' : 'error', progress: '',
+          result: signal?.aborted ? 'Vidéo annulée ; aucun fichier final.' : error instanceof Error ? error.message : String(error) });
+        throw error;
+      } finally {
+        if (ownsProgress) scriptVideoTask = undefined;
+      }
+    },
+    saveAov: name => scriptOperation(`AOV du script — ${name}`, 'Export non interruptible ; relancer depuis le script.', () => readyHost().saveAov(name)),
     saveDiagnostics: name => readyHost().saveDiagnostics(name),
     diagnostics: () => viewerHost?.diagnostics() ?? [],
     capabilities: () => viewerHost?.capabilities(),
@@ -241,6 +283,7 @@ async function main(): Promise<void> {
     ['workflow-create', 'code', 'Créer : ouvrir le panneau Script', 'Créer'],
     ['workflow-render', 'sliders', 'Rendre : ouvrir les réglages de rendu', 'Rendre'],
     ['open-export', 'download', 'Exporter : image, vidéo ou scène', 'Exporter'],
+    ['open-tasks', 'pulse', 'Suivi des tâches de rendu et d’export', 'Tâches'],
     ['open-material-library', 'book', 'Bibliothèque de matériaux de l’objet sélectionné', 'Matériaux'],
     ['open-material-graph', 'graph', 'Graphe du matériau de l’objet sélectionné', 'Graphe'],
     ['export-diagnostics', 'pulse', 'Exporter les diagnostics : journal, capacités et mémoire GPU (JSON)', 'Diagnostics'],
@@ -254,6 +297,7 @@ async function main(): Promise<void> {
     filePrefix: scriptFilePrefix,
     examples: validationScripts,
     runControl: scriptControl,
+    tasks,
     onShowResult: () => workbench.showCompact('view'),
     remoteView: viewContainer,
     selectedObject: () => state.objectPath,
@@ -443,6 +487,7 @@ async function main(): Promise<void> {
   let shaderBusy = false;
   let shaderBusyMessage = 'Préparation du path tracer...';
   let renderControls: RenderControls | undefined;
+  let updateInteractiveTask = (): void => {};
   let syncMobileScene = (): void => {};
   const viewerCallbacks: Pick<ConstructorParameters<typeof InteractiveViewer>[0], 'onStatus' | 'onShaderErrors' | 'onDiagnostic'> = {
     onDiagnostic: diagnostic => {
@@ -453,9 +498,11 @@ async function main(): Promise<void> {
     onStatus: status => {
       if (deviceLost) return;
       state.status = status;
+      scriptRenderTask?.update({ progress: describeInteractiveRender(status, !!state.pathTracingStopped) });
       state.backend = status.backend;
       if (state.pathTracingStopped && (!status.pathTracingPaused || status.backend === 'raster')) state.pathTracingStopped = false;
       renderControls?.update(status, !!state.pathTracingStopped, operationBusy || deviceLost);
+      updateInteractiveTask();
       state.environmentEnabled = status.environmentEnabled;
       const pathTracerBackend = status.backend === 'pathtracing' || status.backend === 'disney';
       const spp = document.getElementById('pathtracing-spp');
@@ -880,6 +927,7 @@ async function main(): Promise<void> {
         return updated;
       }
       showMaterialGraph(graphDialog, target.objectSurfaceGraph(path), material, {
+        tasks,
         parameters: nodeId => target.objectParameters(path, nodeId),
         nodeDefinitions: () => target.objectNodeDefinitions(path),
         outputs: (nodeId, input) => target.objectGraphOutputs(path, nodeId, input),
@@ -958,6 +1006,7 @@ async function main(): Promise<void> {
     if (localFiles) localFiles.disabled = busy;
     if (localFolder) localFolder.disabled = busy;
     renderControls?.update(state.status, !!state.pathTracingStopped, busy || deviceLost);
+    updateInteractiveTask();
     syncMobileScene();
   }
 
@@ -1198,6 +1247,9 @@ async function main(): Promise<void> {
       if (operationBusy || deviceLost || turntableController) return;
       const target = viewer;
       const controller = new AbortController();
+      const task = tasks.create('Capture turntable', 'Arrêt possible ; la relance recommence au début depuis Rendu.');
+      const cancel = (): void => { controller.abort(); task.update({ progress: 'Annulation en cours…', actions: [] }); };
+      task.update({ state: 'running', progress: 'Préparation de la capture…', actions: [{ label: 'Arrêter', run: cancel }] });
       const panel = state.turntable!;
       turntableController = controller;
       panel.running = true;
@@ -1224,6 +1276,7 @@ async function main(): Promise<void> {
             ...options, signal: controller.signal, ...rotation,
             progress: (done, total) => {
               panel.message = `Capture turntable : ${done} / ${total} images.`;
+              task.update({ progress: panel.message });
               setBusyMessage(panel.message);
             },
             capture: async () => {
@@ -1246,9 +1299,11 @@ async function main(): Promise<void> {
             downloadBlob(new Blob([zipSync(images, { level: 0 })], { type: 'application/zip' }), 'turntable.zip');
           }
           panel.message = 'Capture terminée : téléchargement lancé.';
+          task.update({ state: 'finished', progress: '', result: panel.message });
         } catch (error) {
           panel.message = controller.signal.aborted ? 'Capture annulée ; aucune image téléchargée.'
             : `Échec de la capture : ${error instanceof Error ? error.message : String(error)}`;
+          task.update({ state: controller.signal.aborted ? 'stopped' : 'error', progress: '', result: panel.message });
         } finally {
           canvas.style.pointerEvents = pointerEvents;
           panel.running = false;
@@ -1271,8 +1326,10 @@ async function main(): Promise<void> {
         return;
       }
       void operation('Export de l’AOV...', async () => {
-        await device.queue.onSubmittedWorkDone();
-        await downloadDisplayedAovPng(canvas, state.entry, selectedView);
+        await scriptOperation(`Export AOV PNG — ${selectedView}`, 'Export non interruptible ; relancer depuis les réglages avancés.', async () => {
+          await device.queue.onSubmittedWorkDone();
+          await downloadDisplayedAovPng(canvas, state.entry, selectedView);
+        });
       });
     },
     exportAovHdr: () => {
@@ -1284,8 +1341,10 @@ async function main(): Promise<void> {
         return;
       }
       void operation('Export HDR de l’AOV...', async () => {
-        const image = await viewer.readPathTracingAov();
-        await downloadPathTraceAovPfm(state.entry, selectedView, image);
+        await scriptOperation(`Export AOV HDR — ${selectedView}`, 'Export non interruptible ; relancer depuis les réglages avancés.', async () => {
+          const image = await viewer.readPathTracingAov();
+          await downloadPathTraceAovPfm(state.entry, selectedView, image);
+        });
       });
     },
     limits: limits => recordUi('Limites de rendu', () => viewer.pathTracingLimits, value => viewer.setPathTracingLimits(value), limits),
@@ -1364,16 +1423,39 @@ async function main(): Promise<void> {
       finally { refreshObjects(); refreshAnimation(); }
     }); },
   };
+  const interactiveTask = tasks.create('Rendu interactif', 'La pause conserve l’accumulation tant que la scène ne change pas. Relancer réinitialise les échantillons.', true);
+  const stopInteractive = (): void => {
+    forgetHistory();
+    state.pathTracingStopped = true;
+    viewer.setPathTracingPaused(true);
+    renderControls?.update(state.status, true, operationBusy || deviceLost);
+    updateInteractiveTask();
+  };
+  updateInteractiveTask = () => {
+    const status = state.status;
+    const available = !!status && status.backend !== 'raster' && status.pathTracer === 'ready'
+      && !status.fallback && !operationBusy && !deviceLost;
+    const stateName = deviceLost || status?.fallback || status?.pathTracer === 'error' ? 'error'
+      : !status || (status.backend !== 'raster' && status.pathTracer !== 'ready') ? 'queued'
+        : status.backend === 'raster' ? 'running'
+          : state.pathTracingStopped ? 'stopped'
+            : status.pathTracingProgress?.stopReason ? 'finished'
+              : status.pathTracingPaused ? 'paused' : 'running';
+    interactiveTask.update({ state: stateName, progress: deviceLost ? 'Périphérique WebGPU perdu.' : describeInteractiveRender(status, !!state.pathTracingStopped),
+      result: stateName === 'finished' ? 'Image disponible dans la vue.' : '',
+      actions: available ? [
+        ...(!state.pathTracingStopped && !status.pathTracingProgress?.stopReason
+          ? [{ label: status.pathTracingPaused ? 'Reprendre' : 'Pause', run: () => actions.pause() }] : []),
+        ...(!state.pathTracingStopped ? [{ label: 'Arrêter', run: stopInteractive }] : []),
+        { label: 'Relancer', run: () => actions.restartPathTracing() },
+      ] : [] });
+  };
+  updateInteractiveTask();
   const renderControlsElement = document.getElementById('render-controls');
   if (typeof HTMLElement !== 'undefined' && renderControlsElement instanceof HTMLElement) {
     renderControls = new RenderControls(renderControlsElement, {
       pause: () => actions.pause(),
-      stop: () => {
-        forgetHistory();
-        state.pathTracingStopped = true;
-        viewer.setPathTracingPaused(true);
-        renderControls?.update(state.status, true, operationBusy || deviceLost);
-      },
+      stop: stopInteractive,
       restart: () => actions.restartPathTracing(),
     });
     renderControls.update(state.status, !!state.pathTracingStopped, operationBusy || deviceLost);
@@ -2042,6 +2124,7 @@ async function main(): Promise<void> {
     },
   };
   exportProgress = bindExportAssistant({
+    tasks,
     context: () => {
       const timeline = viewer.timeline;
       return {

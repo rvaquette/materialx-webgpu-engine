@@ -3,6 +3,33 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 32 : suivi des tâches locales et distantes
+
+La vue **Tâches**, accessible sur ordinateur et mobile, rassemble le rendu
+interactif, les scripts locaux et distants et leurs sorties, les captures
+turntable ainsi que les exports image, vidéo, scène, AOV et matériau. Elle
+présente état, progression, résultat et commandes applicables. L'historique est
+temporaire ; les aperçus internes, diagnostics et projets ne sont pas suivis.
+
+La pause du rendu interactif conserve l'accumulation si la scène ne change pas ;
+une relance la réinitialise. Les vidéos et turntables sont annulables mais ne
+reprennent pas partiellement ; les captures et exports de matériaux et scènes
+ne sont pas interruptibles. La pause du script s'applique à la prochaine
+instruction et ne suspend pas une capture déjà lancée. La déconnexion interrompt
+le flux distant et entraîne l'annulation côté serveur : la reprise après
+reconnexion n'est pas disponible. Les fichiers déjà reçus restent téléchargés.
+Les téléchargements sont signalés comme lancés et non comme terminés sur disque.
+Les possibilités et limites détaillées figurent dans [SCRIPTING.md](SCRIPTING.md#suivi-des-tâches).
+
+Les tests couvrent les transitions, erreurs, annulations, déconnexion, résultats
+et commandes sur ordinateur et mobile émulé. Aucun téléphone physique n'a été
+testé.
+
+L'[exemple](../examples/scripts/p32-suivi-taches.js) produit un rendu, une image
+et une vidéo, suivis dans la vue commune :
+
+![Rendu de l'exemple de suivi des tâches](images/p32/p32-suivi-taches.png)
+
 ## Priorité 31 : parcours de rendu et d'export unifiés
 
 Les parcours Projet, Créer, Rendre et Exporter sont accessibles sur ordinateur

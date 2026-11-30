@@ -68,6 +68,7 @@ export function exportIssue(request: ExportRequest, context: ExportContext, offs
 }
 
 export interface ExportAssistantHost {
+  tasks?: TaskCenter;
   context(): ExportContext;
   resize(size: number | '1024x768'): Promise<void>;
   codec(format: string, width: number, height: number, fps: number): Promise<boolean>;
@@ -96,6 +97,8 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
   let controller: AbortController | undefined;
   let contextKey = '';
   let contextTimer: ReturnType<typeof setInterval> | undefined;
+  let task: TaskHandle | undefined;
+  let resizing = false;
   const captureAvailable = (): boolean => {
     try { return typeof OffscreenCanvas !== 'undefined' && !!new OffscreenCanvas(1, 1).getContext('2d'); }
     catch { return false; }
@@ -158,6 +161,7 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
     const size = resolution.value === '1024x768' ? '1024x768' : Number(resolution.value);
     void (async () => {
       running = true;
+      resizing = true;
       close.disabled = submit.disabled = resolution.disabled = true;
       for (const control of [kind, format, name, start, end, fps, samples]) control.disabled = true;
       status.textContent = 'Changement de résolution du rendu…';
@@ -168,19 +172,22 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
         status.textContent = `Échec du changement de résolution : ${error instanceof Error ? error.message : String(error)}`;
       } finally {
         running = false;
+        resizing = false;
         close.disabled = false;
         void refresh();
       }
     })();
   });
   get<HTMLButtonElement>('open-export').onclick = () => {
-    const timeline = host.context().timeline;
-    if (timeline) {
-      if (timeline.end > timeline.start) { start.value = String(timeline.start); end.value = String(timeline.end); }
-      fps.value = String(timeline.fps);
+    if (!running) {
+      const timeline = host.context().timeline;
+      if (timeline) {
+        if (timeline.end > timeline.start) { start.value = String(timeline.start); end.value = String(timeline.end); }
+        fps.value = String(timeline.fps);
+      }
+      status.textContent = '';
+      setFormats();
     }
-    status.textContent = '';
-    setFormats();
     dialog.showModal();
     void refresh();
     contextTimer = setInterval(() => {
@@ -196,29 +203,47 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
   const mobileExport = get<HTMLButtonElement>('mobile-export');
   mobileExport.disabled = false;
   mobileExport.onclick = () => get<HTMLButtonElement>('open-export').click();
-  close.onclick = () => { if (!running) dialog.close(); };
-  dialog.addEventListener('cancel', event => { if (running) event.preventDefault(); });
-  cancel.onclick = () => { controller?.abort(); cancel.disabled = true; status.textContent = 'Annulation en cours…'; };
+  close.onclick = () => { if (!resizing) dialog.close(); };
+  get<HTMLButtonElement>('export-tasks').onclick = () => {
+    if (resizing) return;
+    dialog.close();
+    document.getElementById('open-tasks')?.click();
+  };
+  dialog.addEventListener('cancel', event => { if (resizing) event.preventDefault(); });
+  const stop = (): void => {
+    controller?.abort();
+    cancel.disabled = true;
+    status.textContent = 'Annulation en cours…';
+    task?.update({ progress: status.textContent, actions: [] });
+  };
+  cancel.onclick = stop;
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (running) return;
     void (async () => {
       running = true;
       submit.disabled = true;
-      close.disabled = true;
       try {
         if (!await refresh()) return;
         const value = request();
         controller = new AbortController();
+        task = host.tasks?.create(`Export ${value.kind} — ${value.name}.${value.format}`,
+          value.kind === 'video' ? 'Arrêt possible ; la reprise du fichier partiel n’est pas disponible. Relancer depuis Exporter.'
+            : 'Cette opération ne peut pas être interrompue ; relancer depuis Exporter.');
+        task?.update({ state: 'running', progress: 'Export en cours…',
+          actions: value.kind === 'video' ? [{ label: 'Arrêter', run: stop }] : [] });
         cancel.hidden = value.kind !== 'video';
         cancel.disabled = false;
         status.textContent = 'Export en cours…';
         await host.run(value, controller.signal);
         status.textContent = `Export terminé : téléchargement de ${value.name}.${value.format} lancé.`;
+        task?.update({ state: 'finished', progress: '', result: status.textContent });
       } catch (error) {
         status.textContent = controller?.signal.aborted ? 'Export vidéo annulé ; aucun fichier téléchargé.'
           : `Échec de l’export : ${error instanceof Error ? error.message : String(error)}`;
+        task?.update({ state: controller?.signal.aborted ? 'stopped' : 'error', progress: '', result: status.textContent });
       } finally {
+        task = undefined;
         controller = undefined;
         running = false;
         close.disabled = false;
@@ -227,5 +252,12 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
       }
     })();
   });
-  return message => { if (running && message) status.textContent = message; };
+  return message => {
+    if (running && message) {
+      status.textContent = message;
+      task?.update({ progress: message });
+    }
+  };
 }
+import type { TaskCenter, TaskHandle } from './tasks.ts';
+

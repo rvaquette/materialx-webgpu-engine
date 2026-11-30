@@ -66,6 +66,30 @@ ne sont pas garanties, et le GLB ne conserve pas l'environnement. L'exemple
 [p31-rendu-export.js](../examples/scripts/p31-rendu-export.js) illustre une
 image, une scène et une vidéo de caméra animée.
 
+### Suivi des tâches
+
+**Tâches**, dans la barre latérale ou la navigation mobile, réunit le rendu
+interactif, les scripts locaux et distants, leurs rendus et fichiers, les
+captures turntable et les exports de l'assistant, des AOV et du graphe de
+matériau. L'assistant propose aussi **Voir les tâches** pendant un export.
+Chaque carte indique l'état, la progression connue, le résultat et les
+commandes réellement disponibles. Le téléchargement est annoncé comme lancé,
+pas comme enregistré sur disque.
+
+| Opération | Pause, arrêt et relance |
+|---|---|
+| Rendu interactif path tracing ou Disney | Pause/Reprendre conserve l'accumulation tant que la scène et les réglages ne changent pas. Arrêter fige le rendu ; **Relancer** repart de zéro après confirmation si nécessaire. Le raster reste interactif sans ces commandes. |
+| Script local | La pause suspend le script à la prochaine instruction et l'accumulation interactive, mais pas une capture ou vidéo déjà lancée. L'arrêt attend la fin des opérations non interruptibles ; relancer dans l'éditeur reprend le script depuis le début. |
+| Script distant | Pause/Reprendre fonctionne lorsque le serveur exécute la tâche. Arrêter annule le script ; fermer la page ou perdre la connexion interrompt le flux et le serveur annule la tâche. Une reconnexion ne permet pas de reprendre : il faut relancer le script. Les fichiers déjà reçus restent téléchargés. |
+| Vidéo et turntable | Arrêt possible, sans reprise partielle ; une relance recommence au début. La vidéo d'un script est arrêtée avec le script. |
+| Image, AOV, scène, matériau et baking | Les captures et exports ne sont pas interruptibles ; relancer depuis leur interface après la fin ou une erreur. Si le graphe du matériau est fermé ou remplacé avant la fin de son export, le téléchargement est abandonné. |
+
+L'historique est propre à l'onglet et disparaît au rechargement ; il conserve
+au plus 100 entrées terminées en plus des tâches actives. Les aperçus internes,
+diagnostics et sauvegardes de projet ne sont pas des tâches de rendu/export
+suivies. L'exemple [p32-suivi-taches.js](../examples/scripts/p32-suivi-taches.js)
+produit un rendu, une image et une vidéo visibles dans cette vue.
+
 La liste complète des commandes, avec leurs arguments et valeurs de retour, est dans
 [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md).
 

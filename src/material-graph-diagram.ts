@@ -9,6 +9,7 @@ import { requestNodeReference } from './materialx/node-reference.ts';
 import type { BackendKind, InteractiveViewer, MaterialVariantSlot } from './render/viewer.ts';
 import type { MaterialPreviewOptions } from './render/material-preview.ts';
 import type { RgbaCapture } from './gpu/capture.ts';
+import type { TaskCenter, TaskHandle } from './ui/tasks.ts';
 import { compatibleNodeInputChoices, compatibleNodeOutputChoices, type MaterialGraphOutput, type MaterialParameter } from './render/material-parameters.ts';
 import type {
   GraphInput, GraphLink, GraphNode, GraphValue, GraphViewport, GraphWidget, NodeGraphView, PickerGroup,
@@ -37,6 +38,7 @@ const viewports = new WeakMap<HTMLDialogElement, { material: string; viewport: G
 const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = { raster: 'raster', pathtracing: 'path tracing MaterialX', disney: 'Disney' };
 
 interface GraphParameterEditing {
+  tasks?: TaskCenter;
   parameters(nodeId: string): readonly MaterialParameter[];
   nodeDefinitions(): readonly ResolvedNodeDefRef[];
   outputs(nodeId: string, input: string): readonly MaterialGraphOutput[];
@@ -542,17 +544,31 @@ export function showMaterialGraph(
     usdButton.disabled = value || applying;
     for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-export-variant]')) button.disabled = value;
   }
+  const exportTask = (title: string, progress: string): TaskHandle | undefined => {
+    const task = editing?.tasks?.create(title, 'Export non interruptible ; relancer depuis le graphe du matériau.');
+    task?.update({ state: 'running', progress });
+    return task;
+  };
+  const abandoned = (task: TaskHandle | undefined): void => {
+    task?.update({ state: 'stopped', progress: '', result: 'Export abandonné : le graphe a été fermé ou remplacé ; aucun téléchargement lancé.' });
+  };
+  const exportFailed = (task: TaskHandle | undefined, error: unknown): void => {
+    task?.update({ state: 'error', progress: '', result: error instanceof Error ? error.message : String(error) });
+  };
   async function exportGraph(snapshot: ResolvedGraph, name: string): Promise<void> {
     if (exporting || applying) return;
     setExporting(true);
     exportStatus.textContent = 'Préparation de l’export…';
+    const task = exportTask(`Export matériau — ${name}`, exportStatus.textContent);
     const handler = exportButton.onclick;
     try {
       const { filename, blob } = await makeMaterialExport(snapshot, name, fetch, editing?.textureSource);
-      if (!dialog.open || exportButton.onclick !== handler) return;
+      if (!dialog.open || exportButton.onclick !== handler) { abandoned(task); return; }
       downloadBlob(blob, filename);
       exportStatus.textContent = `Téléchargement lancé : ${filename}`;
+      task?.update({ state: 'finished', progress: '', result: exportStatus.textContent });
     } catch (error) {
+      exportFailed(task, error);
       if (exportButton.onclick === handler) exportStatus.textContent = `Export impossible : ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       if (exportButton.onclick === handler) setExporting(false);
@@ -563,14 +579,17 @@ export function showMaterialGraph(
     if (exporting || applying || !editing?.bakeMaterial) return;
     setExporting(true);
     exportStatus.textContent = 'Cuisson des cartes du matériau à 512 × 512…';
+    const task = exportTask(`Baking matériau — ${material}`, exportStatus.textContent);
     const handler = bakeButton.onclick;
     try {
       const baked = await editing.bakeMaterial(512, 512);
       const { filename, blob } = await makeBakedMaterialExport(baked, material);
-      if (!dialog.open || bakeButton.onclick !== handler) return;
+      if (!dialog.open || bakeButton.onclick !== handler) { abandoned(task); return; }
       downloadBlob(blob, filename);
       exportStatus.textContent = `Téléchargement lancé : ${filename}`;
+      task?.update({ state: 'finished', progress: '', result: exportStatus.textContent });
     } catch (error) {
+      exportFailed(task, error);
       if (bakeButton.onclick === handler) exportStatus.textContent = `Baking impossible : ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       if (bakeButton.onclick === handler) setExporting(false);
@@ -580,13 +599,16 @@ export function showMaterialGraph(
     if (exporting || applying || !editing?.exportSceneGlb) return;
     setExporting(true);
     exportStatus.textContent = 'Cuisson des matériaux et préparation du glTF…';
+    const task = exportTask('Export scène GLB depuis le graphe', exportStatus.textContent);
     const handler = gltfButton.onclick;
     try {
       const blob = await editing.exportSceneGlb();
-      if (!dialog.open || gltfButton.onclick !== handler) return;
+      if (!dialog.open || gltfButton.onclick !== handler) { abandoned(task); return; }
       downloadBlob(blob, 'scene.glb');
       exportStatus.textContent = 'Téléchargement lancé : scene.glb';
+      task?.update({ state: 'finished', progress: '', result: exportStatus.textContent });
     } catch (error) {
+      exportFailed(task, error);
       if (gltfButton.onclick === handler) exportStatus.textContent = `Export glTF impossible : ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       if (gltfButton.onclick === handler) setExporting(false);
@@ -596,13 +618,16 @@ export function showMaterialGraph(
     if (exporting || applying || !editing?.exportSceneUsd) return;
     setExporting(true);
     exportStatus.textContent = 'Cuisson des matériaux et préparation du paquet USD…';
+    const task = exportTask('Export scène USD depuis le graphe', exportStatus.textContent);
     const handler = usdButton.onclick;
     try {
       const blob = await editing.exportSceneUsd();
-      if (!dialog.open || usdButton.onclick !== handler) return;
+      if (!dialog.open || usdButton.onclick !== handler) { abandoned(task); return; }
       downloadBlob(blob, 'scene.usd.zip');
       exportStatus.textContent = 'Téléchargement lancé : scene.usd.zip';
+      task?.update({ state: 'finished', progress: '', result: exportStatus.textContent });
     } catch (error) {
+      exportFailed(task, error);
       if (usdButton.onclick === handler) exportStatus.textContent = `Export USD impossible : ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       if (usdButton.onclick === handler) setExporting(false);

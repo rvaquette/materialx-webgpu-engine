@@ -45,6 +45,10 @@ await render(1);`;
 
     await panel.getByTestId('script-apply').tap();
     await expect(status).toHaveText('Script exécuté.', { timeout: 120_000 });
+    await page.locator('#mobile-tasks').tap();
+    await expect(page.locator('.task-card').filter({ hasText: 'Script local' }).first()).toContainText('Terminé');
+    await expect(page.locator('.task-card').filter({ hasText: 'Rendu du script local' }).first()).toContainText('Terminé');
+    await page.locator('[data-tasks-close]').tap();
     await panel.locator('[data-mobile-view="parameters"]').tap();
     const parameters = panel.getByTestId('script-parameters');
     await expect(parameters.getByLabel('Couleur 1')).toBeVisible();
@@ -240,7 +244,12 @@ await render(1);`;
     await expect(panel.getByTestId('script-apply')).toBeEnabled();
     await panel.getByTestId('script-debug').tap();
     await expect(status).toContainText('Pause ligne 2');
-    await panel.getByTestId('script-stop').tap();
+    await page.locator('#mobile-tasks').tap();
+    const debugTask = page.locator('.task-card').filter({ hasText: 'Débogage local' }).first();
+    await expect(debugTask).toContainText('En pause');
+    await debugTask.getByRole('button', { name: 'Arrêter' }).tap();
+    await expect(debugTask).toContainText('Arrêté');
+    await page.locator('[data-tasks-close]').tap();
     await expect(status).toContainText('Script arrêté');
 
     await panel.locator('[data-mobile-view="code"]').tap();
