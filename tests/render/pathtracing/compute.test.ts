@@ -182,6 +182,45 @@ describe('pathTraceComputeWgsl', () => {
     expect(pathTraceClosureDispatch(buildMaterialDispatch([]), fallback).fuzz).toBe(true);
   });
 
+  it('specializes coat and exact conductor only when graph and fallback records prove them absent', () => {
+    const graph = surfaceGraph('disney_principled', [
+      { name: 'metallic', type: 'float', source: { kind: 'value', value: '1', type: 'float' }, provenance: { namePath: '/mat/metallic' } },
+    ], []);
+    const dispatch = buildMaterialDispatch([{ materialIndex: 0, graph, surface: resolveSurface(graph, {})! }]);
+    const empty = packLayeredMaterial({ opacity: 1, lobes: [] });
+    const spec = pathTraceClosureDispatch(dispatch, empty);
+    expect(spec).toMatchObject({ coat: false, exactConductor: false });
+    const compact = pathTraceComputeWgsl({ dispatch, closureDispatch: spec, pruneUnusedFunctions: true });
+    expect(compact).not.toContain('fn mx_conductor_exact_eval(');
+    expect(compact).toContain('return mx_closure_base_eval(c, wo, wi);');
+    expect(compact).not.toContain('let coated = c.hasCoat');
+
+    delete dispatch.variants[0]!.features!.exactConductor;
+    expect(pathTraceClosureDispatch(dispatch, empty).exactConductor).toBe(true);
+    dispatch.variants[0]!.features!.exactConductor = false;
+    const legacy = dispatch.variants[0]!.features!;
+    Reflect.deleteProperty(legacy, 'coat');
+    expect(pathTraceClosureDispatch(dispatch, empty).coat).toBe(true);
+    legacy.coat = false;
+
+    const fallback = packLayeredMaterial({
+      opacity: 1,
+      coat: { weight: 0.5, color: [1, 1, 1], roughness: 0.2, ior: 1.5 },
+      lobes: [{ kind: 'conductor', weight: 1, color: [1, 1, 1], conductorEta: [0.2, 0.3, 0.4] }],
+    });
+    const records = new Float32Array(empty.length + fallback.length);
+    records.set(fallback, empty.length);
+    const fullSpec = pathTraceClosureDispatch(dispatch, records);
+    expect(fullSpec).toMatchObject({ coat: true, exactConductor: true });
+    const full = pathTraceComputeWgsl({ dispatch, closureDispatch: fullSpec, pruneUnusedFunctions: true });
+    expect(full).toContain('if (lobe.ior > 0.5) { return mx_conductor_exact_eval');
+    expect(full).toContain('let coated = c.hasCoat');
+    const iorFallback = packLayeredMaterial({
+      opacity: 1, lobes: [{ kind: 'conductor', weight: 1, color: [1, 1, 1], ior: 1.5 }],
+    });
+    expect(pathTraceClosureDispatch(buildMaterialDispatch([]), iorFallback).exactConductor).toBe(true);
+  });
+
   it('specializes lobe dispatch without dropping constant-record or graph material features', () => {
     const graph = brickGraph();
     const dispatch = buildMaterialDispatch([{ materialIndex: 0, graph, surface: resolveSurface(graph, {})! }]);

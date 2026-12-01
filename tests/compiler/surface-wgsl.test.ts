@@ -957,6 +957,7 @@ describe('emitLayeredSurface (T055d)', () => {
     ['disney_principled', 'metallic'],
   ])('keeps %s metallic reflectance in F0 mode rather than interpreting it as eta/k', (family, input) => {
     const mod = emit(surfaceGraph(family, [value(input, 'float', '1')]));
+    expect(mod.features?.exactConductor).toBe(false);
     const conductor = mod.code.split('\n').find(line => line.includes('= MxBsdfLobe(MX_LOBE_CONDUCTOR,'));
     expect(conductor).toBeDefined();
     expect(conductor).toMatch(/, 0\.0, vec3f\(0\.0\), 0\.0, 0\.0, vec3f\(1\.0\)\);$/);
@@ -968,6 +969,7 @@ describe('emitLayeredSurface (T055d)', () => {
       value('IOR', 'color3', '0.18, 0.42, 1.37'),
       value('extinction', 'color3', '3.42, 2.35, 1.77'),
     ]));
+    expect(mod.features?.exactConductor).toBe(true);
     const conductor = mod.code.split('\n').find(line => line.includes('= MxBsdfLobe(MX_LOBE_CONDUCTOR,'));
     expect(conductor).toBeDefined();
     expect(conductor).toMatch(/, 1\.0, \(select\(/);
