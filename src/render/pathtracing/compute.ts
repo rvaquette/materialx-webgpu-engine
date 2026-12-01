@@ -21,7 +21,7 @@ import {
   OBJECT_TO_WORLD_INPUT, WORLD_TO_OBJECT_INPUT, OBJECT_POSITION_INPUT,
   OBJECT_NORMAL_INPUT, OBJECT_TANGENT_INPUT, OBJECT_BITANGENT_INPUT, type IrType,
 } from '../../compiler/ir.ts';
-import { materialClosureReaderWgsl, PT_MAX_LOBES, PT_MATERIAL_RECORD_FLOATS, PT_MATERIAL_HEADER_FLOATS, PT_LOBE_FLOATS } from './material-record.ts';
+import { materialClosureReaderWgsl, unpackLayeredMaterial, PT_MAX_LOBES, PT_MATERIAL_RECORD_FLOATS, PT_MATERIAL_HEADER_FLOATS, PT_LOBE_FLOATS } from './material-record.ts';
 import { volumeDomainsWgsl, volumeFieldWgsl, volumeMixtureWgsl, VOLUME_TRANSPORT_WGSL, type VolumeDomain } from '../volume-field.ts';
 import { dispersionWgsl } from './spectrum.ts';
 import {
@@ -60,24 +60,33 @@ export function pathTraceClosureDispatch(dispatch: PtMaterialDispatch, materials
   const kinds = new Set<number>();
   let thinFilm = false;
   let fuzz = false;
+  let coat = false;
+  let exactConductor = false;
   const variants = new Set(dispatch.variants.map(variant => variant.index));
   for (const variant of dispatch.variants) {
     if (!variant.features) return { kinds: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), thinFilm: true };
     variant.features.lobeKinds.forEach(kind => kinds.add(kind));
     thinFilm ||= variant.features.thinFilm;
     fuzz ||= variant.features.fuzz !== false;
+    coat ||= variant.features.coat !== false;
+    exactConductor ||= variant.features.lobeKinds.includes(4) && variant.features.exactConductor !== false;
   }
 
   for (let base = 0, index = 0; base < materials.length; base += PT_MATERIAL_RECORD_FLOATS, index++) {
     if (variants.has(index)) continue;
     thinFilm ||= materials[base + 5]! !== 0;
     fuzz ||= materials[base + 4]! !== 0;
+    coat ||= materials[base + 2]! !== 0;
     for (let lobe = 0; lobe < materials[base]!; lobe++) {
       const offset = base + PT_MATERIAL_HEADER_FLOATS + lobe * PT_LOBE_FLOATS;
       if (materials[offset + 1]! > 0) kinds.add(materials[offset]!);
     }
+    if (!exactConductor) {
+      exactConductor = unpackLayeredMaterial(materials, index).lobes.some(lobe =>
+        lobe.kind === 'conductor' && lobe.weight > 0 && (lobe.conductorEta !== undefined || (lobe.ior ?? 0) > 0.5));
+    }
   }
-  return { kinds, thinFilm, fuzz };
+  return { kinds, thinFilm, fuzz, coat, exactConductor };
 }
 
 export function pathTraceOpaqueScene(dispatch: PtMaterialDispatch, materials: Float32Array): boolean {

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { androidDevice, openAndroidTab } from './android.ts';
 
@@ -49,6 +49,7 @@ for (const entry of SCENES) {
         if (Number(/^(\d+)/.exec(last.spp)?.[1] ?? 0) >= SAMPLES) break;
         if (Date.now() > end) throw new Error(`Pas ${SAMPLES} échantillons en 9 min (${last.spp || 'aucun échantillon'}).`);
       }
+
       info.annotations.push({ type: 'gpu', description: last.adapter }, { type: 'samples', description: last.spp });
     } finally {
       await info.attach('rendu', { body: await tab.screenshot().catch(() => new Uint8Array()) as never, contentType: 'image/png' });
@@ -57,3 +58,58 @@ for (const entry of SCENES) {
     }
   });
 }
+
+test('Disney Principled Gold sur la shader ball en path tracing Android', async ({}, info) => {
+  test.setTimeout(600_000);
+  const device = await androidDevice();
+  test.skip(!device, 'Aucun appareil Android autorisé (adb devices).');
+  const address = server.httpServer!.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const tab = await openAndroidTab(device!, `http://localhost:${port}/?backend=raster&res=128&mxTest=${Date.now()}`, port);
+  const material = './scenes/mtlx-library/Examples/DisneyPrincipled/disney_principled_gold.mtlx';
+  try {
+    info.annotations.push({ type: 'device', description: device!.label });
+    await expect.poll(() => tab.evaluate<boolean>("document.getElementById('app')?.classList.contains('ui-ready') === true"),
+      { timeout: 180_000 }).toBe(true);
+    await expect.poll(() => tab.evaluate<string>("document.getElementById('view')?.getAttribute('aria-busy') ?? ''"),
+      { timeout: 180_000 }).toBe('false');
+    await tab.evaluate(`document.getElementById('open-material-library').click()`);
+    await expect.poll(() => tab.evaluate<boolean>("document.getElementById('material-library')?.open === true")).toBe(true);
+    await tab.evaluate(`(() => {
+      const search = document.getElementById('material-library-search');
+      search.value = 'disney principled gold';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      const choice = document.querySelector(${JSON.stringify(`[data-material-path="${material}"]`)});
+      if (!choice) throw new Error('Disney Principled Gold introuvable.');
+      choice.click();
+    })()`);
+    await expect.poll(() => tab.evaluate<string>("document.getElementById('view')?.getAttribute('aria-busy') ?? ''"),
+      { timeout: 180_000 }).toBe('false');
+    await tab.evaluate(`document.getElementById('open-material-library').click()`);
+    await expect.poll(() => tab.evaluate<boolean>(`document.querySelector(${JSON.stringify(`[data-material-path="${material}"]`)})?.disabled === true`),
+      { timeout: 30_000 }).toBe(true);
+    await tab.evaluate(`document.getElementById('material-library').close()`);
+    await tab.evaluate(`document.querySelector('#mobile-nav [data-panel="render"]').click()`);
+    await expect.poll(() => tab.evaluate<boolean>("!!document.getElementById('render-backend')")).toBe(true);
+    await tab.evaluate(`(() => {
+      const backend = document.getElementById('render-backend');
+      backend.value = 'pathtracing';
+      backend.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    let samples = 0;
+    for (const end = Date.now() + 360_000; samples < 2; await new Promise(resolve => setTimeout(resolve, 1000))) {
+      const state = await tab.evaluate<{ progress: string; error: string }>(`({
+        progress: document.getElementById('render-progress')?.textContent ?? '',
+        error: document.getElementById('shader-messages')?.textContent ?? ''
+      })`);
+      if (state.error) throw new Error(state.error);
+      if (state.progress.includes('erreur')) throw new Error(`Le rendu a échoué : ${tab.errors.join('\n') || state.progress}`);
+      samples = Number(/(\d+) spp/.exec(state.progress)?.[1] ?? 0);
+      if (Date.now() > end) throw new Error(`Pas 2 échantillons en 6 min (${state.progress}).`);
+    }
+  } finally {
+    await info.attach('rendu', { body: await tab.screenshot().catch(() => new Uint8Array()) as never, contentType: 'image/png' });
+    if (tab.errors.length) await info.attach('erreurs console', { body: tab.errors.join('\n'), contentType: 'text/plain' });
+    await tab.close();
+  }
+});

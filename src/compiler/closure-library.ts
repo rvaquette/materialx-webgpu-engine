@@ -104,6 +104,8 @@ export interface ClosureDispatchSpec {
   thinFilm: boolean;
   /** Undefined retains the full runtime path; false requires a scene-wide proof. */
   fuzz?: boolean;
+  coat?: boolean;
+  exactConductor?: boolean;
 }
 
 const ALL_DISPATCH: ClosureDispatchSpec = { kinds: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), thinFilm: true };
@@ -140,20 +142,19 @@ function lobeDispatch(spec: ClosureDispatchSpec): string {
   }
   const conductor = has(4);
   if (conductor.length) {
+    const exactEval = spec.exactConductor === false ? '' : '      if (lobe.ior > 0.5) { return mx_conductor_exact_eval(lobe, c, wo, wi); }\n';
+    const exactSample = spec.exactConductor === false ? '' : '      if (lobe.ior > 0.5) { return mx_conductor_exact_sample(lobe, c, wo, u.xy); }\n';
     evalCases.push(spec.thinFilm ? `    case ${label(conductor)}: {
-      if (lobe.ior > 0.5) { return mx_conductor_exact_eval(lobe, c, wo, wi); }
-      if (filmActive) {
+${exactEval}      if (filmActive) {
         if (lobe.anisotropy <= 0.0) { return mx_microfacet_eval_tf(wo, wi, mx_alpha_of(lobe.roughness), lobe.color, c.thinFilm); }
         return mx_microfacet_eval_aniso_tf(wo, wi, mx_aniso_alphas(lobe.roughness, lobe.anisotropy), lobe.rotation, lobe.color, c.thinFilm);
       }
       return mx_conductor_eval(ctx, wi);
     }` : `    case ${label(conductor)}: {
-      if (lobe.ior > 0.5) { return mx_conductor_exact_eval(lobe, c, wo, wi); }
-      return mx_conductor_eval(ctx, wi);
+${exactEval}      return mx_conductor_eval(ctx, wi);
     }`);
     sampleCases.push(`    case ${label(conductor)}: {
-      if (lobe.ior > 0.5) { return mx_conductor_exact_sample(lobe, c, wo, u.xy); }
-      return mx_conductor_sample(ctx, u.xy);
+${exactSample}      return mx_conductor_sample(ctx, u.xy);
     }`);
   }
   if (has(5).length) {
@@ -226,6 +227,10 @@ export function closureLibraryPrelude(spec: ClosureDispatchSpec = ALL_DISPATCH):
   if (spec.fuzz === false) {
     code = code.replace(CLOSURE_FUZZ_EVAL, closureEvalWgsl(false)).replace(CLOSURE_FUZZ_SAMPLE, closureSampleWgsl(false));
   }
+  if (spec.coat === false) {
+    code = code.replace(CLOSURE_COAT_EVAL, closureCoatEvalWgsl(false))
+      .replace(CLOSURE_COAT_SAMPLE, closureCoatSampleWgsl(false));
+  }
   code = spec.kinds.has(9) ? code : code.replace(HAIR_WGSL, '');
   return code;
 }
@@ -290,6 +295,61 @@ fn mx_closure_sample(c: LayeredClosure, wo: vec3f, u: vec3f) -> MxBsdfSample {
 const CLOSURE_FUZZ_EVAL = closureEvalWgsl(true);
 
 const CLOSURE_FUZZ_SAMPLE = closureSampleWgsl(true);
+
+function closureCoatEvalWgsl(coat: boolean): string {
+  return `fn mx_closure_eval_base(c: LayeredClosure, wo: vec3f, wi: vec3f) -> MxClosureEvalPair {
+${coat ? `  let coated = c.hasCoat != 0u && c.coat.weight > 0.0;
+  var base = c;
+  var baseWo = wo;
+  var baseWi = wi;
+  if (coated) {
+    base = mx_coat_base_closure(c);
+    if (c.coat.mode != 0u) {
+      baseWo = mx_coat_enter(wo, c.coat.ior);
+      baseWi = mx_coat_enter(wi, c.coat.ior);
+    }
+  }
+  let baseEval = mx_closure_base_eval(base, baseWo, baseWi);
+  if (!coated) { return baseEval; }
+  let coatW = clamp(c.coat.weight, 0.0, 1.0);
+  let cc = mx_dielectric_reflection_eval(mx_closure_coat_ctx(c, wo), wi);
+  let jacobian = select(1.0, abs(wi.z) / max(abs(baseWi.z), 1.0e-6), c.coat.mode != 0u);
+  let att = mx_coat_attenuation(coatW, c.coat.ior, c.coat.color, wo, wi) * mx_coat_absorption(c, baseWo, baseWi);
+  let pCoat = min(coatW * mx_coat_fresnel(c.coat.ior, wo.z), 0.95);
+  return MxClosureEvalPair(
+    MxBsdfEval(coatW * cc.value + att * baseEval.all.value, pCoat * cc.pdf + (1.0 - pCoat) * baseEval.all.pdf * jacobian),
+    MxBsdfEval(coatW * cc.value + att * baseEval.glossy.value, pCoat * cc.pdf + (1.0 - pCoat) * baseEval.glossy.pdf * jacobian),
+  );` : '  return mx_closure_base_eval(c, wo, wi);'}
+}`;
+}
+
+function closureCoatSampleWgsl(coat: boolean): string {
+  return `fn mx_closure_sample_direction(c: LayeredClosure, wo: vec3f, u: vec3f) -> MxBsdfSample {
+${coat ? `  let coated = c.hasCoat != 0u && c.coat.weight > 0.0;
+  var base = c;
+  var baseWo = wo;
+  var ru = u;
+  if (coated) {
+    let coatW = clamp(c.coat.weight, 0.0, 1.0);
+    let pCoat = min(coatW * mx_coat_fresnel(c.coat.ior, wo.z), 0.95);
+    if (u.z < pCoat) {
+      let s = mx_dielectric_reflection_sample(mx_closure_coat_ctx(c, wo), u.xy);
+      return MxBsdfSample(s.wi, vec3f(0.0), 0.0, s.valid);
+    }
+    ru = vec3f(u.x, u.y, (u.z - pCoat) / max(1.0 - pCoat, 1.0e-6));
+    base = mx_coat_base_closure(c);
+    baseWo = select(wo, mx_coat_enter(wo, c.coat.ior), c.coat.mode != 0u);
+  }
+  let s = mx_closure_base_direction(base, baseWo, ru);
+  if (!s.valid || !coated) { return MxBsdfSample(s.wi, vec3f(0.0), 0.0, s.valid); }
+  let wi = select(s.wi, mx_coat_exit(s.wi, c.coat.ior), c.coat.mode != 0u);
+  return MxBsdfSample(wi, vec3f(0.0), 0.0, !(c.coat.mode != 0u && dot(wi, wi) < 0.5));`
+    : '  let s = mx_closure_base_direction(c, wo, u);\n  return MxBsdfSample(s.wi, vec3f(0.0), 0.0, s.valid);'}
+}`;
+}
+
+const CLOSURE_COAT_EVAL = closureCoatEvalWgsl(true);
+const CLOSURE_COAT_SAMPLE = closureCoatSampleWgsl(true);
 
 /** WGSL prelude: shared BSDF types, math helpers and the lobe triplets, plus the
  *  T056h full-stack assembler. The lobe library is self-contained (defines MX_PI,
@@ -1346,32 +1406,7 @@ fn mx_closure_base_eval(c: LayeredClosure, wo: vec3f, wi: vec3f) -> MxClosureEva
 fn mx_closure_coat_ctx(c: LayeredClosure, wo: vec3f) -> MxLobeCtx {
   return MxLobeCtx(wo, vec3f(0.0), c.coat.roughness, c.coat.ior, 0.0, 0.0, 0.0);
 }
-fn mx_closure_eval_base(c: LayeredClosure, wo: vec3f, wi: vec3f) -> MxClosureEvalPair {
-  // A single mx_closure_base_eval site for coated and uncoated closures: shader
-  // compilers inline every call site, and this one dominates the closure size.
-  let coated = c.hasCoat != 0u && c.coat.weight > 0.0;
-  var base = c;
-  var baseWo = wo;
-  var baseWi = wi;
-  if (coated) {
-    base = mx_coat_base_closure(c);
-    if (c.coat.mode != 0u) {
-      baseWo = mx_coat_enter(wo, c.coat.ior);
-      baseWi = mx_coat_enter(wi, c.coat.ior);
-    }
-  }
-  let baseEval = mx_closure_base_eval(base, baseWo, baseWi);
-  if (!coated) { return baseEval; }
-  let coatW = clamp(c.coat.weight, 0.0, 1.0);
-  let cc = mx_dielectric_reflection_eval(mx_closure_coat_ctx(c, wo), wi);
-  let jacobian = select(1.0, abs(wi.z) / max(abs(baseWi.z), 1.0e-6), c.coat.mode != 0u);
-  let att = mx_coat_attenuation(coatW, c.coat.ior, c.coat.color, wo, wi) * mx_coat_absorption(c, baseWo, baseWi);
-  let pCoat = min(coatW * mx_coat_fresnel(c.coat.ior, wo.z), 0.95);
-  return MxClosureEvalPair(
-    MxBsdfEval(coatW * cc.value + att * baseEval.all.value, pCoat * cc.pdf + (1.0 - pCoat) * baseEval.all.pdf * jacobian),
-    MxBsdfEval(coatW * cc.value + att * baseEval.glossy.value, pCoat * cc.pdf + (1.0 - pCoat) * baseEval.glossy.pdf * jacobian),
-  );
-}
+${CLOSURE_COAT_EVAL}
 ${CLOSURE_FUZZ_EVAL}
 fn mx_closure_fuzz_coverage(c: LayeredClosure, wo: vec3f) -> f32 {
   if (c.hasFuzz == 0u || c.fuzz.weight <= 0.0 || wo.z <= 0.0) { return 0.0; }
@@ -1401,27 +1436,7 @@ fn mx_closure_base_direction(c: LayeredClosure, wo: vec3f, u: vec3f) -> MxBsdfSa
 }
 // Direction only (value/pdf are left empty): mx_closure_sample evaluates the
 // chosen direction once, through the same evaluation as next-event estimation.
-fn mx_closure_sample_direction(c: LayeredClosure, wo: vec3f, u: vec3f) -> MxBsdfSample {
-  let coated = c.hasCoat != 0u && c.coat.weight > 0.0;
-  var base = c;
-  var baseWo = wo;
-  var ru = u;
-  if (coated) {
-    let coatW = clamp(c.coat.weight, 0.0, 1.0);
-    let pCoat = min(coatW * mx_coat_fresnel(c.coat.ior, wo.z), 0.95);
-    if (u.z < pCoat) {
-      let s = mx_dielectric_reflection_sample(mx_closure_coat_ctx(c, wo), u.xy);
-      return MxBsdfSample(s.wi, vec3f(0.0), 0.0, s.valid);
-    }
-    ru = vec3f(u.x, u.y, (u.z - pCoat) / max(1.0 - pCoat, 1.0e-6));
-    base = mx_coat_base_closure(c);
-    baseWo = select(wo, mx_coat_enter(wo, c.coat.ior), c.coat.mode != 0u);
-  }
-  let s = mx_closure_base_direction(base, baseWo, ru);
-  if (!s.valid || !coated) { return MxBsdfSample(s.wi, vec3f(0.0), 0.0, s.valid); }
-  let wi = select(s.wi, mx_coat_exit(s.wi, c.coat.ior), c.coat.mode != 0u);
-  return MxBsdfSample(wi, vec3f(0.0), 0.0, !(c.coat.mode != 0u && dot(wi, wi) < 0.5));
-}
+${CLOSURE_COAT_SAMPLE}
 // A closure whose energy is carried entirely by smooth dielectric lobes (clear
 // glass / mirror) behaves like a delta BSDF: next-event estimation can never
 // hit its sharp refraction/reflection lobe, so NEE only injects fireflies that

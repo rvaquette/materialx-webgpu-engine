@@ -187,6 +187,8 @@ export interface SurfaceFeatures {
   opaque?: boolean;
   /** Absent metadata is conservative; false proves no fuzz layer is reachable. */
   fuzz?: boolean;
+  /** Absent metadata is conservative; false proves no eta/k conductor is reachable. */
+  exactConductor?: boolean;
   coat: boolean;
   transmission: boolean;
   dispersion: boolean;
@@ -1107,6 +1109,7 @@ function buildLamaSurfaceFn(
   const lobeKinds = [...new Set(closures.flatMap(item => item.lobes.map(lobe => LOBE_KIND_NUM[lobe.kind])))];
   const features: SurfaceFeatures = {
     opaque: closures.every(item => item.opacity === '1.0'), fuzz: closures.some(item => item.fuzz !== undefined),
+    exactConductor: closures.some(item => item.lobes.some(lobe => lobe.kind === 'conductor' && lobe.conductorEta !== undefined)),
     coat: closures.some(item => item.coat !== undefined),
     transmission: closures.some(item => item.transmission === true || item.lobes.some(lobe => lobe.kind === 'dielectric_transmission' || lobe.kind === 'translucent')),
     dispersion: closures.some(item => item.dispersion === true || item.lobes.some(lobe => lobe.dispersion !== undefined)),
@@ -1177,6 +1180,7 @@ function buildGenericSurfaceFn(
   const features: SurfaceFeatures = {
     opaque: closure.opacity >= 1,
     fuzz: closure.fuzz !== undefined,
+    exactConductor: lobes.some(lobe => lobe.kind === 'conductor' && lobe.conductorEta !== undefined),
     coat: closure.coat !== undefined,
     transmission,
     dispersion: transmission && closure.lobes.some(lobe => (lobe.dispersion ?? 0) > 0),
@@ -1297,6 +1301,7 @@ function buildSurfaceFn(
   const features: SurfaceFeatures = {
     opaque: opaqueSurface(surface.family, ctx),
     fuzz: fam.fuzz !== undefined,
+    exactConductor: lobes.some(lobe => lobe.active !== false && lobe.kind === 'conductor' && lobe.conductorEta !== undefined),
     coat: fam.coat !== undefined,
     transmission,
     dispersion: transmission && (fam.dispersion ?? lobes.some((lobe) => lobe.kind === 'dielectric_transmission' && lobe.dispersion !== undefined)),
