@@ -138,9 +138,15 @@ test('dispositions du workbench : panneaux enregistrés tardivement et dispositi
     first.api.dispose();
     host.replaceChildren();
     localStorage.setItem('materialx-webgpu-engine.workbench.v1', layout);
-    const restored = new Workbench(host, [panel('view', true), panel('render', true)]);
+    const restored = new Workbench(host, [
+      { ...panel('view', true), title: 'View' }, { ...panel('render', true), title: 'Render' },
+    ]);
     const restoredScript = restored.isVisible('script');
-    restored.register(panel('script'));
+    restored.register({ ...panel('script'), title: 'Script editor' });
+    const restoredTitles = ['view', 'render', 'script'].map(id => restored.api.getPanel(id)?.title);
+    restored.setCompactMode(true);
+    restored.setCompactMode(false);
+    const desktopTitles = ['view', 'render', 'script'].map(id => restored.api.getPanel(id)?.title);
     await Promise.resolve();
     await Promise.resolve();
     const restoredContent = !!document.getElementById('content-script');
@@ -156,12 +162,13 @@ test('dispositions du workbench : panneaux enregistrés tardivement et dispositi
     const lateViewRect = delayedView.api.getPanel('view')!.group.element.getBoundingClientRect();
     const lateRenderRect = delayedView.api.getPanel('render')!.group.element.getBoundingClientRect();
     const lateScriptRect = delayedView.api.getPanel('script')!.group.element.getBoundingClientRect();
-    return { lateScript, scriptBelow, stalePending, lateDefault, explicitlyHidden, restoredScript, restoredContent,
+    return { lateScript, scriptBelow, stalePending, lateDefault, explicitlyHidden, restoredScript, restoredContent, restoredTitles, desktopTitles,
       beforeView, lateViewOrder, lateRenderRight: lateRenderRect.x > lateViewRect.x, lateScriptBelow: lateScriptRect.y > lateViewRect.y };
   });
   expect(result).toEqual({
     lateScript: true, scriptBelow: true, stalePending: false, lateDefault: true,
     explicitlyHidden: false, restoredScript: true, restoredContent: true, beforeView: 0,
+    restoredTitles: ['View', 'Render', 'Script editor'], desktopTitles: ['View', 'Render', 'Script editor'],
     lateViewOrder: ['render', 'script', 'view'], lateRenderRight: true, lateScriptBelow: true,
   });
 });
@@ -831,10 +838,10 @@ test('affiche et commande la barre de temps pour un matériau animé', async ({ 
     });
     await expect(value).toContainText('120.0');
     await button.click();
-    await expect(button).toHaveText('Arrêter');
+    await expect(button).toHaveText('Stop');
     await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(120);
     await button.click();
-    await expect(button).toHaveText('Lire');
+    await expect(button).toHaveText('Play');
     const stopped = await slider.inputValue();
     await page.waitForTimeout(300);
     await expect(slider).toHaveValue(stopped);

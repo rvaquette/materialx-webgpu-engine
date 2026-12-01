@@ -82,7 +82,7 @@ describe('ImGui material parameter editing', () => {
     f.state.history = { undo: 'Paramètres du matériau', busy: false };
     f.actions.undo = vi.fn();
     f.actions.redo = vi.fn();
-    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Annuler');
+    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Undo');
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
     try {
       f.render();
@@ -121,10 +121,10 @@ describe('ImGui material parameter editing', () => {
       f.actions.lightingPreset = vi.fn();
       const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
       try {
-        controls.selection = 'Studio procédural HDR##studio';
+        controls.selection = 'Procedural HDR studio##studio';
         f.render();
         expect(f.actions.lightingPreset).toHaveBeenLastCalledWith('studio');
-        controls.selection = 'Environnement de la scène##scene';
+        controls.selection = 'Scene environment##scene';
         f.render();
         expect(f.actions.lightingPreset).toHaveBeenLastCalledWith('scene');
       } finally { stop(); }
@@ -140,16 +140,16 @@ describe('ImGui material parameter editing', () => {
     vi.mocked(ImGui.CollapsingHeader).mockImplementation(label => label === 'Turntable / capture');
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
     try {
-      controls.selection = 'Lumière##light';
+      controls.selection = 'Light##light';
       f.render();
-      vi.mocked(ImGui.Button).mockImplementation(label => label === 'Capturer la séquence (ZIP)');
+      vi.mocked(ImGui.Button).mockImplementation(label => label === 'Capture sequence (ZIP)');
       f.render();
-      expect(vi.mocked(ImGui.Button).mock.calls.map(call => call[0])).toContain('Capturer la séquence (ZIP)');
+      expect(vi.mocked(ImGui.Button).mock.calls.map(call => call[0])).toContain('Capture sequence (ZIP)');
       expect(f.actions.turntable).toHaveBeenCalledWith({ target: 'light', path: '/Key', angle: 0, frames: 12, samples: 16 });
       f.state.busy = true;
       f.state.turntable.running = true;
       f.state.turntable.message = 'Capture turntable : 1 / 12 images.';
-      vi.mocked(ImGui.Button).mockImplementation(label => label === 'Annuler la capture');
+      vi.mocked(ImGui.Button).mockImplementation(label => label === 'Cancel capture');
       f.render();
       expect(ImGui.TextWrapped).toHaveBeenCalledWith('Capture turntable : 1 / 12 images.');
       expect(f.actions.cancelTurntable).toHaveBeenCalledOnce();
@@ -275,15 +275,15 @@ describe('Dear ImGui viewer controls', () => {
       pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },
     };
     f.state.denoise = true;
-    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Comparer brut / débruité');
+    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Compare raw / denoised');
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
     f.render();
     expect(f.actions.compareDenoiser).toHaveBeenCalledWith(true);
     f.state.status.denoiserComparison = true;
-    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Terminer la comparaison');
+    vi.mocked(ImGui.Button).mockImplementation(label => label === 'End comparison');
     f.render();
     expect(f.actions.compareDenoiser).toHaveBeenLastCalledWith(false);
-    expect(ImGui.Button).toHaveBeenCalledWith('Terminer la comparaison');
+    expect(ImGui.Button).toHaveBeenCalledWith('End comparison');
     vi.mocked(ImGui.Button).mockImplementation(() => false);
     stop();
   });
@@ -300,7 +300,7 @@ describe('Dear ImGui viewer controls', () => {
         pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },
       };
       controls.number = percent;
-      controls.numberLabel = 'Cible de bruit (%)';
+      controls.numberLabel = 'Noise target (%)';
       const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
       f.render();
       expect(f.actions.limits).toHaveBeenLastCalledWith({
@@ -322,12 +322,12 @@ describe('Dear ImGui viewer controls', () => {
         { relativeError: 0.01, maximumRelativeError: 0.02, convergedFraction: 1, validFraction: 1 },
       ] },
     };
-    controls.checkbox = 'Echantillonnage adaptatif';
+    controls.checkbox = 'Adaptive sampling';
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
     f.render();
     expect(f.actions.adaptive).toHaveBeenCalledWith(false);
-    expect(ImGui.Text).toHaveBeenCalledWith('80 balayages');
-    expect(ImGui.Text).toHaveBeenCalledWith('Convergence par zone (80 balayages) : 100% des pixels mesurables');
+    expect(ImGui.Text).toHaveBeenCalledWith('80 sweeps');
+    expect(ImGui.Text).toHaveBeenCalledWith('Convergence by zone (80 sweeps): 100% of measurable pixels');
     controls.selection = 'Normales (monde)##normal';
     f.render();
     expect(f.actions.pathTracingView).toHaveBeenCalledWith('normal');
@@ -337,7 +337,7 @@ describe('Dear ImGui viewer controls', () => {
     controls.selection = 'Transmission matériau##transmission';
     f.render();
     expect(f.actions.pathTracingView).toHaveBeenCalledWith('transmission');
-    controls.checkbox = 'Arret automatique (convergence)';
+    controls.checkbox = 'Automatic stop (convergence)';
     f.render();
     expect(f.actions.limits).toHaveBeenLastCalledWith({ stopOnConvergence: true, timeBudgetSeconds: 0, targetRelativeError: 0.05 });
     controls.checkbox = '';
@@ -348,22 +348,22 @@ describe('Dear ImGui viewer controls', () => {
     f.state.status.pathTracingMetrics = {
       sweepsPerSecond: 4, budgetRemainingSeconds: 0, relativeNoise: 0.01, maximumRelativeNoise: 0.02,
     };
-    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Relancer le rendu');
+    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Restart render');
     f.render();
-    expect(ImGui.Text).toHaveBeenCalledWith('Temps de rendu actif : 12.6 s');
-    expect(ImGui.Text).toHaveBeenCalledWith('Arret auto : budget de temps atteint');
-    expect(ImGui.Text).toHaveBeenCalledWith('Debit moyen : 4.00 balayages/s');
-    expect(ImGui.Text).toHaveBeenCalledWith('Budget restant : 0.0 s actives');
-    expect(ImGui.Text).toHaveBeenCalledWith('Cible 5.0% : estimation indisponible (mode adaptatif)');
-    expect(ImGui.Text).toHaveBeenCalledWith('Bruit RMS (zones) : 1.00% ; max : 2.00%');
+    expect(ImGui.Text).toHaveBeenCalledWith('Active render time: 12.6 s');
+    expect(ImGui.Text).toHaveBeenCalledWith('Auto stop: time budget reached');
+    expect(ImGui.Text).toHaveBeenCalledWith('Average rate: 4.00 sweeps/s');
+    expect(ImGui.Text).toHaveBeenCalledWith('Remaining budget: 0.0 active s');
+    expect(ImGui.Text).toHaveBeenCalledWith('Target 5.0%: estimate unavailable (adaptive mode)');
+    expect(ImGui.Text).toHaveBeenCalledWith('RMS noise (zones): 1.00%; max: 2.00%');
     expect(f.actions.restartPathTracing).toHaveBeenCalled();
     f.state.status.pathTracingAdaptive = false;
     f.state.status.pathTracingMetrics = { sweepsPerSecond: 4, convergenceRemainingSeconds: 48, relativeVariance: 0.125 };
     f.render();
-    expect(ImGui.Text).toHaveBeenCalledWith('Debit moyen : 4.00 spp/s');
-    expect(ImGui.Text).toHaveBeenCalledWith('Cible 5.0% : ~48.0 s actives restantes');
-    expect(ImGui.Text).toHaveBeenCalledWith('Variance normalisee : 1.250e-1');
-    expect(ImGui.Text).toHaveBeenCalledWith('Budget restant : illimite');
+    expect(ImGui.Text).toHaveBeenCalledWith('Average rate: 4.00 spp/s');
+    expect(ImGui.Text).toHaveBeenCalledWith('Target 5.0%: ~48.0 active s remaining');
+    expect(ImGui.Text).toHaveBeenCalledWith('Normalized variance: 1.250e-1');
+    expect(ImGui.Text).toHaveBeenCalledWith('Remaining budget: unlimited');
     vi.mocked(ImGui.Button).mockImplementation(() => false);
     stop();
   });
@@ -396,10 +396,10 @@ describe('Dear ImGui viewer controls', () => {
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
     f.render();
     expect(vi.mocked(ImGui.Button).mock.calls.some(([label]) =>
-      label === 'Exporter AOV affiché (PNG)' || label === 'Exporter HDR (PFM)')).toBe(false);
+      label === 'Export displayed AOV (PNG)' || label === 'Export HDR (PFM)')).toBe(false);
     f.state.status.pathTracingView = 'transmission';
     vi.mocked(ImGui.Button).mockImplementation(label =>
-      label === 'Exporter AOV affiché (PNG)' || label === 'Exporter HDR (PFM)');
+      label === 'Export displayed AOV (PNG)' || label === 'Export HDR (PFM)');
     f.render();
     expect(f.actions.exportAov).toHaveBeenCalledOnce();
     expect(f.actions.exportAovHdr).toHaveBeenCalledOnce();
@@ -431,7 +431,7 @@ describe('Dear ImGui viewer controls', () => {
   it('offers path-tracing bounce depth and applies the selected value', async () => {
     const f = fixture();
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    controls.selection = '16 rebonds##16';
+    controls.selection = '16 bounces##16';
     f.render();
     expect(f.actions.pathTracingDepth).toHaveBeenCalledWith(16);
     stop();
@@ -441,14 +441,14 @@ describe('Dear ImGui viewer controls', () => {
     const f = fixture();
     const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
     f.render();
-    expect(vi.mocked(ImGui.Selectable).mock.calls.some(([label]) => label === '0 rebonds##0')).toBe(false);
+    expect(vi.mocked(ImGui.Selectable).mock.calls.some(([label]) => label === '0 bounces##0')).toBe(false);
     stop();
 
     const zeroDepth = fixture();
     zeroDepth.state.pathTracingDepth = 0;
     const stopZeroDepth = await startViewerUi(zeroDepth.canvas, zeroDepth.state, zeroDepth.actions, zeroDepth.parameters);
     zeroDepth.render();
-    expect(vi.mocked(ImGui.Selectable).mock.calls.some(([label]) => label === '0 rebond (scène, fond seulement)##0')).toBe(true);
+    expect(vi.mocked(ImGui.Selectable).mock.calls.some(([label]) => label === '0 bounces (scene, background only)##0')).toBe(true);
     stopZeroDepth();
   });
 

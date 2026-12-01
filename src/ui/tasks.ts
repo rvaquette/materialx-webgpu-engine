@@ -17,8 +17,8 @@ export interface TaskHandle {
 }
 
 const labels: Record<TaskState, string> = {
-  queued: 'En attente', running: 'En cours', paused: 'En pause',
-  finished: 'Terminé', stopped: 'Arrêté', error: 'En erreur',
+  queued: 'Queued', running: 'Running', paused: 'Paused',
+  finished: 'Finished', stopped: 'Stopped', error: 'Error',
 };
 const terminal = (state: TaskState): boolean => state === 'finished' || state === 'stopped' || state === 'error';
 
@@ -32,7 +32,7 @@ export class TaskCenter {
     const list = dialog.querySelector<HTMLElement>('[data-tasks-list]');
     const empty = dialog.querySelector<HTMLElement>('[data-tasks-empty]');
     const close = dialog.querySelector<HTMLButtonElement>('[data-tasks-close]');
-    if (!list || !empty || !close) throw new Error('Vue des tâches manquante.');
+    if (!list || !empty || !close) throw new Error('Task view is missing.');
     this.#list = list;
     this.#empty = empty;
     for (const button of buttons) button.addEventListener('click', () => { if (!dialog.open) dialog.showModal(); });
@@ -85,7 +85,7 @@ export class TaskCenter {
           error.textContent = '';
           drawActions();
           void Promise.resolve().then(() => action.run()).catch((reason: unknown) => {
-            error.textContent = `Commande impossible : ${reason instanceof Error ? reason.message : String(reason)}`;
+            error.textContent = `Command failed: ${reason instanceof Error ? reason.message : String(reason)}`;
           }).finally(() => { actionPending = false; drawActions(); });
         });
         return button;

@@ -23,46 +23,46 @@ export interface ExportRequest {
 const formats: Record<ExportKind, readonly [string, string][]> = {
   image: [['png', 'PNG']],
   video: [['mp4', 'MP4 / AVC (H.264)'], ['webm', 'WebM / VP9']],
-  scene: [['glb', 'glTF binaire (.glb)'], ['usd.zip', 'USD et matériaux (.usd.zip)']],
+  scene: [['glb', 'Binary glTF (.glb)'], ['usd.zip', 'USD and materials (.usd.zip)']],
 };
 
 export function fileNameIssue(name: string): string | undefined {
-  if (!name.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(name) || /^\.+$/.test(name.trim())) return 'Choisissez un nom de fichier valide, sans chemin.';
+  if (!name.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(name) || /^\.+$/.test(name.trim())) return 'Choose a valid file name without a path.';
   return;
 }
 
 export function disneyImageIssue(state: ExportContext['disneyState'], samples: number | undefined): string | undefined {
-  if (state === 'error') return 'Le traceur Disney est en erreur ; l’image n’est pas disponible.';
-  if (state !== 'ready') return 'Le traceur Disney est en préparation ; attendez qu’il soit prêt.';
-  if (!(samples !== undefined && samples > 0)) return 'Le traceur Disney est prêt ; attendez la première image.';
+  if (state === 'error') return 'The Disney tracer has failed; the image is unavailable.';
+  if (state !== 'ready') return 'The Disney tracer is preparing; wait until it is ready.';
+  if (!(samples !== undefined && samples > 0)) return 'The Disney tracer is ready; wait for the first frame.';
   return;
 }
 
 export function exportIssue(request: ExportRequest, context: ExportContext, offscreen: boolean): string | undefined {
-  if (context.busy) return 'Le viewer est occupé ou le périphérique est perdu.';
-  if (!formats[request.kind]?.some(([format]) => format === request.format)) return 'Format d’export inconnu.';
+  if (context.busy) return 'The viewer is busy or the device is lost.';
+  if (!formats[request.kind]?.some(([format]) => format === request.format)) return 'Unknown export format.';
   const nameIssue = fileNameIssue(request.name);
   if (nameIssue) return nameIssue;
   if (request.kind === 'scene') return;
-  if (context.fallback) return `Le rendu utilise un raster de remplacement : ${context.fallback}`;
+  if (context.fallback) return `Rendering uses a raster fallback: ${context.fallback}`;
   if (request.kind === 'image' && context.backend === 'disney') {
     const issue = disneyImageIssue(context.disneyState, context.disneySamples);
     if (issue) return issue;
   }
   if ((request.kind === 'video' || context.backend === 'raster' || context.backend === 'pathtracing') &&
-      context.outputFormat !== 'rgba8unorm' && context.outputFormat !== 'bgra8unorm') return `Format GPU non pris en charge : ${context.outputFormat}.`;
+      context.outputFormat !== 'rgba8unorm' && context.outputFormat !== 'bgra8unorm') return `Unsupported GPU format: ${context.outputFormat}.`;
   if ((request.kind === 'video' || context.backend === 'raster' || context.backend === 'pathtracing') && !offscreen) {
-    return 'Ce navigateur ne prend pas en charge OffscreenCanvas, requis pour cette capture.';
+    return 'This browser does not support OffscreenCanvas, which is required for this capture.';
   }
   if ((request.kind === 'image' && context.backend === 'pathtracing') || (request.kind === 'video' && context.backend === 'pathtracing')) {
-    if (!Number.isSafeInteger(request.samples) || request.samples < 1) return 'Les échantillons doivent être un entier positif.';
+    if (!Number.isSafeInteger(request.samples) || request.samples < 1) return 'Samples must be a positive integer.';
   }
   if (request.kind === 'video') {
-    if (context.backend !== 'raster' && context.backend !== 'pathtracing') return 'La vidéo exige le backend raster ou path tracing ; Disney n’est pas pris en charge.';
-    if (!Number.isFinite(request.start) || !Number.isFinite(request.end) || request.end <= request.start) return 'La fin doit être supérieure au début.';
-    if (!Number.isFinite(request.fps) || request.fps <= 0 || request.fps > 120) return 'La fréquence doit être supérieure à 0 et au plus 120 i/s.';
+    if (context.backend !== 'raster' && context.backend !== 'pathtracing') return 'Video requires the raster or path tracing backend; Disney is not supported.';
+    if (!Number.isFinite(request.start) || !Number.isFinite(request.end) || request.end <= request.start) return 'The end must be greater than the start.';
+    if (!Number.isFinite(request.fps) || request.fps <= 0 || request.fps > 120) return 'Frame rate must be greater than 0 and at most 120 fps.';
     const count = Math.ceil((request.end - request.start) * request.fps / (context.timeline?.fps ?? 24));
-    if (!Number.isSafeInteger(count) || count < 1 || count > 3600) return 'La vidéo doit contenir entre 1 et 3600 images.';
+    if (!Number.isSafeInteger(count) || count < 1 || count > 3600) return 'Video must contain between 1 and 3600 frames.';
   }
   return;
 }
@@ -121,28 +121,28 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
     resolution.value = context.width === 1024 && context.height === 768 ? '1024x768' : String(context.width);
     resolution.disabled = running || get('export-resolution-label').hidden || context.busy;
     const details = value.kind === 'video'
-      ? `Backend ${context.backend}. Vidéo sans audio, ${value.format === 'mp4' ? 'AVC/H.264' : 'VP9'}, débit fixe 8 Mbit/s ; encodage en mémoire, 3600 images maximum. Les temps utilisent ${context.timeline?.fps ?? 24} codes/s.`
+      ? `Backend ${context.backend}. Video without audio, ${value.format === 'mp4' ? 'AVC/H.264' : 'VP9'}, fixed 8 Mbit/s bitrate; in-memory encoding, maximum 3600 frames. Times use ${context.timeline?.fps ?? 24} codes/s.`
       : value.kind === 'image'
-        ? `Backend ${context.backend}. PNG : ${context.backend === 'pathtracing' ? 'capture recalculée aux échantillons choisis' : 'rendu actuel, qualité des réglages de rendu'}.`
-        : `Scène visible à l’instant courant, matériaux cuits ; fidélité complète des shaders non garantie.${value.format === 'glb'
-          ? ' Le GLB ne conserve pas l’éclairage ambiant ni les animations : seule la direction actuelle de la lumière principale est exportée.'
-          : ' L’USD conserve les échantillons des lumières de la scène source quand ils existent ; les modifications interactives et les animations de géométrie ne sont pas garanties.'}`;
+        ? `Backend ${context.backend}. PNG: ${context.backend === 'pathtracing' ? 'capture recalculated with the selected samples' : 'current render, using render quality settings'}.`
+        : `Visible scene at the current time, with baked materials; full shader fidelity is not guaranteed.${value.format === 'glb'
+          ? ' GLB does not preserve ambient lighting or animations: only the current direction of the main light is exported.'
+          : ' USD preserves source scene light samples when available; interactive changes and geometry animations are not guaranteed.'}`;
     let issue = exportIssue(value, context, captureAvailable());
     submit.disabled = true;
-    capabilities.textContent = `${details} ${issue ?? (value.kind === 'video' ? 'Vérification du codec…' : '')}`;
+    capabilities.textContent = `${details} ${issue ?? (value.kind === 'video' ? 'Checking codec…' : '')}`;
     if (!issue && value.kind === 'video') {
       try {
-        if (!await host.codec(value.format, context.width, context.height, value.fps)) issue = 'Codec indisponible pour cette résolution et cette fréquence dans ce navigateur.';
+        if (!await host.codec(value.format, context.width, context.height, value.fps)) issue = 'Codec unavailable for this resolution and frame rate in this browser.';
       } catch (error) {
-        issue = `Vérification du codec impossible : ${error instanceof Error ? error.message : String(error)}`;
+        issue = `Codec check failed: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
     if (version !== generation) return false;
     const current = host.context();
     if (JSON.stringify(context) !== JSON.stringify(current)) {
-      issue = 'Le contexte a changé pendant la vérification. Vérifiez à nouveau les options.';
+      issue = 'The context changed during the check. Check the options again.';
     }
-    capabilities.textContent = `${details}${issue ? ` ${issue}` : ' Disponible.'}`;
+    capabilities.textContent = `${details}${issue ? ` ${issue}` : ' Available.'}`;
     submit.disabled = running || !!issue;
     return !issue;
   };
@@ -164,12 +164,12 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
       resizing = true;
       close.disabled = submit.disabled = resolution.disabled = true;
       for (const control of [kind, format, name, start, end, fps, samples]) control.disabled = true;
-      status.textContent = 'Changement de résolution du rendu…';
+      status.textContent = 'Changing render resolution…';
       try {
         await host.resize(size);
-        status.textContent = 'Résolution du rendu modifiée.';
+        status.textContent = 'Render resolution changed.';
       } catch (error) {
-        status.textContent = `Échec du changement de résolution : ${error instanceof Error ? error.message : String(error)}`;
+        status.textContent = `Failed to change resolution: ${error instanceof Error ? error.message : String(error)}`;
       } finally {
         running = false;
         resizing = false;
@@ -213,7 +213,7 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
   const stop = (): void => {
     controller?.abort();
     cancel.disabled = true;
-    status.textContent = 'Annulation en cours…';
+    status.textContent = 'Cancelling…';
     task?.update({ progress: status.textContent, actions: [] });
   };
   cancel.onclick = stop;
@@ -228,19 +228,19 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
         const value = request();
         controller = new AbortController();
         task = host.tasks?.create(`Export ${value.kind} — ${value.name}.${value.format}`,
-          value.kind === 'video' ? 'Arrêt possible ; la reprise du fichier partiel n’est pas disponible. Relancer depuis Exporter.'
-            : 'Cette opération ne peut pas être interrompue ; relancer depuis Exporter.');
-        task?.update({ state: 'running', progress: 'Export en cours…',
-          actions: value.kind === 'video' ? [{ label: 'Arrêter', run: stop }] : [] });
+          value.kind === 'video' ? 'Can be stopped; resuming a partial file is not supported. Restart from Export.'
+            : 'This operation cannot be interrupted; restart from Export.');
+        task?.update({ state: 'running', progress: 'Exporting…',
+          actions: value.kind === 'video' ? [{ label: 'Stop', run: stop }] : [] });
         cancel.hidden = value.kind !== 'video';
         cancel.disabled = false;
-        status.textContent = 'Export en cours…';
+        status.textContent = 'Exporting…';
         await host.run(value, controller.signal);
-        status.textContent = `Export terminé : téléchargement de ${value.name}.${value.format} lancé.`;
+        status.textContent = `Export complete: download of ${value.name}.${value.format} started.`;
         task?.update({ state: 'finished', progress: '', result: status.textContent });
       } catch (error) {
-        status.textContent = controller?.signal.aborted ? 'Export vidéo annulé ; aucun fichier téléchargé.'
-          : `Échec de l’export : ${error instanceof Error ? error.message : String(error)}`;
+        status.textContent = controller?.signal.aborted ? 'Video export cancelled; no file downloaded.'
+          : `Export failed: ${error instanceof Error ? error.message : String(error)}`;
         task?.update({ state: controller?.signal.aborted ? 'stopped' : 'error', progress: '', result: status.textContent });
       } finally {
         task = undefined;

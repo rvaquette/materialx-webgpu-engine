@@ -281,97 +281,97 @@ export class MaterialXScriptEditor {
     this.element = document.createElement('aside');
     this.element.id = 'script-editor-panel';
     this.element.dataset['mobileView'] = 'code';
-    this.element.setAttribute('aria-label', 'Éditeur de script MaterialX');
+    this.element.setAttribute('aria-label', 'MaterialX script editor');
     const separator = '<span class="mx-separator" aria-hidden="true"></span>';
     this.element.innerHTML = `
       <div class="mx-toolbar" role="toolbar" aria-label="Script MaterialX">
-        ${iconButton('play', 'Appliquer / exécuter (Ctrl+Entrée)', { class: 'primary', 'data-action': 'apply', 'data-testid': 'script-apply' }, 'Exécuter')}
-        ${iconButton('bug', 'Déboguer : s’arrête aux points d’arrêt (F5)', { 'data-action': 'debug', 'data-testid': 'script-debug' }, 'Déboguer')}
-        ${iconButton('pause', 'Mettre en pause le script et le rendu (F6)', { 'data-action': 'pause', 'data-testid': 'script-pause', disabled: '' }, 'Pause')}
-        ${iconButton('stepOver', 'Pas à pas : instruction suivante (F10)', { 'data-action': 'step', 'data-testid': 'script-step', disabled: '' }, 'Pas à pas')}
-        ${iconButton('stop', 'Arrêter le script (Maj+F5)', { class: 'danger', 'data-action': 'stop', 'data-testid': 'script-stop', disabled: '' }, 'Arrêter')}
+        ${iconButton('play', 'Apply / run (Ctrl+Enter)', { class: 'primary', 'data-action': 'apply', 'data-testid': 'script-apply' }, 'Run')}
+        ${iconButton('bug', 'Debug: stop at breakpoints (F5)', { 'data-action': 'debug', 'data-testid': 'script-debug' }, 'Debug')}
+        ${iconButton('pause', 'Pause the script and render (F6)', { 'data-action': 'pause', 'data-testid': 'script-pause', disabled: '' }, 'Pause')}
+        ${iconButton('stepOver', 'Step to the next instruction (F10)', { 'data-action': 'step', 'data-testid': 'script-step', disabled: '' }, 'Step')}
+        ${iconButton('stop', 'Stop the script (Shift+F5)', { class: 'danger', 'data-action': 'stop', 'data-testid': 'script-stop', disabled: '' }, 'Stop')}
         ${separator}
-        ${iconButton('wand', 'Matériau de l’objet sélectionné → script', { 'data-action': 'from-material', 'data-testid': 'script-from-material' }, 'Matériau')}
+        ${iconButton('wand', 'Selected object material → script', { 'data-action': 'from-material', 'data-testid': 'script-from-material' }, 'Material')}
         ${iconButton('toXml', 'Script → XML MaterialX', { 'data-action': 'to-xml', 'data-testid': 'script-to-xml' }, '→ XML')}
         ${iconButton('fromXml', 'XML MaterialX → script', { 'data-action': 'from-xml', 'data-testid': 'script-from-xml' }, 'XML →')}
-        ${iconButton('download', 'Exporter le matériau (.mtlx)', { 'data-action': 'export', 'data-testid': 'script-export' }, '.mtlx')}
+        ${iconButton('download', 'Export material (.mtlx)', { 'data-action': 'export', 'data-testid': 'script-export' }, '.mtlx')}
         ${separator}
-        ${iconButton('save', 'Enregistrer dans Mes scripts (Ctrl+S)', { 'data-action': 'save', 'data-testid': 'script-save' }, 'Enregistrer')}
-        ${iconButton('upload', 'Importer un script (.js)', { 'data-action': 'import', 'data-testid': 'script-import' }, 'Importer')}
-        ${iconButton('file', 'Exporter le script (.js)', { 'data-action': 'export-js', 'data-testid': 'script-export-js' }, 'Exporter')}
-        ${iconButton('link', 'Copier un lien de partage du script', { 'data-action': 'share', 'data-testid': 'script-share' }, 'Partager')}
-        ${iconButton('close', 'Fermer (Échap)', { 'data-action': 'close', 'data-testid': 'script-close', style: 'margin-left:auto' }, 'Fermer')}
-        <button type="button" class="mx-mobile-more" data-action="mobile-more" aria-expanded="false">Outils</button>
+        ${iconButton('save', 'Save to My scripts (Ctrl+S)', { 'data-action': 'save', 'data-testid': 'script-save' }, 'Save')}
+        ${iconButton('upload', 'Import a script (.js)', { 'data-action': 'import', 'data-testid': 'script-import' }, 'Import')}
+        ${iconButton('file', 'Export script (.js)', { 'data-action': 'export-js', 'data-testid': 'script-export-js' }, 'Export')}
+        ${iconButton('link', 'Copy a script sharing link', { 'data-action': 'share', 'data-testid': 'script-share' }, 'Share')}
+        ${iconButton('close', 'Close (Escape)', { 'data-action': 'close', 'data-testid': 'script-close', style: 'margin-left:auto' }, 'Close')}
+        <button type="button" class="mx-mobile-more" data-action="mobile-more" aria-expanded="false">Tools</button>
       </div>
       <div class="mx-script-options">
       <div class="mx-bar">
-        <select aria-label="Mes scripts" data-testid="script-library"><option value="">Mes scripts…</option></select>
-        <input type="text" placeholder="Nom du script" aria-label="Nom du script" data-testid="script-name">
-        ${iconButton('trash', 'Supprimer de Mes scripts', { class: 'danger', 'data-action': 'delete', 'data-testid': 'script-delete' }, 'Supprimer')}
+        <select aria-label="My scripts" data-testid="script-library"><option value="">My scripts…</option></select>
+        <input type="text" placeholder="Script name" aria-label="Script name" data-testid="script-name">
+        ${iconButton('trash', 'Remove from My scripts', { class: 'danger', 'data-action': 'delete', 'data-testid': 'script-delete' }, 'Delete')}
       </div>
       <div class="mx-bar">
-        <select aria-label="Insérer un modèle" data-testid="script-templates"><option value="">Insérer un modèle…</option></select>
+        <select aria-label="Insert a template" data-testid="script-templates"><option value="">Insert a template…</option></select>
       </div>
       <div class="mx-bar" data-testid="script-examples-bar" hidden>
-        <select aria-label="Scripts de validation" data-testid="script-examples"><option value="">Scripts de validation…</option></select>
-        ${iconButton('play', 'Charger le script choisi puis l’exécuter sur le viewer', { 'data-action': 'run-example', 'data-testid': 'script-run-example' }, 'Lancer')}
+        <select aria-label="Validation scripts" data-testid="script-examples"><option value="">Validation scripts…</option></select>
+        ${iconButton('play', 'Load the selected script and run it in the viewer', { 'data-action': 'run-example', 'data-testid': 'script-run-example' }, 'Run')}
       </div>
       <details class="mx-remote" data-testid="script-remote" hidden>
-        <summary>Rendu distant</summary>
+        <summary>Remote render</summary>
         <div>
-          <input type="url" placeholder="https://serveur-de-rendu.example/" aria-label="URL du serveur de rendu" data-testid="script-remote-url">
-          <input type="password" placeholder="Jeton" autocomplete="off" aria-label="Jeton du serveur de rendu" data-testid="script-remote-token">
-          ${iconButton('cloud', 'Rendu distant : exécuter le script sur le serveur et afficher le rendu au fil de sa progression', { 'data-action': 'remote', 'data-testid': 'script-remote-run' }, 'Distant')}
+          <input type="url" placeholder="https://render-server.example/" aria-label="Render server URL" data-testid="script-remote-url">
+          <input type="password" placeholder="Token" autocomplete="off" aria-label="Render server token" data-testid="script-remote-token">
+          ${iconButton('cloud', 'Remote render: run the script on the server and display progressive results', { 'data-action': 'remote', 'data-testid': 'script-remote-run' }, 'Remote')}
         </div>
       </details>
       </div>
-      <nav class="mx-mobile-views" aria-label="Vues du script">
+      <nav class="mx-mobile-views" aria-label="Script views">
         <button type="button" data-mobile-view="code" aria-pressed="true">Code</button>
-        <button type="button" data-mobile-view="parameters" aria-pressed="false">Paramètres</button>
-        <button type="button" data-mobile-view="graph" aria-pressed="false">Graphe</button>
+        <button type="button" data-mobile-view="parameters" aria-pressed="false">Parameters</button>
+        <button type="button" data-mobile-view="graph" aria-pressed="false">Graph</button>
         <button type="button" data-mobile-view="console" aria-pressed="false">Console</button>
-        <button type="button" data-action="show-result" ${options.onShowResult ? '' : 'disabled'}>Résultat</button>
+        <button type="button" data-action="show-result" ${options.onShowResult ? '' : 'disabled'}>Result</button>
       </nav>
       <div class="mx-code" data-testid="script-code"></div>
-      <div class="mx-touch-keys" role="toolbar" aria-label="Saisie tactile">
+      <div class="mx-touch-keys" role="toolbar" aria-label="Touch input">
         <button type="button" data-insert="(">(</button><button type="button" data-insert=")">)</button>
         <button type="button" data-insert="[">[</button><button type="button" data-insert="]">]</button>
         <button type="button" data-insert="{">{</button><button type="button" data-insert="}">}</button>
         <button type="button" data-insert=".">.</button><button type="button" data-insert=",">,</button>
         <button type="button" data-insert=";">;</button><button type="button" data-insert="=">=</button>
         <button type="button" data-insert="&quot;">"</button><button type="button" data-insert="await ">await</button>
-        <button type="button" data-action="touch-undo">Annuler</button>
+        <button type="button" data-action="touch-undo">Undo</button>
       </div>
       <div class="mx-helper" data-testid="script-value-helper" hidden></div>
       <div class="mx-status" role="status" data-testid="script-status"></div>
-      <div class="mx-tabs" role="tablist" aria-label="Résultats du script">
+      <div class="mx-tabs" role="tablist" aria-label="Script results">
         <button type="button" role="tab" data-tab="console" aria-selected="true" data-testid="script-tab-console">Console</button>
         <button type="button" role="tab" data-tab="variables" aria-selected="false" data-testid="script-tab-variables">Variables</button>
-        <button type="button" role="tab" data-tab="parameters" aria-selected="false" data-testid="script-tab-parameters">Paramètres</button>
-        <button type="button" role="tab" data-tab="graph" aria-selected="false" data-testid="script-tab-graph">Graphe</button>
-        <button type="button" role="tab" data-tab="scene-graph" aria-selected="false" data-testid="script-tab-scene-graph">Scène</button>
+        <button type="button" role="tab" data-tab="parameters" aria-selected="false" data-testid="script-tab-parameters">Parameters</button>
+        <button type="button" role="tab" data-tab="graph" aria-selected="false" data-testid="script-tab-graph">Graph</button>
+        <button type="button" role="tab" data-tab="scene-graph" aria-selected="false" data-testid="script-tab-scene-graph">Scene</button>
         <button type="button" role="tab" data-tab="xml" aria-selected="false" data-testid="script-tab-xml">XML</button>
-        ${iconButton('trash', 'Vider la console', { 'data-action': 'clear-console', 'data-testid': 'script-clear-console', style: 'margin-left:auto' })}
+        ${iconButton('trash', 'Clear console', { 'data-action': 'clear-console', 'data-testid': 'script-clear-console', style: 'margin-left:auto' })}
       </div>
       <div class="mx-tab-panel" role="tabpanel" data-panel="console"><ol class="mx-console" data-testid="script-console" aria-live="polite"></ol></div>
       <div class="mx-tab-panel" role="tabpanel" data-panel="variables" data-testid="script-variables" hidden></div>
       <div class="mx-tab-panel mx-parameters" role="tabpanel" data-panel="parameters" data-testid="script-parameters" hidden></div>
       <div class="mx-tab-panel mx-graph" role="tabpanel" data-panel="graph" hidden>
-        <p class="mx-graph-help">Glisser d’une sortie vers une entrée pour connecter, modifier les valeurs dans les nœuds ; double-clic : ligne du script. Clic droit : ajouter une entrée.</p>
+        <p class="mx-graph-help">Drag from an output to an input to connect, edit values in nodes, and double-click to find the script line. Right-click to add an input.</p>
         <div class="mx-graph-canvas" data-testid="script-graph"></div>
         <p class="mx-sr-only" role="status" data-testid="script-graph-summary"></p>
       </div>
       <div class="mx-tab-panel mx-scene-graph" role="tabpanel" data-panel="scene-graph" hidden>
         <div class="mx-scene-graph-toolbar">
-          <p>Édition de scène sans exécution.</p>
-          ${iconButton('graph', 'Convertir le script courant en graphe de scène sans l’exécuter', { 'data-action': 'script-to-scene-graph', 'data-testid': 'script-to-scene-graph' }, 'Script → scène')}
-          ${iconButton('file', 'Synchroniser le graphe avec le script sans l’exécuter', { 'data-action': 'scene-graph-to-script', 'data-testid': 'scene-graph-to-script' }, 'Générer le script')}
-          ${iconButton('restore', 'Commencer une scène vide', { 'data-action': 'scene-graph-reset', 'data-testid': 'scene-graph-reset' }, 'Nouveau')}
-          <select aria-label="Type de nœud de scène" data-testid="scene-graph-type"><option value="">Type de nœud…</option></select>
-          <input type="text" aria-label="Nom du nœud" placeholder="Nom (facultatif)" data-testid="scene-graph-name">
-          ${iconButton('graph', 'Ajouter le nœud sélectionné', { 'data-action': 'scene-graph-add', 'data-testid': 'scene-graph-add' }, 'Ajouter')}
-          <button type="button" data-action="scene-graph-earlier" title="Déplacer l’instruction sélectionnée plus tôt" aria-label="Déplacer plus tôt">↑</button>
-          <button type="button" data-action="scene-graph-later" title="Déplacer l’instruction sélectionnée plus tard" aria-label="Déplacer plus tard">↓</button>
+          <p>Edit the scene without running it.</p>
+          ${iconButton('graph', 'Convert the current script to a scene graph without running it', { 'data-action': 'script-to-scene-graph', 'data-testid': 'script-to-scene-graph' }, 'Script → scene')}
+          ${iconButton('file', 'Synchronize the graph with the script without running it', { 'data-action': 'scene-graph-to-script', 'data-testid': 'scene-graph-to-script' }, 'Generate script')}
+          ${iconButton('restore', 'Start an empty scene', { 'data-action': 'scene-graph-reset', 'data-testid': 'scene-graph-reset' }, 'New')}
+          <select aria-label="Scene node type" data-testid="scene-graph-type"><option value="">Node type…</option></select>
+          <input type="text" aria-label="Node name" placeholder="Name (optional)" data-testid="scene-graph-name">
+          ${iconButton('graph', 'Add the selected node', { 'data-action': 'scene-graph-add', 'data-testid': 'scene-graph-add' }, 'Add')}
+          <button type="button" data-action="scene-graph-earlier" title="Move the selected instruction earlier" aria-label="Move earlier">↑</button>
+          <button type="button" data-action="scene-graph-later" title="Move the selected instruction later" aria-label="Move later">↓</button>
         </div>
         <div class="mx-scene-graph-canvas" data-testid="scene-graph"></div>
         <p class="mx-graph-help" role="status" data-testid="scene-graph-summary"></p>
@@ -379,7 +379,7 @@ export class MaterialXScriptEditor {
       </div>
       <div class="mx-tab-panel" role="tabpanel" data-panel="xml" hidden>
         <textarea class="mx-xml" spellcheck="false" aria-label="Document MaterialX" data-testid="script-xml"
-          placeholder="Document MaterialX : « Script → XML » pour le générer, ou collez un document puis « XML → Script »."></textarea>
+          placeholder="MaterialX document: use “Script → XML” to generate one, or paste a document and use “XML → Script”."></textarea>
       </div>
       <input type="file" accept=".js,text/javascript" hidden data-testid="script-import-file">`;
     const $ = <T extends Element>(testId: string): T => this.element.querySelector<T>(`[data-testid="${testId}"]`)!;
@@ -722,7 +722,7 @@ export class MaterialXScriptEditor {
     const pause = this.#buttons['pause']!;
     pause.disabled = !running || (this.#remote !== undefined && this.#remote.stage !== 'running' && this.#remote.stage !== 'paused');
     const paused = state === 'paused';
-    setIconButton(pause, paused ? 'play' : 'pause', paused ? 'Reprendre (F6, F8)' : 'Mettre en pause le script et le rendu (F6)', paused ? 'Reprendre' : 'Pause');
+    setIconButton(pause, paused ? 'play' : 'pause', paused ? 'Resume (F6, F8)' : 'Pause the script and render (F6)', paused ? 'Resume' : 'Pause');
     pause.dataset['testid'] = 'script-pause';
     this.#buttons['step']!.disabled = !(this.#local?.debug && paused);
     this.#buttons['stop']!.disabled = !running;

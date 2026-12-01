@@ -41,10 +41,10 @@ test('atelier et pause sur Android', async ({}, info) => {
     await tap('#mobile-nav [data-panel="view"]');
     await tap('#render-pause');
     await expect.poll(() => tab.evaluate<string>("document.getElementById('render-progress')?.textContent ?? ''"))
-      .toContain('en pause');
+      .toContain('paused');
     await tap('#render-stop');
     await expect.poll(() => tab.evaluate<string>("document.getElementById('render-progress')?.textContent ?? ''"))
-      .toContain('arrêté');
+      .toContain('stopped');
   } finally {
     await info.attach('atelier', { body: await tab.screenshot().catch(() => new Uint8Array()) as never, contentType: 'image/png' });
     await tab.close();

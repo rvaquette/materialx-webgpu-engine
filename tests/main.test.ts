@@ -284,7 +284,7 @@ describe('viewer loading indicator', () => {
     await settle();
     expect(state.adaptive).toHaveBeenLastCalledWith(true);
     emit('ready', 'pathtracing', 80, false, true);
-    expect(spp.textContent).toBe('80 balayages');
+    expect(spp.textContent).toBe('80 sweeps');
     emit('ready', 'disney', 80, false, true);
     expect(spp.textContent).toBe('80 spp');
     finishLoad();

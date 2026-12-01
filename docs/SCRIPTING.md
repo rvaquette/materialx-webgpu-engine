@@ -8,25 +8,25 @@ panneau), on le redimensionne avec les séparateurs, et les boutons de son en-t�
 réduisent (il se rouvre depuis la barre latérale), le détachent en fenêtre flottante ou
 l'agrandissent. La disposition est conservée d'une visite à l'autre.
 
-Sur ordinateur, **Disposition** propose les espaces Création, Matériaux,
-Animation et Rendu, ainsi que la réinitialisation de la disposition.
-Sur téléphone, la navigation **Vue / Scène / Créer / Rendre / Projet /
-Exporter** affiche les panneaux et actions correspondants ; un seul panneau est
+Sur ordinateur, **Layout** propose les espaces Creation, Materials,
+Animation et Render, ainsi que la réinitialisation de la disposition.
+Sur téléphone, la navigation **View / Scene / Create / Render / Project /
+Export** affiche les panneaux et actions correspondants ; un seul panneau est
 visible à la fois. Sur ordinateur, les mêmes parcours sont accessibles depuis
 la barre d'outils. Le retour sur un écran large restaure la disposition
-ordinateur. La section **Caméra et vues**, repliée au-dessus de l'image,
+ordinateur. La section **Camera and views**, repliée au-dessus de l'image,
 contient les réglages de caméra et les vues enregistrées.
 
-Sur téléphone, **Créer / Script** ouvre un atelier avec les commandes Exécuter,
-Pause / Reprendre, Arrêter et Enregistrer ; **Outils** donne accès au nom,
+Sur téléphone, **Create / Script** ouvre un atelier avec les commandes Run,
+Pause / Resume, Stop et Save ; **Tools** donne accès au nom,
 aux scripts enregistrés, aux exemples et aux autres actions. Les vues **Code**,
-**Paramètres**, **Graphe**, **Console** et **Résultat** restent accessibles en
-haut. Résultat rejoint la vue de rendu ; revenir par **Créer / Script**. La barre de
+**Parameters**, **Graph**, **Console** et **Result** restent accessibles en
+haut. Result rejoint la vue de rendu ; revenir par **Create / Script**. La barre de
 saisie insère les caractères à la sélection et propose l'annulation. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
 
-Dans **Graphe**, choisir **Graphe** pour les shaders ou **Scène** pour le
+Dans **Graph**, choisir **Graph** pour les shaders ou **Scene** pour le
 graphe de scène. Sur petit écran, sélectionner un nœud dans la liste pour
 modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
 le graphe** retrouve le canevas. Le graphe MaterialX du matériau utilise le
@@ -37,26 +37,26 @@ exposés ne réécrivent pas le code et sont disponibles après exécution.
 L'exemple [p30-atelier-tactile.js](../examples/scripts/p30-atelier-tactile.js)
 expose la couleur et la rugosité d'une sphère.
 
-La barre **Rendu interactif** près de l'image indique le backend, l'état et
+La barre **Interactive render** près de l'image indique le backend, l'état et
 les échantillons, ainsi que le temps et une estimation lorsqu'ils sont
-disponibles. **Pause / Reprendre** conserve l'accumulation tant qu'elle n'est
-pas invalidée. **Arrêter le rendu** arrête l'accumulation interactive et
-conserve l'image affichée ; pour repartir, **Relancer le rendu** efface
+disponibles. **Pause / Resume** conserve l'accumulation tant qu'elle n'est
+pas invalidée. **Stop render** arrête l'accumulation interactive et
+conserve l'image affichée ; pour repartir, **Restart render** efface
 l'accumulation après confirmation si elle contient des échantillons. Une
 modification de caméra, de scène ou de matériau peut la réinitialiser.
 Ces boutons n'arrêtent pas le script ni une capture ou vidéo indépendante :
-utiliser **Arrêter** dans l'éditeur pour un script et sa vidéo, ou **Annuler
-la capture** dans le panneau Rendu pour une capture turntable. Un script qui
+utiliser **Stop** dans l'éditeur pour un script et sa vidéo, ou **Cancel capture**
+dans le panneau Render pour une capture turntable. Un script qui
 attend le rendu interactif peut rester en attente pendant son arrêt.
 
-Le panneau **Rendre** regroupe le choix du moteur, la résolution et les
-préréglages **Brouillon**, **Équilibré** et **Final**. On peut modifier ensuite
+Le panneau **Render** regroupe le choix du moteur, la résolution et les
+préréglages **Draft**, **Balanced** et **Final**. On peut modifier ensuite
 la résolution, la qualité raster ou la profondeur de rebonds ; les autres
-réglages restent inchangés. **Réglages avancés, scène et matériaux** ouvre les
+réglages restent inchangés. **Advanced settings, scene and materials** ouvre les
 contrôles historiques. Changer les paramètres de rendu peut réinitialiser
 l'accumulation.
 
-**Exporter** ouvre l'assistant d'image, vidéo ou scène. Il indique la
+**Export** ouvre l'assistant d'image, vidéo ou scène. Il indique la
 résolution courante, les capacités et restrictions avant le lancement ; les
 fichiers sont téléchargés dans la destination configurée dans le navigateur.
 La vidéo est encodée en MP4 ou WebM avec WebCodecs et un codec compatible ;
@@ -68,17 +68,17 @@ image, une scène et une vidéo de caméra animée.
 
 ### Suivi des tâches
 
-**Tâches**, dans la barre latérale ou la navigation mobile, réunit le rendu
+**Tasks**, dans la barre latérale ou la navigation mobile, réunit le rendu
 interactif, les scripts locaux et distants, leurs rendus et fichiers, les
 captures turntable et les exports de l'assistant, des AOV et du graphe de
-matériau. L'assistant propose aussi **Voir les tâches** pendant un export.
+matériau. L'assistant propose aussi **View tasks** pendant un export.
 Chaque carte indique l'état, la progression connue, le résultat et les
 commandes réellement disponibles. Le téléchargement est annoncé comme lancé,
 pas comme enregistré sur disque.
 
 | Opération | Pause, arrêt et relance |
 |---|---|
-| Rendu interactif path tracing ou Disney | Pause/Reprendre conserve l'accumulation tant que la scène et les réglages ne changent pas. Arrêter fige le rendu ; **Relancer** repart de zéro après confirmation si nécessaire. Le raster reste interactif sans ces commandes. |
+| Rendu interactif path tracing ou Disney | Pause/Resume conserve l'accumulation tant que la scène et les réglages ne changent pas. Stop fige le rendu ; **Restart** repart de zéro après confirmation si nécessaire. Le raster reste interactif sans ces commandes. |
 | Script local | La pause suspend le script à la prochaine instruction et l'accumulation interactive, mais pas une capture ou vidéo déjà lancée. L'arrêt attend la fin des opérations non interruptibles ; relancer dans l'éditeur reprend le script depuis le début. |
 | Script distant | Pause/Reprendre suspend le rendu interactif et le script à la prochaine instruction, pas une capture ou vidéo déjà lancée. Arrêter annule le script ; fermer la page ou perdre la connexion interrompt le flux et le serveur annule la tâche. Une reconnexion ne permet pas de reprendre : il faut relancer le script. Les fichiers déjà reçus restent téléchargés. |
 | Vidéo et turntable | Arrêt possible, sans reprise partielle ; une relance recommence au début. La vidéo d'un script est arrêtée avec le script. |
@@ -198,7 +198,7 @@ produit pendant la reconstruction, recharger la scène précédente manuellement
 
 ## Annuler / rétablir
 
-Les boutons **Annuler** et **Rétablir** du panneau Rendu interactif conservent
+Les boutons **Undo** et **Redo** du panneau Interactive render conservent
 jusqu'à 100 commandes en mémoire. Ils couvrent les modifications des paramètres
 et graphes de matériaux éditables (y compris l'application de A/B), les
 transformations, visibilités et lumières modifiées par script, ainsi que les
@@ -226,7 +226,7 @@ la scène et doit alors être vérifiée manuellement.
 
 ## Éclairage et comparaison A/B
 
-Dans **Rendu interactif**, le menu Éclairage propose des environnements HDR
+Dans **Interactive render**, le menu Lighting propose des environnements HDR
 procéduraux studio, extérieur et dégradé ; ce ne sont pas des HDRI
 photographiques. « Environnement de la scène » revient à l'environnement
 importé. Le choix d'un préréglage active Envmap et remplace l'environnement
@@ -241,7 +241,7 @@ modification de scène ou de caméra. Le path tracing accepte de 1 à 64
 
 ## Turntable et capture
 
-Dans **Rendu interactif**, choisir **Path tracing**, puis ouvrir **Turntable /
+Dans **Interactive render**, choisir **Path tracing**, puis ouvrir **Turntable /
 capture**. Sélectionner un objet ou une lumière de la scène, l'angle initial,
 le nombre d'images et les échantillons par image. « Capturer une image »
 télécharge un PNG à l'angle choisi ; « Capturer la séquence » télécharge un ZIP
@@ -581,11 +581,11 @@ pendant l'exécution et les fichiers enregistrés sont téléchargés.
   curseur et champ numérique (bornes du NodeDef), liste pour les `enum`,
   composantes des vecteurs.
 - **Script → XML** / **XML → Script** : conversion dans les deux sens.
-- **Matériau → Script** : convertit le matériau de l'objet sélectionné, tel que
+- **Material** : convertit le matériau de l'objet sélectionné en script, tel que
   le moteur l'a résolu (valeurs modifiées dans l'interface comprises, textures en
   URL absolues), y compris sur les scènes précompilées. Appliquer ce script
   redonne le même rendu.
-- **Appliquer** (Ctrl+Entrée) : exécute le script ; s'il ne pilote pas le
+- **Run** (Ctrl+Entrée) : exécute le script ; s'il ne pilote pas le
   viewer (voir plus haut), remplace le matériau de l'objet sélectionné.
   Sur une scène source (USD, glTF), la scène est rechargée avec le document.
   Sur une scène précompilée, le document est compilé à la volée dans le
@@ -593,7 +593,7 @@ pendant l'exécution et les fichiers enregistrés sont téléchargés.
   bibliothèque, sans écrire de paquet) puis lié à l'objet ; raster et path
   tracer l'utilisent. Les textures relatives sont résolues par rapport à la
   page du viewer.
-- **Exporter .mtlx** télécharge le document ; Échap ferme l'éditeur.
+- **.mtlx** télécharge le document ; Échap ferme l'éditeur.
 
 L'éditeur est construit sur CodeMirror 6 (chargé à la première ouverture) : historique
 d'annulation, recherche (Ctrl+F), repliage, appariement des parenthèses. Les boutons de
@@ -603,15 +603,15 @@ sa barre d'outils sont des icônes ; leur nom et leur raccourci s'affichent au s
   par défaut, plage, `enum` et NodeDef ; au survol d'une fonction du viewer, de
   `render.<paramètre>` ou de `Math.<fonction>`, leur documentation.
 - **Erreurs** soulignées à la ligne fautive, avec un marqueur dans la marge.
-- **Exécution** : ▶ (Ctrl+Entrée) exécute ; **Pause / Reprendre** (F6) suspend le script
+- **Exécution** : ▶ (Ctrl+Entrée) exécute ; **Pause / Resume** (F6) suspend le script
   avant sa prochaine instruction **et** l'accumulation du path tracer, y compris pendant un
-  `await render(n)` ; **Arrêter** (Maj+F5) interrompt le script, même pendant une opération du
+  `await render(n)` ; **Stop** (Maj+F5) interrompt le script, même pendant une opération du
   viewer. La ligne en cours d'exécution est surlignée.
 - **Débogueur** (F5) : un clic dans la marge gauche pose un point d'arrêt. Le script s'y arrête,
-  l'onglet **Variables** montre les variables du script, puis **Pas à pas** (F10) ou
+  l'onglet **Variables** montre les variables du script, puis **Step** (F10) ou
   **Continuer** (F8). Les fonctions non `async` du script s'exécutent sans pause.
 - **Onglets** : **Console** (messages `log` horodatés, erreurs avec lien vers la ligne),
-  **Variables**, **Graphe**, **XML**.
+  **Variables**, **Graph**, **XML**.
 - **Graphe** (litegraph) : le graphe du script, mis à jour à chaque validation. Les valeurs
   se modifient dans les nœuds, et un lien tiré d'une sortie vers une entrée (ou détaché)
   **réécrit le script** (`noeud.entree = …`, Ctrl+Z pour annuler) ; un lien **lâché dans le
@@ -619,7 +619,7 @@ sa barre d'outils sont des icônes ; leur nom et leur raccourci s'affichent au s
   sortie : un nœud qu'elle alimente ; depuis une entrée : un nœud qui l'alimente) ; clic droit :
   ajouter une entrée ou un nœud en amont ; double-clic : ligne qui crée le nœud. Seuls les nœuds
   affectés à une variable (`x = new …()`) sont modifiables ainsi.
-- **Mes scripts** : scripts nommés enregistrés dans le navigateur (IndexedDB, Ctrl+S),
+- **My scripts** : scripts nommés enregistrés dans le navigateur (IndexedDB, Ctrl+S),
   import et export de fichiers `.js`. Le script en cours est conservé d'une visite à l'autre.
 - **Partage** : l'icône lien copie une adresse `#script=…` (script compressé). Elle ouvre
   l'éditeur avec ce script **sans l'exécuter**.

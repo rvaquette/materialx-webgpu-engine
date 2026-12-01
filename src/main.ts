@@ -232,14 +232,14 @@ async function main(): Promise<void> {
   // Dockable workbench: render view, interactive controls (F3), material graph and script editor (F2).
   const panelContent = (id: string): HTMLElement => {
     const element = document.getElementById(id);
-    if (!element) throw new Error(`Élément #${id} introuvable.`);
+    if (!element) throw new Error(`Element #${id} not found.`);
     return element;
   };
   let scriptEditor: ScriptEditorAttachment | undefined;
   const nodeReference = new NodeReferencePanel({
     library: scriptLibrary,
     async openExample(code) {
-      if (!scriptEditor) throw new Error('L’éditeur de script MaterialX n’est pas prêt.');
+      if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
       await scriptEditor.toggle(true);
       const editor = await scriptEditor.editor;
       editor.script = code;
@@ -247,11 +247,11 @@ async function main(): Promise<void> {
     },
   });
   const workbench = new Workbench(document.getElementById('workbench')!, [
-    { id: 'view', title: 'Vue', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
-    { id: 'render', title: 'Rendu interactif', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
-    { id: 'graph', title: 'Graphe du matériau', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
-    { id: 'nodes', title: 'Référence des nœuds', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
-    { id: 'mobile-scene', title: 'Scène', create: () => panelContent('mobile-scene'), placement: { direction: 'within' } },
+    { id: 'view', title: 'View', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
+    { id: 'render', title: 'Interactive render', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
+    { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
+    { id: 'nodes', title: 'Node reference', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
+    { id: 'mobile-scene', title: 'Scene', create: () => panelContent('mobile-scene'), placement: { direction: 'within' } },
   ]);
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
@@ -266,9 +266,9 @@ async function main(): Promise<void> {
   });
   // Activity bar: panel toggles and material tools.
   for (const [id, panel, name, label, caption, shortcut] of [
-    ['toggle-view-panel', 'view', 'monitor', 'Vue de rendu', 'Vue', undefined],
-    ['toggle-render-panel', 'render', 'sliders', 'Rendu interactif : scène, rendu, matériaux (F3)', 'Rendu', 'F3'],
-    ['toggle-node-reference-panel', 'nodes', 'book', 'Référence des nœuds MaterialX', 'Nœuds', undefined],
+    ['toggle-view-panel', 'view', 'monitor', 'Render view', 'View', undefined],
+    ['toggle-render-panel', 'render', 'sliders', 'Interactive render: scene, rendering, materials (F3)', 'Render', 'F3'],
+    ['toggle-node-reference-panel', 'nodes', 'book', 'MaterialX node reference', 'Nodes', undefined],
   ] as const) {
     const button = document.getElementById(id);
     if (!(button instanceof HTMLButtonElement)) continue;
@@ -290,14 +290,14 @@ async function main(): Promise<void> {
     workbench.show('nodes');
   });
   for (const [id, name, label, caption] of [
-    ['workflow-project', 'file', 'Projet : ouvrir ou enregistrer un projet', 'Projet'],
-    ['workflow-create', 'code', 'Créer : ouvrir le panneau Script', 'Créer'],
-    ['workflow-render', 'sliders', 'Rendre : ouvrir les réglages de rendu', 'Rendre'],
-    ['open-export', 'download', 'Exporter : image, vidéo ou scène', 'Exporter'],
-    ['open-tasks', 'pulse', 'Suivi des tâches de rendu et d’export', 'Tâches'],
-    ['open-material-library', 'book', 'Bibliothèque de matériaux de l’objet sélectionné', 'Matériaux'],
-    ['open-material-graph', 'graph', 'Graphe du matériau de l’objet sélectionné', 'Graphe'],
-    ['export-diagnostics', 'pulse', 'Exporter les diagnostics : journal, capacités et mémoire GPU (JSON)', 'Diagnostics'],
+    ['workflow-project', 'file', 'Project: open or save a project', 'Project'],
+    ['workflow-create', 'code', 'Create: open the Script panel', 'Create'],
+    ['workflow-render', 'sliders', 'Render: open render settings', 'Render'],
+    ['open-export', 'download', 'Export: image, video or scene', 'Export'],
+    ['open-tasks', 'pulse', 'Track render and export tasks', 'Tasks'],
+    ['open-material-library', 'book', 'Material library for the selected object', 'Materials'],
+    ['open-material-graph', 'graph', 'Material graph for the selected object', 'Graph'],
+    ['export-diagnostics', 'pulse', 'Export diagnostics: log, GPU capabilities and memory (JSON)', 'Diagnostics'],
   ] as const) {
     const button = document.getElementById(id);
     if (button instanceof HTMLButtonElement) activityButton(button, name, label, caption);
@@ -484,7 +484,7 @@ async function main(): Promise<void> {
     timelinePlay.disabled = state.busy;
     timelineTime.disabled = state.busy;
     if (!animation || !timeline) return;
-    timelinePlay.textContent = animation.playing ? 'Arrêter' : 'Lire';
+    timelinePlay.textContent = animation.playing ? 'Stop' : 'Play';
     timelineTime.min = String(timeline.start);
     timelineTime.max = String(timeline.end);
     timelineTime.value = String(animation.time);
@@ -519,7 +519,7 @@ async function main(): Promise<void> {
       const spp = document.getElementById('pathtracing-spp');
       if (spp) {
         spp.hidden = !pathTracerBackend || status.pathTracer !== 'ready';
-        const unit = status.backend === 'pathtracing' && status.pathTracingAdaptive ? 'balayages' : 'spp';
+        const unit = status.backend === 'pathtracing' && status.pathTracingAdaptive ? 'sweeps' : 'spp';
         spp.textContent = `${status.samples} ${unit}${status.pathTracingPaused ? ' (pause)' : ''}`;
       }
       if (status.loading && operationBusy) {
@@ -605,7 +605,7 @@ async function main(): Promise<void> {
   };
   function refreshCameraControls(): void {
     const sceneCameras = viewer.sceneCameras;
-    sceneCameraSelect.replaceChildren(new Option('Vue interactive', ''));
+    sceneCameraSelect.replaceChildren(new Option('Interactive view', ''));
     for (const camera of sceneCameras) sceneCameraSelect.add(new Option(`${camera.path} (${camera.projection})`, camera.path));
     sceneCameraSelect.value = viewer.selectedCameraPath ?? '';
     sceneCameraSelect.disabled = sceneCameras.length === 0;
@@ -629,7 +629,7 @@ async function main(): Promise<void> {
       cameraAperture.value = String(imageShader?.apertureRadius ?? 0);
       cameraFocusDistance.value = String(imageShader?.focusDistance ?? 5);
     }
-    cameraViewSelect.replaceChildren(new Option('Choisir une vue', ''));
+    cameraViewSelect.replaceChildren(new Option('Choose a view', ''));
     for (const view of namedCameraViews) cameraViewSelect.add(new Option(view.name, view.name));
     const keys = cameraKeyframes;
     cameraTimeline.hidden = keys.length === 0;
@@ -684,7 +684,7 @@ async function main(): Promise<void> {
   async function playCameraTimeline(): Promise<void> {
     if (cameraTimelinePlaying || cameraKeyframes.length < 2) return;
     cameraTimelinePlaying = true;
-    cameraPlay.textContent = 'Arrêter';
+    cameraPlay.textContent = 'Stop';
     const keys = cameraKeyframes.map(key => ({ time: key.time, pose: copyCameraPose(key.pose) }));
     try {
       await editCamera('Lecture de la caméra', async () => {
@@ -700,7 +700,7 @@ async function main(): Promise<void> {
       });
     } finally {
       await stopCameraTimeline();
-      cameraPlay.textContent = 'Lire la caméra';
+      cameraPlay.textContent = 'Play camera';
       refreshCameraControls();
     }
   }
@@ -1434,7 +1434,7 @@ async function main(): Promise<void> {
       finally { refreshObjects(); refreshAnimation(); }
     }); },
   };
-  const interactiveTask = tasks.create('Rendu interactif', 'La pause conserve l’accumulation tant que la scène ne change pas. Relancer réinitialise les échantillons.', true);
+  const interactiveTask = tasks.create('Interactive render', 'Pausing preserves accumulation as long as the scene does not change. Restarting resets the samples.', true);
   let interactiveCompletionReady = false;
   let interactiveCompletionError = '';
   let pendingInteractiveCompletion: object | undefined;
@@ -1469,19 +1469,19 @@ async function main(): Promise<void> {
       }, (error: unknown) => {
         if (pendingInteractiveCompletion !== marker) return;
         pendingInteractiveCompletion = undefined;
-        interactiveCompletionError = `Finalisation GPU impossible : ${error instanceof Error ? error.message : String(error)}`;
+        interactiveCompletionError = `GPU completion failed: ${error instanceof Error ? error.message : String(error)}`;
         updateInteractiveTask();
       });
     }
     const stateName = interactiveTaskState(status, !!state.pathTracingStopped, deviceLost, interactiveCompletionReady, !!interactiveCompletionError);
-    interactiveTask.update({ state: stateName, progress: deviceLost ? 'Périphérique WebGPU perdu.'
+    interactiveTask.update({ state: stateName, progress: deviceLost ? 'WebGPU device lost.'
       : interactiveCompletionError || describeInteractiveRender(status, !!state.pathTracingStopped),
-      result: stateName === 'finished' ? 'Image disponible dans la vue.' : '',
+      result: stateName === 'finished' ? 'Image available in the view.' : '',
       actions: available ? [
         ...(!state.pathTracingStopped && !status.pathTracingProgress?.stopReason
-          ? [{ label: status.pathTracingPaused ? 'Reprendre' : 'Pause', run: () => actions.pause() }] : []),
-        ...(!state.pathTracingStopped ? [{ label: 'Arrêter', run: stopInteractive }] : []),
-        { label: 'Relancer', run: () => actions.restartPathTracing() },
+          ? [{ label: status.pathTracingPaused ? 'Resume' : 'Pause', run: () => actions.pause() }] : []),
+        ...(!state.pathTracingStopped ? [{ label: 'Stop', run: stopInteractive }] : []),
+        { label: 'Restart', run: () => actions.restartPathTracing() },
       ] : [] });
   };
   updateInteractiveTask();

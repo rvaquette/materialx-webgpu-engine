@@ -218,6 +218,15 @@ RNG, accumulation, précision ou paramètres de transport. Les essais de 2 et 4
 Huit tuiles par lot sont également rejetées : elles doublent le temps GPU avant
 qu'une nouvelle caméra puisse produire son aperçu, sans gain mobile significatif.
 
+Le 1er décembre 2026, la shader ball simple avec le matériau Disney Principled
+Gold échouait aussi à créer son pipeline sur ce téléphone (Chrome 158, Android
+17). Le shader exclut désormais le calcul de vernis et de conducteur eta/k
+uniquement lorsque les matériaux et leurs éventuels enregistrements prouvent
+leur absence ; les anciennes métadonnées restent conservatrices. Le scénario
+atteint au moins 2 spp sur l'Adreno 7xx avec
+`npx playwright test mobile-pathtracing --project=android --grep "Disney Principled Gold"`.
+Ce contrôle ne garantit pas la compilation de toutes les scènes sur mobile.
+
 Mesures avant/après de ce contrôle (hors chargement et compilation, du premier
 dispatch pleine résolution à la fin GPU ; avant : deux répétitions, après :
 trois ; température batterie mobile 29,8–30,0 °C) :

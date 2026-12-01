@@ -19,8 +19,8 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await nav.locator('[data-panel="script"]').tap();
     await expect(page.locator('#script-editor-panel')).toBeVisible({ timeout: 60_000 });
     await nav.locator('[data-panel="render"]').tap();
-    await expect(page.getByRole('heading', { name: 'Rendu', exact: true })).toBeVisible();
-    await page.getByText('Réglages avancés, scène et matériaux').tap();
+    await expect(page.getByRole('heading', { name: 'Render', exact: true })).toBeVisible();
+    await page.getByText('Advanced settings, scene and materials').tap();
     await expect(page.locator('#ui')).toBeVisible();
     await nav.locator('[data-panel="view"]').tap();
     await expect(page.locator('#view')).toBeVisible();
@@ -33,7 +33,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect.poll(async () => Number((await progress.textContent())?.match(/(\d+) spp/)?.[1] ?? 0),
       { timeout: 120_000 }).toBeGreaterThan(1);
     await page.locator('#render-pause').tap();
-    await expect(progress).toContainText('en pause');
+    await expect(progress).toContainText('paused');
     const paused = await progress.textContent();
     await page.waitForTimeout(500);
     expect(await progress.textContent()).toBe(paused);
@@ -42,26 +42,26 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.locator('#render-notice')).toBeVisible();
     await page.locator('#camera-panel summary').tap();
     await page.locator('#render-pause').tap();
-    await expect(progress).toContainText('en cours');
+    await expect(progress).toContainText('running');
     await page.locator('#render-stop').tap();
-    await expect(progress).toContainText('arrêté');
+    await expect(progress).toContainText('stopped');
     await expect(page.locator('#render-pause')).toBeDisabled();
     page.once('dialog', dialog => dialog.accept());
     await page.locator('#render-restart').tap();
-    await expect(progress).toContainText('en cours');
+    await expect(progress).toContainText('running');
     await page.locator('#mobile-tasks').tap();
-    const renderTask = page.locator('.task-card').filter({ hasText: 'Rendu interactif' });
-    await expect(renderTask).toContainText('En cours');
+    const renderTask = page.locator('.task-card').filter({ hasText: 'Interactive render' });
+    await expect(renderTask).toContainText('Running');
     await renderTask.getByRole('button', { name: 'Pause', exact: true }).tap();
-    await expect(renderTask).toContainText('En pause');
-    await expect(renderTask).toContainText('conserve l’accumulation');
-    await renderTask.getByRole('button', { name: 'Reprendre' }).tap();
-    await expect(renderTask).toContainText('En cours');
-    await renderTask.getByRole('button', { name: 'Arrêter' }).tap();
-    await expect(renderTask).toContainText('Arrêté');
+    await expect(renderTask).toContainText('Paused');
+    await expect(renderTask).toContainText('preserves accumulation');
+    await renderTask.getByRole('button', { name: 'Resume' }).tap();
+    await expect(renderTask).toContainText('Running');
+    await renderTask.getByRole('button', { name: 'Stop' }).tap();
+    await expect(renderTask).toContainText('Stopped');
     page.once('dialog', dialog => dialog.accept());
-    await renderTask.getByRole('button', { name: 'Relancer' }).tap();
-    await expect(renderTask).toContainText('En cours');
+    await renderTask.getByRole('button', { name: 'Restart' }).tap();
+    await expect(renderTask).toContainText('Running');
     await page.locator('[data-tasks-close]').tap();
 
     const limited = await page.evaluate(async () => {
@@ -71,8 +71,8 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     });
     expect(limited.ok).toBe(true);
     await page.locator('#mobile-tasks').tap();
-    await expect(renderTask).toContainText('Terminé', { timeout: 120_000 });
-    await expect(renderTask).toContainText('Image disponible dans la vue.');
+    await expect(renderTask).toContainText('Finished', { timeout: 120_000 });
+    await expect(renderTask).toContainText('Image available in the view.');
     await page.locator('[data-tasks-close]').tap();
 
     const switched = await page.evaluate(async () => {

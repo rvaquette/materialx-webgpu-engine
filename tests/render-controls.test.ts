@@ -16,26 +16,26 @@ function status(changes: Partial<ViewerStatus> = {}): ViewerStatus {
 
 describe('interactive render status', () => {
   it('distinguishes paused, stopped and converged accumulations', () => {
-    expect(describeInteractiveRender(status({ pathTracingPaused: true }), false)).toContain('en pause · 32 spp');
-    expect(describeInteractiveRender(status({ pathTracingPaused: true }), true)).toContain('arrêté · 32 spp');
+    expect(describeInteractiveRender(status({ pathTracingPaused: true }), false)).toContain('paused · 32 spp');
+    expect(describeInteractiveRender(status({ pathTracingPaused: true }), true)).toContain('stopped · 32 spp');
     expect(describeInteractiveRender(status({
       pathTracingProgress: { elapsedSeconds: 5, stopReason: 'convergence' },
-    }), false)).toContain('convergence atteinte');
+    }), false)).toContain('converged');
   });
 
   it('uses sweep units and shows an estimate only while running', () => {
     const adaptive = status({ pathTracingAdaptive: true, pathTracingMetrics: { budgetRemainingSeconds: 12.2, convergenceRemainingSeconds: 1 } });
-    expect(describeInteractiveRender(adaptive, false)).toContain('32 balayages · 5.0 s · ~13 s restantes');
-    expect(describeInteractiveRender({ ...adaptive, pathTracingPaused: true }, false)).not.toContain('restantes');
+    expect(describeInteractiveRender(adaptive, false)).toContain('32 sweeps · 5.0 s · ~13 s remaining');
+    expect(describeInteractiveRender({ ...adaptive, pathTracingPaused: true }, false)).not.toContain('remaining');
   });
 
   it('identifies raster fallback and does not invent a Disney duration', () => {
     expect(describeInteractiveRender(status({
-      fallback: { from: 'pathtracing', to: 'raster', reason: 'mémoire insuffisante' },
-    }), false)).toContain('raster de remplacement — mémoire insuffisante');
+      fallback: { from: 'pathtracing', to: 'raster', reason: 'insufficient memory' },
+    }), false)).toContain('raster fallback — insufficient memory');
     const { pathTracingProgress: _progress, ...disney } = status({ backend: 'disney' });
     expect(describeInteractiveRender(disney, false))
-      .toBe('Rendu interactif : Disney — en cours · 32 spp');
+      .toBe('Interactive render: Disney — running · 32 spp');
   });
 
   it('only completes an interactive task after the GPU result is ready', () => {

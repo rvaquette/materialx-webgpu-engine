@@ -43,8 +43,8 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
     await expect(backend).toBeEnabled({ timeout: 120_000 });
     await backend.selectOption('disney');
     await expect(depth).toHaveValue('8', { timeout: 120_000 });
-    await expect(page.locator('#render-compatibility')).toContainText('débruitage neuronal');
-    await page.getByText('Réglages avancés, scène et matériaux').tap();
+    await expect(page.locator('#render-compatibility')).toContainText('neural denoising');
+    await page.getByText('Advanced settings, scene and materials').tap();
     await expect(page.locator('#ui')).toBeVisible();
   } finally {
     await browser.close();

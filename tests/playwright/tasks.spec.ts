@@ -23,7 +23,7 @@ test('task history retains the interactive task and never revives completed jobs
   });
   await page.locator('#open-tasks').click();
   await expect(page.locator('.task-card')).toHaveCount(100);
-  await expect(page.locator('.task-card').filter({ hasText: 'Rendu interactif' })).toContainText('En cours');
+  await expect(page.locator('.task-card').filter({ hasText: 'Rendu interactif' })).toContainText('Running');
   await expect(page.locator('.task-card').filter({ hasText: 'Export 104' })).toContainText('Résultat prêt.');
   await expect(page.locator('.task-card').filter({ hasText: 'Trop tard.' })).toHaveCount(0);
 });
@@ -77,35 +77,35 @@ test('remote task follows server events, controls, results and disconnection', a
     await editor.getByTestId('script-remote-run').click();
     await page.locator('#open-tasks').click();
     const task = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
-    await expect(task).toContainText('En attente');
+    await expect(task).toContainText('Queued');
     await expect(task).toContainText('2 avant');
     await expect(task.getByRole('button', { name: 'Pause' })).toHaveCount(0);
     await page.evaluate(() => (window as typeof window & { taskSend(event: string, value: object): void }).taskSend('status', { stage: 'running' }));
-    await expect(task).toContainText('En cours');
+    await expect(task).toContainText('Running');
     await task.getByRole('button', { name: 'Pause' }).click();
-    await expect(task).toContainText('En pause');
+    await expect(task).toContainText('Paused');
     await task.getByRole('button', { name: 'Reprendre' }).click();
-    await expect(task).toContainText('En cours');
+    await expect(task).toContainText('Running');
     await page.evaluate(() => (window as typeof window & { taskRejectPause(value: boolean): void }).taskRejectPause(true));
     await task.getByRole('button', { name: 'Pause' }).click();
     await expect(task).toContainText('Commande distante impossible');
-    await expect(task).toContainText('En cours');
+    await expect(task).toContainText('Running');
     const download = page.waitForEvent('download');
     await page.evaluate(() => (window as typeof window & { taskSend(event: string, value: object): void })
       .taskSend('file', { name: 'result.txt', data: btoa('result') }));
     expect((await download).suggestedFilename()).toBe('result.txt');
-    await expect(task).toContainText('En cours');
+    await expect(task).toContainText('Running');
     await page.evaluate(() => (window as typeof window & { taskSend(event: string, value: object): void }).taskSend('done', { ok: true }));
-    await expect(task).toContainText('Terminé');
+    await expect(task).toContainText('Finished');
     await expect(task).toContainText('1 fichier(s) reçus');
     await page.locator('[data-tasks-close]').click();
 
     await editor.getByTestId('script-remote-run').click();
     await page.locator('#open-tasks').click();
     const disconnected = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
-    await expect(disconnected).toContainText('En attente');
+    await expect(disconnected).toContainText('Queued');
     await page.evaluate(() => (window as typeof window & { taskDisconnect(): void }).taskDisconnect());
-    await expect(disconnected).toContainText('En erreur');
+    await expect(disconnected).toContainText('Error');
     await expect(disconnected).toContainText('Connexion au serveur de rendu interrompue');
     await expect(disconnected).toContainText('aucune reprise distante');
     await page.locator('[data-tasks-close]').click();
@@ -113,9 +113,9 @@ test('remote task follows server events, controls, results and disconnection', a
     await editor.getByTestId('script-remote-run').click();
     await page.locator('#open-tasks').click();
     const cancelled = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
-    await expect(cancelled).toContainText('En attente');
+    await expect(cancelled).toContainText('Queued');
     await cancelled.getByRole('button', { name: 'Arrêter' }).click();
-    await expect(cancelled).toContainText('Arrêté');
+    await expect(cancelled).toContainText('Stopped');
   } finally {
     await browser.close();
   }

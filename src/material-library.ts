@@ -44,7 +44,7 @@ export function bindMaterialLibrary(
   const favorites = new Set<string>();
   const imported: MaterialCatalogEntry[] = [];
   const external = new Map<'ambientcg' | 'physicallybased', MaterialCatalogEntry[]>();
-  const storageError = 'Stockage local indisponible : les changements de favoris peuvent être perdus au rechargement.';
+  const storageError = 'Local storage unavailable: favorite changes may be lost on reload.';
   let selected = '';
   let object = '';
   let source: LibrarySource = 'local';
@@ -79,7 +79,7 @@ export function bindMaterialLibrary(
         if (!request.canvas.isConnected) continue;
         const controller = new AbortController();
         previewControllers.add(controller);
-        request.status.textContent = 'Rendu de la vignette…';
+        request.status.textContent = 'Rendering thumbnail…';
         try {
           const image = await options.capturePreview(request.entry, controller.signal);
           if (!controller.signal.aborted && request.canvas.isConnected) {
@@ -92,7 +92,7 @@ export function bindMaterialLibrary(
           }
         } catch (error) {
           if (!controller.signal.aborted) {
-            request.status.textContent = `Aperçu indisponible : ${error instanceof Error ? error.message : String(error)}`;
+            request.status.textContent = `Preview unavailable: ${error instanceof Error ? error.message : String(error)}`;
           }
         } finally {
           previewControllers.delete(controller);
@@ -106,7 +106,7 @@ export function bindMaterialLibrary(
   async function choose(material: MaterialCatalogEntry): Promise<void> {
     if (applying.has(material.path)) return;
     applying.add(material.path);
-    sourceStatus.textContent = material.provider ? `Import de ${material.label}…` : `Application de ${material.label}…`;
+    sourceStatus.textContent = material.provider ? `Importing ${material.label}…` : `Applying ${material.label}…`;
     render();
     try {
       const ready = material.provider ? await resolveExternalMaterial(material) : material;
@@ -114,7 +114,7 @@ export function bindMaterialLibrary(
       dialog.close();
       apply(ready.path);
     } catch (error) {
-      sourceStatus.textContent = `Import impossible : ${error instanceof Error ? error.message : String(error)}`;
+      sourceStatus.textContent = `Import failed: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       applying.delete(material.path);
       if (dialog.open) render();
@@ -125,8 +125,8 @@ export function bindMaterialLibrary(
     cancelPreviews();
     const matches = filterMaterials(activeCatalog, search.value, onlyFavorites.checked ? favorites : undefined);
     count.textContent = matches.length
-      ? `${Math.min(matches.length, visibleLimit)} affichés sur ${matches.length} matériau${matches.length === 1 ? '' : 'x'}`
-      : 'Aucun matériau trouvé.';
+      ? `Showing ${Math.min(matches.length, visibleLimit)} of ${matches.length} material${matches.length === 1 ? '' : 's'}`
+      : 'No materials found.';
     moreButton.hidden = matches.length <= visibleLimit;
     const targets = new Map<Element, { entry: MaterialCatalogEntry; canvas: HTMLCanvasElement; status: HTMLElement }>();
     const rows = matches.slice(0, visibleLimit).map(material => {
@@ -142,14 +142,14 @@ export function bindMaterialLibrary(
       if (material.preview) {
         const image = document.createElement('img');
         image.src = material.preview;
-        image.alt = `Aperçu source : ${material.label}`;
+        image.alt = `Source preview: ${material.label}`;
         image.loading = 'lazy';
         preview.append(image);
       } else {
         const canvas = document.createElement('canvas');
         canvas.width = 128;
         canvas.height = 80;
-        canvas.setAttribute('aria-label', `Vignette raster de ${material.label}`);
+        canvas.setAttribute('aria-label', `Raster thumbnail of ${material.label}`);
         const previewStatus = document.createElement('small');
         preview.append(canvas, previewStatus);
         targets.set(preview, { entry: material, canvas, status: previewStatus });
@@ -162,10 +162,10 @@ export function bindMaterialLibrary(
       choice.onclick = () => { void choose(material); };
       const group = document.createElement('span');
       group.textContent = `${material.group}${material.source ? ` · ${material.source}` : ''}`;
-      if (choice.disabled && material.path === selected) group.append(' · appliqué');
+      if (choice.disabled && material.path === selected) group.append(' · applied');
       const favorite = document.createElement('button');
       favorite.type = 'button';
-      favorite.setAttribute('aria-label', `Favori : ${material.label} (${material.group})`);
+      favorite.setAttribute('aria-label', `Favorite: ${material.label} (${material.group})`);
       function updateFavorite(): void {
         const enabled = favorites.has(material.path);
         favorite.setAttribute('aria-pressed', String(enabled));
@@ -238,27 +238,27 @@ export function bindMaterialLibrary(
     if (cached) {
       activeCatalog = cached;
       sourceStatus.textContent = provider === 'ambientcg'
-        ? 'Catalogue AmbientCG chargé : les archives 1K JPG seront converties en MaterialX à l’import.'
-        : 'Matériaux libres de droits CC0 publiés par Physically Based.';
+        ? 'AmbientCG catalog loaded: 1K JPG archives will be converted to MaterialX on import.'
+        : 'CC0 materials published by Physically Based.';
       render();
       return;
     }
-    sourceStatus.textContent = 'Chargement du catalogue distant…';
+    sourceStatus.textContent = 'Loading remote catalog…';
     void loadExternalMaterialCatalog(provider).then((entries) => {
       external.set(provider, entries);
       if (source !== provider) return;
       activeCatalog = entries;
       sourceStatus.textContent = provider === 'ambientcg'
-        ? 'Catalogue AmbientCG chargé : les archives 1K JPG seront converties en MaterialX à l’import.'
-        : 'Matériaux libres de droits CC0 publiés par Physically Based.';
+        ? 'AmbientCG catalog loaded: 1K JPG archives will be converted to MaterialX on import.'
+        : 'CC0 materials published by Physically Based.';
       render();
     }).catch((error: unknown) => {
       if (source !== provider) return;
       activeCatalog = [];
       const reason = error instanceof Error ? error.message : String(error);
       sourceStatus.textContent = provider === 'ambientcg'
-        ? `Catalogue indisponible : ${reason}. AmbientCG peut bloquer l’accès API par CORS : ouvre son site, télécharge une archive ZIP 1K JPG puis importe-la ici.`
-        : `Catalogue indisponible : ${reason}`;
+        ? `Catalog unavailable: ${reason}. AmbientCG may block API access via CORS: visit its site, download a 1K JPG ZIP archive, and import it here.`
+        : `Catalog unavailable: ${reason}`;
       render();
     });
   };
@@ -266,16 +266,16 @@ export function bindMaterialLibrary(
   importInput.onchange = () => {
     const files = [...(importInput.files ?? [])];
     if (!files.length) return;
-    sourceStatus.textContent = 'Lecture du document MaterialX…';
+    sourceStatus.textContent = 'Reading MaterialX document…';
     void importMaterialFiles(files).then((entry) => {
       imported.unshift(entry);
       source = 'imported';
       sourceChooser.value = source;
       activeCatalog = imported;
-      sourceStatus.textContent = `${entry.label} importé.`;
+      sourceStatus.textContent = `${entry.label} imported.`;
       render();
     }).catch((error: unknown) => {
-      sourceStatus.textContent = `Import impossible : ${error instanceof Error ? error.message : String(error)}`;
+      sourceStatus.textContent = `Import failed: ${error instanceof Error ? error.message : String(error)}`;
     }).finally(() => { importInput.value = ''; });
   };
   const externalLink = dialog.querySelector<HTMLAnchorElement>('#material-library-external')!;
@@ -283,9 +283,9 @@ export function bindMaterialLibrary(
     externalLink.href = source === 'ambientcg' ? 'https://ambientcg.com/list?type=material&sort=popular'
       : source === 'physicallybased' ? 'https://physicallybased.info/'
         : 'https://matlib.gpuopen.com/main/materials/all';
-    externalLink.textContent = source === 'ambientcg' ? 'Parcourir AmbientCG'
-      : source === 'physicallybased' ? 'Parcourir Physically Based'
-        : 'GPUOpen : télécharger une archive MaterialX';
+    externalLink.textContent = source === 'ambientcg' ? 'Browse AmbientCG'
+      : source === 'physicallybased' ? 'Browse Physically Based'
+        : 'GPUOpen: download a MaterialX archive';
   });
   target.addEventListener('dragover', (event) => {
     if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('application/x-materialx-entry')) {
@@ -305,7 +305,7 @@ export function bindMaterialLibrary(
   return (selectedObject, selectedPath) => {
     object = selectedObject;
     selected = selectedPath;
-    target.textContent = `Objet sélectionné : ${object} — déposer un matériau ici pour l’appliquer`;
+    target.textContent = `Selected object: ${object} — drop a material here to apply it`;
     if (!dialog.open) dialog.showModal();
     render();
     search.focus();

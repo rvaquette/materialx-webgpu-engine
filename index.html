@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -189,210 +189,210 @@
   </head>
   <body>
     <div id="app">
-      <nav id="activity-bar" role="toolbar" aria-orientation="vertical" aria-label="Panneaux et outils">
-        <div role="group" aria-label="Parcours principaux">
-          <button id="workflow-project" type="button" aria-haspopup="dialog" disabled>Projet</button>
-          <button id="workflow-create" type="button">Créer</button>
-          <button id="workflow-render" type="button">Rendre</button>
-          <button id="open-export" type="button" aria-haspopup="dialog" disabled>Exporter</button>
-          <button id="open-tasks" type="button" aria-haspopup="dialog">Tâches</button>
+      <nav id="activity-bar" role="toolbar" aria-orientation="vertical" aria-label="Panels and tools">
+        <div role="group" aria-label="Main workflows">
+          <button id="workflow-project" type="button" aria-haspopup="dialog" disabled>Project</button>
+          <button id="workflow-create" type="button">Create</button>
+          <button id="workflow-render" type="button">Render</button>
+          <button id="open-export" type="button" aria-haspopup="dialog" disabled>Export</button>
+          <button id="open-tasks" type="button" aria-haspopup="dialog">Tasks</button>
         </div>
         <div id="activity-panels">
-          <button id="toggle-view-panel" type="button" aria-pressed="true">Vue</button>
-          <button id="toggle-render-panel" type="button" aria-controls="ui" aria-pressed="true">Rendu interactif</button>
-          <button id="toggle-node-reference-panel" type="button" aria-pressed="false">Référence des nœuds</button>
+          <button id="toggle-view-panel" type="button" aria-pressed="true">View</button>
+          <button id="toggle-render-panel" type="button" aria-controls="ui" aria-pressed="true">Interactive render</button>
+          <button id="toggle-node-reference-panel" type="button" aria-pressed="false">Node reference</button>
         </div>
         <span class="activity-separator" aria-hidden="true"></span>
-        <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Bibliothèque de matériaux</button>
-        <button id="open-material-graph" type="button" hidden>Voir le graphe</button>
-        <button id="export-diagnostics" type="button" hidden>Exporter les diagnostics</button>
-        <select id="layout-select" aria-label="Disposition de l'atelier" title="Disposition de l'atelier">
-          <option value="">Disposition…</option>
-          <option value="creation">Création</option>
-          <option value="materials">Matériaux</option>
+        <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Material library</button>
+        <button id="open-material-graph" type="button" hidden>View graph</button>
+        <button id="export-diagnostics" type="button" hidden>Export diagnostics</button>
+        <select id="layout-select" aria-label="Workspace layout" title="Workspace layout">
+          <option value="">Layout…</option>
+          <option value="creation">Creation</option>
+          <option value="materials">Materials</option>
           <option value="animation">Animation</option>
-          <option value="render">Rendu</option>
-          <option value="reset">Réinitialiser</option>
+          <option value="render">Render</option>
+          <option value="reset">Reset</option>
         </select>
       </nav>
       <!-- Dockable panels (src/ui/workbench.ts); their content waits in #panel-store until shown. -->
       <div id="workbench"></div>
-      <nav id="mobile-nav" aria-label="Navigation mobile">
-        <button type="button" data-panel="view" aria-pressed="true">Vue</button>
-        <button type="button" data-panel="mobile-scene" aria-pressed="false">Scène</button>
-        <button type="button" data-panel="script" aria-pressed="false">Créer / Script</button>
-        <button type="button" data-panel="render" aria-pressed="false">Rendre</button>
-        <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Projet</button>
-        <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Exporter</button>
-        <button type="button" id="mobile-tasks" aria-haspopup="dialog">Tâches</button>
+      <nav id="mobile-nav" aria-label="Mobile navigation">
+        <button type="button" data-panel="view" aria-pressed="true">View</button>
+        <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene</button>
+        <button type="button" data-panel="script" aria-pressed="false">Create / Script</button>
+        <button type="button" data-panel="render" aria-pressed="false">Render</button>
+        <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Project</button>
+        <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Export</button>
+        <button type="button" id="mobile-tasks" aria-haspopup="dialog">Tasks</button>
       </nav>
     </div>
     <dialog id="tasks-dialog" aria-labelledby="tasks-title">
-      <h2 id="tasks-title">Tâches de rendu et d’export</h2>
-      <p>Historique de cette page uniquement. Fermer ou recharger la page interrompt les tâches distantes et efface cette liste.</p>
-      <button type="button" data-tasks-close autofocus>Fermer</button>
-      <p data-tasks-empty>Aucune tâche.</p>
+      <h2 id="tasks-title">Render and export tasks</h2>
+      <p>History is limited to this page. Closing or reloading the page interrupts remote tasks and clears this list.</p>
+      <button type="button" data-tasks-close autofocus>Close</button>
+      <p data-tasks-empty>No tasks.</p>
       <div data-tasks-list></div>
     </dialog>
     <dialog id="project-dialog" aria-labelledby="project-title">
-      <h2 id="project-title">Projet</h2>
-      <p>Les projets incorporent les scènes scriptées, les glTF locaux et les textures prises en charge. Les scènes en ligne restent référencées et nécessitent leurs ressources externes. Le script peut nécessiter d'autres fichiers pour être réexécuté.</p>
-      <label>Nom du fichier (sans extension) <input id="project-name" value="project" maxlength="80" required /></label>
+      <h2 id="project-title">Project</h2>
+      <p>Projects embed scripted scenes, local glTF files, and supported textures. Online scenes remain references and require their external resources. Re-running the script may require additional files.</p>
+      <label>File name (without extension) <input id="project-name" value="project" maxlength="80" required /></label>
       <output id="project-status" role="status" aria-live="polite"></output>
-      <div class="export-actions"><button id="open-project" type="button" autofocus>Ouvrir un projet</button><button id="save-project" type="button">Enregistrer le projet</button><button id="close-project" type="button">Fermer</button></div>
+      <div class="export-actions"><button id="open-project" type="button" autofocus>Open project</button><button id="save-project" type="button">Save project</button><button id="close-project" type="button">Close</button></div>
     </dialog>
     <dialog id="export-dialog" aria-labelledby="export-title">
       <form id="export-form">
-        <h2 id="export-title">Assistant d’export</h2>
-        <label>Contenu <select id="export-kind"><option value="image">Image</option><option value="video">Vidéo</option><option value="scene">Scène</option></select></label>
+        <h2 id="export-title">Export assistant</h2>
+        <label>Content <select id="export-kind"><option value="image">Image</option><option value="video">Video</option><option value="scene">Scene</option></select></label>
         <label>Format <select id="export-format"></select></label>
-        <label>Nom du fichier (sans extension) <input id="export-name" value="export" maxlength="80" required /></label>
-        <label id="export-resolution-label">Résolution du rendu (modifie aussi le rendu interactif)
+        <label>File name (without extension) <input id="export-name" value="export" maxlength="80" required /></label>
+        <label id="export-resolution-label">Render resolution (also changes the interactive render)
           <select id="export-resolution"><option value="128">128 × 128</option><option value="256">256 × 256</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option><option value="1024x768">1024 × 768</option></select>
         </label>
         <fieldset id="export-video-options" hidden>
           <legend>Animation</legend>
-          <label>Début (codes temporels) <input id="export-start" type="number" step="any" value="0" required /></label>
-          <label>Fin exclusive (codes temporels) <input id="export-end" type="number" step="any" value="24" required /></label>
-          <label>Images par seconde <input id="export-fps" type="number" min="0.01" max="120" step="any" value="24" required /></label>
+          <label>Start (time codes) <input id="export-start" type="number" step="any" value="0" required /></label>
+          <label>End, exclusive (time codes) <input id="export-end" type="number" step="any" value="24" required /></label>
+          <label>Frames per second <input id="export-fps" type="number" min="0.01" max="120" step="any" value="24" required /></label>
         </fieldset>
-        <label id="export-samples-label">Qualité : échantillons par image <input id="export-samples" type="number" min="1" step="1" value="32" required /></label>
-        <p>Destination : téléchargement du navigateur (dossier choisi par ses réglages).</p>
+        <label id="export-samples-label">Quality: samples per frame <input id="export-samples" type="number" min="1" step="1" value="32" required /></label>
+        <p>Destination: browser download (folder selected in browser settings).</p>
         <p id="export-capabilities" aria-live="polite"></p>
         <output id="export-status" role="status" aria-live="polite"></output>
-        <div class="export-actions"><button id="export-submit" type="submit">Lancer l’export</button><button id="export-cancel" type="button" hidden>Annuler la vidéo</button><button id="export-tasks" type="button">Voir les tâches</button><button id="export-close" type="button">Fermer</button></div>
+        <div class="export-actions"><button id="export-submit" type="submit">Start export</button><button id="export-cancel" type="button" hidden>Cancel video</button><button id="export-tasks" type="button">View tasks</button><button id="export-close" type="button">Close</button></div>
       </form>
     </dialog>
     <div id="panel-store">
-      <canvas id="ui" aria-label="Contrôles Dear ImGui" tabindex="0"></canvas>
+      <canvas id="ui" aria-label="Dear ImGui controls" tabindex="0"></canvas>
       <div id="mobile-scene">
-        <label for="mobile-scene-select">Scène</label>
+        <label for="mobile-scene-select">Scene</label>
         <select id="mobile-scene-select" disabled></select>
-        <label for="mobile-object-select">Objet sélectionné</label>
+        <label for="mobile-object-select">Selected object</label>
         <select id="mobile-object-select" disabled></select>
-        <button id="mobile-open-files" type="button" disabled>Ouvrir une scène glTF</button>
+        <button id="mobile-open-files" type="button" disabled>Open a glTF scene</button>
       </div>
       <div id="canvas-container">
-        <canvas id="view" width="512" height="512" aria-label="Rendu de la scène" aria-busy="true"></canvas>
+        <canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas>
         <details id="camera-panel">
-        <summary>Caméra et vues</summary>
-        <div id="camera-controls" role="group" aria-label="Caméra et vues">
-          <label for="camera-select">Caméra</label>
-          <select id="camera-select" aria-label="Caméra de scène"></select>
+        <summary>Camera and views</summary>
+        <div id="camera-controls" role="group" aria-label="Camera and views">
+          <label for="camera-select">Camera</label>
+          <select id="camera-select" aria-label="Scene camera"></select>
           <label for="camera-projection">Projection</label>
-          <select id="camera-projection" aria-label="Projection caméra">
+          <select id="camera-projection" aria-label="Camera projection">
             <option value="perspective">Perspective</option>
-            <option value="orthographic">Orthographique</option>
+            <option value="orthographic">Orthographic</option>
           </select>
-          <label for="camera-fov">Champ (°)</label>
-          <input id="camera-fov" type="number" min="1" max="179" step="1" aria-label="Champ de vision vertical en degrés" />
-          <label for="camera-target-x">Cible X</label>
-          <input id="camera-target-x" type="number" step="any" aria-label="Cible caméra X" />
-          <label for="camera-target-y">Cible Y</label>
-          <input id="camera-target-y" type="number" step="any" aria-label="Cible caméra Y" />
-          <label for="camera-target-z">Cible Z</label>
-          <input id="camera-target-z" type="number" step="any" aria-label="Cible caméra Z" />
-          <label for="camera-near">Plan proche</label>
-          <input id="camera-near" type="number" min="0.000001" step="any" aria-label="Plan de clipping proche" />
-          <label for="camera-far">Plan éloigné</label>
-          <input id="camera-far" type="number" min="0.000002" step="any" aria-label="Plan de clipping éloigné" />
-          <label for="camera-aperture">Ouverture</label>
-          <input id="camera-aperture" type="number" min="0" step="any" aria-label="Ouverture caméra, path tracing seulement" />
-          <label for="camera-focus-distance">Mise au point</label>
-          <input id="camera-focus-distance" type="number" min="0.000001" step="any" aria-label="Distance de mise au point, path tracing seulement" />
-          <button id="camera-focus-object" type="button">Centrer la sélection</button>
-          <button id="camera-reset" type="button">Réinitialiser</button>
-          <button id="camera-back" type="button" aria-label="Déplacer la caméra vers l’arrière">−</button>
-          <button id="camera-forward" type="button" aria-label="Déplacer la caméra vers l’avant">+</button>
-          <input id="camera-view-name" type="text" aria-label="Nom de la vue" placeholder="Nom de la vue" maxlength="80" />
-          <button id="camera-save-view" type="button">Enregistrer la vue</button>
-          <select id="camera-view-select" aria-label="Vues enregistrées"></select>
+          <label for="camera-fov">Field of view (°)</label>
+          <input id="camera-fov" type="number" min="1" max="179" step="1" aria-label="Vertical field of view in degrees" />
+          <label for="camera-target-x">Target X</label>
+          <input id="camera-target-x" type="number" step="any" aria-label="Camera target X" />
+          <label for="camera-target-y">Target Y</label>
+          <input id="camera-target-y" type="number" step="any" aria-label="Camera target Y" />
+          <label for="camera-target-z">Target Z</label>
+          <input id="camera-target-z" type="number" step="any" aria-label="Camera target Z" />
+          <label for="camera-near">Near plane</label>
+          <input id="camera-near" type="number" min="0.000001" step="any" aria-label="Near clipping plane" />
+          <label for="camera-far">Far plane</label>
+          <input id="camera-far" type="number" min="0.000002" step="any" aria-label="Far clipping plane" />
+          <label for="camera-aperture">Aperture</label>
+          <input id="camera-aperture" type="number" min="0" step="any" aria-label="Camera aperture, path tracing only" />
+          <label for="camera-focus-distance">Focus</label>
+          <input id="camera-focus-distance" type="number" min="0.000001" step="any" aria-label="Focus distance, path tracing only" />
+          <button id="camera-focus-object" type="button">Center selection</button>
+          <button id="camera-reset" type="button">Reset</button>
+          <button id="camera-back" type="button" aria-label="Move camera backward">−</button>
+          <button id="camera-forward" type="button" aria-label="Move camera forward">+</button>
+          <input id="camera-view-name" type="text" aria-label="View name" placeholder="View name" maxlength="80" />
+          <button id="camera-save-view" type="button">Save view</button>
+          <select id="camera-view-select" aria-label="Saved views"></select>
           <label for="camera-transition">Transition (s)</label>
           <input id="camera-transition" type="number" min="0" max="30" step="0.1" value="0.5" />
-          <button id="camera-apply-view" type="button">Aller à la vue</button>
-          <button id="camera-add-keyframe" type="button">Ajouter une clé</button>
-          <button id="camera-remove-keyframe" type="button" hidden>Supprimer la clé</button>
-          <button id="camera-play" type="button" hidden>Lire la caméra</button>
-          <input id="camera-time" type="range" min="0" max="1" step="any" value="0" aria-label="Temps de caméra" hidden />
+          <button id="camera-apply-view" type="button">Go to view</button>
+          <button id="camera-add-keyframe" type="button">Add keyframe</button>
+          <button id="camera-remove-keyframe" type="button" hidden>Remove keyframe</button>
+          <button id="camera-play" type="button" hidden>Play camera</button>
+          <input id="camera-time" type="range" min="0" max="1" step="any" value="0" aria-label="Camera time" hidden />
           <output id="camera-time-value" for="camera-time" hidden>0</output>
         </div>
         </details>
-        <div id="render-controls" role="group" aria-label="Rendu interactif">
-          <output id="render-progress" aria-live="polite">Rendu interactif : initialisation…</output>
-          <button id="render-pause" type="button" title="Suspendre ou reprendre l'accumulation interactive" disabled>Pause</button>
-          <button id="render-stop" type="button" title="Arrêter l'accumulation interactive ; seule une relance repartant de zéro est proposée" disabled>Arrêter le rendu</button>
-          <button id="render-restart" type="button" title="Effacer l'accumulation et relancer le rendu interactif" disabled>Relancer le rendu</button>
+        <div id="render-controls" role="group" aria-label="Interactive render">
+          <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
+          <button id="render-pause" type="button" title="Pause or resume interactive accumulation" disabled>Pause</button>
+          <button id="render-stop" type="button" title="Stop interactive accumulation; restarting begins from zero" disabled>Stop render</button>
+          <button id="render-restart" type="button" title="Clear accumulation and restart the interactive render" disabled>Restart render</button>
           <small id="render-notice" role="status" hidden></small>
-          <small>La caméra, la scène et les matériaux peuvent réinitialiser l'accumulation. Script et vidéo : panneau Script ; capture turntable : panneau Rendu.</small>
+          <small>Camera, scene, and material changes can reset accumulation. Scripts and video: Script panel; turntable capture: Render panel.</small>
         </div>
         <div id="view-timeline" role="group" aria-label="Animation" hidden>
-          <button id="view-timeline-play" type="button">Lire</button>
-          <label for="view-timeline-time">Temps</label>
+          <button id="view-timeline-play" type="button">Play</button>
+          <label for="view-timeline-time">Time</label>
           <input id="view-timeline-time" type="range" step="any" />
           <output id="view-timeline-value" for="view-timeline-time"></output>
         </div>
-        <div id="messages" aria-label="Messages du viewer">
+        <div id="messages" aria-label="Viewer messages">
           <div id="status" role="alert" hidden></div>
-          <div id="busy-indicator" role="status" aria-live="polite">Initialisation de WebGPU...</div>
+          <div id="busy-indicator" role="status" aria-live="polite">Initializing WebGPU...</div>
           <details id="shader-diagnostics" open hidden>
-            <summary>Erreurs WGSL</summary>
+            <summary>WGSL errors</summary>
             <pre id="shader-messages"></pre>
           </details>
           <details id="import-diagnostics" open hidden>
-            <summary>Avertissements d'import glTF</summary>
+            <summary>glTF import warnings</summary>
             <pre id="import-messages"></pre>
           </details>
         </div>
         <dialog id="material-library" aria-labelledby="material-library-title">
           <header>
-            <h2 id="material-library-title">Bibliothèque de matériaux</h2>
-            <form method="dialog"><button>Fermer</button></form>
+            <h2 id="material-library-title">Material library</h2>
+            <form method="dialog"><button>Close</button></form>
           </header>
           <p id="material-library-target"></p>
           <div id="material-library-filters">
             <label>Source
               <select id="material-library-source">
-                <option value="local">Bibliothèque MaterialX locale</option>
+                <option value="local">Local MaterialX library</option>
                 <option value="ambientcg">AmbientCG</option>
                 <option value="physicallybased">Physically Based (CC0)</option>
-                <option value="imported">Matériaux importés</option>
+                <option value="imported">Imported materials</option>
               </select>
             </label>
-            <label>Rechercher <input id="material-library-search" type="search" autofocus></label>
-            <label><input id="material-library-favorites" type="checkbox"> Favoris uniquement</label>
-            <button id="material-library-import" type="button">Importer .mtlx / ZIP</button>
-            <a id="material-library-external" href="https://matlib.gpuopen.com/main/materials/all" target="_blank" rel="noopener noreferrer">GPUOpen : télécharger une archive MaterialX</a>
+            <label>Search <input id="material-library-search" type="search" autofocus></label>
+            <label><input id="material-library-favorites" type="checkbox"> Favorites only</label>
+            <button id="material-library-import" type="button">Import .mtlx / ZIP</button>
+            <a id="material-library-external" href="https://matlib.gpuopen.com/main/materials/all" target="_blank" rel="noopener noreferrer">GPUOpen: download a MaterialX archive</a>
           </div>
           <p id="material-library-count" role="status"></p>
           <p id="material-library-source-status" role="status"></p>
           <p id="material-library-storage" role="status"></p>
-          <ul id="material-library-results" aria-label="Matériaux"></ul>
-          <button id="material-library-more" type="button" hidden>Afficher plus</button>
+          <ul id="material-library-results" aria-label="Materials"></ul>
+          <button id="material-library-more" type="button" hidden>Show more</button>
           <input id="material-library-files" type="file" multiple accept=".mtlx,.zip,.png,.jpg,.jpeg,.tif,.tiff,.exr,.webp" hidden />
         </dialog>
       </div>
       <dialog id="material-graph" aria-labelledby="material-graph-title">
         <header>
-          <h2 id="material-graph-title">Graphe du matériau</h2>
-          <form method="dialog"><button autofocus>Fermer</button></form>
+          <h2 id="material-graph-title">Material graph</h2>
+          <form method="dialog"><button autofocus>Close</button></form>
         </header>
-        <p id="material-graph-help">Clique un nœud (ou choisis-le dans la liste) ; glisse pour le déplacer, la molette zoome. Les valeurs se modifient dans les nœuds ; glisse d’une sortie vers une entrée pour connecter. Lâche un lien dans le vide (ou clic droit sur une entrée) pour créer le nœud à son autre extrémité.</p>
+        <p id="material-graph-help">Click a node (or choose it from the list); drag to move it and use the wheel to zoom. Edit values in nodes and drag from an output to an input to connect them. Drop a link on empty space (or right-click an input) to create a node at its other end.</p>
         <div class="material-graph-toolbar">
-          <button id="reset-material-graph" type="button" hidden>Réinitialiser la disposition</button>
-          <button id="export-material-graph" type="button" title="Télécharge le .mtlx ou un ZIP si le matériau utilise des textures" hidden>Exporter .mtlx</button>
-          <button id="bake-material-graph" type="button" title="Cuit les cartes PBR et télécharge un ZIP MaterialX portable" hidden>Cuire les cartes</button>
-          <button id="export-scene-gltf" type="button" title="Exporte la scène visible en GLB avec les matériaux cuits" hidden>Exporter scène glTF</button>
-          <button id="export-scene-usd" type="button" title="Exporte la scène en USD avec cartes cuites et documents MaterialX" hidden>Exporter scène USD</button>
+          <button id="reset-material-graph" type="button" hidden>Reset layout</button>
+          <button id="export-material-graph" type="button" title="Download the .mtlx or a ZIP if the material uses textures" hidden>Export .mtlx</button>
+          <button id="bake-material-graph" type="button" title="Bake PBR maps and download a portable MaterialX ZIP" hidden>Bake maps</button>
+          <button id="export-scene-gltf" type="button" title="Export the visible scene as GLB with baked materials" hidden>Export glTF scene</button>
+          <button id="export-scene-usd" type="button" title="Export the scene as USD with baked maps and MaterialX documents" hidden>Export USD scene</button>
           <span id="material-graph-export-status" role="status"></span>
         </div>
         <details id="material-graph-backend" hidden>
-          <summary>Compatibilité du matériau avec le moteur de rendu</summary>
+          <summary>Material compatibility with the render engine</summary>
           <ul class="material-graph-warning"></ul>
         </details>
         <div id="material-preview"></div>
         <div id="material-variant-renders"></div>
-        <div id="material-graph-diagram" role="region" aria-label="Diagramme des nœuds"></div>
-        <section id="material-graph-details" aria-label="Nœud sélectionné" aria-live="polite"></section>
+        <div id="material-graph-diagram" role="region" aria-label="Node diagram"></div>
+        <section id="material-graph-details" aria-label="Selected node" aria-live="polite"></section>
       </dialog>
     </div>
     <input id="local-scene-files" type="file" multiple hidden />

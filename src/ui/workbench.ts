@@ -68,15 +68,15 @@ class PanelContent implements IContentRenderer {
   constructor(id: string, content: Promise<HTMLElement>) {
     const loading = document.createElement('div');
     loading.setAttribute('role', 'status');
-    loading.textContent = 'Chargement du panneau…';
+    loading.textContent = 'Loading panel…';
     this.element.append(loading);
     void content.then(child => {
       this.element.replaceChildren(child);
       if (id === 'graph' && child instanceof HTMLDialogElement && !child.open && this.element.isConnected) child.show();
     }, (error: unknown) => {
       loading.setAttribute('role', 'alert');
-      loading.textContent = `Échec du chargement du panneau : ${error instanceof Error ? error.message : String(error)}`;
-      console.error('Échec du chargement du panneau', error);
+      loading.textContent = `Failed to load panel: ${error instanceof Error ? error.message : String(error)}`;
+      console.error('Failed to load panel', error);
     });
   }
 
@@ -121,17 +121,17 @@ class GroupActions implements IHeaderActionsRenderer {
     const floating = group.api.location.type === 'floating';
     const maximized = group.api.isMaximized();
     this.element.replaceChildren(
-      this.#button('minimize', 'Réduire : masquer le panneau (le rouvrir depuis la barre latérale)', () => {
+      this.#button('minimize', 'Minimize: hide the panel (reopen it from the sidebar)', () => {
         const panel = active();
         if (panel) this.#workbench.hide(panel.id);
       }),
-      this.#button(floating ? 'dock' : 'float', floating ? 'Ancrer le panneau' : 'Détacher en fenêtre flottante', () => {
+      this.#button(floating ? 'dock' : 'float', floating ? 'Dock panel' : 'Detach into a floating window', () => {
         const panel = active();
         if (!panel) return;
         if (floating) group.api.moveTo({ position: 'right' });
         else this.#workbench.api.addFloatingGroup(panel, { width: 640, height: 480, position: { top: 60, left: 120 } });
       }),
-      this.#button(maximized ? 'restore' : 'maximize', maximized ? 'Restaurer' : 'Agrandir', () => {
+      this.#button(maximized ? 'restore' : 'maximize', maximized ? 'Restore' : 'Maximize', () => {
         if (maximized) this.#workbench.api.exitMaximizedGroup();
         else {
           const panel = active();
@@ -182,6 +182,7 @@ export class Workbench {
   /** Adds a panel spec after creation (e.g. a lazily attached editor). */
   register(panel: WorkbenchPanel): void {
     this.#panels.set(panel.id, panel);
+    this.api.getPanel(panel.id)?.api.setTitle(panel.title);
     this.#waiting.get(panel.id)?.(panel);
     this.#waiting.delete(panel.id);
     if (this.#compact) {
@@ -311,6 +312,7 @@ export class Workbench {
       this.#changeLayout(() => {
         this.api.clear();
         this.api.fromJSON(desktop);
+        this.#syncTitles();
         this.#flushPending();
       });
     }
@@ -378,6 +380,13 @@ export class Workbench {
     }, 300);
   }
 
+  #syncTitles(): void {
+    for (const panel of this.api.panels) {
+      const title = this.#panels.get(panel.id)?.title;
+      if (title !== undefined && panel.title !== title) panel.api.setTitle(title);
+    }
+  }
+
   /** The layout of the last visit, when it is valid and has the render view. */
   #restore(): boolean {
     let layout: SerializedDockview | undefined;
@@ -386,6 +395,7 @@ export class Workbench {
     this.#restoring = true;
     try {
       this.api.fromJSON(layout);
+      this.#syncTitles();
       return true;
     } catch {
       this.api.clear();

@@ -13,18 +13,18 @@ export function interactiveTaskState(
 }
 
 export function describeInteractiveRender(status: ViewerStatus | undefined, stopped: boolean): string {
-  if (!status) return 'Rendu interactif : initialisation…';
-  if (status.fallback) return `Rendu interactif : raster de remplacement — ${status.fallback.reason}`;
-  if (status.backend === 'raster') return 'Rendu interactif : raster';
+  if (!status) return 'Interactive render: initializing…';
+  if (status.fallback) return `Interactive render: raster fallback — ${status.fallback.reason}`;
+  if (status.backend === 'raster') return 'Interactive render: raster';
   const backend = status.backend === 'disney' ? 'Disney' : 'path tracing';
   if (status.pathTracer !== 'ready') {
-    const phase = status.pathTracer === 'error' ? 'erreur' : status.pathTracer === 'compiling' ? 'compilation' : 'préparation';
-    return `Rendu interactif : ${backend} — ${phase}`;
+    const phase = status.pathTracer === 'error' ? 'error' : status.pathTracer === 'compiling' ? 'compiling' : 'preparing';
+    return `Interactive render: ${backend} — ${phase}`;
   }
-  const unit = status.backend === 'pathtracing' && status.pathTracingAdaptive ? 'balayages' : 'spp';
+  const unit = status.backend === 'pathtracing' && status.pathTracingAdaptive ? 'sweeps' : 'spp';
   const reason = status.pathTracingProgress?.stopReason;
-  const phase = stopped ? 'arrêté' : reason === 'convergence' ? 'convergence atteinte'
-    : reason === 'time-budget' ? 'budget atteint' : status.pathTracingPaused ? 'en pause' : 'en cours';
+  const phase = stopped ? 'stopped' : reason === 'convergence' ? 'converged'
+    : reason === 'time-budget' ? 'budget reached' : status.pathTracingPaused ? 'paused' : 'running';
   const elapsed = status.pathTracingProgress ? ` · ${status.pathTracingProgress.elapsedSeconds.toFixed(1)} s` : '';
   const estimates = [
     status.pathTracingLimits.stopOnConvergence ? status.pathTracingMetrics?.convergenceRemainingSeconds : undefined,
@@ -32,8 +32,8 @@ export function describeInteractiveRender(status: ViewerStatus | undefined, stop
   ]
     .filter((value): value is number => value !== undefined && Number.isFinite(value) && value >= 0);
   const remaining = estimates.length ? Math.min(...estimates) : undefined;
-  const estimate = remaining === undefined || reason || status.pathTracingPaused || stopped ? '' : ` · ~${Math.ceil(remaining)} s restantes`;
-  return `Rendu interactif : ${backend} — ${phase} · ${status.samples} ${unit}${elapsed}${estimate}`;
+  const estimate = remaining === undefined || reason || status.pathTracingPaused || stopped ? '' : ` · ~${Math.ceil(remaining)} s remaining`;
+  return `Interactive render: ${backend} — ${phase} · ${status.samples} ${unit}${elapsed}${estimate}`;
 }
 
 export class RenderControls {
@@ -50,7 +50,7 @@ export class RenderControls {
     const stop = root.querySelector<HTMLButtonElement>('#render-stop');
     const restart = root.querySelector<HTMLButtonElement>('#render-restart');
     const notice = root.querySelector<HTMLElement>('#render-notice');
-    if (!output || !pause || !stop || !restart || !notice) throw new Error('Commandes du rendu interactif manquantes.');
+    if (!output || !pause || !stop || !restart || !notice) throw new Error('Interactive render controls are missing.');
     this.#output = output;
     this.#pause = pause;
     this.#stop = stop;
@@ -65,14 +65,14 @@ export class RenderControls {
     const previous = this.#previous;
     if (status && previous && previous.backend !== 'raster' && previous.samples > 1
       && (status.backend !== previous.backend || status.samples <= 1)) {
-      this.#notice.textContent = 'Accumulation réinitialisée après une modification ou une relance.';
+      this.#notice.textContent = 'Accumulation reset after a change or restart.';
       this.#notice.hidden = false;
     }
     this.#previous = status;
     this.#output.textContent = describeInteractiveRender(status, stopped);
     const available = !!status && status.backend !== 'raster' && status.pathTracer === 'ready' && !status.fallback && !busy;
     this.#pause.disabled = !available || stopped || !!status?.pathTracingProgress?.stopReason;
-    this.#pause.textContent = status?.pathTracingPaused ? 'Reprendre' : 'Pause';
+    this.#pause.textContent = status?.pathTracingPaused ? 'Resume' : 'Pause';
     this.#stop.disabled = !available || stopped;
     this.#restart.disabled = !available;
   }
