@@ -18,4 +18,9 @@ describe('remote render client', () => {
     expect(() => remoteServerUrl('https://user:pass@render.example.com')).toThrow(/identifiants/);
     expect(() => remoteServerUrl('pas une url')).toThrow(/invalide/);
   });
+
+  it('bounds unfinished grid events without changing ordinary SSE parsing', () => {
+    const parser = new EventStreamParser(32);
+    expect(() => parser.push(`data: ${'x'.repeat(33)}`)).toThrow(/volumineux/);
+  });
 });

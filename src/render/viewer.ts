@@ -361,8 +361,10 @@ interface SceneRender {
   /** Starts the path tracer build on first call; renders nothing until it is ready. */
   renderPathTrace: (targetView: GPUTextureView, tiled: boolean, accumulate: boolean) => void;
   capturePathTrace: (
-    targetView: GPUTextureView | undefined, samples: number, check?: () => void, options?: { reset?: boolean },
+    targetView: GPUTextureView | undefined, samples: number, check?: () => void,
+    options?: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void },
   ) => Promise<void>;
+  readLinearPathTrace: () => Promise<Float32Array>;
   /** Moves, hides, deforms or relights the scene without reloading it. */
   applyDynamics: (update: SceneDynamicUpdate) => void;
   renderDisney: (targetView: GPUTextureView, accumulate: boolean) => void;
@@ -2680,6 +2682,34 @@ export class InteractiveViewer {
         this.#ptDisplayDirty = true;
         this.#emitStatus();
       }
+
+    }
+  }
+
+  async renderGridContribution(
+    samples: number, sampleOffset: number, check: () => void, beforeBatch?: () => Promise<void> | void,
+  ): Promise<Float32Array> {
+    const current = this.#current;
+    if (!current || this.#backend !== 'pathtracing' || this.#pathTracingView !== 'beauty' || this.#imageShader) {
+      throw new Error('La grille demande une scène path tracing, vue beauty, sans shader image.');
+    }
+    if (!Number.isSafeInteger(samples) || samples < 1 || !Number.isSafeInteger(sampleOffset)
+      || sampleOffset < 0 || sampleOffset + samples > 16777216) throw new RangeError('Invalid grid sample range.');
+    const guard = (): void => {
+      check();
+      if (current !== this.#current || this.#disposed) throw new Error('Scene changed during grid capture.');
+    };
+    this.#capturing++;
+    try {
+      await current.capturePathTrace(undefined, samples, guard, { sampleOffset, ...(beforeBatch ? { beforeBatch } : {}) });
+      guard();
+      const values = await current.readLinearPathTrace();
+      guard();
+      return values;
+    } finally {
+      this.#capturing--;
+      current.resetPathTrace();
+      this.#ptDisplayDirty = true;
     }
   }
 
@@ -4368,7 +4398,7 @@ export class InteractiveViewer {
             const [wgX, wgY] = PathTraceBackend.workgroupCount(tile.width, tile.height);
             // Separate uniforms let watchdog-sized tile dispatches share a submission.
             device.queue.writeBuffer(ptUniforms[i]!, 0,
-              buildPathTraceUniform(ptScene, frameIndex, 1, ptWidth, ptHeight, 0, tile, pathTracingDepth,
+              buildPathTraceUniform(ptScene, frameIndex + (capturing ? gridSampleOffset : 0), 1, ptWidth, ptHeight, 0, tile, pathTracingDepth,
                 !capturing && this.#pathTracingAdaptive && tiled, this.#pathTracingView, this.#pathTracingLimits.targetRelativeError,
                 this.#imageShader));
             const compute = encoder.beginComputePass();
@@ -4462,6 +4492,64 @@ export class InteractiveViewer {
         } finally {
           if (mapped) readback.unmap();
           readback.destroy();
+        }
+      };
+      let linearPipeline: GPURenderPipeline | undefined;
+      const readLinearPathTrace = async (): Promise<Float32Array> => {
+        if (ptWidth !== width || ptHeight !== height || ptBackend.frameIndex < 1) {
+          throw new Error('A full-resolution path-tracing capture is required.');
+        }
+        if (!linearPipeline) {
+          const module = device.createShaderModule({ code: pathTraceDisplayWgsl(hasEnvironmentImage(), true, false, true) });
+          linearPipeline = await device.createRenderPipelineAsync({
+            layout: 'auto',
+            vertex: { module, entryPoint: 'vs' },
+            fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba32float' }] },
+            primitive: { topology: 'triangle-list' },
+          });
+        }
+        // Refresh display uniforms (including the environment) without accumulating or post-processing.
+        renderPathTrace(undefined, true, false, 0);
+        const linearGroup = device.createBindGroup({
+          layout: linearPipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: accumBuffer } },
+            { binding: 1, resource: { buffer: ptInfo } },
+            { binding: 2, resource: { buffer: previewBuffer } },
+            ...(envTextureView && envSampler ? [
+              { binding: 3, resource: envTextureView }, { binding: 4, resource: envSampler },
+            ] : []),
+          ],
+        });
+        const stride = Math.ceil(width * 16 / 256) * 256;
+        const texture = device.createTexture({
+          size: [width, height], format: 'rgba32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const readback = device.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        let mapped = false;
+        try {
+          await withGpuValidation(device, () => {
+            const encoder = device.createCommandEncoder();
+            const pass = encoder.beginRenderPass({
+              colorAttachments: [{ view: texture.createView(), loadOp: 'clear', storeOp: 'store' }],
+            });
+            pass.setPipeline(linearPipeline!);
+            pass.setBindGroup(0, linearGroup);
+            pass.draw(3);
+            pass.end();
+            encoder.copyTextureToBuffer({ texture }, { buffer: readback, bytesPerRow: stride }, [width, height]);
+            device.queue.submit([encoder.finish()]);
+          });
+          await readback.mapAsync(GPUMapMode.READ);
+          mapped = true;
+          const padded = new Float32Array(readback.getMappedRange());
+          const values = new Float32Array(width * height * 4);
+          for (let y = 0; y < height; y++) values.set(padded.subarray(y * stride / 4, y * stride / 4 + width * 4), y * width * 4);
+          return values;
+        } finally {
+          if (mapped) readback.unmap();
+          readback.destroy();
+          texture.destroy();
         }
       };
       const runDenoise = async (displayInfo: ArrayBuffer, samples: number): Promise<void> => {
@@ -4561,6 +4649,7 @@ export class InteractiveViewer {
         pathTraceConvergence: (): PathTraceConvergence | undefined => convergenceStatus,
         pathTraceConvergenceError: (): string | undefined => convergenceError,
         readPathTracingAov,
+        readLinearPathTrace,
         pathTraceProgress: (): PathTraceProgress => stopping.progress,
         setPathTracingLimits: (limits: PathTraceRenderLimits): void => {
           stopping.configure(limits);
@@ -4848,8 +4937,10 @@ export class InteractiveViewer {
       if (hadErrors && !disposed) this.#onShaderErrors?.([...rasterErrors]);
     };
 
+    let gridSampleOffset = 0;
     const capturePathTrace = async (
-      targetView: GPUTextureView | undefined, samples: number, check?: () => void, options: { reset?: boolean } = {},
+      targetView: GPUTextureView | undefined, samples: number, check?: () => void,
+      options: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void } = {},
     ): Promise<void> => {
       const build = startPathTracer();
       const revision = pathTraceBuildRevision;
@@ -4862,8 +4953,10 @@ export class InteractiveViewer {
       if (!pathTracer) throw pathTraceBuildError ?? new Error('Path tracer preparation failed.');
       const { renderPathTrace, resetPathTrace, tileBudget, adaptTileBudget } = pathTracer;
       if (options.reset !== false) resetPathTrace();
+      gridSampleOffset = options.sampleOffset ?? 0;
       let remaining = samples * pathTraceTileCount(width, height);
       while (remaining > 0) {
+        await options.beforeBatch?.();
         checkCapture();
         const tiles = Math.min(remaining, tileBudget());
         const started = performance.now();
@@ -5108,6 +5201,10 @@ export class InteractiveViewer {
         fallback = { from, to: 'raster', reason };
       },
       capturePathTrace,
+      readLinearPathTrace: async () => {
+        if (!pathTracer) throw new Error('Path tracer is not ready.');
+        return pathTracer.readLinearPathTrace();
+      },
       applyDynamics,
       renderDisney,
       reportFrameTime: (milliseconds) => pathTracer?.reportFrameTime(milliseconds),

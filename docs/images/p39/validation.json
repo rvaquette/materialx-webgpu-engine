@@ -1,0 +1,28 @@
+{
+  "size": 128,
+  "samples": 8,
+  "physicalMachines": 1,
+  "adapters": [
+    {
+      "vendor": "nvidia",
+      "architecture": "turing",
+      "device": "",
+      "description": ""
+    },
+    {
+      "vendor": "intel",
+      "architecture": "gen-12lp",
+      "device": "",
+      "description": ""
+    }
+  ],
+  "buildHash": "a6ad4545e54f74ca19085e4d5027beb6c75d248d255bd9a2e252264be811f9a1",
+  "relativeRmse": 0.0001003194792456214,
+  "maxError": 0.08394549787044525,
+  "distributedSeconds": 44.9914492,
+  "singleGpuSeconds": 26.88270049999999,
+  "gain": 0.5975068813742499,
+  "uiSeconds": 61.07060439999998,
+  "resumeWithoutNewJobs": true,
+  "interruptedWorkerRecovery": true
+}

@@ -8,15 +8,18 @@ import { createReadStream, existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { corsHeaders, createAuthenticator } from './remote-render-auth.mjs';
 import { root } from './export-browser-session.mjs';
+import { GRID_PROTOCOL, hashRenderBuild, validateGridRequest } from './render-grid-protocol.mjs';
 
 const HELP = `Usage: npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io ...] [--dist dist]
-  [--timeout 1800] [--max-pause 1800] [--frame-interval 1000] [--max-queue 4] [--gpu high-performance|low-power|default] [--headed]
+  [--timeout 1800] [--max-pause 1800] [--frame-interval 1000] [--max-queue 4] [--gpu high-performance|low-power|default] [--headed] [--grid-worker]
 
 --timeout counts rendering time only; a job paused longer than --max-pause seconds is cancelled.
+--grid-worker enables HDR sample batches; --adapter-luid high,low selects a Windows DXGI adapter.
 
 Authentication (at least one; both are checked when set):
   MX_REMOTE_TOKEN            shared bearer token, 32+ characters, entered once in the viewer
@@ -34,14 +37,18 @@ const MIME = {
 };
 const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist',
   '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'];
-const GPU_ARGS = { 'high-performance': ['--force_high_performance_gpu'], 'low-power': ['--force_low_power_gpu'], default: [] };
+const GPU_ARGS = {
+  'high-performance': ['--force_high_performance_gpu', '--force-high-performance-gpu'],
+  'low-power': ['--force_low_power_gpu'],
+  default: [],
+};
 const MAX_SCRIPT_BYTES = 512 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 const log = message => console.log(`[remote-render] ${new Date().toISOString()} ${message}`);
 
 /** Serves the built viewer to the local browser only, cross-origin isolated (binary USD). */
-async function startStaticServer(dist) {
+export async function startStaticServer(dist) {
   if (!existsSync(join(dist, 'index.html'))) throw new Error(`${dist}/index.html is missing: run npm run build first.`);
   const server = createServer(async (request, response) => {
     response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -96,7 +103,7 @@ async function readJson(request, limit) {
  * Runs one script in a fresh browser context restricted to the local static server. `job.control`
  * becomes available once the viewer runs: it pauses or resumes the script and its rendering.
  */
-async function runJob({ browser, appOrigin, script, stream, signal, timeoutMs, maxPauseMs, frameIntervalMs, job }) {
+async function runJob({ browser, appOrigin, script, grid, stream, signal, timeoutMs, maxPauseMs, frameIntervalMs, job }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: false });
   const abort = () => { void context.close().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
@@ -143,7 +150,7 @@ async function runJob({ browser, appOrigin, script, stream, signal, timeoutMs, m
           const progress = await page.evaluate(() => globalThis.__mxProgress?.());
           const json = JSON.stringify(progress ?? {});
           if (json !== lastProgress) { lastProgress = json; stream.send('progress', progress ?? {}); }
-          const frame = await page.evaluate(captureView);
+          const frame = grid ? undefined : await page.evaluate(captureView);
           if (frame && frame !== lastFrame) { lastFrame = frame; stream.send('frame', { image: frame }); }
         } catch { /* the page is busy loading or closing; try again at the next tick */ }
       }
@@ -162,12 +169,24 @@ async function runJob({ browser, appOrigin, script, stream, signal, timeoutMs, m
       }, 1000);
     });
     let result;
-    try { result = await Promise.race([page.evaluate(code => globalThis.__mxRunScript(code), script), timeout]); }
+    try {
+      result = await Promise.race([
+        grid ? page.evaluate(request => globalThis.__mxRunGrid(request), grid)
+          : page.evaluate(code => globalThis.__mxRunScript(code), script),
+        timeout,
+      ]);
+    }
     finally {
       clearInterval(timer);
       job.control = undefined;
       finished = true;
       await frames;
+    }
+    if (grid) {
+      const bytes = Buffer.from(result.data, 'base64');
+      if (bytes.length !== grid.width * grid.height * 16 || bytes.length > MAX_OUTPUT_BYTES) throw new Error('Invalid grid contribution size.');
+      stream.send('contribution', { ...result, width: grid.width, height: grid.height, samples: grid.samples, sampleOffset: grid.sampleOffset });
+      return { ok: true };
     }
     const frame = await page.evaluate(captureView).catch(() => undefined);
     if (frame) stream.send('frame', { image: frame });
@@ -200,7 +219,9 @@ async function main() {
     port: { type: 'string', default: '8787' }, origin: { type: 'string', multiple: true, default: [] },
     dist: { type: 'string', default: 'dist' }, timeout: { type: 'string', default: '1800' }, 'max-pause': { type: 'string', default: '1800' },
     'frame-interval': { type: 'string', default: '1000' }, 'max-queue': { type: 'string', default: '4' },
-    gpu: { type: 'string', default: 'high-performance' }, headed: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    gpu: { type: 'string', default: 'high-performance' }, headed: { type: 'boolean' }, 'grid-worker': { type: 'boolean' },
+    'adapter-luid': { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) { console.log(HELP); return; }
   const integer = (name, min) => {
@@ -215,6 +236,9 @@ async function main() {
   const maxQueue = integer('max-queue', 0);
   const gpuArgs = GPU_ARGS[values.gpu];
   if (!gpuArgs) throw new Error('--gpu must be high-performance, low-power or default.');
+  if (values['adapter-luid']) {
+    if (process.platform !== 'win32' || !/^-?\d+,\d+$/.test(values['adapter-luid'])) throw new Error('--adapter-luid requires a Windows DXGI high,low identifier.');
+  }
   const origins = [...new Set([
     ...values.origin, ...(process.env.MX_REMOTE_ORIGINS ?? '').split(',').map(origin => origin.trim()).filter(Boolean),
   ])];
@@ -233,10 +257,38 @@ async function main() {
 
   const app = await startStaticServer(resolve(root, values.dist));
   const launch = () => chromium.launch({
-    headless: !values.headed, args: [...WEBGPU_ARGS, ...gpuArgs, ...(env.MX_CHROME_ARGS ?? '').split(/\s+/).filter(Boolean)],
+    headless: !values.headed, args: [...WEBGPU_ARGS, ...gpuArgs,
+      ...(values['grid-worker'] && values.gpu === 'low-power' ? ['--use-webgpu-power-preference=force-low-power'] : []),
+      ...(values['adapter-luid'] ? [`--use-adapter-luid=${values['adapter-luid']}`] : []),
+      ...(env.MX_CHROME_ARGS ?? '').split(/\s+/).filter(Boolean)],
     ...(env.MX_CHROME ? { executablePath: env.MX_CHROME } : { channel: 'chrome' }),
   });
   let browser = await launch();
+  let gridCapability;
+  if (values['grid-worker']) {
+    try {
+      log('checking GPU and hashing the render build for grid compatibility');
+      const probe = await browser.newPage();
+      let gpu;
+      try {
+        await probe.goto(app.origin);
+        gpu = await probe.evaluate(async preference => {
+          const adapter = await navigator.gpu?.requestAdapter({ powerPreference: preference });
+          if (!adapter) throw new Error('No WebGPU adapter available.');
+          const device = await adapter.requestDevice();
+          await device.queue.onSubmittedWorkDone();
+          const info = adapter.info;
+          device.destroy();
+          return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description };
+        }, values.gpu === 'low-power' ? 'low-power' : 'high-performance');
+      } finally { await probe.close(); }
+      gridCapability = { protocol: GRID_PROTOCOL, buildHash: await hashRenderBuild(resolve(root, values.dist)), gpu, maxDimension: 2048 };
+    } catch (error) {
+      await browser.close();
+      await app.close();
+      throw error;
+    }
+  }
   let running;
   let queued = 0;
   let tail = Promise.resolve();
@@ -265,7 +317,7 @@ async function main() {
     }
     if (request.method === 'GET' && path === '/status') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ busy: Boolean(running), queued, maxQueue }));
+        .end(JSON.stringify({ busy: Boolean(running), queued, maxQueue, ...(gridCapability ? { grid: gridCapability, pid: process.pid } : {}) }));
       return;
     }
     const control = /^\/jobs\/([0-9a-f-]{36})\/(pause|resume|cancel)$/.exec(path);
@@ -294,13 +346,22 @@ async function main() {
       }
       return;
     }
-    if (request.method !== 'POST' || path !== '/jobs') { response.writeHead(404).end(); return; }
+    const isGrid = path === '/grid/jobs';
+    if (request.method !== 'POST' || (path !== '/jobs' && !isGrid)) { response.writeHead(404).end(); return; }
+    if (isGrid && !gridCapability) { response.writeHead(409).end('Grid mode is not enabled (--grid-worker).'); return; }
     // application/json forces a CORS preflight: plain forms from other sites cannot post jobs.
     if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) { response.writeHead(415).end(); return; }
     let body;
     try { body = await readJson(request, MAX_SCRIPT_BYTES); }
     catch (error) { response.writeHead(error.status ?? 400).end(error.message); return; }
     if (typeof body?.script !== 'string' || !body.script.trim()) { response.writeHead(400).end('Expected { "script": "..." }.'); return; }
+    let grid;
+    if (isGrid) {
+      try {
+        grid = validateGridRequest(body);
+        if (body.buildHash !== gridCapability.buildHash) throw new Error('Render build mismatch: install the same dist on all workers.');
+      } catch (error) { response.writeHead(400).end(error.message); return; }
+    }
     if (queued + (running ? 1 : 0) > maxQueue) { response.writeHead(429, { 'Retry-After': '30' }).end('Render queue full.'); return; }
 
     response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
@@ -324,7 +385,7 @@ async function main() {
       try {
         if (!browser.isConnected()) browser = await launch();
         const result = await runJob({
-          browser, appOrigin: app.origin, script: body.script, stream, signal: controller.signal, timeoutMs, maxPauseMs, frameIntervalMs, job: entry,
+          browser, appOrigin: app.origin, script: body.script, grid, stream, signal: controller.signal, timeoutMs, maxPauseMs, frameIntervalMs, job: entry,
         });
         stream.send('done', result);
         log(`job ${id} by ${user.email}: ${result.ok ? 'ok' : `failed (${result.message})`} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
@@ -340,7 +401,12 @@ async function main() {
     });
     tail = job.catch(() => {});
   });
-  await new Promise((done, reject) => server.once('error', reject).listen(port, '127.0.0.1', done));
+  try { await new Promise((done, reject) => server.once('error', reject).listen(port, '127.0.0.1', done)); }
+  catch (error) {
+    await browser.close();
+    await app.close();
+    throw error;
+  }
   log(`listening on http://127.0.0.1:${port} for ${origins.join(', ')}; app ${app.origin}; GPU ${values.gpu}`);
 
   const shutdown = async () => {
@@ -353,6 +419,9 @@ async function main() {
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
+  process.on('message', message => { if (message?.type === 'shutdown') void shutdown(); });
 }
 
-main().catch(error => { console.error(`[remote-render] ${error.message}`); process.exitCode = 1; });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => { console.error(`[remote-render] ${error.message}`); process.exitCode = 1; });
+}

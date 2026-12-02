@@ -2300,6 +2300,53 @@ async function main(): Promise<void> {
       };
     }
   };
+  (globalThis as { __mxRunGrid?: unknown }).__mxRunGrid = async (
+    request: { script: string; width: number; height: number; samples: number; sampleOffset: number },
+  ) => {
+    await initialScene;
+    const forbidden = (): never => { throw new ScriptError('Grille : le script prépare une scène statique ; rendu, export et vidéo sont pilotés par la grille.'); };
+    const library = await scriptLibrary;
+    const run = await runScript(request.script, library, {
+      host: {
+        ...scriptHost, render: forbidden, capture: forbidden, video: forbidden, waitForStop: forbidden,
+        saveImage: forbidden, saveText: forbidden, saveAov: forbidden, saveDiagnostics: forbidden,
+      },
+      filePrefix: scriptFilePrefix,
+      hooks: { pausable: true, beforeLine: () => scriptControl.wait() },
+    });
+    if (state.animation?.playing || turntableController) throw new Error('Grille : les animations en cours ne sont pas prises en charge.');
+    if (viewer.backend !== 'pathtracing') throw new Error('Grille : sélectionner render.backend = "pathtracing".');
+    await viewer.resize(request.width, request.height);
+    const target = viewer;
+    const revision = sceneRevision;
+    const snapshot = target.snapshotState();
+    const scene = await target.exportSceneUsd();
+    const { unzipSync } = await import('three/addons/libs/fflate.module.js');
+    const entries = unzipSync(new Uint8Array(await scene.arrayBuffer()));
+    const sceneFiles = await Promise.all(Object.keys(entries).sort().map(async name => {
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', entries[name]!.slice().buffer));
+      return [name, Array.from(digest)];
+    }));
+    const fingerprint = new Uint8Array(await crypto.subtle.digest('SHA-256', await new Blob([
+      JSON.stringify(sceneFiles), JSON.stringify({
+        depth: snapshot.settings.depth, environment: snapshot.settings.environmentEnabled,
+        exposure: snapshot.settings.exposure, tonemap: snapshot.settings.tonemap,
+      }), JSON.stringify(snapshot.scene ? {
+        eye: snapshot.scene.orbit.eye, viewProjection: snapshot.scene.orbit.viewProj(),
+        backgroundProjection: snapshot.scene.orbit.backgroundViewProj(),
+      } : undefined), String(target.time), toXml(run, library),
+    ]).arrayBuffer()));
+    const sceneHash = Array.from(fingerprint, byte => byte.toString(16).padStart(2, '0')).join('');
+    const values = await target.renderGridContribution(request.samples, request.sampleOffset, () => {
+      if (deviceLost || viewer !== target || sceneRevision !== revision) throw new Error('Grille : périphérique ou scène changé pendant le rendu.');
+    }, () => scriptControl.wait());
+    const bytes = new Uint8Array(values.buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const info = currentGpu.adapter.info;
+    return { sceneHash, data: btoa(binary), exposure: snapshot.settings.exposure ?? 0, tonemap: snapshot.settings.tonemap,
+      gpu: { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description } };
+  };
   if (libraryButton && libraryDialog) {
     const openLibrary = bindMaterialLibrary(libraryDialog, MATERIAL_CATALOG, actions.material, {
       capturePreview: (entry, signal) => captureScriptPreview(

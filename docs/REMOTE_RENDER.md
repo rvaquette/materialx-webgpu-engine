@@ -4,6 +4,11 @@ Le viewer publié sur GitHub Pages est statique : il peut envoyer un **script de
 matériau** ([SCRIPTING.md](SCRIPTING.md)) à un serveur de rendu équipé d'un GPU,
 qui l'exécute et renvoie le rendu au fil de sa progression.
 
+Le mode optionnel `--grid-worker` permet de participer à une
+[grille de rendu multi-machines](RENDER_GRID.md), avec installation simplifiée,
+répartition des échantillons HDR et reprise des lots. Sans cette option, le
+parcours de rendu distant reste inchangé.
+
 ```
 Viewer (https://rvaquette.github.io/...)  ── script, HTTPS ──▶  tunnel / proxy HTTPS
         ▲                                                            │

@@ -84,9 +84,11 @@ export function remoteServerUrl(url: string): URL {
 /** Incremental `text/event-stream` parser: feed decoded text, get complete events. */
 export class EventStreamParser {
   #buffer = '';
+  constructor(readonly maxBufferedCharacters = Number.POSITIVE_INFINITY) {}
 
   push(text: string): { event: string; data: string }[] {
     this.#buffer += text.replace(/\r\n?/g, '\n');
+    if (this.#buffer.length > this.maxBufferedCharacters) throw new Error('Flux SSE : événement trop volumineux.');
     const events: { event: string; data: string }[] = [];
     let end: number;
     while ((end = this.#buffer.indexOf('\n\n')) >= 0) {

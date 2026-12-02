@@ -99,7 +99,7 @@ export function previewScale(scale: number, milliseconds: number): number {
   return scale;
 }
 
-export function pathTraceDisplayWgsl(environment: boolean, dynamicTonemap = false, surfaceAovs = false): string {
+export function pathTraceDisplayWgsl(environment: boolean, dynamicTonemap = false, surfaceAovs = false, linearOutput = false): string {
   return `
 struct Info {
   size: vec2u, exposure: f32, neuralEnabled: u32,
@@ -178,7 +178,7 @@ fn raw_color(frag: vec4f) -> vec4f {
   let uv = frag.xy / vec2f(info.outputSize);
   let center = reconstruct(uv);
   let hdr = center.radiance + (1.0 - clamp(center.coverage, 0.0, 1.0)) * background(uv);
-  return vec4f(display_color(hdr, info.exposure), 1.0);
+  return vec4f(${linearOutput ? 'hdr' : 'display_color(hdr, info.exposure)'}, 1.0);
 }
 ${surfaceAovs ? `
 fn aov_color(frag: vec4f) -> vec4f {
@@ -235,6 +235,7 @@ fn aov_color(frag: vec4f) -> vec4f {
 @fragment fn fs(@builtin(position) frag: vec4f) -> @location(0) vec4f {
 ${surfaceAovs ? '  if (info.eye.w > 0.0) { return aov_color(frag); }' : ''}
   let raw = raw_color(frag);
+${linearOutput ? '  return raw;\n}\n' : `
   if (info.neuralEnabled == 0u) { return raw; }
   let coverage = reconstruct(frag.xy / vec2f(info.outputSize)).coverage;
   let denoised = textureLoad(neuralOutput, vec2i(frag.xy), 0).xyz;
@@ -245,5 +246,6 @@ ${surfaceAovs ? '  if (info.eye.w > 0.0) { return aov_color(frag); }' : ''}
     if (frag.x < split) { return raw; }
   }
   return vec4f(denoisedComposite, 1.0);
-}`;
+}`}
+`;
 }

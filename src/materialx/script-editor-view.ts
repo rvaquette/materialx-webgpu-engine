@@ -43,6 +43,7 @@ import {
   controlRemoteJob, describeRemoteProgress, loadRemoteSettings, RemoteRenderView, runRemoteScript, saveRemoteSettings,
   type RemoteJobAction, type RemoteRenderSettings,
 } from '../remote-render.ts';
+import { RenderGrid, type GridOptions } from '../render-grid.ts';
 import { ICON_BUTTON_STYLE, iconButton, setIconButton } from '../ui/icons.ts';
 import { NodeGraphView, type GraphInput, type GraphLink, type GraphNode, type GraphValue, type GraphWidget, type PickerGroup } from '../ui/node-graph-view.ts';
 
@@ -60,7 +61,10 @@ const STYLE = `
 #script-editor-panel input[type="password"] { flex: 1; min-width: 0; background: #252526; color: #eee; border: 1px solid #555;
   border-radius: 8px; padding: 4px 6px; }
 #script-editor-panel .mx-remote[hidden] { display: none; }
-#script-editor-panel .mx-remote div { display: flex; gap: 6px; margin-top: 4px; }
+#script-editor-panel .mx-remote div { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+#script-editor-panel .mx-remote textarea { width: 100%; min-width: 0; box-sizing: border-box; background: #252526; color: #eee; }
+#script-editor-panel .mx-remote input[type="number"] { width: 65px; }
+#script-editor-panel .mx-remote input[data-testid="script-grid-size"] { width: 90px; }
 #script-editor-panel :where(.mx-script-options) { display: contents; }
 #script-editor-panel :where(.mx-mobile-views, .mx-touch-keys, .mx-mobile-more) { display: none; }
 ${ICON_BUTTON_STYLE}
@@ -219,6 +223,7 @@ interface RemoteRun {
   view: RemoteRenderView;
   stage: 'queued' | 'loading' | 'running' | 'paused';
   task?: TaskHandle | undefined;
+  grid?: RenderGrid;
 }
 
 export class MaterialXScriptEditor {
@@ -257,6 +262,12 @@ export class MaterialXScriptEditor {
   readonly #scriptName: HTMLInputElement;
   readonly #remoteUrl: HTMLInputElement;
   readonly #remoteToken: HTMLInputElement;
+  readonly #gridMode: HTMLInputElement;
+  readonly #gridWorkers: HTMLTextAreaElement;
+  readonly #gridSamples: HTMLInputElement;
+  readonly #gridBatch: HTMLInputElement;
+  readonly #gridSize: HTMLInputElement;
+  readonly #gridResume: HTMLInputElement;
   readonly #importFile: HTMLInputElement;
   readonly #buttons: Record<string, HTMLButtonElement>;
   readonly #store = new ScriptStore();
@@ -322,6 +333,17 @@ export class MaterialXScriptEditor {
           <input type="url" placeholder="https://render-server.example/" aria-label="Render server URL" data-testid="script-remote-url">
           <input type="password" placeholder="Token" autocomplete="off" aria-label="Render server token" data-testid="script-remote-token">
           ${iconButton('cloud', 'Remote render: run the script on the server and display progressive results', { 'data-action': 'remote', 'data-testid': 'script-remote-run' }, 'Remote')}
+        </div>
+        <label><input type="checkbox" data-testid="script-grid-mode"> Grille de rendu (path tracing statique)</label>
+        <div>
+          <textarea data-testid="script-grid-workers" aria-label="Serveurs de la grille (JSON)" placeholder='[{"url":"https://render.example/","token":""}]' rows="3"></textarea>
+          <label>Importer les connexions <input type="file" data-testid="script-grid-import" accept=".json" multiple></label>
+        </div>
+        <div>
+          <label>Résolution <input data-testid="script-grid-size" value="512x512" size="9"></label>
+          <label>spp <input type="number" data-testid="script-grid-samples" value="64" min="1" max="4096"></label>
+          <label>spp/lot <input type="number" data-testid="script-grid-batch" value="16" min="1" max="256"></label>
+          <label><input type="checkbox" data-testid="script-grid-resume"> Reprendre les lots sauvegardés</label>
         </div>
       </details>
       </div>
@@ -407,6 +429,28 @@ export class MaterialXScriptEditor {
     this.#scriptName = $('script-name');
     this.#remoteUrl = $('script-remote-url');
     this.#remoteToken = $('script-remote-token');
+    this.#gridMode = $('script-grid-mode');
+    this.#gridWorkers = $('script-grid-workers');
+    this.#gridSamples = $('script-grid-samples');
+    this.#gridBatch = $('script-grid-batch');
+    this.#gridSize = $('script-grid-size');
+    this.#gridResume = $('script-grid-resume');
+    $<HTMLInputElement>('script-grid-import').addEventListener('change', event => {
+      const input = event.currentTarget as HTMLInputElement;
+      void this.#guard('Connexions de grille importées.', async () => {
+        const descriptors = await Promise.all(Array.from(input.files ?? []).map(async file => {
+          const value: unknown = JSON.parse(await file.text());
+          if (!value || typeof value !== 'object' || !('url' in value) || typeof value.url !== 'string'
+            || !('token' in value) || typeof value.token !== 'string') throw new Error('Fichier de connexion de grille invalide.');
+          return { url: value.url, token: value.token };
+        }));
+        this.#gridWorkers.value = JSON.stringify(descriptors, null, 2);
+        this.#gridMode.checked = true;
+        input.value = '';
+      });
+    });
+    try { this.#gridWorkers.value = localStorage.getItem('mx-grid-workers') ?? ''; }
+    catch (error) { this.#log('error', `Connexions de grille non restaurées : ${String(error)}`); }
     this.#importFile = $('script-import-file');
     this.#buttons = Object.fromEntries([...this.element.querySelectorAll<HTMLButtonElement>('button[data-action]')]
       .map(button => [button.dataset['action']!, button]));
@@ -924,6 +968,22 @@ export class MaterialXScriptEditor {
   async #controlRemote(action: RemoteJobAction): Promise<void> {
     const remote = this.#remote;
     if (!remote) return;
+    if (remote.grid) {
+      try {
+        if (action === 'cancel') remote.controller.abort();
+        const controlling = remote.grid.control(action);
+        remote.paused = remote.grid.paused;
+        remote.stage = remote.paused ? 'paused' : 'running';
+        remote.task?.update({ state: remote.paused ? 'paused' : 'running' });
+        remote.view.paused(remote.paused);
+        this.#refreshButtons();
+        await controlling;
+      } catch (error) {
+        this.#log('error', `Commande de grille : ${String(error)}`);
+        this.#setStatus(`Commande de grille : ${String(error)}`, true);
+      }
+      return;
+    }
     if (!remote.id) {
       if (action === 'cancel') remote.controller.abort();
       return;
@@ -973,6 +1033,62 @@ export class MaterialXScriptEditor {
     await this.#guard('Rendu distant terminé.', async () => {
       try {
         saveRemoteSettings(settings);
+        if (this.#gridMode.checked) {
+          const workers: unknown = JSON.parse(this.#gridWorkers.value);
+          if (!Array.isArray(workers) || !workers.every(worker => worker && typeof worker === 'object'
+            && typeof worker.url === 'string' && typeof worker.token === 'string')) throw new Error('Grille : fournir une liste JSON de { url, token }.');
+          const size = /^(\d+)x(\d+)$/.exec(this.#gridSize.value.trim());
+          if (!size) throw new Error('Grille : résolution au format largeurxhauteur.');
+          const options: GridOptions = {
+            workers, width: Number(size[1]), height: Number(size[2]), samples: Number(this.#gridSamples.value),
+            batchSize: Number(this.#gridBatch.value), resume: this.#gridResume.checked,
+          };
+          let previewRevision = 0;
+          let previewSamples = 0;
+          const displayGrid = async (rgba: Uint8ClampedArray): Promise<Blob> => {
+            const revision = ++previewRevision;
+            const canvas = new OffscreenCanvas(options.width, options.height);
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Impossible de préparer l’image de grille.');
+            context.putImageData(new ImageData(rgba, options.width, options.height), 0, 0);
+            const blob = await canvas.convertToBlob({ type: 'image/png' });
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Image de grille invalide.'));
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob);
+            });
+            if (revision === previewRevision) {
+              view.frame(dataUrl);
+            }
+            return blob;
+          };
+          const grid = new RenderGrid(options, status => {
+            show(`Grille : ${status.samples}/${status.target} spp\n${status.workers.map(worker => `${worker.url} : ${worker.state}`).join('\n')}`);
+            if (status.samples > previewSamples) {
+              previewSamples = status.samples;
+              void displayGrid(grid.accumulator.rgba()).catch(error => this.#log('error', `Aperçu de grille : ${String(error)}`));
+            }
+          }, message => this.#log('info', message));
+          remote.grid = grid;
+          remote.stage = 'running';
+          remote.task?.update({ state: 'running', progress: 'Connexion à la grille…' });
+          view.controllable(true);
+          this.#refreshButtons();
+          localStorage.setItem('mx-grid-workers', JSON.stringify(workers));
+          remote.controller.signal.addEventListener('abort', () => grid.cancel(), { once: true });
+          const started = performance.now();
+          const image = await grid.run(this.script);
+          remote.controller.signal.throwIfAborted();
+          const blob = await displayGrid(image.rgba());
+          remote.controller.signal.throwIfAborted();
+          downloadBlob(blob, 'grid-render.png');
+          files++;
+          const summary = `Grille terminée : ${options.samples} spp, ${((performance.now() - started) / 1000).toFixed(1)} s, image assemblée téléchargée.`;
+          view.finish(summary);
+          remote.task?.update({ state: 'finished', progress: '', result: summary });
+          return summary;
+        }
         const result = await runRemoteScript(settings, this.script, (event) => {
           if (event.type === 'job') {
             remote.id = event.id;

@@ -30,49 +30,45 @@ Les limites connues sont recensées dans
 Les priorités suivantes visent à passer d'un moteur de rendu MaterialX à un
 outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
-continuer à optimiser le runtime livré au navigateur.
+continuer à optimiser le runtime livré au navigateur. Le rendu distribué
+ci-dessous est l'objectif prioritaire.
 
-## Priorité 37 : estimation de matériaux MaterialX
+## Priorité 39 : rendu distribué sur plusieurs machines (grille de rendu)
 
-- À partir de l'apparence et de la texture visibles de chaque objet, proposer
-  un graphe MaterialX éditable et ses paramètres, notamment couleur,
-  rugosité et caractère métallique lorsque l'observation le permet.
-  Distinguer autant que possible texture de surface, ombres et éclairage ;
-  signaler les paramètres indéterminés et les approximations.
-  Pour les objets décomposés en primitives, conserver des matériaux éditables
-  par partie et la cohérence de l'apparence entre les parties.
-- Étudier séparément la photographie masquée et l'atlas éventuellement
-  reconstruit par TripoSR ; signaler les faces et détails inventés, les ombres
-  et reflets cuits, et préserver le matériau initial comme hypothèse
-  réversible. L'analyse distante reste soumise à un accord explicite.
-- Comparer les matériaux proposés au rendu de référence, permettre leur
-  remplacement ou leur ajustement dans les éditeurs existants et conserver
-  leurs affectations aux objets. Réutiliser la bibliothèque et les nœuds
-  pris en charge par le moteur.
-- Évaluer séparément la qualité des formes et celle des matériaux sur le
-  corpus, notamment pour des apparences similaires obtenues sous des
-  éclairages différents. Vérifier la validité des graphes et leur rendu.
+Implémentation et installation : [RENDER_GRID.md](RENDER_GRID.md).
+La validation sur deux machines physiques reste à effectuer.
+Exemple disponible dans le menu Scripts :
+[p39-grille-rendu.js](../examples/scripts/p39-grille-rendu.js).
 
-## Priorité 38 : reconstruction à partir d'une vidéo
-
-- Étendre le parcours à une vidéo locale : sélectionner des images et
-  exploiter les vues disponibles pour améliorer les estimations de géométrie,
-  caméra et matériaux. Distinguer déplacement de caméra et mouvement d'objet
-  lorsque les observations le permettent.
-- Étudier la reconstruction des transformations et animations observables
-  dans le temps, sans supposer qu'une vidéo monoculaire permet de retrouver
-  exactement les surfaces cachées ou la dynamique. Signaler les limites et
-  laisser l'utilisateur corriger la scène et l'animation.
-  Étudier des articulations et mouvements éditables pour les objets complexes
-  approximés par plusieurs parties, sans inventer de mouvement absent des vues.
-- Traiter la vidéo dans l'outil local avec progression, annulation et limites
-  explicites de durée, mémoire et compatibilité. Étudier l'extraction locale
-  d'images représentatives lorsque le modèle ne prend pas directement la
-  vidéo en charge ; identifier les images transmises au service d'IA et
-  demander l'accord nécessaire. Comparer plusieurs instants du rendu à leurs
-  images de référence.
-- Vérifier sur des séquences autorisées statiques et animées la cohérence
-  temporelle, les erreurs et la possibilité de modifier la scène obtenue.
+- Permettre de lancer depuis le viewer un même rendu sur plusieurs machines
+  équipées de GPU, puis de réunir leurs contributions en une seule image.
+  S'appuyer sur le rendu distant existant sans modifier son fonctionnement
+  pour les utilisateurs d'une seule machine.
+- Définir la répartition du travail et l'assemblage des résultats pour le
+  path tracing : échantillons indépendants ou zones d'image, accumulation
+  dans un espace adapté avant post-traitement et prise en compte du nombre
+  d'échantillons de chaque contribution. Éviter les doublons lors des
+  réessais et les séquences aléatoires identiques entre machines.
+- Prévoir la configuration des machines participantes, la transmission
+  explicite de la scène et de ses ressources nécessaires, ainsi que la
+  vérification des versions et des capacités compatibles. Protéger les
+  échanges et conserver les garanties d'authentification et de confinement
+  du rendu distant.
+- Fournir un script d'installation le plus simple possible pour configurer
+  un nouveau serveur et le joindre à la grille de rendu : vérifier les
+  prérequis, installer les dépendances nécessaires, demander uniquement les
+  paramètres indispensables et configurer le lancement du serveur.
+  Vérifier l'accès au GPU et la connexion à la grille, afficher clairement
+  les erreurs et documenter une procédure courte pour les systèmes pris
+  en charge, sans inclure de secrets dans le script.
+- Afficher la progression globale et l'état de chaque machine ; permettre
+  l'annulation et traiter les déconnexions ou échecs par une reprise ou une
+  réattribution du travail, sans présenter un rendu incomplet comme terminé.
+  Étudier la pause et la reprise en cohérence avec les tâches existantes.
+- Vérifier sur au moins deux machines la cohérence du résultat avec un rendu
+  sur une seule machine à budget d'échantillons comparable, y compris après
+  une panne et un réessai. Mesurer le temps total et le gain obtenu, en
+  tenant compte des transferts et de l'assemblage.
 
 Pour chaque priorité terminée, fournir un script d'exemple dans
 `examples/scripts/`, accessible depuis le menu Scripts, et intégrer son rendu

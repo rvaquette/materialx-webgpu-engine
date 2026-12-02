@@ -473,6 +473,10 @@ Un script qui n'utilise aucune de ces fonctions garde le comportement simple :
 
 Le volet **Rendu distant** de l'éditeur exécute le script sur un serveur GPU et
 affiche son rendu au fil de la progression : voir [REMOTE_RENDER.md](REMOTE_RENDER.md).
+Son mode **Grille de rendu** répartit les échantillons d'une scène statique entre
+plusieurs serveurs GPU, avec assemblage HDR et reprise des lots ; voir
+[RENDER_GRID.md](RENDER_GRID.md). Dans ce mode, le script prépare seulement la
+scène : les appels de rendu et d'export sont pilotés par la grille.
 
 ## Créer une scène de primitives
 

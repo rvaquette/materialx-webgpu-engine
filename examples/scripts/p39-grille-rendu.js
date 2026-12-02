@@ -1,0 +1,24 @@
+// Priorité 39 : scène statique pour la grille de rendu.
+mat = new StandardSurface();
+mat.base_color = [0.04, 0.3, 0.65];
+mat.specular_roughness = 0.24;
+metal = new StandardSurface();
+metal.base_color = [0.8, 0.5, 0.16];
+metal.metalness = 1;
+metal.specular_roughness = 0.18;
+sol = new StandardSurface();
+sol.base_color = [0.22, 0.24, 0.28];
+sol.specular_roughness = 0.65;
+new Sphere({ radius: 0.65, translate: [-0.75, 0.65, 0], material: mat });
+new Sphere({ radius: 0.5, translate: [0.7, 0.5, 0.15], material: metal });
+new Plane({ width: 6, length: 6, material: sol });
+new PointLight({ translate: [-2, 4, 3], radius: 0.5, intensity: 45 });
+setCamera({ eye: [3.4, 2.2, 4.5], target: [0, 0.55, 0], fov: 42 });
+render.backend = "pathtracing";
+render.resolution = 256;
+render.depth = 6;
+render.view = "beauty";
+render.denoise = false;
+render.adaptive = false;
+render.exposure = 0;
+render.tonemap = "acesFilmic";
