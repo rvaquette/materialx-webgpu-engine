@@ -395,6 +395,8 @@ test('documente au survol, enregistre, partage et insère des modèles', async (
   await expect(e.panel.getByTestId('script-graph-summary')).toHaveText('Graphe : 3 nœuds, 2 liens.');
   // Editing in the litegraph canvas rewrites the script: the octaves widget's right arrow adds 1.
   const graph = e.panel.locator('.mx-node-graph');
+  await expect(graph.getByRole('button', { name: /Mini-carte du graphe/ })).toBeVisible();
+  await expect(graph.getByRole('button', { name: 'Centrer le graphe' })).toBeVisible();
   const arrow = await graph.evaluate(element => (element as HTMLElement & {
     mxGraph: { point(id: string, kind: string, name: string): { x: number; y: number } | undefined };
   }).mxGraph.point('noise', 'widget', 'octaves'));

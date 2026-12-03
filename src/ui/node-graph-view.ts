@@ -313,7 +313,10 @@ export class NodeGraphView {
     this.#mobileNodes.addEventListener('change', () => {
       this.#selected = this.#mobileNodes.value || undefined;
       if (this.#selected) this.select(this.#selected, true);
-      else this.#handlers.onSelect?.(undefined);
+      else {
+        this.#view.deselectAll();
+        this.#handlers.onSelect?.(undefined);
+      }
       this.#renderMobileForm();
     });
     label.append(this.#mobileNodes);
@@ -353,6 +356,12 @@ export class NodeGraphView {
     this.#view.low_quality_zoom_threshold = 0.3;
     this.#view.onNodeSelected = node => {
       this.#selected = node ? this.#ids.get(node) : undefined;
+      this.#handlers.onSelect?.(this.#selected);
+      this.#renderMobileForm();
+    };
+    this.#view.onNodeDeselected = node => {
+      if (this.#updating || this.#ids.get(node) !== this.#selected) return;
+      this.#selected = this.#selectedId();
       this.#handlers.onSelect?.(this.#selected);
       this.#renderMobileForm();
     };
@@ -745,7 +754,8 @@ export class NodeGraphView {
       right = Math.max(right, node.pos[0] + node.size[0]);
       bottom = Math.max(bottom, node.pos[1] + node.size[1]);
     }
-    const key = JSON.stringify([view, this.#selected, ...nodes.map(node => [node.pos[0], node.pos[1], node.size[0], node.size[1]])]);
+    const key = JSON.stringify([view, this.#selected, this.#model.links,
+      ...nodes.map(node => [node.pos[0], node.pos[1], node.size[0], node.size[1]])]);
     if (key === this.#overviewKey) return;
     this.#overviewKey = key;
     const margin = 4;
@@ -757,6 +767,17 @@ export class NodeGraphView {
     if (!context) throw new Error('Impossible d’afficher la mini-carte du graphe.');
     context.setTransform(2, 0, 0, 2, 0, 0);
     context.clearRect(0, 0, 144, 88);
+    context.strokeStyle = '#546579';
+    context.lineWidth = 1;
+    for (const link of this.#model.links) {
+      const from = this.#nodes.get(link.from);
+      const to = this.#nodes.get(link.to);
+      if (!from || !to) continue;
+      context.beginPath();
+      context.moveTo(x + (from.pos[0] + from.size[0] - left) * mapScale, y + (from.pos[1] + from.size[1] / 2 - top) * mapScale);
+      context.lineTo(x + (to.pos[0] - left) * mapScale, y + (to.pos[1] + to.size[1] / 2 - top) * mapScale);
+      context.stroke();
+    }
     for (const node of nodes) {
       context.fillStyle = this.#ids.get(node) === this.#selected ? '#70c8ff' : '#697c99';
       context.fillRect(x + (node.pos[0] - left) * mapScale, y + (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT - top) * mapScale,
