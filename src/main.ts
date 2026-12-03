@@ -46,6 +46,7 @@ const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', 
 
 let ui: ViewerUiState | undefined;
 let statusIsError = false;
+let viewStatusOutput: HTMLElement | undefined;
 let cameraStatusOutput: HTMLOutputElement | undefined;
 let exportProgress: ((message: string) => void) | undefined;
 let scriptVideoTask: TaskHandle | undefined;
@@ -75,7 +76,7 @@ function setStatus(text: string, error = true): void {
   statusIsError = error && text.length > 0;
   if (ui) ui.error = statusIsError ? text : '';
   if (!statusIsError) setBusyMessage(text);
-  const output = document.getElementById('status');
+  const output = viewStatusOutput ?? document.getElementById('status');
   if (output) { output.textContent = text; output.hidden = !statusIsError; }
   if (cameraStatusOutput) cameraStatusOutput.textContent = statusIsError ? text : '';
   if (statusIsError) showBusy(false);
@@ -207,6 +208,7 @@ async function main(): Promise<void> {
     return element;
   }
   const viewContainer = required(document.querySelector<HTMLElement>('#canvas-container'));
+  viewStatusOutput = required(viewContainer.querySelector<HTMLElement>('#status'));
   const cameraPanel = required(document.querySelector<HTMLElement>('#camera-panel'));
   cameraStatusOutput = required(cameraPanel.querySelector<HTMLOutputElement>('#camera-status'));
   const canvas = required(viewContainer.querySelector<HTMLCanvasElement>('#view'));

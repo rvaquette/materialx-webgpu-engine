@@ -59,6 +59,10 @@ test('camera inspector edits projection and rejects invalid clipping planes', as
 
     await projection.selectOption('orthographic');
     await expect(projection).toHaveValue('orthographic');
+    await page.locator('#toggle-camera-panel').click();
+    await expect(projection).toBeHidden();
+    await page.locator('#toggle-camera-panel').click();
+    await expect(projection).toHaveValue('orthographic');
     await focus.click();
     await targetX.fill('0.25');
     await targetX.press('Tab');

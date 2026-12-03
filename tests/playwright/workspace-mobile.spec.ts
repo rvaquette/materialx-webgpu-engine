@@ -35,6 +35,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.locator('#camera-status')).toContainText('Caméra invalide');
     await expect(near).toHaveValue(originalNear);
     await nav.locator('[data-panel="view"]').tap();
+    await expect(page.locator('#status')).toContainText('Caméra invalide');
 
     const progress = page.locator('#render-progress');
     await expect(progress).toContainText('spp', { timeout: 180_000 });
