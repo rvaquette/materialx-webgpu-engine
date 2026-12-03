@@ -16,6 +16,23 @@ export const LIGHTING_PRESETS = {
 } satisfies Record<string, EnvironmentShaderSettings>;
 
 export type LightingPreset = keyof typeof LIGHTING_PRESETS;
+export type LightingSource = LightingPreset | 'scene' | 'custom';
+
+export function identifyLightingSource(settings: EnvironmentShaderSettings | undefined): LightingSource {
+  if (!settings) return 'scene';
+  for (const name of ['studio', 'exterior', 'gradient'] as const) {
+    const preset = LIGHTING_PRESETS[name];
+    const keys = Object.keys(preset) as (keyof EnvironmentShaderSettings)[];
+    if (keys.every(key => {
+      const expected = preset[key];
+      const actual = settings[key];
+      return Array.isArray(expected)
+        ? Array.isArray(actual) && expected.length === actual.length && expected.every((value, index) => value === actual[index])
+        : expected === actual;
+    })) return name;
+  }
+  return 'custom';
+}
 
 /** Return an independent copy so later edits cannot mutate a preset. */
 export function lightingPreset(name: LightingPreset): EnvironmentShaderSettings {

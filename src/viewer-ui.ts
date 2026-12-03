@@ -1,10 +1,8 @@
 import { ImGui, ImGuiImplOpenGL3, ImGuiImplWeb, ImVec2, ImVec4, ImGuiCol, ImGuiWindowFlags, ImGuiComboFlags, ImGuiConfigFlags, ImGuiMouseSource } from '@mori2003/jsimgui';
 import type { ViewerStatus, BackendKind } from './render/viewer.ts';
 import type { RasterQuality } from './render/raster/ir-forward.ts';
-import type { MaterialParameterEditor } from './material-parameter-editor.ts';
-import type { MaterialFolder } from './scene/material-tree.ts';
 import { PATH_TRACE_VIEWS, parseCustomAov, type PathTraceView } from './render/pathtracing/display.ts';
-import type { LightingPreset } from './render/lighting-presets.ts';
+import type { LightingPreset, LightingSource } from './render/lighting-presets.ts';
 import type { TurntableTarget } from './render/turntable.ts';
 
 export interface ViewerUiState {
@@ -15,6 +13,7 @@ export interface ViewerUiState {
   rasterQuality: RasterQuality;
   backend: BackendKind;
   environmentEnabled: boolean;
+  lightingSource: LightingSource;
   denoise: boolean;
   exposure: number;
   tonemap: 'none' | 'reinhard' | 'acesFilmic';
@@ -27,8 +26,6 @@ export interface ViewerUiState {
   warnings: string;
   objectPath: string;
   objects: ReadonlyArray<{ path: string; material: string; assetPath?: string }>;
-  materialFolderPath: string[];
-  materialTree: MaterialFolder;
   materialPath: string;
   history?: { undo?: string; redo?: string; notice?: string; busy: boolean };
   turntable?: { lights: ReadonlyArray<{ path: string; type: string }>; running: boolean; message: string };
@@ -53,7 +50,7 @@ export interface ViewerUiActions {
   quality: (quality: RasterQuality) => void;
   backend: (backend: BackendKind) => void;
   environment: (enabled: boolean) => void;
-  lightingPreset?: (preset: LightingPreset | 'scene') => void;
+  lightingPreset: (preset: LightingPreset | 'scene') => void;
   turntable?: (options: { target: TurntableTarget; path: string; angle: number; frames: number; samples: number }) => void;
   cancelTurntable?: () => void;
   denoise: (enabled: boolean) => void;
@@ -76,29 +73,16 @@ export interface ViewerUiActions {
   variant?: (path: string, set: string, variant: string) => void;
 }
 
-function combo(label: string, value: string, options: readonly { label: string; value: string }[], change: (value: string) => void, largePopup = false): void {
-  const displayLabel = (text: string): string => largePopup ? text
-    .replace(/^Lama - (?:Lama)?/, 'Lama ')
-    .replace(/^Lama(?:Generalized)?(?=[A-Z])/, '')
-    .replace(/^OpenPBR Shader Playground/, 'OpenPBR')
-    .replace(/^Pathtracer - /, 'PT - ')
-    .replace(/ \(engine equivalent\)/g, ' (approx.)')
-    .replace(/ - NOT SUPPORTED$/, ' [N/S]') : text;
+function combo(label: string, value: string, options: readonly { label: string; value: string }[], change: (value: string) => void): void {
   const selected = options.find(option => option.value === value);
   ImGui.SetNextItemWidth(-1);
   ImGui.PushStyleColorImVec4(ImGuiCol.ScrollbarBg, new ImVec4(0.06, 0.06, 0.06, 0.95));
   ImGui.PushStyleColorImVec4(ImGuiCol.ScrollbarGrab, new ImVec4(0.48, 0.48, 0.48, 1));
   ImGui.PushStyleColorImVec4(ImGuiCol.ScrollbarGrabHovered, new ImVec4(0.64, 0.64, 0.64, 1));
   ImGui.PushStyleColorImVec4(ImGuiCol.ScrollbarGrabActive, new ImVec4(0.78, 0.78, 0.78, 1));
-  if (largePopup) {
-    const width = ImGui.GetContentRegionAvail().x;
-    const height = ImGui.GetTextLineHeightWithSpacing() * 20 + ImGui.GetStyle().WindowPadding.y * 2;
-    ImGui.SetNextWindowSizeConstraints(new ImVec2(width, 0), new ImVec2(width, height));
-  }
-  if (ImGui.BeginCombo(label, displayLabel(selected?.label ?? value), largePopup ? ImGuiComboFlags.HeightLarge : ImGuiComboFlags.None)) {
+  if (ImGui.BeginCombo(label, selected?.label ?? value, ImGuiComboFlags.None)) {
     for (const option of options) {
-      if (ImGui.Selectable(`${displayLabel(option.label)}##${option.value}`, option.value === value, 0, new ImVec2(0, 0))) change(option.value);
-      if (largePopup) ImGui.SetItemTooltip(option.label);
+      if (ImGui.Selectable(`${option.label}##${option.value}`, option.value === value, 0, new ImVec2(0, 0))) change(option.value);
       if (option.value === value) ImGui.SetItemDefaultFocus();
     }
     ImGui.EndCombo();
@@ -138,8 +122,7 @@ function attachPointerInput(canvas: HTMLCanvasElement, enableTouch: () => void):
 
 /** Rendering/input backend is isolated here; controls and callbacks use plain engine state. */
 export async function startViewerUi(
-  canvas: HTMLCanvasElement, state: ViewerUiState, actions: ViewerUiActions, parameters: MaterialParameterEditor,
-  onFrame?: () => void,
+  canvas: HTMLCanvasElement, state: ViewerUiState, actions: ViewerUiActions, onFrame?: () => void,
 ): Promise<() => void> {
   await ImGuiImplWeb.Init({ canvas, backend: 'webgl2' });
   ImGui.StyleColorsDark();
@@ -179,65 +162,7 @@ export async function startViewerUi(
       ImGui.SetNextWindowSize(new ImVec2(canvas.clientWidth, canvas.clientHeight));
       if (ImGui.Begin('MaterialX', undefined, ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings)) {
         ImGui.BeginDisabled(state.busy);
-        if (state.history) {
-          ImGui.BeginDisabled(state.history.busy || !state.history.undo);
-          if (ImGui.Button('Undo')) actions.undo?.();
-          ImGui.SetItemTooltip(state.history.undo ?? 'Nothing to undo');
-          ImGui.EndDisabled();
-          ImGui.SameLine();
-          ImGui.BeginDisabled(state.history.busy || !state.history.redo);
-          if (ImGui.Button('Redo')) actions.redo?.();
-          ImGui.SetItemTooltip(state.history.redo ?? 'Nothing to redo');
-          ImGui.EndDisabled();
-          ImGui.TextWrapped(state.history.notice ?? 'Limited history: see Material scripts > Undo / redo.');
-        }
-        ImGui.SeparatorText('Scene');
-        combo('##scene', state.entry, state.scenes.map(scene => ({ label: scene.label, value: scene.entry })), actions.scene, true);
         ImGui.SeparatorText('Render');
-        combo('##resolution', String(state.resolution), [
-          ...[128, 256, 512, 1024].map(size => ({ label: `${size} x ${size}`, value: String(size) })),
-          { label: '1024 x 768', value: '1024x768' },
-        ], value => actions.resolution(value === '1024x768' ? value : Number(value)));
-        ImGui.Text('Path tracing depth');
-        const depthOptions = [1, 2, 4, 8, 12, 16, 24, 32, 48, 64].map(depth => ({
-          label: `${depth} bounces`, value: String(depth),
-        }));
-        if (!depthOptions.some(option => Number(option.value) === state.pathTracingDepth)) {
-          const label = state.pathTracingDepth === 0
-            ? '0 bounces (scene, background only)'
-            : `${state.pathTracingDepth} bounces (scene)`;
-          depthOptions.unshift({ label, value: String(state.pathTracingDepth) });
-        }
-        combo('##path-tracing-depth', String(state.pathTracingDepth), depthOptions,
-          value => actions.pathTracingDepth(Number(value)));
-        combo('##quality', state.rasterQuality, [
-          { label: 'Interactive (filtered IBL)', value: 'interactive' },
-          { label: 'Reference (64 samples)', value: 'reference' },
-        ], value => { if (value === 'interactive' || value === 'reference') actions.quality(value); });
-        if (ImGui.RadioButton('Raster', state.backend === 'raster')) actions.backend('raster');
-        ImGui.SameLine();
-        if (ImGui.RadioButton('Path tracing', state.backend === 'pathtracing')) actions.backend('pathtracing');
-        ImGui.SameLine();
-        if (ImGui.RadioButton('Disney', state.backend === 'disney')) actions.backend('disney');
-        const environment: [boolean] = [state.environmentEnabled];
-        if (ImGui.Checkbox('Envmap', environment)) actions.environment(environment[0]);
-        ImGui.SameLine();
-        const denoise: [boolean] = [state.denoise];
-        ImGui.BeginDisabled(state.backend === 'disney');
-        if (ImGui.Checkbox('Denoiser JS (neural)', denoise)) actions.denoise(denoise[0]);
-        ImGui.EndDisabled();
-        if (actions.lightingPreset) {
-          ImGui.Text('Lighting');
-          combo('##lighting-preset', '', [
-            { label: 'Choose lighting…', value: '' },
-            { label: 'Scene environment', value: 'scene' },
-            { label: 'Procedural HDR studio', value: 'studio' },
-            { label: 'Procedural HDR exterior', value: 'exterior' },
-            { label: 'Procedural HDR gradient', value: 'gradient' },
-          ], value => {
-            if (value === 'scene' || value === 'studio' || value === 'exterior' || value === 'gradient') actions.lightingPreset?.(value);
-          });
-        }
         if (state.backend === 'pathtracing' && state.status?.pathTracer === 'ready') {
           const comparing = state.status.denoiserComparison === true;
           const canCompare = comparing || (state.status.pathTracingPaused && state.status.pathTracingDenoise
@@ -254,24 +179,6 @@ export async function startViewerUi(
             ImGui.Text('Preparing comparison...');
           }
         }
-        ImGui.Text('Display');
-        ImGui.SetNextItemWidth(-1);
-        const exposureValue: [number] = [state.exposure];
-        if (ImGui.SliderFloat('##exposure', exposureValue, -5, 5, `Exposure: ${exposureValue[0].toFixed(2)} EV`)) {
-          actions.exposure(exposureValue[0]);
-        }
-        combo('##tonemap', state.tonemap, [
-          { label: 'None (linear)', value: 'none' },
-          { label: 'Reinhard', value: 'reinhard' },
-          { label: 'ACES Filmic (default)', value: 'acesFilmic' },
-        ], value => {
-          if (value === 'none' || value === 'reinhard' || value === 'acesFilmic') {
-            actions.tonemap(value);
-          }
-        });
-        ImGui.BeginDisabled(state.backend !== 'pathtracing' && state.backend !== 'disney');
-        if (ImGui.Button(state.pathTracingStopped ? 'Restart' : state.status?.pathTracingPaused ? 'Resume' : 'Pause')) actions.pause();
-        ImGui.EndDisabled();
         if ((state.backend === 'pathtracing' || state.backend === 'disney') && state.status?.pathTracer === 'ready') {
           ImGui.SameLine();
           const unit = state.backend === 'pathtracing' && state.status.pathTracingAdaptive ? 'sweeps' : 'spp';
@@ -349,7 +256,6 @@ export async function startViewerUi(
             if (progress.stopReason) {
               ImGui.Text(progress.stopReason === 'convergence'
                 ? 'Auto stop: estimated convergence' : 'Auto stop: time budget reached');
-              if (ImGui.Button('Restart render')) actions.restartPathTracing();
             }
           }
           const convergence = state.status.convergence;
@@ -383,12 +289,7 @@ export async function startViewerUi(
         if (animation && ImGui.CollapsingHeader('Animation')) {
           const timeline = animation.timeline;
           if (timeline) {
-            if (ImGui.Button(animation.playing ? 'Stop' : 'Play')) actions.play?.(!animation.playing);
-            ImGui.SameLine();
             ImGui.Text(`${timeline.timeCodesPerSecond} frames/s`);
-            ImGui.SetNextItemWidth(-1);
-            const time: [number] = [animation.time];
-            if (ImGui.SliderFloat('##time', time, timeline.start, timeline.end, `Time: %.1f / ${timeline.end}`)) actions.time?.(time[0]);
             combo('##temporal-history', String(animation.temporalHistory), [
               { label: 'Path tracing: restart on each frame', value: '0' },
               ...[4, 16, 64].map(samples => ({ label: `Path tracing: retain ${samples} spp of history`, value: String(samples) })),
@@ -424,30 +325,6 @@ export async function startViewerUi(
           });
           if (ImGui.Button('Capture frame')) start(1);
           if (ImGui.Button('Capture sequence (ZIP)')) start(turntableFrames);
-          ImGui.EndDisabled();
-        }
-        if (ImGui.CollapsingHeader('Materials')) {
-          ImGui.BeginDisabled(!state.objects.length);
-          combo('##object', state.objectPath, state.objects.map(object => ({
-            label: `${object.path.split('/').at(-1)} (${object.material})`, value: object.path,
-          })), actions.object);
-          let folder = state.materialTree;
-          for (let depth = 0; folder.folders.size; depth++) {
-            const index = depth;
-            combo(`##folder-${depth}`, state.materialFolderPath[depth] ?? '', [
-              { label: 'Choose a folder...', value: '' },
-              ...[...folder.folders.keys()].sort().map(name => ({ label: name, value: name })),
-            ], value => { state.materialFolderPath = [...state.materialFolderPath.slice(0, index), ...(value ? [value] : [])]; });
-            const child = folder.folders.get(state.materialFolderPath[depth] ?? '');
-            if (!child) break;
-            folder = child;
-          }
-          combo('##material', state.materialPath, [
-            { label: 'Original material', value: '' },
-            ...folder.materials.map(material => ({ label: material.label, value: material.path })),
-          ], actions.material);
-          if (ImGui.CollapsingHeader('Material parameters')) parameters.draw();
-          if (ImGui.CollapsingHeader('Material graph')) parameters.drawGraph();
           ImGui.EndDisabled();
         }
         ImGui.EndDisabled();

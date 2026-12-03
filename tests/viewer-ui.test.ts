@@ -3,7 +3,7 @@ import { startViewerUi, type ViewerUiState, type ViewerUiActions } from '../src/
 import { MaterialParameterEditor } from '../src/material-parameter-editor.ts';
 import { ImGui, ImGuiImplOpenGL3 } from '@mori2003/jsimgui';
 import type { MaterialParameter } from '../src/render/material-parameters.ts';
-import type { ResolvedGraph, ResolvedNode } from '../src/materialx/graph.ts';
+import { identifyLightingSource, lightingPreset } from '../src/render/lighting-presets.ts';
 
 const controls = vi.hoisted(() => ({
   checkbox: '',
@@ -77,26 +77,24 @@ afterEach(() => {
 });
 
 describe('ImGui material parameter editing', () => {
-  it('exposes history controls with their availability and command labels', async () => {
+  it('does not expose history controls and disposes the UI once', async () => {
     const f = fixture();
     f.state.history = { undo: 'Paramètres du matériau', busy: false };
     f.actions.undo = vi.fn();
     f.actions.redo = vi.fn();
-    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Undo');
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     try {
       f.render();
-      expect(f.actions.undo).toHaveBeenCalled();
+      expect(f.actions.undo).not.toHaveBeenCalled();
       expect(f.actions.redo).not.toHaveBeenCalled();
-      expect(ImGui.SetItemTooltip).toHaveBeenCalledWith('Paramètres du matériau');
-      expect(ImGui.BeginDisabled).toHaveBeenCalledWith(true);
+      expect(ImGui.Button).not.toHaveBeenCalledWith('Undo');
+      expect(ImGui.Button).not.toHaveBeenCalledWith('Redo');
       stop();
       expect(ImGuiImplOpenGL3.Shutdown).toHaveBeenCalledOnce();
       expect(ImGui.DestroyContext).toHaveBeenCalledOnce();
       stop();
       expect(ImGuiImplOpenGL3.Shutdown).toHaveBeenCalledOnce();
     } finally {
-      vi.mocked(ImGui.Button).mockImplementation(() => false);
       stop();
     }
   });
@@ -116,18 +114,12 @@ describe('ImGui material parameter editing', () => {
   });
 
   describe('lookdev lighting controls', () => {
-    it('dispatches a preset or restores the scene environment', async () => {
-      const f = fixture();
-      f.actions.lightingPreset = vi.fn();
-      const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-      try {
-        controls.selection = 'Procedural HDR studio##studio';
-        f.render();
-        expect(f.actions.lightingPreset).toHaveBeenLastCalledWith('studio');
-        controls.selection = 'Scene environment##scene';
-        f.render();
-        expect(f.actions.lightingPreset).toHaveBeenLastCalledWith('scene');
-      } finally { stop(); }
+    it('distinguishes presets, scene envmap and custom environments', () => {
+      expect(identifyLightingSource(undefined)).toBe('scene');
+      expect(identifyLightingSource(lightingPreset('studio'))).toBe('studio');
+      expect(identifyLightingSource(lightingPreset('exterior'))).toBe('exterior');
+      expect(identifyLightingSource(lightingPreset('gradient'))).toBe('gradient');
+      expect(identifyLightingSource({ ...lightingPreset('studio'), exposure: 1 })).toBe('custom');
     });
   });
 
@@ -138,7 +130,7 @@ describe('ImGui material parameter editing', () => {
     f.actions.turntable = vi.fn();
     f.actions.cancelTurntable = vi.fn();
     vi.mocked(ImGui.CollapsingHeader).mockImplementation(label => label === 'Turntable / capture');
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     try {
       controls.selection = 'Light##light';
       f.render();
@@ -203,21 +195,19 @@ describe('ImGui material parameter editing', () => {
   });
 });
 
-function fixture(graph?: () => ResolvedGraph | undefined) {
+function fixture() {
   const state: ViewerUiState = {
     entry: 'books.usda', scenes: [{ label: 'Books', entry: 'books.usda' }, { label: 'Chair', entry: 'chair.usda' }],
     resolution: 256, pathTracingDepth: 12, rasterQuality: 'interactive', backend: 'raster', 
-    environmentEnabled: true, denoise: false, exposure: 0, tonemap: 'acesFilmic',
+    environmentEnabled: true, lightingSource: 'scene', denoise: false, exposure: 0, tonemap: 'acesFilmic',
     status: undefined, busy: false, busyMessage: '', error: '', shaderErrors: '', warnings: '',
     objectPath: '/Book', objects: [{ path: '/Book', material: 'Paper' }], materialPath: '',
-    materialFolderPath: [], materialTree: { folders: new Map(), materials: [{ label: 'Gold', path: './gold.mtlx' }] },
   };
   const actions: ViewerUiActions = {
-    scene: vi.fn(), resolution: vi.fn(), pathTracingDepth: vi.fn(), quality: vi.fn(), backend: vi.fn(), environment: vi.fn(),
+    scene: vi.fn(), resolution: vi.fn(), pathTracingDepth: vi.fn(), quality: vi.fn(), backend: vi.fn(), environment: vi.fn(), lightingPreset: vi.fn(),
     denoise: vi.fn(), compareDenoiser: vi.fn(), adaptive: vi.fn(), exposure: vi.fn(), tonemap: vi.fn(), pause: vi.fn(), openFiles: vi.fn(), object: vi.fn(), material: vi.fn(),
     exportAov: vi.fn(), exportAovHdr: vi.fn(), limits: vi.fn(), restartPathTracing: vi.fn(), pathTracingView: vi.fn(),
   };
-  const parameters = new MaterialParameterEditor({ parameters: () => [], apply: vi.fn(), error: vi.fn(), ...(graph ? { graph } : {}) });
   let tick!: FrameRequestCallback;
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { tick = callback; return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -226,45 +216,10 @@ function fixture(graph?: () => ResolvedGraph | undefined) {
     width: 1, height: 1, clientWidth: 400, clientHeight: 700,
     getBoundingClientRect: () => ({ left: 10, top: 20 }),
   }) as HTMLCanvasElement;
-  return { state, actions, parameters, canvas, render: () => tick(0) };
+  return { state, actions, canvas, render: () => tick(0) };
 }
 
 describe('Dear ImGui viewer controls', () => {
-  it('opens the selected surface graph, follows an upstream input and resets navigation on material change', async () => {
-    const surface: ResolvedNode = {
-      id: 'surface', category: 'standard_surface', type: 'surfaceshader', provenance: { namePath: 'surface' },
-      inputs: [{ name: 'base_color', type: 'color3', provenance: { namePath: 'surface/base_color' },
-        source: { kind: 'connection', nodeId: 'color', output: 'out' } }],
-    };
-    const color: ResolvedNode = {
-      id: 'color', category: 'constant', type: 'color3', provenance: { namePath: 'color' },
-      inputs: [{ name: 'value', type: 'color3', provenance: { namePath: 'color/value' },
-        source: { kind: 'value', value: '0, 0, 1', type: 'color3' } }],
-    };
-    let graph: ResolvedGraph | undefined = {
-      nodes: new Map([[color.id, color], [surface.id, surface]]),
-      terminals: [{ name: 'surfaceshader', type: 'surfaceshader', nodeId: 'surface', provenance: { namePath: 'material' } }],
-    };
-    const f = fixture(() => graph);
-    controls.header = true;
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    try {
-      controls.selection = 'base_color (color3) ← color.out##graph-input-surface/base_color';
-      f.render();
-      expect(ImGui.TextWrapped).toHaveBeenCalledWith('surface · standard_surface (surfaceshader)');
-      f.render();
-      expect(ImGui.TextWrapped).toHaveBeenCalledWith('value (color3) : 0, 0, 1');
-      vi.mocked(ImGui.TextWrapped).mockClear();
-      f.parameters.refresh();
-      f.render();
-      expect(ImGui.TextWrapped).toHaveBeenCalledWith('surface · standard_surface (surfaceshader)');
-      expect(ImGui.TextWrapped).not.toHaveBeenCalledWith('value (color3) : 0, 0, 1');
-      graph = undefined;
-      f.render();
-      expect(ImGui.TextWrapped).toHaveBeenCalledWith('Aucun graphe de surface disponible pour ce matériau.');
-    } finally { stop(); }
-  });
-
   it('starts raw/denoised comparison only for a paused beauty accumulation', async () => {
     const f = fixture();
     f.state.backend = 'pathtracing';
@@ -276,7 +231,7 @@ describe('Dear ImGui viewer controls', () => {
     };
     f.state.denoise = true;
     vi.mocked(ImGui.Button).mockImplementation(label => label === 'Compare raw / denoised');
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     f.render();
     expect(f.actions.compareDenoiser).toHaveBeenCalledWith(true);
     f.state.status.denoiserComparison = true;
@@ -301,7 +256,7 @@ describe('Dear ImGui viewer controls', () => {
       };
       controls.number = percent;
       controls.numberLabel = 'Noise target (%)';
-      const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+      const stop = await startViewerUi(f.canvas, f.state, f.actions);
       f.render();
       expect(f.actions.limits).toHaveBeenLastCalledWith({
         stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError,
@@ -323,7 +278,7 @@ describe('Dear ImGui viewer controls', () => {
       ] },
     };
     controls.checkbox = 'Adaptive sampling';
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     f.render();
     expect(f.actions.adaptive).toHaveBeenCalledWith(false);
     expect(ImGui.Text).toHaveBeenCalledWith('80 sweeps');
@@ -348,7 +303,6 @@ describe('Dear ImGui viewer controls', () => {
     f.state.status.pathTracingMetrics = {
       sweepsPerSecond: 4, budgetRemainingSeconds: 0, relativeNoise: 0.01, maximumRelativeNoise: 0.02,
     };
-    vi.mocked(ImGui.Button).mockImplementation(label => label === 'Restart render');
     f.render();
     expect(ImGui.Text).toHaveBeenCalledWith('Active render time: 12.6 s');
     expect(ImGui.Text).toHaveBeenCalledWith('Auto stop: time budget reached');
@@ -356,7 +310,6 @@ describe('Dear ImGui viewer controls', () => {
     expect(ImGui.Text).toHaveBeenCalledWith('Remaining budget: 0.0 active s');
     expect(ImGui.Text).toHaveBeenCalledWith('Target 5.0%: estimate unavailable (adaptive mode)');
     expect(ImGui.Text).toHaveBeenCalledWith('RMS noise (zones): 1.00%; max: 2.00%');
-    expect(f.actions.restartPathTracing).toHaveBeenCalled();
     f.state.status.pathTracingAdaptive = false;
     f.state.status.pathTracingMetrics = { sweepsPerSecond: 4, convergenceRemainingSeconds: 48, relativeVariance: 0.125 };
     f.render();
@@ -365,22 +318,6 @@ describe('Dear ImGui viewer controls', () => {
     expect(ImGui.Text).toHaveBeenCalledWith('Normalized variance: 1.250e-1');
     expect(ImGui.Text).toHaveBeenCalledWith('Remaining budget: unlimited');
     vi.mocked(ImGui.Button).mockImplementation(() => false);
-    stop();
-  });
-
-  it('bounds the scene popup to the panel and keeps full labels in tooltips while selecting compact labels', async () => {
-    const f = fixture();
-    const label = 'LamaGeneralizedSchlick - Motion Mollification - NOT SUPPORTED';
-    const entry = './scenes/lama/generalized_schlick/generalized_schlick_motion_mollification.usda';
-    f.state.scenes = [{ label, entry }];
-    f.state.entry = entry;
-    controls.selection = `Schlick - Motion Mollification [N/S]##${entry}`;
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    f.render();
-    expect(ImGui.SetNextWindowSizeConstraints).toHaveBeenCalledExactlyOnceWith({ x: 384, y: 0 }, { x: 384, y: 356 });
-    expect(ImGui.BeginCombo).toHaveBeenNthCalledWith(1, '##scene', 'Schlick - Motion Mollification [N/S]', 8);
-    expect(ImGui.SetItemTooltip).toHaveBeenCalledWith(label);
-    expect(f.actions.scene).toHaveBeenCalledWith(entry);
     stop();
   });
 
@@ -393,7 +330,7 @@ describe('Dear ImGui viewer controls', () => {
       environmentEnabled: true, samples: 1, drawCount: 1, passes: [], warnings: 0,
       pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },
     };
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     f.render();
     expect(vi.mocked(ImGui.Button).mock.calls.some(([label]) =>
       label === 'Export displayed AOV (PNG)' || label === 'Export HDR (PFM)')).toBe(false);
@@ -407,49 +344,29 @@ describe('Dear ImGui viewer controls', () => {
     stop();
   });
 
-  it('offers the rectangular 1024x768 resolution and preserves its dimensions in the callback', async () => {
+  it('omits controls provided by the scene and render views while retaining advanced settings', async () => {
     const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    controls.selection = '1024 x 768##1024x768';
+    f.state.animation = { timeline: { start: 0, end: 100, timeCodesPerSecond: 24 },
+      time: 0, playing: false, temporalHistory: 0, variantSets: [] };
+    controls.header = true;
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     f.render();
-    expect(f.actions.resolution).toHaveBeenCalledWith('1024x768');
-    expect(ImGui.BeginCombo).toHaveBeenNthCalledWith(1, '##scene', 'Books', 8);
-    expect(ImGui.PushStyleColorImVec4).toHaveBeenCalledWith(17, { x: 0.78, y: 0.78, z: 0.78, w: 1 });
-    expect(ImGui.PopStyleColor).toHaveBeenCalledWith(4);
+    const combos = vi.mocked(ImGui.BeginCombo).mock.calls.map(([label]) => label);
+    expect(combos).not.toContain('##scene');
+    expect(combos).not.toContain('##object');
+    expect(combos).not.toContain('##resolution');
+    expect(combos).not.toContain('##path-tracing-depth');
+    expect(combos).not.toContain('##quality');
+    expect(combos).not.toContain('##material');
+    expect(combos).not.toContain('##tonemap');
+    expect(combos).toContain('##temporal-history');
+    expect(ImGui.CollapsingHeader).not.toHaveBeenCalledWith('Materials');
+    expect(ImGui.Checkbox).not.toHaveBeenCalledWith('Envmap', expect.anything());
+    expect(ImGui.Checkbox).not.toHaveBeenCalledWith('Denoiser JS (neural)', expect.anything());
+    expect(ImGui.RadioButton).not.toHaveBeenCalled();
+    expect(ImGui.Button).not.toHaveBeenCalledWith('Play');
+    expect(ImGui.Button).not.toHaveBeenCalledWith('Pause');
     stop();
-  });
-
-  it('offers 128x128 and applies the selected resolution', async () => {
-    const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    controls.selection = '128 x 128##128';
-    f.render();
-    expect(f.actions.resolution).toHaveBeenCalledWith(128);
-    stop();
-  });
-
-  it('offers path-tracing bounce depth and applies the selected value', async () => {
-    const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    controls.selection = '16 bounces##16';
-    f.render();
-    expect(f.actions.pathTracingDepth).toHaveBeenCalledWith(16);
-    stop();
-  });
-
-  it('does not offer zero depth unless the loaded scene explicitly uses it', async () => {
-    const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    f.render();
-    expect(vi.mocked(ImGui.Selectable).mock.calls.some(([label]) => label === '0 bounces##0')).toBe(false);
-    stop();
-
-    const zeroDepth = fixture();
-    zeroDepth.state.pathTracingDepth = 0;
-    const stopZeroDepth = await startViewerUi(zeroDepth.canvas, zeroDepth.state, zeroDepth.actions, zeroDepth.parameters);
-    zeroDepth.render();
-    expect(vi.mocked(ImGui.Selectable).mock.calls.some(([label]) => label === '0 bounces (scene, background only)##0')).toBe(true);
-    stopZeroDepth();
   });
 
   const pointer = (type: string, pointerType: string): Event => Object.assign(new Event(type), {
@@ -458,7 +375,7 @@ describe('Dear ImGui viewer controls', () => {
 
   it('lets the touch backend handle each gesture exactly once, including scrollbar drags', async () => {
     const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     const backendPointer = vi.fn();
     const backendTouch = vi.fn();
     for (const type of ['pointerdown', 'pointermove', 'pointerup']) f.canvas.addEventListener(type, backendPointer);
@@ -470,7 +387,7 @@ describe('Dear ImGui viewer controls', () => {
     expect(controls.io.AddMouseSourceEvent).toHaveBeenCalledWith(1);
     expect(controls.style.ScrollbarSize).toBe(28);
     f.render();
-    expect(ImGui.Selectable).toHaveBeenCalledWith('Books##books.usda', true, 0, { x: 0, y: 0 });
+    expect(ImGui.SeparatorText).toHaveBeenCalledWith('Render');
     expect(controls.style.FramePadding).toEqual({});
     expect(controls.style.ItemSpacing).toEqual({});
     stop();
@@ -480,7 +397,7 @@ describe('Dear ImGui viewer controls', () => {
 
   it.each(['mouse', 'pen'])('sets the current %s position before the backend processes a press', async pointerType => {
     const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     expect(controls.style.ScrollbarSize).toBe(20);
     expect(controls.style.GrabMinSize).toBe(24);
     const backend = vi.fn(() => {
@@ -496,31 +413,21 @@ describe('Dear ImGui viewer controls', () => {
   it('keeps initial control heights and spacing with wider scrollbars on a coarse-pointer device', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     f.render();
     expect(controls.style.ScrollbarSize).toBe(28);
-    expect(ImGui.Selectable).toHaveBeenCalledWith('Books##books.usda', true, 0, { x: 0, y: 0 });
+    expect(ImGui.SeparatorText).toHaveBeenCalledWith('Render');
     expect(controls.style.FramePadding).toEqual({});
     expect(controls.style.ItemSpacing).toEqual({});
     stop();
   });
 
-  it('renders the environment and rendering controls without local import buttons', async () => {
+  it('renders the advanced controls without local import buttons', async () => {
     const f = fixture();
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    controls.checkbox = 'Envmap';
+    const stop = await startViewerUi(f.canvas, f.state, f.actions);
     f.render();
-    expect(f.actions.environment).toHaveBeenCalledWith(false);
     expect(ImGui.Button).not.toHaveBeenCalledWith('Ouvrir GLB/glTF + ressources');
     expect(ImGui.Button).not.toHaveBeenCalledWith('Ouvrir un dossier glTF');
-    expect(ImGui.RadioButton).toHaveBeenCalledWith('Raster', true);
-    expect(ImGui.RadioButton).toHaveBeenCalledWith('Path tracing', false);
-    expect(ImGui.Checkbox).toHaveBeenCalledWith('Denoiser JS (neural)', [false]);
-    const radioCalls = vi.mocked(ImGui.RadioButton).mock.invocationCallOrder;
-    const checkboxCalls = vi.mocked(ImGui.Checkbox).mock.invocationCallOrder;
-    const sameLineCalls = vi.mocked(ImGui.SameLine).mock.invocationCallOrder;
-    expect(sameLineCalls.some(order => order > radioCalls[0]! && order < radioCalls[1]!)).toBe(true);
-    expect(sameLineCalls.some(order => order > checkboxCalls[0]! && order < checkboxCalls[1]!)).toBe(true);
     expect(f.canvas.width).toBe(800);
     expect(f.canvas.height).toBe(1400);
     expect(controls.io.ConfigFlags & 1).toBe(1);
@@ -528,25 +435,4 @@ describe('Dear ImGui viewer controls', () => {
     expect(ImGui.DestroyContext).toHaveBeenCalled();
   });
 
-  it('routes scene and material choices without duplicating overlay messages in the controls', async () => {
-    const f = fixture();
-    const draw = vi.spyOn(f.parameters, 'draw').mockImplementation(() => {});
-    controls.header = true;
-    f.state.error = 'Import failed';
-    f.state.shaderErrors = 'WGSL error';
-    f.state.warnings = 'Missing texture';
-    const stop = await startViewerUi(f.canvas, f.state, f.actions, f.parameters);
-    controls.selection = 'Chair##chair.usda';
-    f.render();
-    expect(f.actions.scene).toHaveBeenCalledWith('chair.usda');
-    controls.selection = 'Gold##./gold.mtlx';
-    f.render();
-    expect(f.actions.material).toHaveBeenCalledWith('./gold.mtlx');
-    expect(draw).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(ImGui.TextWrapped).mock.calls.flat().join('\n')).not.toMatch(/Import failed|WGSL error|Missing texture/);
-    f.state.busy = true;
-    f.render();
-    expect(ImGui.BeginDisabled).toHaveBeenCalledWith(true);
-    stop();
-  });
 });

@@ -44,7 +44,6 @@
       #export-dialog p, #export-dialog output { margin: 0; overflow-wrap: anywhere; }
       #export-dialog .export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
       #export-dialog button { padding: 6px 12px; }
-      #ui { width: 100%; height: 100%; display: block; touch-action: none; }
       /* Panels of the dockable workbench (src/ui/workbench.ts). */
       #panel-store { display: none; }
       .mx-workbench-content > #script-editor-panel { position: static; width: auto; height: auto; box-shadow: none; }
@@ -57,7 +56,7 @@
       #canvas-container { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
       #view-surface { position: absolute; inset: 0; display: flex; overflow: auto; }
       #view { flex: none; margin: auto; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; }
-      #view-surface[data-actual-size] #view { width: auto; height: auto; }
+      #view-surface[data-actual-size] #view { width: auto; height: auto; max-width: none; max-height: none; touch-action: pan-x pan-y; }
       #view-size-toggle { position: absolute; z-index: 3; top: 8px; right: 8px; }
       #view-render-settings { box-sizing: border-box; width: min(94vw, 520px); max-height: 90dvh; padding: 0; color: #eee; background: #14141b; border: 1px solid #596278; border-radius: 8px; overflow: auto; }
       #view-render-settings::backdrop { background: #000a; }
@@ -176,7 +175,6 @@
       #script-editor-panel .mx-mobile-views button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 4px 8px; color: #eee; background: #252526; border: 1px solid #555; border-radius: 6px; }
       #script-editor-panel .mx-mobile-views button[aria-pressed="true"] { border-color: #4fc1ff; background: #04395e; }
       @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
-        #ui { width: 100%; height: 100%; }
         #view { width: auto; height: 100%; max-width: 100%; }
         #render-controls button, #camera-controls button, #camera-controls input, #camera-controls select { min-height: 44px; }
         #app:has(#mobile-nav [data-panel="script"][aria-pressed="true"]) { height: var(--script-viewport-height, 100dvh); }
@@ -241,7 +239,7 @@
         <div id="activity-panels">
           <button id="toggle-view-panel" type="button" aria-pressed="true">View</button>
           <button id="toggle-camera-panel" type="button" aria-pressed="false">Camera</button>
-          <button id="toggle-render-panel" type="button" aria-controls="ui" aria-pressed="true">Interactive render</button>
+          <button id="toggle-render-panel" type="button" aria-controls="render-settings-panel" aria-pressed="true">Interactive render</button>
           <button id="toggle-node-reference-panel" type="button" aria-pressed="false">Node reference</button>
         </div>
         <span class="activity-separator" aria-hidden="true"></span>
@@ -329,6 +327,7 @@
         <form method="dialog"><button>Close</button></form>
       </header>
       <p id="material-library-target"></p>
+      <button id="material-library-restore" type="button">Restore original material</button>
       <div id="material-library-filters">
         <label>Source
           <select id="material-library-source">
@@ -357,7 +356,6 @@
       <input id="material-library-files" type="file" multiple accept=".mtlx,.zip,.png,.jpg,.jpeg,.tif,.tiff,.exr,.webp" hidden />
     </dialog>
     <div id="panel-store">
-      <canvas id="ui" aria-label="Dear ImGui controls" tabindex="0"></canvas>
       <div id="mobile-scene">
         <h2>Scene and project</h2>
         <button id="mobile-project" type="button" aria-haspopup="dialog" disabled>Open or save a project</button>

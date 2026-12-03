@@ -43,6 +43,11 @@ export function bindMaterialLibrary(
   const storageStatus = dialog.querySelector<HTMLElement>('#material-library-storage')!;
   const sourceStatus = dialog.querySelector<HTMLElement>('#material-library-source-status')!;
   const target = dialog.querySelector<HTMLElement>('#material-library-target')!;
+  const restore = dialog.querySelector<HTMLButtonElement>('#material-library-restore')!;
+  restore.addEventListener('click', () => {
+    dialog.close();
+    apply('');
+  });
   const previewStart = dialog.querySelector<HTMLButtonElement>('#material-library-preview-start')!;
   const previewPause = dialog.querySelector<HTMLButtonElement>('#material-library-preview-pause')!;
   const previewStop = dialog.querySelector<HTMLButtonElement>('#material-library-preview-stop')!;

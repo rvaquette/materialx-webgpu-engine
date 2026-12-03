@@ -68,7 +68,8 @@ disponibles. **Settings** ouvre les réglages de rendu sans quitter la vue ;
 Échap ou un clic à l'extérieur ferme la fenêtre. Le bouton superposé en haut
 à droite alterne entre l'image ajustée à la vue et sa taille réelle (1 pixel
 de rendu par pixel CSS), en conservant ses proportions ; à taille réelle,
-la zone de l'image défile si nécessaire. **Pause / Resume** conserve l'accumulation tant qu'elle n'est
+la zone de l'image défile si nécessaire, y compris au doigt. Pour manipuler
+la caméra au doigt, revenir à l'image ajustée. **Pause / Resume** conserve l'accumulation tant qu'elle n'est
 pas invalidée. **Stop render** arrête l'accumulation interactive et
 conserve l'image affichée ; pour repartir, **Restart render** efface
 l'accumulation après confirmation si elle contient des échantillons. Une
@@ -83,8 +84,11 @@ préréglages **Draft**, **Balanced** et **Final**. On peut modifier ensuite
 la résolution, la qualité raster ou la profondeur de rebonds ; les autres
 réglages restent inchangés. Les boutons **Remote render and grid**, **Tasks**
 et **Export** ouvrent respectivement le rendu distant, le suivi et l'assistant
-d'export. **Advanced settings, scene and materials** ouvre les
-contrôles historiques. Changer les paramètres de rendu peut réinitialiser
+d'export. L'éclairage, le débruitage neuronal, l'exposition et le tone mapping
+se règlent directement dans ce panneau ou dans la popup de la vue.
+**Advanced settings** conserve les réglages complémentaires. Dans la bibliothèque
+de matériaux, **Restore original material** rétablit le matériau de l'objet.
+Changer les paramètres de rendu peut réinitialiser
 l'accumulation.
 
 **Export** ouvre l'assistant d'image, vidéo ou scène. Il indique la
@@ -242,38 +246,17 @@ produit pendant la reconstruction, recharger la scène précédente manuellement
 
 ## Annuler / rétablir
 
-Les boutons **Undo** et **Redo** du panneau Interactive render conservent
-jusqu'à 100 commandes en mémoire. Ils couvrent les modifications des paramètres
-et graphes de matériaux éditables (y compris l'application de A/B), les
-transformations, visibilités et lumières modifiées par script, ainsi que les
-contrôles de rendu : moteur, qualité raster, environnement et préréglages,
-débruitage, échantillonnage adaptatif, AOV, limites, exposition, tonemapping,
-pause et historique temporel. Les modifications de caméra — sélection et
-déplacement dans la vue, vues nommées, transitions et timeline — sont également
-enregistrées. Un nouveau changement après annulation efface la branche à
-rétablir. Une modification de matériau dont le graphe ne peut pas être capturé
-est refusée avec une erreur.
-
-Cet historique ne comprend pas le texte du script (Ctrl+Z reste celui de
-CodeMirror), la résolution, la profondeur, le temps ou la lecture d'animation de
-scène, les variantes USD, les changements de scène ou d'assignation de matériau,
-ni les captures, comparaisons ou échantillons accumulés. Le chargement d'une
-scène ou d'un projet, une assignation, un changement de variante, de résolution,
-profondeur ou temps de scène, le démarrage de l'animation, les réglages de
-rendu/environnement/post-traitement par script et la perte du GPU effacent
-l'historique pour éviter des restaurations incohérentes. Une pause ou reprise du
-rendu déclenchée par le script efface aussi l'historique. Les cadrages courants,
-vues nommées et poses clés sont conservés dans le projet. Si une opération ou une
-restauration échoue, l'erreur est
-affichée et l'historique est vidé : l'opération peut avoir partiellement modifié
-la scène et doit alors être vérifiée manuellement.
+Dans l'éditeur de script, Ctrl+Z et Ctrl+Shift+Z annulent et rétablissent les
+modifications du texte. Les réglages de scène et de rendu n'ont pas de commande
+Undo/Redo dans l'interface.
 
 ## Éclairage et comparaison A/B
 
-Dans **Interactive render**, le menu Lighting propose des environnements HDR
-procéduraux studio, extérieur et dégradé ; ce ne sont pas des HDRI
-photographiques. « Environnement de la scène » revient à l'environnement
-importé. Le choix d'un préréglage active Envmap et remplace l'environnement
+Dans **Interactive render**, le menu Lighting permet de désactiver l'environnement,
+de choisir l'Envmap de la scène ou des environnements HDR procéduraux studio,
+extérieur et dégradé ; ces derniers ne sont pas des HDRI photographiques. Un
+environnement procédural personnalisé créé par script reste identifiable et
+peut être réactivé après désactivation. Le choix d'un préréglage active l'environnement et remplace l'environnement
 procédural précédemment activé par script ; les lumières de la scène restent
 actives.
 

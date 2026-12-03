@@ -21,14 +21,11 @@ position, target, distance, field of view, and clipping planes; projection
 switches at the midpoint. Adding a key at an existing time replaces it; move
 the slider to an existing key and choose **Supprimer la clé** to remove it.
 **Lire la caméra** plays the key range. Saving and
-opening a supported `.mxproject` preserves named views and keyframes. Undo and
-redo cover view selection, saving views, key creation, transitions, camera
-time scrubbing, reset, viewport movement buttons, mouse orbit/pan, and wheel
-zoom.
+opening a supported `.mxproject` preserves named views and keyframes.
 
 The camera panel also edits projection, vertical field of view (1–179
-degrees), target coordinates, and near/far clipping planes. Changes are included
-in camera undo and redo and are used by both raster and path-tracing backends.
+degrees), target coordinates, and near/far clipping planes. They are used by
+both raster and path-tracing backends.
 **Centrer la sélection** frames the currently selected scene object, preserving
 the current viewing direction and fitting its world-space bounds.
 The aperture and focus-distance controls enable depth of field in the MaterialX

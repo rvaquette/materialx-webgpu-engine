@@ -1,12 +1,10 @@
 import { InteractiveViewer } from './render/viewer.ts';
 import { SCENE_CATALOG, SOURCE_SCENE_CATALOG } from './scene/scene-catalog.ts';
 import { MATERIAL_CATALOG } from './scene/material-catalog.ts';
-import { buildMaterialTree } from './scene/material-tree.ts';
-import { MaterialParameterEditor } from './material-parameter-editor.ts';
 import { setMaterialGraphPresenter, showMaterialGraph } from './material-graph-diagram.ts';
 import { bindMaterialLibrary } from './material-library.ts';
 import { sceneDeviceDescriptor } from './gpu/device.ts';
-import { startViewerUi, type ViewerUiState, type ViewerUiActions } from './viewer-ui.ts';
+import type { ViewerUiState, ViewerUiActions } from './viewer-ui.ts';
 import type { LocalGltfScene } from './scene/local-gltf.ts';
 import { downloadDisplayedAovPng, downloadPathTraceAovPfm, encodePathTraceAovPfm } from './render/aov-export.ts';
 import { attachScriptEditor, type ScriptEditorAttachment, type ScriptRunControl } from './materialx/script-editor.ts';
@@ -29,7 +27,7 @@ import { captureRgba, type RgbaCapture } from './gpu/capture.ts';
 import { describeGpuCapabilities, isMobileGpu } from './gpu/capabilities.ts';
 import type { PathTraceView } from './render/pathtracing/display.ts';
 import type { SceneLoadOptions } from './render/usd-scene-assets.ts';
-import { lightingPreset } from './render/lighting-presets.ts';
+import { identifyLightingSource, lightingPreset } from './render/lighting-presets.ts';
 import { captureTurntable } from './render/turntable.ts';
 import { decodeProject, encodeProject, projectCamera, restoreCamera, type Project } from './project.ts';
 import type { ScriptStage } from './materialx/script-api.ts';
@@ -85,9 +83,7 @@ function setStatus(text: string, error = true): void {
 }
 
 async function main(): Promise<void> {
-  const uiCanvas = document.querySelector<HTMLCanvasElement>('#ui');
-  if (!uiCanvas) throw new Error('Viewer controls are missing.');
-  const renderPanel = createRenderSettingsPanel(uiCanvas);
+  const renderPanel = createRenderSettingsPanel();
   const renderTasks = renderPanel.querySelector<HTMLButtonElement>('#render-tasks')!;
   const renderExport = renderPanel.querySelector<HTMLButtonElement>('#render-export')!;
   const tasks = new TaskCenter(
@@ -645,10 +641,10 @@ async function main(): Promise<void> {
   let projectStage: ScriptStage | undefined;
   const state: ViewerUiState = {
     entry: initialEntry, scenes: [...SCENE_CATALOG], resolution: initialResolution, pathTracingDepth: 12,
-    rasterQuality: 'interactive', backend: initialBackend, environmentEnabled: true, denoise: false,
+    rasterQuality: 'interactive', backend: initialBackend, environmentEnabled: true, lightingSource: 'scene', denoise: false,
     exposure: 0, tonemap: 'acesFilmic',
     status: undefined, busy: true, busyMessage: 'Initialisation...', error: '', shaderErrors: '', warnings: '',
-    objectPath: '', objects: [], materialFolderPath: [], materialTree: buildMaterialTree(MATERIAL_CATALOG), materialPath: '',
+    objectPath: '', objects: [], materialPath: '',
     turntable: { lights: [], running: false, message: '' },
   };
   function syncTimeline(): void {
@@ -1161,18 +1157,6 @@ async function main(): Promise<void> {
       }, undefined, path);
     };
   }
-  const parameterEditor = new MaterialParameterEditor({
-    parameters: () => viewer.objectParameters(state.objectPath),
-    graph: () => viewer.objectSurfaceGraph(state.objectPath),
-    apply: async changes => {
-      const path = state.objectPath;
-      setBusy(true, 'Application des paramètres du matériau...');
-      try { await recordMaterial(path, 'Paramètres du matériau', () => viewer.setObjectParameters(path, changes)); }
-      finally { setBusy(false); }
-    },
-    error: error => setStatus(`Echec du paramètre : ${error instanceof Error ? error.message : String(error)}`),
-  });
-
   function setBusy(busy: boolean, message?: string): void {
     operationBusy = busy;
     state.busy = busy;
@@ -1196,13 +1180,11 @@ async function main(): Promise<void> {
     const selected = viewer.objects.find(object => object.path === state.objectPath)?.assetPath;
     const material = MATERIAL_CATALOG.find(item => new URL(item.path, document.baseURI).href === selected);
     state.materialPath = material?.path ?? '';
-    state.materialFolderPath = material ? material.path.split('/mtlx-library/')[1]!.split('/').slice(0, -1) : [];
     for (const button of [graphButton, libraryButton, mobileGraphButton, mobileLibraryButton]) {
       if (button) button.hidden = !state.objectPath;
     }
     if (graphDialog?.open) graphDialog.close();
     if (libraryDialog?.open) libraryDialog.close();
-    parameterEditor.refresh();
   }
 
   let cancelPlaybackFrames: (() => void) | undefined;
@@ -1347,7 +1329,6 @@ async function main(): Promise<void> {
   async function openLocalFiles(input: HTMLInputElement): Promise<void> {
     const files = Array.from(input.files ?? []);
     if (!files.length) return;
-    parameterEditor.refresh();
     setBusy(true, 'Import des fichiers glTF...');
     let imported: LocalGltfScene | undefined;
     const previous = localScene;
@@ -1399,7 +1380,7 @@ async function main(): Promise<void> {
   const actions: ViewerUiActions = {
     undo: () => traverseHistory('undo'),
     redo: () => traverseHistory('redo'),
-    scene: entry => { parameterEditor.refresh(); void loadEntry(entry); },
+    scene: entry => { void loadEntry(entry); },
     resolution: size => { void operation('Redimensionnement du rendu...', async () => {
       await resizeViewer(size);
     }); },
@@ -1424,7 +1405,7 @@ async function main(): Promise<void> {
         refreshAnimation();
       };
       recordUi('Éclairage', read, apply, { shader: preset === 'scene' ? undefined : lightingPreset(preset),
-        enabled: preset === 'scene' ? state.environmentEnabled : true });
+        enabled: true });
     },
     turntable: options => {
       if (operationBusy || deviceLost || turntableController) return;
@@ -1730,13 +1711,11 @@ async function main(): Promise<void> {
   const projectHostBase: Pick<ScriptHost, 'loadScene' | 'loadStage' | 'objects' | 'renderSettings'> = {
     async loadScene(entry) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
-      parameterEditor.refresh();
       if (!state.scenes.some(scene => scene.entry === entry)) state.scenes.push({ entry, label: entry });
       if (!await loadEntry(entry)) throw new Error(state.error || `Échec du chargement de ${entry}.`);
     },
     async loadStage(stage) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
-      parameterEditor.refresh();
       const entry = scriptStageEntry();
       const { importUsdaLayer } = await import('./render/usd-scene-assets.ts');
       const options = { imported: await importUsdaLayer(entry, stage.usda, stage.materials) };
@@ -2546,22 +2525,33 @@ async function main(): Promise<void> {
       }
     });
   };
-  const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, applyRenderPreset);
-  const popupPanel = createRenderSettingsPanel(undefined, 'view-render');
-  const popupSettings = new RenderSettingsPanel(popupPanel, state, actions, applyRenderPreset);
-  const renderAdvanced = required(renderPanel.querySelector<HTMLDetailsElement>('details'));
-  const popupAdvanced = required(popupPanel.querySelector<HTMLDetailsElement>('details'));
-  viewSettingsDialog.append(popupPanel);
+  const turntableControls = { target: 'object' as const, path: '', angle: 0, frames: 12, samples: 16 };
+  const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, applyRenderPreset, turntableControls);
+  const popupPanel = createRenderSettingsPanel(false, 'view-render');
+  const popupSettings = new RenderSettingsPanel(popupPanel, state, actions, applyRenderPreset, turntableControls);
   viewSettingsButton.addEventListener('click', () => {
-    popupAdvanced.append(uiCanvas);
+    viewSettingsDialog.append(popupPanel);
     popupSettings.update();
     viewSettingsDialog.showModal();
   });
-  viewSettingsDialog.addEventListener('close', () => renderAdvanced.append(uiCanvas));
-  const stopUi = await startViewerUi(uiCanvas, state, actions, parameterEditor, () => {
+  viewSettingsDialog.addEventListener('close', () => {
+    popupPanel.remove();
+  });
+  let environmentShader = viewer.projectShaders.environment;
+  state.lightingSource = identifyLightingSource(environmentShader);
+  let settingsFrame = 0;
+  const syncSettings = (): void => {
+    const shader = viewer.projectShaders.environment;
+    if (shader !== environmentShader) {
+      environmentShader = shader;
+      state.lightingSource = identifyLightingSource(shader);
+    }
     renderSettings.update();
     if (viewSettingsDialog.open) popupSettings.update();
-  });
+    settingsFrame = requestAnimationFrame(syncSettings);
+  };
+  settingsFrame = requestAnimationFrame(syncSettings);
+  const stopUi = (): void => cancelAnimationFrame(settingsFrame);
   viewSettingsButton.disabled = false;
   document.getElementById('app')?.classList.add('ui-ready');
 
@@ -2626,7 +2616,6 @@ async function main(): Promise<void> {
   watchDevice(device);
   globalThis.addEventListener?.('pagehide', event => {
     if (!(event instanceof PageTransitionEvent) || !event.persisted) {
-      parameterEditor.refresh();
       stopUi();
       viewer.dispose();
       localScene?.dispose();

@@ -151,7 +151,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.locator('#script-editor-panel')).toBeVisible({ timeout: 60_000 });
     await tapMobileNavigation(page, '[data-panel="render"]');
     await expect(page.getByRole('heading', { name: 'Render', exact: true })).toBeVisible();
-    await page.getByText('Advanced settings, scene and materials').tap();
+    await page.getByText('Advanced settings').tap();
     await expect(page.locator('#ui')).toBeVisible();
     await openRenderView(page);
     await expect(page.locator('#view')).toBeVisible();
