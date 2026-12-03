@@ -3,6 +3,7 @@
 // model: the view shows nodes and links, and reports value edits, link edits, moves and selection.
 import { LGraph, LGraphCanvas, LGraphNode, LiteGraph, type IContextMenuValue } from '@comfyorg/litegraph';
 import '@comfyorg/litegraph/style.css';
+import { icon } from './icons.ts';
 
 export type GraphValue = number | boolean | string | readonly number[];
 
@@ -47,6 +48,7 @@ export interface GraphLink {
 }
 
 export interface NodeGraphHandlers {
+  onShowResult?(): void;
   onSelect?(id: string | undefined): void;
   /** Double click on a node. */
   onActivate?(id: string): void;
@@ -277,11 +279,22 @@ export class NodeGraphView {
     const dialog = document.createElement('dialog');
     dialog.className = 'mx-graph-fullscreen';
     dialog.setAttribute('aria-label', 'Graphe en plein écran');
+    let showResultAfterClose = false;
+    const showResult = handlers.onShowResult ? Object.assign(document.createElement('button'), { type: 'button', hidden: true }) : undefined;
+    if (showResult) {
+      showResult.innerHTML = `${icon('eye')} <span>View</span>`;
+      showResult.setAttribute('aria-label', 'Render view');
+      showResult.addEventListener('click', () => {
+        showResultAfterClose = true;
+        dialog.close();
+      });
+    }
     fullscreen.addEventListener('click', () => {
       if (dialog.open) { dialog.close(); return; }
       container.append(dialog);
       dialog.append(this.element);
       dialog.showModal();
+      if (showResult) showResult.hidden = false;
       fullscreen.textContent = 'Réduire';
       fullscreen.setAttribute('aria-label', 'Quitter le plein écran du graphe');
       this.#fitCanvas();
@@ -292,8 +305,12 @@ export class NodeGraphView {
       dialog.remove();
       fullscreen.textContent = 'Plein écran';
       fullscreen.setAttribute('aria-label', 'Agrandir le graphe en plein écran');
+      if (showResult) showResult.hidden = true;
       this.#fitCanvas();
-      fullscreen.focus();
+      if (showResultAfterClose) {
+        showResultAfterClose = false;
+        handlers.onShowResult?.();
+      } else fullscreen.focus();
     });
     const zoom = (factor: number): void => {
       const previous = this.#view.ds.scale;
@@ -310,6 +327,7 @@ export class NodeGraphView {
     zoomIn.setAttribute('aria-label', 'Zoomer le graphe');
     zoomIn.addEventListener('click', () => zoom(1.25));
     actions.append(toggle, zoomOut, zoomIn, fullscreen);
+    if (showResult) actions.append(showResult);
     const label = document.createElement('div');
     label.className = 'mx-graph-input';
     label.append(Object.assign(document.createElement('span'), { textContent: 'Nœud' }));

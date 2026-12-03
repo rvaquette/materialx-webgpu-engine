@@ -1,27 +1,24 @@
 # Scripts de matériaux MaterialX
 
 Le viewer permet de créer un matériau MaterialX avec un script JavaScript
-minimal. Ouvrir l'éditeur avec l'icône **Script** de la barre latérale ou la
-touche **F2**. Comme la vue, les contrôles de rendu (F3) et le graphe du matériau,
-c'est un panneau ancrable : on le déplace par son onglet (bords, onglets d'un autre
-panneau), on le redimensionne avec les séparateurs, et les boutons de son en-tête le
-réduisent (il se rouvre depuis la barre latérale), le détachent en fenêtre flottante ou
-l'agrandissent. La disposition est conservée d'une visite à l'autre.
+minimal. Ouvrir l'éditeur avec **Create** dans le menu ou la touche **F2**.
+Sur ordinateur comme sur téléphone, le bouton à trois traits ouvre ou masque
+le menu de navigation. Il s'ouvre en haut sur ordinateur et en portrait, à gauche
+sur téléphone en paysage. Toujours vertical, il défile pour afficher tous les panneaux et actions
+et se referme après une sélection. Un seul panneau est visible à la fois, sans
+onglet d'ancrage ni bouton de fermeture.
+L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
+128 × 128 pixels ; **Open render view** rejoint la vue complète.
+**Tools** donne accès à la référence des nœuds, à la bibliothèque et au graphe
+du matériau sélectionné, ainsi qu'à l'export des diagnostics. Les actions de
+matériau ne sont disponibles que lorsqu'un objet est sélectionné.
+Le panneau **Camera** contient les réglages de caméra et les vues enregistrées.
 
-Sur ordinateur, **Layout** propose les espaces Creation, Materials,
-Animation et Render, ainsi que la réinitialisation de la disposition.
-Sur téléphone, la navigation **View / Camera / Scene / Create / Graphs / Results /
-Remote / Render / Project / Export** affiche les panneaux et actions correspondants ; un seul panneau est
-visible à la fois. Sur ordinateur, les mêmes parcours sont accessibles depuis
-la barre d'outils. Le retour sur un écran large restaure la disposition
-ordinateur. Le panneau **Camera**, accessible aussi depuis la barre latérale sur
-ordinateur, contient les réglages de caméra et les vues enregistrées sans masquer l'image.
-
-L'atelier comprend quatre panneaux ancrables : **Script** pour le code et les
+L'atelier comprend quatre écrans : **Script** pour le code et les
 scripts enregistrés, **Graphs** pour les graphes de matériau et de scène,
 **Results** pour la console, les variables, paramètres et XML, et **Remote**
 pour le rendu distant et la grille. Ils partagent le même script et les mêmes
-commandes d'exécution ; sur ordinateur ils s'ouvrent depuis la barre latérale.
+commandes d'exécution et s'ouvrent depuis le menu.
 
 Sur téléphone, **Create / Script** ouvre l'éditeur avec les commandes Run,
 Pause / Resume, Stop et Save ; **+ Tools** ouvre les options et **- Tools** les
@@ -80,7 +77,7 @@ image, une scène et une vidéo de caméra animée.
 
 ### Suivi des tâches
 
-**Tasks**, dans la barre latérale ou la navigation mobile, réunit le rendu
+**Tasks**, dans le menu de navigation, réunit le rendu
 interactif, les scripts locaux et distants, leurs rendus et fichiers, les
 captures turntable et les exports de l'assistant, des AOV et du graphe de
 matériau. L'assistant propose aussi **View tasks** pendant un export.
@@ -681,7 +678,7 @@ identiques au pixel près.
   débogueur), conversions XML ⇄ script.
 - [src/materialx/script-editor.ts](../src/materialx/script-editor.ts) : langage
   (colorisation, complétions, info-bulles, réécriture des entrées depuis le graphe)
-  et bouton de la barre latérale.
+  et intégration de l'éditeur.
 - [src/materialx/script-editor-view.ts](../src/materialx/script-editor-view.ts) :
   éditeur CodeMirror, exécution, débogueur, onglets, rendu distant.
 - [src/materialx/script-store.ts](../src/materialx/script-store.ts) : brouillon,

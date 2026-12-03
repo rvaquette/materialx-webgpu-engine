@@ -1,4 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
+import { tapMobileNavigation } from './mobile-navigation.ts';
 
 test('réglages contextuels : préréglages modifiables et conservation entre moteurs', async ({ baseURL }) => {
   test.setTimeout(300_000);
@@ -12,7 +13,7 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toHaveAttribute('hidden', '', { timeout: 120_000 });
-    await page.locator('#mobile-nav [data-panel="render"]').tap();
+    await tapMobileNavigation(page, '[data-panel="render"]');
     const backend = page.locator('#render-backend');
     const preset = page.locator('#render-preset');
     const resolution = page.locator('#render-resolution');

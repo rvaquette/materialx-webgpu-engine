@@ -66,7 +66,9 @@ test('a project with an embedded texture transfers from desktop to Android', asy
       { timeout: 180_000 }).toBe(true);
     await expect.poll(() => tab!.evaluate<string>("document.getElementById('view')?.getAttribute('aria-busy') ?? ''"),
       { timeout: 180_000 }).toBe('false');
+    await tab.evaluate(`document.getElementById('mobile-nav-toggle').click()`);
     const point = await tab.evaluate<{ x: number; y: number }>(`(() => {
+      document.querySelector('#mobile-project').scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const rect = document.querySelector('#mobile-project').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);

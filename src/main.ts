@@ -15,7 +15,8 @@ import { NodeReferencePanel } from './materialx/node-reference-panel.ts';
 import { nodePreviewScript } from './materialx/node-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
-import { Workbench, type WorkbenchPreset } from './ui/workbench.ts';
+import { icon } from './ui/icons.ts';
+import { Workbench } from './ui/workbench.ts';
 import { describeInteractiveRender, interactiveTaskState, RenderControls } from './ui/render-controls.ts';
 import { TaskCenter, type TaskHandle } from './ui/tasks.ts';
 import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset } from './ui/render-settings.ts';
@@ -23,7 +24,7 @@ import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type
 import { downloadBlob } from './assets/download.ts';
 import { DiagnosticJournal } from './diagnostics/journal.ts';
 import type { ResolvedGraph } from './materialx/graph.ts';
-import { captureRgba } from './gpu/capture.ts';
+import { captureRgba, type RgbaCapture } from './gpu/capture.ts';
 import { describeGpuCapabilities, isMobileGpu } from './gpu/capabilities.ts';
 import type { PathTraceView } from './render/pathtracing/display.ts';
 import type { SceneLoadOptions } from './render/usd-scene-assets.ts';
@@ -332,20 +333,160 @@ async function main(): Promise<void> {
   });
   document.getElementById('workflow-create')?.addEventListener('click', () => workbench.show('script'));
   document.getElementById('workflow-render')?.addEventListener('click', () => workbench.show('render'));
-  const layoutSelect = document.getElementById('layout-select');
-  if (typeof HTMLSelectElement !== 'undefined' && layoutSelect instanceof HTMLSelectElement) {
-    layoutSelect.addEventListener('change', () => {
-      const value = layoutSelect.value;
-      if (value === 'reset') workbench.resetLayout();
-      else if (value === 'creation' || value === 'materials' || value === 'animation' || value === 'render') {
-        workbench.applyPreset(value satisfies WorkbenchPreset);
-      }
-      layoutSelect.value = '';
-    });
-  }
-  const mobileQuery = globalThis.matchMedia?.('(max-width: 700px), (max-height: 500px) and (pointer: coarse)');
+  let captureCurrentRender: (() => Promise<RgbaCapture>) | undefined;
   const mobileNav = document.getElementById('mobile-nav');
-  if (mobileQuery && mobileNav) {
+  if (mobileNav) {
+    const quickView = document.querySelector<HTMLButtonElement>('#quick-view');
+    const navToggle = document.querySelector<HTMLButtonElement>('#mobile-nav-toggle');
+    const setNavOpen = (open: boolean): void => {
+      mobileNav.hidden = !open;
+      navToggle?.setAttribute('aria-expanded', String(open));
+    };
+    const preview = document.querySelector<HTMLElement>('#quick-preview');
+    const previewCanvas = document.querySelector<HTMLCanvasElement>('#quick-preview-canvas');
+    const previewStatus = document.querySelector<HTMLOutputElement>('#quick-preview-status');
+    if (quickView && preview && previewCanvas && previewStatus) {
+      quickView.innerHTML = icon('eye');
+      let generation = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const closePreview = (): void => {
+        generation++;
+        clearTimeout(timer);
+        preview.hidden = true;
+        quickView.setAttribute('aria-expanded', 'false');
+      };
+      const updatePreview = async (version: number): Promise<void> => {
+        try {
+          const context = previewCanvas.getContext('2d');
+          if (!context) throw new Error('Preview canvas is unavailable.');
+          const remote = viewContainer.querySelector<HTMLElement>('#remote-render-view');
+          const image = remote?.querySelector<HTMLImageElement>('img');
+          let source: CanvasImageSource;
+          let width: number;
+          let height: number;
+          if (remote && !remote.hidden) {
+            if (!image?.complete || !image.naturalWidth) throw new Error('Waiting for a remote frame.');
+            source = image;
+            width = image.naturalWidth;
+            height = image.naturalHeight;
+          } else {
+            if (!captureCurrentRender) throw new Error('Render view is not ready.');
+            const capture = await captureCurrentRender();
+            if (version !== generation) return;
+            const scratch = document.createElement('canvas');
+            scratch.width = capture.width;
+            scratch.height = capture.height;
+            const scratchContext = scratch.getContext('2d');
+            if (!scratchContext) throw new Error('Preview canvas is unavailable.');
+            scratchContext.putImageData(new ImageData(new Uint8ClampedArray(capture.rgba), capture.width, capture.height), 0, 0);
+            source = scratch;
+            width = capture.width;
+            height = capture.height;
+          }
+          context.fillStyle = '#101014';
+          context.fillRect(0, 0, 128, 128);
+          const scale = Math.min(128 / width, 128 / height);
+          context.drawImage(source, (128 - width * scale) / 2, (128 - height * scale) / 2, width * scale, height * scale);
+          previewStatus.textContent = '';
+        } catch (error) {
+          if (version !== generation) return;
+          previewStatus.textContent = error instanceof Error ? error.message : String(error);
+        }
+        if (version === generation) timer = setTimeout(() => void updatePreview(version), 1000);
+      };
+      quickView.addEventListener('click', () => {
+        setNavOpen(false);
+        if (!preview.hidden) { closePreview(); return; }
+        preview.hidden = false;
+        quickView.setAttribute('aria-expanded', 'true');
+        void updatePreview(++generation);
+      });
+      document.getElementById('quick-preview-open')?.addEventListener('click', () => {
+        closePreview();
+        workbench.showCompact('view');
+      });
+      document.addEventListener('pointerdown', event => {
+        if (!preview.hidden && event.target instanceof Node && !preview.contains(event.target) && !quickView.contains(event.target)) closePreview();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !preview.hidden) {
+          closePreview();
+          quickView.focus();
+          event.preventDefault();
+        }
+      });
+    }
+    if (navToggle) {
+      navToggle.innerHTML = icon('menu');
+      navToggle.addEventListener('click', () => setNavOpen(mobileNav.hidden));
+      mobileNav.addEventListener('click', event => {
+        if (event.target instanceof Element && event.target.closest('button')) {
+          const restoreFocus = mobileNav.contains(document.activeElement);
+          setNavOpen(false);
+          if (restoreFocus) navToggle.focus();
+        }
+      });
+      document.addEventListener('pointerdown', event => {
+        if (!mobileNav.hidden && event.target instanceof Node && !navToggle.parentElement?.contains(event.target)) setNavOpen(false);
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !mobileNav.hidden) {
+          setNavOpen(false);
+          navToggle.focus();
+          event.preventDefault();
+        }
+      });
+    }
+    for (const [selector, name, label, caption] of [
+      ['[data-panel="view"]', 'monitor', 'Render view', 'View'],
+      ['[data-panel="camera"]', 'camera', 'Camera and views', 'Camera'],
+      ['[data-panel="mobile-scene"]', 'template', 'Scene', 'Scene'],
+      ['[data-panel="script"]', 'code', 'Script editor', 'Create'],
+      ['[data-panel="script-graph"]', 'graph', 'Graphs', 'Graphs'],
+      ['[data-panel="script-results"]', 'toXml', 'Script results', 'Results'],
+      ['[data-panel="script-remote"]', 'cloud', 'Remote render', 'Remote'],
+      ['[data-panel="render"]', 'sliders', 'Interactive render settings', 'Render'],
+      ['#mobile-tools', 'wand', 'More tools', 'Tools'],
+      ['#mobile-project', 'file', 'Project', 'Project'],
+      ['#mobile-export', 'download', 'Export', 'Export'],
+      ['#mobile-tasks', 'pulse', 'Tasks', 'Tasks'],
+    ] as const) {
+      const button = mobileNav.querySelector<HTMLButtonElement>(selector);
+      if (button) activityButton(button, name, label, caption);
+    }
+    for (const [id, name, label, caption] of [
+      ['mobile-node-reference', 'book', 'MaterialX node reference', 'Nodes'],
+      ['mobile-material-library', 'book', 'Material library for the selected object', 'Materials'],
+      ['mobile-material-graph', 'graph', 'Material graph for the selected object', 'Graph'],
+      ['mobile-diagnostics', 'pulse', 'Export diagnostics', 'Diagnostics'],
+      ['mobile-tools-close', 'close', 'Close tools', 'Close'],
+    ] as const) {
+      const button = document.getElementById(id);
+      if (button instanceof HTMLButtonElement) activityButton(button, name, label, caption);
+    }
+    const toolsButton = document.querySelector<HTMLButtonElement>('#mobile-tools');
+    const toolsDialog = document.querySelector<HTMLDialogElement>('#mobile-tools-dialog');
+    if (toolsButton && toolsDialog) {
+      toolsButton.addEventListener('click', () => {
+        toolsDialog.showModal();
+        toolsButton.setAttribute('aria-expanded', 'true');
+      });
+      toolsDialog.addEventListener('close', () => toolsButton.setAttribute('aria-expanded', 'false'));
+      document.getElementById('mobile-node-reference')?.addEventListener('click', () => {
+        toolsDialog.close();
+        workbench.showCompact('nodes');
+      });
+      for (const [mobileId, desktopId] of [
+        ['mobile-material-library', 'open-material-library'],
+        ['mobile-material-graph', 'open-material-graph'],
+        ['mobile-diagnostics', 'export-diagnostics'],
+      ] as const) {
+        document.getElementById(mobileId)?.addEventListener('click', () => {
+          toolsDialog.close();
+          document.getElementById(desktopId)?.click();
+        });
+      }
+    }
     const buttons = mobileNav.querySelectorAll<HTMLButtonElement>('button[data-panel]');
     const markActive = (id: string): void => {
       for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.panel === id));
@@ -363,22 +504,10 @@ async function main(): Promise<void> {
       markActive(id);
     });
     workbench.onVisibilityChange((id, visible) => {
-      if (mobileQuery.matches && visible) markActive(id);
+      if (visible) markActive(id);
     });
-    let appliedCompact: boolean | undefined;
-    const applyResponsiveLayout = (): void => {
-      if (appliedCompact === mobileQuery.matches || document.querySelector('.mx-graph-fullscreen[open]')) return;
-      workbench.setCompactMode(mobileQuery.matches);
-      appliedCompact = mobileQuery.matches;
-      if (mobileQuery.matches) markActive('view');
-    };
-    document.addEventListener('close', event => {
-      if (event.target instanceof HTMLDialogElement && event.target.classList.contains('mx-graph-fullscreen')) {
-        queueMicrotask(applyResponsiveLayout);
-      }
-    }, true);
-    mobileQuery.addEventListener('change', applyResponsiveLayout);
-    applyResponsiveLayout();
+    workbench.showCompact('view');
+    markActive('view');
   }
   const params = new URLSearchParams(location.search);
   const initialEntry = params.get('entry') ?? (SCENE_CATALOG[0] ?? SOURCE_SCENE_CATALOG[0]!).entry;
@@ -569,6 +698,7 @@ async function main(): Promise<void> {
     },
   };
   let viewer = new InteractiveViewer({ device, context, outputFormat, canvas, streaming: true, ...viewerCallbacks });
+  captureCurrentRender = () => viewer.captureDisplay();
   let historyNotice = '';
   const history = new History(() => {
     state.history = { ...(history.undoLabel ? { undo: history.undoLabel } : {}),
@@ -917,10 +1047,12 @@ async function main(): Promise<void> {
     refreshAnimation();
   }
   const exportDiagnostics = document.querySelector<HTMLButtonElement>('#export-diagnostics');
+  const mobileDiagnostics = document.querySelector<HTMLButtonElement>('#mobile-diagnostics');
   const diagnosticsJson = (): string =>
     journal.export({ scene: state.entry, backend: viewer.backend, gpuMemory: viewer.gpuMemory, status: state.status });
   if (exportDiagnostics) {
     exportDiagnostics.hidden = false;
+    if (mobileDiagnostics) mobileDiagnostics.hidden = false;
     exportDiagnostics.onclick = () => {
       downloadBlob(new Blob([diagnosticsJson()], { type: 'application/json' }), `materialx-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     };
@@ -931,6 +1063,8 @@ async function main(): Promise<void> {
   const graphDialog = document.querySelector<HTMLDialogElement>('#material-graph');
   const libraryButton = document.querySelector<HTMLButtonElement>('#open-material-library');
   const libraryDialog = document.querySelector<HTMLDialogElement>('#material-library');
+  const mobileGraphButton = document.querySelector<HTMLButtonElement>('#mobile-material-graph');
+  const mobileLibraryButton = document.querySelector<HTMLButtonElement>('#mobile-material-library');
   if (graphButton && graphDialog) {
     graphButton.onclick = () => {
       const path = state.objectPath;
@@ -955,6 +1089,7 @@ async function main(): Promise<void> {
       }
       showMaterialGraph(graphDialog, target.objectSurfaceGraph(path), material, {
         tasks,
+        onShowResult: () => workbench.showCompact('view'),
         parameters: nodeId => target.objectParameters(path, nodeId),
         nodeDefinitions: () => target.objectNodeDefinitions(path),
         outputs: (nodeId, input) => target.objectGraphOutputs(path, nodeId, input),
@@ -1023,8 +1158,9 @@ async function main(): Promise<void> {
     operationBusy = busy;
     state.busy = busy;
     syncTimeline();
-    if (graphButton) graphButton.disabled = busy;
-    if (libraryButton) libraryButton.disabled = busy;
+    for (const button of [graphButton, libraryButton, mobileGraphButton, mobileLibraryButton]) {
+      if (button) button.disabled = busy;
+    }
     if (busy) setStatus('', false);
     if (busy && message) setBusyMessage(message);
     if (!busy && !statusIsError) setStatus('', false);
@@ -1042,8 +1178,9 @@ async function main(): Promise<void> {
     const material = MATERIAL_CATALOG.find(item => new URL(item.path, document.baseURI).href === selected);
     state.materialPath = material?.path ?? '';
     state.materialFolderPath = material ? material.path.split('/mtlx-library/')[1]!.split('/').slice(0, -1) : [];
-    if (graphButton) graphButton.hidden = !state.objectPath;
-    if (libraryButton) libraryButton.hidden = !state.objectPath;
+    for (const button of [graphButton, libraryButton, mobileGraphButton, mobileLibraryButton]) {
+      if (button) button.hidden = !state.objectPath;
+    }
     if (graphDialog?.open) graphDialog.close();
     if (libraryDialog?.open) libraryDialog.close();
     parameterEditor.refresh();

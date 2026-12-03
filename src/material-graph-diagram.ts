@@ -38,6 +38,7 @@ const viewports = new WeakMap<HTMLDialogElement, { material: string; viewport: G
 const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = { raster: 'raster', pathtracing: 'path tracing MaterialX', disney: 'Disney' };
 
 interface GraphParameterEditing {
+  onShowResult?(): void;
   tasks?: TaskCenter;
   parameters(nodeId: string): readonly MaterialParameter[];
   nodeDefinitions(): readonly ResolvedNodeDefRef[];
@@ -879,6 +880,7 @@ export function showMaterialGraph(
   void loadNodeGraphView().then(({ NodeGraphView: View }) => {
     if (!surface.isConnected) return;
     graphView = new View(canvasHost, {
+      ...(editing?.onShowResult ? { onShowResult: editing.onShowResult } : {}),
       onSelect: id => { if (id && id !== nodeChooser.value) select(id); },
       onHelp: id => {
         const node = nodes.get(id);

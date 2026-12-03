@@ -542,6 +542,24 @@ export class InteractiveViewer {
     return Math.min(this.#device.limits.maxTextureDimension2D, this.#budgetTextureLimit);
   }
 
+  async captureDisplay(): Promise<RgbaCapture> {
+    const current = this.#current;
+    const canvas = this.#canvas;
+    const format = this.#outputFormat;
+    if (!current || !canvas || this.#disposed) throw new Error('Render view is not available.');
+    if (format !== 'rgba8unorm' && format !== 'bgra8unorm') throw new Error(`Unsupported preview format: ${format}.`);
+    const backend = current.fallback()?.from === this.#backend ? 'raster' : this.#backend;
+    return captureRgba(this.#device, canvas.width, canvas.height, {
+      raster: target => {
+        if (backend === 'pathtracing') current.renderPathTrace(target, true, false);
+        else if (backend === 'disney') current.renderDisney(target, false);
+        else current.renderRaster(target);
+      },
+    }, () => {
+      if (this.#disposed || this.#current !== current) throw new Error('Render view changed during preview.');
+    }, format);
+  }
+
   #withTextureLimits(loaded: LoadedUsdScene, report = true): LoadedUsdScene {
     const sink = this.#diagnosticSink();
     const imageProvider = limitImageProvider(loaded.mtlx.imageProvider, () => this.textureLimit, reduction => {

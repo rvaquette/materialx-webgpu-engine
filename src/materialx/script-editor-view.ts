@@ -1417,6 +1417,7 @@ export class MaterialXScriptEditor {
     catch (error) { this.#reportSceneGraphError(error); return; }
     if (!this.#sceneGraphView) {
       this.#sceneGraphView = new NodeGraphView(this.#sceneGraphCanvas, {
+        ...(this.#options.onShowResult ? { onShowResult: this.#options.onShowResult } : {}),
         onSelect: id => { this.#sceneGraphSelection = id; },
         onMove: () => {
           this.#draftDirty = true;
@@ -1713,6 +1714,7 @@ export class MaterialXScriptEditor {
       'node' in input ? [{ from: input.node.name, output: input.output, to: node.name, input: name }] : []));
     if (!this.#graphView) {
       this.#graphView = new NodeGraphView(this.#graph, {
+        ...(this.#options.onShowResult ? { onShowResult: this.#options.onShowResult } : {}),
         onActivate: id => this.#goToNode(id),
         onHelp: id => {
           const node = this.#graphNodes.find(candidate => candidate.name === id);

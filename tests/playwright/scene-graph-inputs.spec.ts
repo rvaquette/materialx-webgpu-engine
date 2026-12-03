@@ -1,4 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
+import { tapMobileNavigation } from './mobile-navigation.ts';
 
 test('graphe de scène : les entrées de blend sont réunies et restent éditables', async ({ baseURL }) => {
   test.setTimeout(180_000);
@@ -11,7 +12,7 @@ test('graphe de scène : les entrées de blend sont réunies et restent éditabl
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    await page.locator('#mobile-nav [data-panel="script"]').tap();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const panel = page.locator('#script-editor-panel');
     await expect(panel.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
     const editor = await panel.elementHandle();
@@ -77,7 +78,7 @@ surface.base_color = blend.out;`;
     await fullscreen.getByRole('button', { name: 'Quitter le plein écran du graphe' }).click();
     await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('#mobile-nav [data-panel="script"]').tap();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     await panel.locator('[data-mobile-view="graph"]').tap();
     await graphs.getByTestId('script-tab-scene-graph').tap();
     await graphs.getByTestId('script-to-scene-graph').tap();
@@ -115,6 +116,10 @@ surface.base_color = blend.out;`;
     await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
     await expect(chooser).toHaveValue('blend');
     await expect(scene.getByLabel('fg 1', { exact: true })).toHaveValue('0.4');
+    await scene.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
+    await scene.getByRole('button', { name: 'Render view' }).tap();
+    await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
+    await expect(page.locator('#view')).toBeVisible();
   } finally {
     await browser.close();
   }

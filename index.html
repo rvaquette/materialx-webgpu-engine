@@ -20,8 +20,14 @@
       #activity-bar button.activity[hidden] { display: none; }
       #activity-bar button.activity[aria-pressed="true"], #activity-bar button.activity[aria-expanded="true"] { color: #fff; }
       #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { content: ''; position: absolute; left: -4px; top: 6px; bottom: 6px; width: 2px; background: #4fc1ff; border-radius: 1px; }
-      #export-dialog, #project-dialog, #tasks-dialog { box-sizing: border-box; width: min(94vw, 580px); max-height: 90dvh; overflow: auto; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
-      #export-dialog::backdrop, #project-dialog::backdrop, #tasks-dialog::backdrop { background: #000a; }
+      #export-dialog, #project-dialog, #tasks-dialog, #mobile-tools-dialog { box-sizing: border-box; width: min(94vw, 580px); max-height: 90dvh; overflow: auto; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
+      #export-dialog::backdrop, #project-dialog::backdrop, #tasks-dialog::backdrop, #mobile-tools-dialog::backdrop { background: #000a; }
+      #mobile-tools-dialog .mobile-tools-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+      #mobile-tools-dialog button.activity { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 90px; min-height: 56px; padding: 6px; color: inherit; background: #333; border: 1px solid #555; border-radius: 8px; cursor: pointer; }
+      #mobile-tools-dialog button.activity:disabled { opacity: 0.4; }
+      #mobile-tools-dialog .activity-caption { font: 11px/1.15 system-ui, sans-serif; }
+      #mobile-tools-dialog form { margin-top: 12px; }
+      #mobile-tools-dialog [hidden] { display: none; }
       #tasks-dialog button { min-height: 44px; padding: 6px 12px; font: inherit; }
       #tasks-dialog .task-card { margin: 10px 0; padding: 10px; border: 1px solid #596278; border-radius: 6px; overflow-wrap: anywhere; }
       #tasks-dialog h3, #tasks-dialog p { margin: 4px 0; }
@@ -134,27 +140,34 @@
       #material-graph-details fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
       #material-graph-details input[type="number"] { width: 5.5em; margin-inline-end: 4px; }
       .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-      #mobile-nav { display: none; }
+      #app { flex-direction: column; }
+      #activity-bar { display: none; }
+      #workbench { z-index: 0; }
+      #workbench .dv-tabs-and-actions-container { display: none; }
+      #mobile-toolbar { position: relative; z-index: 20; display: flex; order: -1; flex: none; min-width: 0; padding-top: env(safe-area-inset-top); background: #18181f; }
+      #mobile-nav-toggle { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
+      #mobile-nav-toggle[aria-expanded="true"] { background: #2a2a36; }
+      #quick-view { position: fixed; top: env(safe-area-inset-top); right: env(safe-area-inset-right); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
+      #quick-view[aria-expanded="true"] { background: #2a2a36; }
+      #quick-preview { position: fixed; top: calc(48px + env(safe-area-inset-top)); right: env(safe-area-inset-right); padding: 8px; background: #18181f; border: 1px solid #596278; border-radius: 6px; box-shadow: 0 4px 12px #0008; }
+      #quick-preview[hidden] { display: none; }
+      #quick-preview canvas { display: block; width: 128px; height: 128px; background: #101014; }
+      #quick-preview button { width: 100%; min-height: 44px; margin-top: 6px; }
+      #quick-preview output:not(:empty) { display: block; max-width: 128px; font-size: 11px; overflow-wrap: anywhere; }
+      #mobile-nav { position: absolute; top: 100%; left: 0; display: flex; flex-direction: column; width: 120px; max-height: calc(100dvh - 48px - env(safe-area-inset-top)); overflow-y: auto; background: #18181f; box-shadow: 0 4px 12px #0008; }
+      #mobile-nav[hidden] { display: none; }
+      #mobile-nav button { flex: 0 0 auto; min-width: 62px; min-height: 48px; color: inherit; background: none; border: 0; border-right: 2px solid transparent; }
+      #mobile-nav button.activity { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 10px; }
+      #mobile-nav .activity-caption { font: 12px/1.15 system-ui, sans-serif; white-space: nowrap; }
+      #mobile-nav button[aria-pressed="true"] { border-color: #4fc1ff; background: #2a2a36; }
+      #mobile-nav button[aria-expanded="true"] { background: #2a2a36; }
       #mobile-scene { padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
       #mobile-scene select, #mobile-scene button { min-height: 44px; max-width: 100%; }
       @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
-        #app { flex-direction: column; }
-        #activity-bar { width: 100%; height: 56px; flex-direction: row; justify-content: flex-start; padding: 0 6px; border-right: 0; border-bottom: 1px solid #2c2c36; overflow-x: auto; overflow-y: hidden; }
-        #activity-bar button { min-width: 44px; min-height: 44px; }
-        #activity-bar .activity-separator { width: 1px; height: 28px; margin: 0 4px; }
-        #layout-select { display: none; }
-        #activity-bar #toggle-view-panel, #activity-bar #toggle-camera-panel, #activity-bar #toggle-render-panel, #activity-bar #open-script-editor { display: none; }
-        #activity-bar button.script-panel-toggle { display: none; }
-        #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { left: 6px; right: 6px; top: auto; bottom: -4px; width: auto; height: 2px; }
         #ui { width: 100%; height: 100%; }
         #view { width: auto; height: 100%; max-width: 100%; }
-        #mobile-nav { display: flex; flex: none; overflow-x: auto; padding-bottom: env(safe-area-inset-bottom); background: #18181f; }
-        #mobile-nav button { flex: 1; min-width: 62px; min-height: 48px; color: inherit; background: none; border: 0; border-top: 2px solid transparent; }
-        #mobile-nav button[aria-pressed="true"] { border-color: #4fc1ff; background: #2a2a36; }
         #render-controls button, #camera-controls button, #camera-controls input, #camera-controls select { min-height: 44px; }
-        #workbench .mx-workbench-actions { display: none; }
         #app:has(#mobile-nav [data-panel="script"][aria-pressed="true"]) { height: var(--script-viewport-height, 100dvh); }
-        #app:has(#mobile-nav [data-panel="script"][aria-pressed="true"]) #activity-bar { display: none; }
         #script-editor-panel { gap: 4px; padding: 4px; }
         #script-editor-panel .mx-toolbar { flex-wrap: wrap; flex-shrink: 0; }
         #script-editor-panel .mx-toolbar button { min-width: 44px; min-height: 44px; }
@@ -198,6 +211,12 @@
         #script-remote-panel input { min-height: 44px; box-sizing: border-box; }
         #script-graph-panel .mx-status, #script-results-panel .mx-status, #script-remote-panel .mx-status { max-height: 3em; }
       }
+      @media (orientation: landscape) and (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+        #app { flex-direction: row; }
+        #mobile-toolbar { flex-direction: column; min-height: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
+        #mobile-nav { top: 0; left: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+        #mobile-nav-toggle { width: auto; min-width: 62px; }
+      }
     </style>
   </head>
   <body>
@@ -231,7 +250,15 @@
       </nav>
       <!-- Dockable panels (src/ui/workbench.ts); their content waits in #panel-store until shown. -->
       <div id="workbench"></div>
-      <nav id="mobile-nav" aria-label="Mobile navigation">
+      <div id="mobile-toolbar">
+      <button type="button" id="mobile-nav-toggle" aria-label="Navigation menu" aria-controls="mobile-nav" aria-expanded="false">Menu</button>
+      <button type="button" id="quick-view" aria-label="Render preview" aria-controls="quick-preview" aria-expanded="false">View</button>
+      <div id="quick-preview" hidden>
+        <canvas id="quick-preview-canvas" width="128" height="128" aria-label="Current render preview"></canvas>
+        <output id="quick-preview-status" role="status"></output>
+        <button type="button" id="quick-preview-open">Open render view</button>
+      </div>
+      <nav id="mobile-nav" aria-label="Navigation" hidden>
         <button type="button" data-panel="view" aria-pressed="true">View</button>
         <button type="button" data-panel="camera" aria-pressed="false">Camera</button>
         <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene</button>
@@ -240,11 +267,23 @@
         <button type="button" data-panel="script-results" aria-pressed="false">Results</button>
         <button type="button" data-panel="script-remote" aria-pressed="false">Remote</button>
         <button type="button" data-panel="render" aria-pressed="false">Render</button>
+        <button type="button" id="mobile-tools" aria-haspopup="dialog" aria-expanded="false">Tools</button>
         <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Project</button>
         <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Export</button>
         <button type="button" id="mobile-tasks" aria-haspopup="dialog">Tasks</button>
       </nav>
+      </div>
     </div>
+    <dialog id="mobile-tools-dialog" aria-labelledby="mobile-tools-title">
+      <h2 id="mobile-tools-title">Tools</h2>
+      <div class="mobile-tools-actions">
+        <button id="mobile-node-reference" type="button">Node reference</button>
+        <button id="mobile-material-library" type="button" hidden>Material library</button>
+        <button id="mobile-material-graph" type="button" hidden>Material graph</button>
+        <button id="mobile-diagnostics" type="button" hidden>Export diagnostics</button>
+      </div>
+      <form method="dialog"><button id="mobile-tools-close">Close</button></form>
+    </dialog>
     <dialog id="tasks-dialog" aria-labelledby="tasks-title">
       <h2 id="tasks-title">Render and export tasks</h2>
       <p>History is limited to this page. Closing or reloading the page interrupts remote tasks and clears this list.</p>
@@ -280,6 +319,33 @@
         <output id="export-status" role="status" aria-live="polite"></output>
         <div class="export-actions"><button id="export-submit" type="submit">Start export</button><button id="export-cancel" type="button" hidden>Cancel video</button><button id="export-tasks" type="button">View tasks</button><button id="export-close" type="button">Close</button></div>
       </form>
+    </dialog>
+    <dialog id="material-library" aria-labelledby="material-library-title">
+      <header>
+        <h2 id="material-library-title">Material library</h2>
+        <form method="dialog"><button>Close</button></form>
+      </header>
+      <p id="material-library-target"></p>
+      <div id="material-library-filters">
+        <label>Source
+          <select id="material-library-source">
+            <option value="local">Local MaterialX library</option>
+            <option value="ambientcg">AmbientCG</option>
+            <option value="physicallybased">Physically Based (CC0)</option>
+            <option value="imported">Imported materials</option>
+          </select>
+        </label>
+        <label>Search <input id="material-library-search" type="search" autofocus></label>
+        <label><input id="material-library-favorites" type="checkbox"> Favorites only</label>
+        <button id="material-library-import" type="button">Import .mtlx / ZIP</button>
+        <a id="material-library-external" href="https://matlib.gpuopen.com/main/materials/all" target="_blank" rel="noopener noreferrer">GPUOpen: download a MaterialX archive</a>
+      </div>
+      <p id="material-library-count" role="status"></p>
+      <p id="material-library-source-status" role="status"></p>
+      <p id="material-library-storage" role="status"></p>
+      <ul id="material-library-results" aria-label="Materials"></ul>
+      <button id="material-library-more" type="button" hidden>Show more</button>
+      <input id="material-library-files" type="file" multiple accept=".mtlx,.zip,.png,.jpg,.jpeg,.tif,.tiff,.exr,.webp" hidden />
     </dialog>
     <div id="panel-store">
       <canvas id="ui" aria-label="Dear ImGui controls" tabindex="0"></canvas>
@@ -361,33 +427,6 @@
             <pre id="import-messages"></pre>
           </details>
         </div>
-        <dialog id="material-library" aria-labelledby="material-library-title">
-          <header>
-            <h2 id="material-library-title">Material library</h2>
-            <form method="dialog"><button>Close</button></form>
-          </header>
-          <p id="material-library-target"></p>
-          <div id="material-library-filters">
-            <label>Source
-              <select id="material-library-source">
-                <option value="local">Local MaterialX library</option>
-                <option value="ambientcg">AmbientCG</option>
-                <option value="physicallybased">Physically Based (CC0)</option>
-                <option value="imported">Imported materials</option>
-              </select>
-            </label>
-            <label>Search <input id="material-library-search" type="search" autofocus></label>
-            <label><input id="material-library-favorites" type="checkbox"> Favorites only</label>
-            <button id="material-library-import" type="button">Import .mtlx / ZIP</button>
-            <a id="material-library-external" href="https://matlib.gpuopen.com/main/materials/all" target="_blank" rel="noopener noreferrer">GPUOpen: download a MaterialX archive</a>
-          </div>
-          <p id="material-library-count" role="status"></p>
-          <p id="material-library-source-status" role="status"></p>
-          <p id="material-library-storage" role="status"></p>
-          <ul id="material-library-results" aria-label="Materials"></ul>
-          <button id="material-library-more" type="button" hidden>Show more</button>
-          <input id="material-library-files" type="file" multiple accept=".mtlx,.zip,.png,.jpg,.jpeg,.tif,.tiff,.exr,.webp" hidden />
-        </dialog>
       </div>
       <dialog id="material-graph" aria-labelledby="material-graph-title">
         <header>
