@@ -3,6 +3,42 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 39 : rendu distribué sur plusieurs machines (grille de rendu)
+
+Le viewer répartit des plages indépendantes d'échantillons du path tracer
+MaterialX entre serveurs authentifiés, puis assemble leurs contributions HDR
+linéaires pondérées avant post-traitement. Les builds et scènes doivent être
+compatibles ; les doublons et chevauchements sont refusés. Les ressources
+doivent déjà être présentes dans un même build `dist` complet sur chaque machine.
+
+L'UI configure la grille, importe les connexions, affiche les progrès par
+serveur et télécharge l'image finale. Pause, reprise, annulation, sauvegarde
+des lots dans IndexedDB et réattribution après panne sont disponibles.
+Le [script d'installation](../scripts/install-render-grid.mjs) Windows/Linux
+installe les dépendances manquantes, génère une configuration privée et des
+lanceurs, puis vérifie localement GPU, authentification et build. Le proxy
+HTTPS, les pilotes et le pare-feu restent à configurer séparément.
+Procédure et limites : [RENDER_GRID.md](RENDER_GRID.md).
+
+Conformément au scénario demandé, deux serveurs locaux ont effectivement
+rendu sur **NVIDIA T500 et Intel Iris Xe** sous Windows. Le test réel couvre
+l'UI, pause/reprise, annulation sans sortie finale, reprise sans nouveau
+travail et arrêt du serveur Intel avec récupération par NVIDIA.
+Le build statique, 200 tests Vitest et 7 tests Node ciblés ont réussi.
+
+À 128×128 et 8 spp, l'erreur HDR relative face au même budget sur NVIDIA seul
+est **0,0100 %**, sous le seuil de 2 %. Le temps distribué est **37,85 s**
+contre **29,66 s** sur un GPU : aucun gain sur ce petit rendu.
+Le parcours UI avec pause/reprise prend **44,15 s**, assemblage et préparation
+du téléchargement compris. Les [mesures](images/p39/validation.json) ne sont
+pas un benchmark de gros rendus. L'installation Linux, deux machines physiques
+et le proxy public n'ont pas été testés.
+
+L'[exemple](../examples/scripts/p39-grille-rendu.js), disponible dans le menu
+Scripts, prépare une scène statique. Voici l'image assemblée par les deux GPU :
+
+![Rendu assemblé de la grille bi-GPU](images/p39/p39-grille-rendu.png)
+
 ## Priorité 35 : étude d'un agent local de reconstruction de scène
 
 L'[étude](RECONSTRUCTION_STUDY.md) propose une orchestration locale, des

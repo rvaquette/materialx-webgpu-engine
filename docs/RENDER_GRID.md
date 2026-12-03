@@ -152,9 +152,6 @@ npx vitest run tests/render-grid.test.ts tests/remote-render.test.ts
 node --test scripts/render-grid-protocol.test.mjs scripts/remote-render-auth.test.mjs
 ```
 
-La validation sur **deux machines physiques**, avec panne et mesure du gain
-incluant transferts et assemblage, reste nécessaire avant de clore la priorité.
-
 Pour utiliser deux GPU locaux comme deux serveurs indépendants :
 
 ```powershell
@@ -164,8 +161,29 @@ npm run test:grid -- --size 128 --samples 8 --high-adapter-luid <haut,bas> --low
 Les options LUID sont facultatives lorsque Chrome choisit déjà deux GPU
 distincts. Le test vérifie les adaptateurs annoncés **et réellement utilisés**,
 compare l'assemblage HDR au même budget sur un GPU (RMSE relative < 2 %), lance
-le rendu depuis l'UI, vérifie la reprise sans nouveaux lots, puis interrompt
-un serveur et exige la récupération par l'autre. Il écrit l'image et les
+le rendu depuis l'UI, vérifie pause/reprise, annulation sans image finale et
+reprise sans nouveaux lots, puis interrompt un serveur et exige la récupération
+par l'autre. Il écrit l'image et les
 mesures dans `docs/images/p39` (`--out` permet de choisir un autre dossier).
 Les temps comprennent chargement, compilation et transfert ; ce petit cas
 de contrôle n'est pas un benchmark de débit sur de gros rendus.
+
+Validation effectuée sous Windows avec **NVIDIA T500 et Intel Iris Xe** :
+deux processus serveur indépendants ont réellement rendu sur deux GPU distincts.
+À 128×128 et 8 spp, l'erreur HDR relative est **0,0100 %** (seuil : 2 %).
+Pause/reprise des deux serveurs, annulation, reprise des lots sauvegardés sans
+nouveau travail et récupération après arrêt du serveur Intel ont réussi.
+Le build statique, 200 tests Vitest ciblés et 7 tests Node ont également réussi ;
+l'installation Windows a passé son contrôle authentifié.
+
+Temps mesurés : **37,85 s** distribuées contre **29,66 s** sur NVIDIA seul
+(ratio 0,784 ; aucun gain sur ce petit cas), et **44,15 s** depuis l'UI,
+avec pause/reprise, assemblage et préparation du téléchargement.
+Les [mesures brutes](images/p39/validation.json) sont reproductibles avec la
+commande ci-dessus ; ce résultat ne démontre pas une accélération.
+
+![Image assemblée depuis les deux GPU](images/p39/p39-grille-rendu.png)
+
+Deux machines physiques sur réseau, le proxy HTTPS public et l'exécution Linux
+n'ont pas été testés dans cet environnement. Ces validations d'exploitation
+restent à effectuer ; le test bi-GPU local ne les remplace pas.

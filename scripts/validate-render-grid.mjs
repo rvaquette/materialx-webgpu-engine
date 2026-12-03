@@ -101,6 +101,7 @@ async function main() {
   const app = await startStaticServer(join(root, 'dist'));
   const workers = [];
   let browser;
+  let page;
   try {
     workers.push(await startWorker('high-performance', app.origin, values['high-adapter-luid']));
     workers.push(await startWorker('low-power', app.origin, values['low-adapter-luid']));
@@ -135,7 +136,7 @@ async function main() {
     assert.ok(relativeRmse < 0.02, `HDR relative RMSE ${relativeRmse} exceeds 2%.`);
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: flags,
       ...(process.env.MX_CHROME ? { executablePath: process.env.MX_CHROME, channel: undefined } : {}) });
-    const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1400, height: 1000 } });
+    page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1400, height: 1000 } });
     page.setDefaultTimeout(600_000);
     await page.goto(app.origin);
     await page.locator('#open-script-editor').click();
@@ -215,6 +216,11 @@ async function main() {
       uiSeconds, resumeWithoutNewJobs: true, pauseResume: true, cancellation: true, interruptedWorkerRecovery: true };
     await writeFile(join(out, 'validation.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      console.error('Grid UI diagnostics:', await page.locator('[data-testid="remote-progress"], [data-testid="script-console"]').allTextContents());
+    }
+    throw error;
   } finally {
     await browser?.close();
     await Promise.all(workers.map(worker => worker.stop()));

@@ -24,6 +24,25 @@ surface = new StandardSurface();
 surface.base_color = blend.out;`;
     await panel.evaluate((element, code) => { (element as HTMLElement & { script: string }).script = code; }, source);
     await panel.locator('[data-mobile-view="graph"]').tap();
+    const scriptGraph = panel.getByTestId('script-graph').locator('.mx-node-graph');
+    await scriptGraph.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
+    await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toBeVisible();
+    const fullscreenBounds = await scriptGraph.boundingBox();
+    expect(fullscreenBounds).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
+    await scriptGraph.getByLabel('Choisir un nœud du graphe').selectOption('noise');
+    await expect(scriptGraph.getByLabel('octaves', { exact: true })).toHaveValue('4');
+    await scriptGraph.getByRole('button', { name: 'Afficher le graphe' }).tap();
+    const scale = () => scriptGraph.evaluate(element =>
+      (element as HTMLElement & { mxGraph: { viewport: { scale: number } } }).mxGraph.viewport.scale);
+    const beforeZoom = await scale();
+    await scriptGraph.getByRole('button', { name: 'Zoomer le graphe', exact: true }).tap();
+    expect(await scale()).toBeGreaterThan(beforeZoom);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(scriptGraph.getByRole('button', { name: 'Quitter le plein écran du graphe' })).toBeVisible();
+    expect(await scriptGraph.boundingBox()).toMatchObject({ x: 0, y: 0, width: 844, height: 390 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     await panel.getByTestId('script-tab-scene-graph').tap();
     await panel.getByTestId('script-to-scene-graph').tap();
     const scene = panel.getByTestId('scene-graph').locator('.mx-node-graph');
@@ -44,6 +63,20 @@ surface.base_color = blend.out;`;
     await expect(scene.getByText('Connecté à blend.out')).toBeVisible();
     await scene.getByRole('button', { name: 'Afficher le graphe' }).tap();
     await expect(scene.getByLabel('Graphe des nœuds : glisser pour déplacer, molette pour zoomer, glisser d’une sortie vers une entrée pour connecter')).toBeVisible();
+    await scene.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
+    expect(await scene.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
+    await scene.getByRole('button', { name: 'Afficher le formulaire' }).tap();
+    await expect(chooser).toHaveValue('surface');
+    await expect(scene.getByText('Connecté à blend.out')).toBeVisible();
+    await chooser.selectOption('blend');
+    await scene.getByLabel('fg 1', { exact: true }).fill('0.4');
+    await scene.getByLabel('fg 1', { exact: true }).press('Tab');
+    await expect.poll(() => panel.evaluate(element => (element as HTMLElement & { script: string }).script))
+      .toContain('blend.fg = [0.4, 0.35, 0.1]');
+    await scene.getByRole('button', { name: 'Quitter le plein écran du graphe' }).tap();
+    await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
+    await expect(chooser).toHaveValue('blend');
+    await expect(scene.getByLabel('fg 1', { exact: true })).toHaveValue('0.4');
   } finally {
     await browser.close();
   }

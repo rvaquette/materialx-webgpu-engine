@@ -100,10 +100,17 @@ const PICKER_STYLE = `
 .mx-graph-picker li small { color: #8a93a8; margin-left: 6px; }
 .mx-graph-picker p { margin: 4px 8px; color: #8a93a8; }
 .mx-graph-mobile { display: none; }
-@media (max-width: 700px) {
+.mx-graph-fullscreen { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; background: #1a1a1a; color: #ddd; }
+.mx-graph-fullscreen::backdrop { background: #000; }
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
   .mx-node-graph .mx-graph-mobile { display: flex; position: absolute; inset: 0; flex-direction: column; gap: 8px;
     overflow: auto; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #ddd; font: 14px system-ui, sans-serif; }
-  .mx-node-graph.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 48px; overflow: hidden; background: transparent; }
+  .mx-node-graph.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 60px; overflow: hidden; background: transparent; }
+  .mx-graph-actions { display: flex; gap: 6px; }
+  .mx-graph-actions .mx-graph-toggle { flex: 1; min-width: 0; }
+  .mx-graph-actions .mx-graph-zoom { display: none; min-width: 44px; }
+  .mx-graph-show-canvas .mx-graph-actions .mx-graph-zoom { display: block; }
   .mx-graph-mobile label, .mx-graph-mobile .mx-graph-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .mx-graph-mobile label > span, .mx-graph-mobile .mx-graph-input > span { flex-basis: 100%; }
   .mx-graph-mobile select, .mx-graph-mobile input, .mx-graph-mobile button { min-height: 44px; max-width: 100%;
@@ -114,7 +121,7 @@ const PICKER_STYLE = `
   .mx-graph-mobile p { margin: 0; }
   .mx-graph-mobile .mx-graph-form { display: flex; flex-direction: column; gap: 10px; }
   .mx-graph-mobile [role="alert"] { color: #f48771; }
-  .mx-graph-show-canvas .mx-graph-mobile > :not(.mx-graph-toggle) { display: none; }
+  .mx-graph-show-canvas .mx-graph-mobile > :not(.mx-graph-actions) { display: none; }
 }
 `;
 
@@ -188,12 +195,52 @@ export class NodeGraphView {
     this.element.append(this.#canvas);
     this.#mobile = document.createElement('div');
     this.#mobile.className = 'mx-graph-mobile';
+    const actions = document.createElement('div');
+    actions.className = 'mx-graph-actions';
     const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'mx-graph-toggle', textContent: 'Afficher le graphe' });
     toggle.addEventListener('click', () => {
       const showing = this.element.classList.toggle('mx-graph-show-canvas');
       toggle.textContent = showing ? 'Afficher le formulaire' : 'Afficher le graphe';
       if (showing) this.fit();
     });
+    const fullscreen = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Plein écran' });
+    fullscreen.setAttribute('aria-label', 'Agrandir le graphe en plein écran');
+    const dialog = document.createElement('dialog');
+    dialog.className = 'mx-graph-fullscreen';
+    dialog.setAttribute('aria-label', 'Graphe en plein écran');
+    fullscreen.addEventListener('click', () => {
+      if (dialog.open) { dialog.close(); return; }
+      container.append(dialog);
+      dialog.append(this.element);
+      dialog.showModal();
+      fullscreen.textContent = 'Réduire';
+      fullscreen.setAttribute('aria-label', 'Quitter le plein écran du graphe');
+      this.#fitCanvas();
+      if (this.element.classList.contains('mx-graph-show-canvas')) this.fit();
+    });
+    dialog.addEventListener('close', () => {
+      container.insertBefore(this.element, dialog);
+      dialog.remove();
+      fullscreen.textContent = 'Plein écran';
+      fullscreen.setAttribute('aria-label', 'Agrandir le graphe en plein écran');
+      this.#fitCanvas();
+      fullscreen.focus();
+    });
+    const zoom = (factor: number): void => {
+      const previous = this.#view.ds.scale;
+      const scale = Math.min(2, Math.max(0.4, previous * factor));
+      this.#view.ds.offset[0] += this.element.clientWidth / 2 * (1 / scale - 1 / previous);
+      this.#view.ds.offset[1] += this.element.clientHeight / 2 * (1 / scale - 1 / previous);
+      this.#view.ds.scale = scale;
+      this.#view.setDirty(true, true);
+    };
+    const zoomOut = Object.assign(document.createElement('button'), { type: 'button', className: 'mx-graph-zoom', textContent: '−' });
+    zoomOut.setAttribute('aria-label', 'Dézoomer le graphe');
+    zoomOut.addEventListener('click', () => zoom(1 / 1.25));
+    const zoomIn = Object.assign(document.createElement('button'), { type: 'button', className: 'mx-graph-zoom', textContent: '+' });
+    zoomIn.setAttribute('aria-label', 'Zoomer le graphe');
+    zoomIn.addEventListener('click', () => zoom(1.25));
+    actions.append(toggle, zoomOut, zoomIn, fullscreen);
     const label = document.createElement('div');
     label.className = 'mx-graph-input';
     label.append(Object.assign(document.createElement('span'), { textContent: 'Nœud' }));
@@ -207,7 +254,7 @@ export class NodeGraphView {
     });
     label.append(this.#mobileNodes);
     this.#mobileForm = Object.assign(document.createElement('div'), { className: 'mx-graph-form' });
-    this.#mobile.append(toggle, label, this.#mobileForm);
+    this.#mobile.append(actions, label, this.#mobileForm);
     this.element.append(this.#mobile);
     Object.defineProperty(this.element, 'mxGraph', { value: this });
     // litegraph's own shortcuts would change the graph behind the model's back (deleting, pasting,

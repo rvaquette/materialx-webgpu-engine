@@ -335,7 +335,7 @@ async function main(): Promise<void> {
       layoutSelect.value = '';
     });
   }
-  const mobileQuery = globalThis.matchMedia?.('(max-width: 700px)');
+  const mobileQuery = globalThis.matchMedia?.('(max-width: 700px), (max-height: 500px) and (pointer: coarse)');
   const mobileNav = document.getElementById('mobile-nav');
   if (mobileQuery && mobileNav) {
     const buttons = mobileNav.querySelectorAll<HTMLButtonElement>('button[data-panel]');

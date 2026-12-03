@@ -16,13 +16,15 @@
       "description": ""
     }
   ],
-  "buildHash": "a6ad4545e54f74ca19085e4d5027beb6c75d248d255bd9a2e252264be811f9a1",
+  "buildHash": "9ed03f98d33731c2f18f255fb657bf613ed3fe1bec6383b487262523041d21e7",
   "relativeRmse": 0.0001003194792456214,
   "maxError": 0.08394549787044525,
-  "distributedSeconds": 44.9914492,
-  "singleGpuSeconds": 26.88270049999999,
-  "gain": 0.5975068813742499,
-  "uiSeconds": 61.07060439999998,
+  "distributedSeconds": 37.84731379999999,
+  "singleGpuSeconds": 29.663266900000004,
+  "gain": 0.7837614858679881,
+  "uiSeconds": 44.15129330000002,
   "resumeWithoutNewJobs": true,
+  "pauseResume": true,
+  "cancellation": true,
   "interruptedWorkerRecovery": true
 }

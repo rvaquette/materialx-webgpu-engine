@@ -29,8 +29,10 @@ un message invite à exporter le script.
 Dans **Graph**, choisir **Graph** pour les shaders ou **Scene** pour le
 graphe de scène. Sur petit écran, sélectionner un nœud dans la liste pour
 modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
-le graphe** retrouve le canevas. Le graphe MaterialX du matériau utilise le
-même formulaire. Le graphe de script ne modifie que les entrées représentables
+le graphe** retrouve le canevas. **Plein écran** agrandit le formulaire ou le
+canevas à la fenêtre du navigateur ; **Réduire** revient au panneau. Sur le
+canevas, les boutons **− / +** permettent de dézoomer ou zoomer. Le graphe
+MaterialX du matériau utilise les mêmes commandes. Le graphe de script ne modifie que les entrées représentables
 dans le code ; le graphe de scène conserve les instructions qu'il ne peut pas
 éditer. Les scripts plus complexes restent modifiables en code. Les paramètres
 exposés ne réécrivent pas le code et sont disponibles après exécution.
