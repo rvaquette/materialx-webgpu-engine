@@ -2541,14 +2541,21 @@ async function main(): Promise<void> {
   state.lightingSource = identifyLightingSource(environmentShader);
   let settingsFrame = 0;
   const syncSettings = (): void => {
-    const shader = viewer.projectShaders.environment;
-    if (shader !== environmentShader) {
-      environmentShader = shader;
-      state.lightingSource = identifyLightingSource(shader);
+    try {
+      const shader = viewer.projectShaders.environment;
+      if (shader !== environmentShader) {
+        environmentShader = shader;
+        state.lightingSource = identifyLightingSource(shader);
+      }
+      renderSettings.update();
+      if (viewSettingsDialog.open) popupSettings.update();
+      settingsFrame = requestAnimationFrame(syncSettings);
+    } catch (error) {
+      console.error('Render settings synchronization failed:', error);
+      const message = error instanceof Error ? error.message : String(error);
+      journal.record({ level: 'error', code: 'render-settings-error', message });
+      setStatus(`Réglages de rendu : ${message}`);
     }
-    renderSettings.update();
-    if (viewSettingsDialog.open) popupSettings.update();
-    settingsFrame = requestAnimationFrame(syncSettings);
   };
   settingsFrame = requestAnimationFrame(syncSettings);
   const stopUi = (): void => cancelAnimationFrame(settingsFrame);

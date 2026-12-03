@@ -12,13 +12,14 @@ test('material thumbnails start only on request and can be paused, resumed and s
   await page.evaluate(async () => {
     Reflect.deleteProperty(window, 'IntersectionObserver');
     const { bindMaterialLibrary } = await (new Function('return import("/src/material-library.ts")')() as Promise<typeof import('../../src/material-library.ts')>);
-    const state = window as typeof window & { calls: string[]; finish: () => void; openLibrary: () => void };
+    const state = window as typeof window & { calls: string[]; applied: string[]; finish: () => void; openLibrary: () => void };
     state.calls = [];
+    state.applied = [];
     const open = bindMaterialLibrary(document.querySelector<HTMLDialogElement>('#material-library')!, [
       { path: 'a.mtlx', label: 'A', group: 'Test' },
       { path: 'b.mtlx', label: 'B', group: 'Test' },
       { path: 'c.mtlx', label: 'C', group: 'Test', preview: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
-    ], () => {}, {
+    ], path => state.applied.push(path), {
       capturePreview: (entry, signal) => new Promise((resolve, reject) => {
         state.calls.push(entry.path);
         state.finish = () => resolve({ width: 1, height: 1, rgba: new Uint8Array([255, 0, 0, 255]) });
@@ -71,6 +72,9 @@ test('material thumbnails start only on request and can be paused, resumed and s
   await expect(start).toBeEnabled();
   await page.waitForTimeout(100);
   expect(await calls()).toEqual(['a.mtlx', 'a.mtlx', 'b.mtlx', 'b.mtlx', 'a.mtlx']);
+  await page.locator('#material-library-restore').click();
+  await expect(page.locator('#material-library')).not.toHaveAttribute('open');
+  expect(await page.evaluate(() => (window as typeof window & { applied: string[] }).applied)).toEqual(['']);
 });
 
 test('material library renders a 64-pixel path-traced thumbnail on demand', async ({ baseURL }) => {

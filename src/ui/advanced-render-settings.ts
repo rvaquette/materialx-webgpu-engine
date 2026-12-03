@@ -90,7 +90,6 @@ export class AdvancedRenderSettings {
     this.#compare = gui.add(this.#model, 'compare').name('Compare raw / denoised');
     this.#label(this.#compare.$button, 'compare', 'Compare raw / denoised');
     this.#view = this.#addView('beauty');
-    this.#view.domElement.title = 'Only one AOV is stored (+16 bytes/pixel). Selecting it resets accumulation; resume if paused. Beauty and variance do not add a sidecar.';
     this.#exportPng = gui.add(this.#model, 'exportPng').name('Export displayed AOV (PNG)');
     this.#exportHdr = gui.add(this.#model, 'exportHdr').name('Export HDR (PFM)');
     this.#label(this.#exportPng.$button, 'export-aov', 'Export displayed AOV (PNG)');
@@ -179,6 +178,7 @@ export class AdvancedRenderSettings {
     const control = this.#gui.add(this.#model, 'view', options).name('Display AOV')
       .onChange(view => this.#actions.pathTracingView(view));
     this.#label(control.$select, 'aov', 'Display AOV');
+    control.domElement.title = 'Only one AOV is stored (+16 bytes/pixel). Selecting it resets accumulation; resume if paused. Beauty and variance do not add a sidecar.';
     return control;
   }
 
@@ -239,12 +239,13 @@ export class AdvancedRenderSettings {
     if (animation) {
       this.#model.temporalHistory = String(animation.temporalHistory);
       this.#temporalHistory.updateDisplay();
-      const signature = JSON.stringify(animation.variantSets.map(set => [set.path, set.set, set.variants]));
+      const signature = JSON.stringify(animation.variantSets.map(set => [set.path, set.set, set.variants, set.selection !== undefined]));
       if (signature !== this.#variantOptions) {
         for (const item of this.#variants) item.controller.destroy();
         this.#variants = animation.variantSets.map(set => {
           const model = { value: set.selection ?? '' };
-          const options = Object.fromEntries([['No variant', ''], ...set.variants.map(value => [value, value])]);
+          const options = Object.fromEntries([...(set.selection === undefined ? [['No variant', '']] : []),
+            ...set.variants.map(value => [value, value])]);
           const controller = this.#animation.add(model, 'value', options).name(`${set.path.split('/').at(-1)} : ${set.set}`)
             .onChange(value => { if (value) this.#actions.variant?.(set.path, set.set, value); });
           return { path: set.path, set: set.set, model, controller };

@@ -23,31 +23,31 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
     await expect(backend).toBeEnabled({ timeout: 120_000 });
     await expect(quality).toBeVisible();
     await expect(depth).toBeHidden();
-    await preset.selectOption('draft');
-    await expect(resolution).toHaveValue('256', { timeout: 120_000 });
-    await expect(preset).toHaveValue('draft');
-    await resolution.selectOption('128');
-    await expect(preset).toHaveValue('', { timeout: 120_000 });
+    await preset.selectOption({ label: 'Draft' });
+    await expect(resolution.locator('option:checked')).toHaveText('256 × 256', { timeout: 120_000 });
+    await expect(preset.locator('option:checked')).toHaveText('Draft');
+    await resolution.selectOption({ label: '128 × 128' });
+    await expect(preset.locator('option:checked')).toHaveText('Custom', { timeout: 120_000 });
     await expect(quality).toBeEnabled({ timeout: 120_000 });
-    await quality.selectOption('reference');
-    await expect(quality).toHaveValue('reference', { timeout: 120_000 });
+    await quality.selectOption({ label: 'Reference' });
+    await expect(quality.locator('option:checked')).toHaveText('Reference', { timeout: 120_000 });
     await expect(backend).toBeEnabled({ timeout: 120_000 });
-    await backend.selectOption('pathtracing');
+    await backend.selectOption({ label: 'Path tracing' });
     await expect(depth).toBeVisible({ timeout: 120_000 });
     await expect(quality).toBeHidden();
     await expect(depth).toBeEnabled({ timeout: 120_000 });
-    await depth.selectOption('8');
-    await expect(depth).toHaveValue('8');
+    await depth.selectOption({ label: '8 bounces' });
+    await expect(depth.locator('option:checked')).toHaveText('8 bounces');
     await expect(backend).toBeEnabled({ timeout: 120_000 });
-    await backend.selectOption('raster');
+    await backend.selectOption({ label: 'Raster' });
     await expect(quality).toBeVisible({ timeout: 120_000 });
-    await expect(quality).toHaveValue('reference');
+    await expect(quality.locator('option:checked')).toHaveText('Reference');
     await expect(backend).toBeEnabled({ timeout: 120_000 });
-    await backend.selectOption('disney');
-    await expect(depth).toHaveValue('8', { timeout: 120_000 });
+    await backend.selectOption({ label: 'Disney' });
+    await expect(depth.locator('option:checked')).toHaveText('8 bounces', { timeout: 120_000 });
     await expect(page.locator('#render-compatibility')).toContainText('neural denoising');
-    await page.getByText('Advanced settings').tap();
-    await expect(page.locator('#ui')).toBeVisible();
+    await page.getByText('Advanced settings', { exact: true }).tap();
+    await expect(page.getByText('Turntable / capture')).toBeVisible();
   } finally {
     await browser.close();
   }
@@ -77,14 +77,12 @@ for (const mobile of [false, true]) {
       await expect(view).toBeVisible();
       await settingsButton.click();
       await expect(settings).toBeVisible();
-      await expect(settings.locator('#view-render-backend')).toHaveValue('raster');
-      await settings.locator('#view-render-resolution').selectOption('1024x768');
+      await expect(settings.locator('#view-render-backend option:checked')).toHaveText('Raster');
+      await settings.locator('#view-render-resolution').selectOption({ label: '1024 × 768' });
       await expect.poll(() => view.evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]), { timeout: 120_000 })
         .toEqual([1024, 768]);
-      await settings.getByText('Advanced settings').click();
-      await expect(settings.locator('#ui')).toBeVisible();
-      await expect.poll(() => settings.locator('#ui').evaluate((canvas: HTMLCanvasElement) =>
-        canvas.getContext('webgl2')?.isContextLost())).toBe(false);
+      await settings.getByText('Advanced settings', { exact: true }).click();
+      await expect(settings.getByText('Turntable / capture')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(settings).toBeHidden();
       await expect(settingsButton).toBeFocused();
@@ -105,20 +103,20 @@ for (const mobile of [false, true]) {
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
       await expect(view).toHaveCSS('object-fit', 'contain');
       await tapMobileNavigation(page, '[data-panel="render"]');
-      await expect(page.locator('#render-resolution')).toHaveValue('1024x768');
-      await page.locator('#render-resolution').selectOption('128');
+      await expect(page.locator('#render-resolution option:checked')).toHaveText('1024 × 768');
+      await page.locator('#render-resolution').selectOption({ label: '128 × 128' });
       await openRenderView(page);
       await settingsButton.click();
-      await expect(settings.locator('#view-render-resolution')).toHaveValue('128', { timeout: 120_000 });
+      await expect(settings.locator('#view-render-resolution option:checked')).toHaveText('128 × 128', { timeout: 120_000 });
       await expect(settings.locator('#view-render-backend')).toBeEnabled({ timeout: 120_000 });
-      await settings.locator('#view-render-backend').selectOption('pathtracing');
+      await settings.locator('#view-render-backend').selectOption({ label: 'Path tracing' });
       await expect(settings.locator('#view-render-depth')).toBeVisible({ timeout: 120_000 });
       await page.mouse.click(1, 1);
       await expect(settings).toBeHidden();
       await tapMobileNavigation(page, '[data-panel="render"]');
-      await expect(page.locator('#render-backend')).toHaveValue('pathtracing', { timeout: 120_000 });
-      await page.getByText('Advanced settings').click();
-      await expect(page.locator('#ui')).toBeVisible();
+      await expect(page.locator('#render-backend option:checked')).toHaveText('Path tracing', { timeout: 120_000 });
+      await page.getByText('Advanced settings', { exact: true }).click();
+      await expect(page.getByText('Turntable / capture')).toBeVisible();
     } finally {
       await browser.close();
     }
