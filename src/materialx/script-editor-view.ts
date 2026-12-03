@@ -8,7 +8,7 @@ import {
   Decoration, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter,
   hoverTooltip, keymap, lineNumbers, ViewPlugin, type DecorationSet, type ViewUpdate,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab, undo } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language';
 import { javascript } from '@codemirror/lang-javascript';
 import {
@@ -66,7 +66,7 @@ const STYLE = `
 #script-editor-panel .mx-remote input[type="number"] { width: 65px; }
 #script-editor-panel .mx-remote input[data-testid="script-grid-size"] { width: 90px; }
 #script-editor-panel :where(.mx-script-options) { display: contents; }
-#script-editor-panel :where(.mx-mobile-views, .mx-touch-keys, .mx-mobile-more) { display: none; }
+#script-editor-panel :where(.mx-mobile-views, .mx-mobile-more) { display: none; }
 ${ICON_BUTTON_STYLE}
 .mx-code { flex: 3; min-height: 160px; border: 1px solid #444; border-radius: 8px; overflow: hidden; display: flex; }
 .mx-code .cm-editor { flex: 1; min-width: 0; height: 100%; }
@@ -355,15 +355,6 @@ export class MaterialXScriptEditor {
         <button type="button" data-action="show-result" ${options.onShowResult ? '' : 'disabled'}>Result</button>
       </nav>
       <div class="mx-code" data-testid="script-code"></div>
-      <div class="mx-touch-keys" role="toolbar" aria-label="Touch input">
-        <button type="button" data-insert="(">(</button><button type="button" data-insert=")">)</button>
-        <button type="button" data-insert="[">[</button><button type="button" data-insert="]">]</button>
-        <button type="button" data-insert="{">{</button><button type="button" data-insert="}">}</button>
-        <button type="button" data-insert=".">.</button><button type="button" data-insert=",">,</button>
-        <button type="button" data-insert=";">;</button><button type="button" data-insert="=">=</button>
-        <button type="button" data-insert="&quot;">"</button><button type="button" data-insert="await ">await</button>
-        <button type="button" data-action="touch-undo">Undo</button>
-      </div>
       <div class="mx-helper" data-testid="script-value-helper" hidden></div>
       <div class="mx-status" role="status" data-testid="script-status"></div>
       <div class="mx-tabs" role="tablist" aria-label="Script results">
@@ -1862,17 +1853,10 @@ export class MaterialXScriptEditor {
   }
 
   #bind(): void {
-    this.element.querySelector('.mx-touch-keys')?.addEventListener('pointerdown', event => event.preventDefault());
     this.element.addEventListener('click', (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
       const mobileView = button?.dataset['mobileView'] as MobileView | undefined;
       if (mobileView) { this.#setMobileView(mobileView); return; }
-      const insert = button?.dataset['insert'];
-      if (insert !== undefined) {
-        this.#view.dispatch(this.#view.state.replaceSelection(insert));
-        this.#view.focus();
-        return;
-      }
       const tab = button?.dataset['tab'] as Tab | undefined;
       if (tab) { this.#selectTab(tab); return; }
       const action = button?.dataset['action'];
@@ -1951,7 +1935,6 @@ export class MaterialXScriptEditor {
       }
       else if (action === 'remote') void this.renderRemote();
       else if (action === 'clear-console') this.#console.replaceChildren();
-      else if (action === 'touch-undo') { undo(this.#view); this.#view.focus(); }
       else if (action === 'show-result') this.#options.onShowResult?.();
       else if (action === 'mobile-more') {
         const open = this.element.dataset['mobileTools'] !== 'open';

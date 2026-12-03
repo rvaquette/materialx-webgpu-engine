@@ -24,9 +24,17 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.locator('#ui')).toBeVisible();
     await nav.locator('[data-panel="view"]').tap();
     await expect(page.locator('#view')).toBeVisible();
-    await page.locator('#camera-panel summary').tap();
+    expect(await page.locator('#canvas-container #camera-panel').count()).toBe(0);
+    await nav.locator('[data-panel="camera"]').tap();
     await expect(page.locator('#camera-fov')).toBeVisible();
-    await page.locator('#camera-panel summary').tap();
+    await expect(nav.locator('[data-panel="camera"]')).toHaveAttribute('aria-pressed', 'true');
+    const near = page.locator('#camera-near');
+    const originalNear = await near.inputValue();
+    await near.fill(String(Number(await page.locator('#camera-far').inputValue()) + 1));
+    await near.press('Tab');
+    await expect(page.locator('#camera-status')).toContainText('Caméra invalide');
+    await expect(near).toHaveValue(originalNear);
+    await nav.locator('[data-panel="view"]').tap();
 
     const progress = page.locator('#render-progress');
     await expect(progress).toContainText('spp', { timeout: 180_000 });
@@ -37,10 +45,10 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     const paused = await progress.textContent();
     await page.waitForTimeout(500);
     expect(await progress.textContent()).toBe(paused);
-    await page.locator('#camera-panel summary').tap();
+    await nav.locator('[data-panel="camera"]').tap();
     await page.locator('#camera-forward').tap();
+    await nav.locator('[data-panel="view"]').tap();
     await expect(page.locator('#render-notice')).toBeVisible();
-    await page.locator('#camera-panel summary').tap();
     await page.locator('#render-pause').tap();
     await expect(progress).toContainText('running');
     await page.locator('#render-stop').tap();

@@ -46,6 +46,7 @@ test('camera inspector edits projection and rejects invalid clipping planes', as
   const page = await browser.newPage();
   try {
     await page.goto(new URL('/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda', baseURL).href);
+    await page.locator('#toggle-camera-panel').click();
     const projection = page.locator('#camera-projection');
     const focus = page.locator('#camera-focus-object');
     const targetX = page.locator('#camera-target-x');
@@ -66,7 +67,7 @@ test('camera inspector edits projection and rejects invalid clipping planes', as
     const originalFar = Number(await far.inputValue());
     await near.fill(String(originalFar + 1));
     await near.press('Tab');
-    await expect(page.locator('#status')).toContainText('Caméra invalide');
+    await expect(page.locator('#camera-status')).toContainText('Caméra invalide');
     await expect(near).toHaveValue(originalNear);
 
     const switchBackend = await page.evaluate(async () => {

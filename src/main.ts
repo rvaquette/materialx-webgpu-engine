@@ -46,6 +46,7 @@ const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', 
 
 let ui: ViewerUiState | undefined;
 let statusIsError = false;
+let cameraStatusOutput: HTMLOutputElement | undefined;
 let exportProgress: ((message: string) => void) | undefined;
 let scriptVideoTask: TaskHandle | undefined;
 
@@ -76,6 +77,7 @@ function setStatus(text: string, error = true): void {
   if (!statusIsError) setBusyMessage(text);
   const output = document.getElementById('status');
   if (output) { output.textContent = text; output.hidden = !statusIsError; }
+  if (cameraStatusOutput) cameraStatusOutput.textContent = statusIsError ? text : '';
   if (statusIsError) showBusy(false);
 }
 
@@ -205,6 +207,8 @@ async function main(): Promise<void> {
     return element;
   }
   const viewContainer = required(document.querySelector<HTMLElement>('#canvas-container'));
+  const cameraPanel = required(document.querySelector<HTMLElement>('#camera-panel'));
+  cameraStatusOutput = required(cameraPanel.querySelector<HTMLOutputElement>('#camera-status'));
   const canvas = required(viewContainer.querySelector<HTMLCanvasElement>('#view'));
   const uiCanvas = required(document.querySelector<HTMLCanvasElement>('#ui'));
   const renderPanel = createRenderSettingsPanel(uiCanvas);
@@ -212,23 +216,23 @@ async function main(): Promise<void> {
   const timelinePlay = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-play'));
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
   const timelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#view-timeline-value'));
-  const sceneCameraSelect = required(viewContainer.querySelector<HTMLSelectElement>('#camera-select'));
-  const cameraProjection = required(viewContainer.querySelector<HTMLSelectElement>('#camera-projection'));
-  const cameraFov = required(viewContainer.querySelector<HTMLInputElement>('#camera-fov'));
-  const cameraTargetX = required(viewContainer.querySelector<HTMLInputElement>('#camera-target-x'));
-  const cameraTargetY = required(viewContainer.querySelector<HTMLInputElement>('#camera-target-y'));
-  const cameraTargetZ = required(viewContainer.querySelector<HTMLInputElement>('#camera-target-z'));
-  const cameraNear = required(viewContainer.querySelector<HTMLInputElement>('#camera-near'));
-  const cameraFar = required(viewContainer.querySelector<HTMLInputElement>('#camera-far'));
-  const cameraAperture = required(viewContainer.querySelector<HTMLInputElement>('#camera-aperture'));
-  const cameraFocusDistance = required(viewContainer.querySelector<HTMLInputElement>('#camera-focus-distance'));
-  const cameraViewName = required(viewContainer.querySelector<HTMLInputElement>('#camera-view-name'));
-  const cameraViewSelect = required(viewContainer.querySelector<HTMLSelectElement>('#camera-view-select'));
-  const cameraTransition = required(viewContainer.querySelector<HTMLInputElement>('#camera-transition'));
-  const cameraTimeline = required(viewContainer.querySelector<HTMLInputElement>('#camera-time'));
-  const cameraTimelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#camera-time-value'));
-  const cameraPlay = required(viewContainer.querySelector<HTMLButtonElement>('#camera-play'));
-  const cameraRemoveKeyframe = required(viewContainer.querySelector<HTMLButtonElement>('#camera-remove-keyframe'));
+  const sceneCameraSelect = required(cameraPanel.querySelector<HTMLSelectElement>('#camera-select'));
+  const cameraProjection = required(cameraPanel.querySelector<HTMLSelectElement>('#camera-projection'));
+  const cameraFov = required(cameraPanel.querySelector<HTMLInputElement>('#camera-fov'));
+  const cameraTargetX = required(cameraPanel.querySelector<HTMLInputElement>('#camera-target-x'));
+  const cameraTargetY = required(cameraPanel.querySelector<HTMLInputElement>('#camera-target-y'));
+  const cameraTargetZ = required(cameraPanel.querySelector<HTMLInputElement>('#camera-target-z'));
+  const cameraNear = required(cameraPanel.querySelector<HTMLInputElement>('#camera-near'));
+  const cameraFar = required(cameraPanel.querySelector<HTMLInputElement>('#camera-far'));
+  const cameraAperture = required(cameraPanel.querySelector<HTMLInputElement>('#camera-aperture'));
+  const cameraFocusDistance = required(cameraPanel.querySelector<HTMLInputElement>('#camera-focus-distance'));
+  const cameraViewName = required(cameraPanel.querySelector<HTMLInputElement>('#camera-view-name'));
+  const cameraViewSelect = required(cameraPanel.querySelector<HTMLSelectElement>('#camera-view-select'));
+  const cameraTransition = required(cameraPanel.querySelector<HTMLInputElement>('#camera-transition'));
+  const cameraTimeline = required(cameraPanel.querySelector<HTMLInputElement>('#camera-time'));
+  const cameraTimelineValue = required(cameraPanel.querySelector<HTMLOutputElement>('#camera-time-value'));
+  const cameraPlay = required(cameraPanel.querySelector<HTMLButtonElement>('#camera-play'));
+  const cameraRemoveKeyframe = required(cameraPanel.querySelector<HTMLButtonElement>('#camera-remove-keyframe'));
   // Dockable workbench: render view, interactive controls (F3), material graph and script editor (F2).
   const panelContent = (id: string): HTMLElement => {
     const element = document.getElementById(id);
@@ -248,6 +252,7 @@ async function main(): Promise<void> {
   });
   const workbench = new Workbench(document.getElementById('workbench')!, [
     { id: 'view', title: 'View', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
+    { id: 'camera', title: 'Camera', create: () => cameraPanel, placement: { direction: 'right', size: 380 } },
     { id: 'render', title: 'Interactive render', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
     { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
     { id: 'nodes', title: 'Node reference', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
@@ -267,6 +272,7 @@ async function main(): Promise<void> {
   // Activity bar: panel toggles and material tools.
   for (const [id, panel, name, label, caption, shortcut] of [
     ['toggle-view-panel', 'view', 'monitor', 'Render view', 'View', undefined],
+    ['toggle-camera-panel', 'camera', 'camera', 'Camera and views', 'Camera', undefined],
     ['toggle-render-panel', 'render', 'sliders', 'Interactive render: scene, rendering, materials (F3)', 'Render', 'F3'],
     ['toggle-node-reference-panel', 'nodes', 'book', 'MaterialX node reference', 'Nodes', undefined],
   ] as const) {
@@ -624,7 +630,7 @@ async function main(): Promise<void> {
     const imageShader = viewer.projectShaders.image;
     cameraAperture.disabled = !scene || viewer.backend !== 'pathtracing';
     cameraFocusDistance.disabled = !scene || viewer.backend !== 'pathtracing';
-    viewContainer.querySelector<HTMLButtonElement>('#camera-focus-object')!.disabled = !scene || !state.objectPath;
+    cameraPanel.querySelector<HTMLButtonElement>('#camera-focus-object')!.disabled = !scene || !state.objectPath;
     if (scene) {
       const pose = cameraPose(scene.orbit);
       cameraProjection.value = pose.projection;
@@ -801,7 +807,7 @@ async function main(): Promise<void> {
   };
   cameraAperture.addEventListener('change', applyDepthOfField);
   cameraFocusDistance.addEventListener('change', applyDepthOfField);
-  viewContainer.querySelector<HTMLButtonElement>('#camera-focus-object')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-focus-object')!.addEventListener('click', () => {
     if (!state.objectPath) return;
     const bounds = viewer.objectBounds(state.objectPath);
     if (!bounds) {
@@ -813,22 +819,22 @@ async function main(): Promise<void> {
     void editCamera('Recentrage sur la sélection', () => viewer.setCamera(pose))
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
-  viewContainer.querySelector<HTMLButtonElement>('#camera-reset')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-reset')!.addEventListener('click', () => {
     void editCamera('Réinitialisation de caméra', async () => viewer.resetCameraToScene())
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
-  viewContainer.querySelector<HTMLButtonElement>('#camera-forward')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-forward')!.addEventListener('click', () => {
     void editCamera('Déplacement de caméra', async () => viewer.moveCamera(viewer.snapshotState().scene!.orbit.distance * 0.1))
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
-  viewContainer.querySelector<HTMLButtonElement>('#camera-back')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-back')!.addEventListener('click', () => {
     void editCamera('Déplacement de caméra', async () => viewer.moveCamera(-viewer.snapshotState().scene!.orbit.distance * 0.1))
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
-  viewContainer.querySelector<HTMLButtonElement>('#camera-save-view')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-save-view')!.addEventListener('click', () => {
     void saveCameraView(cameraViewName.value).catch(error => setStatus(`Vue caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
-  viewContainer.querySelector<HTMLButtonElement>('#camera-apply-view')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-apply-view')!.addEventListener('click', () => {
     const view = namedCameraViews.find(candidate => candidate.name === cameraViewSelect.value);
     if (!view) return;
     const duration = Number(cameraTransition.value);
@@ -838,7 +844,7 @@ async function main(): Promise<void> {
     }
     void transitionCamera(view.pose, duration).catch(error => setStatus(`Transition caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
-  viewContainer.querySelector<HTMLButtonElement>('#camera-add-keyframe')!.addEventListener('click', () => {
+  cameraPanel.querySelector<HTMLButtonElement>('#camera-add-keyframe')!.addEventListener('click', () => {
     void addCameraKeyframe(Number(cameraTimeline.value)).catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
   cameraRemoveKeyframe.addEventListener('click', () => {

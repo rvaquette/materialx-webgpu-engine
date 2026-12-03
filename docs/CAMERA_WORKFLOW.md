@@ -1,6 +1,6 @@
 # Camera workflow
 
-The render viewport now exposes imported scene cameras, interactive camera
+The **Camera** panel (in the activity bar or mobile navigation) exposes imported scene cameras, interactive camera
 movement, named views, linear camera transitions, keyframes, and a camera
 timeline. Camera poses are owned by the viewer and shared by raster,
 MaterialX path tracing, and Disney path tracing. A camera edit updates the
@@ -26,7 +26,7 @@ redo cover view selection, saving views, key creation, transitions, camera
 time scrubbing, reset, viewport movement buttons, mouse orbit/pan, and wheel
 zoom.
 
-The viewport controls also edit projection, vertical field of view (1–179
+The camera panel also edits projection, vertical field of view (1–179
 degrees), target coordinates, and near/far clipping planes. Changes are included
 in camera undo and redo and are used by both raster and path-tracing backends.
 **Centrer la sélection** frames the currently selected scene object, preserving

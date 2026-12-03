@@ -10,19 +10,19 @@ l'agrandissent. La disposition est conservée d'une visite à l'autre.
 
 Sur ordinateur, **Layout** propose les espaces Creation, Materials,
 Animation et Render, ainsi que la réinitialisation de la disposition.
-Sur téléphone, la navigation **View / Scene / Create / Render / Project /
+Sur téléphone, la navigation **View / Camera / Scene / Create / Render / Project /
 Export** affiche les panneaux et actions correspondants ; un seul panneau est
 visible à la fois. Sur ordinateur, les mêmes parcours sont accessibles depuis
 la barre d'outils. Le retour sur un écran large restaure la disposition
-ordinateur. La section **Camera and views**, repliée au-dessus de l'image,
-contient les réglages de caméra et les vues enregistrées.
+ordinateur. Le panneau **Camera**, accessible aussi depuis la barre latérale sur
+ordinateur, contient les réglages de caméra et les vues enregistrées sans masquer l'image.
 
 Sur téléphone, **Create / Script** ouvre un atelier avec les commandes Run,
 Pause / Resume, Stop et Save ; **Tools** donne accès au nom,
 aux scripts enregistrés, aux exemples et aux autres actions. Les vues **Code**,
 **Parameters**, **Graph**, **Console** et **Result** restent accessibles en
-haut. Result rejoint la vue de rendu ; revenir par **Create / Script**. La barre de
-saisie insère les caractères à la sélection et propose l'annulation. Le
+haut. Result rejoint la vue de rendu ; revenir par **Create / Script**. Le clavier
+du téléphone permet de saisir le code. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
 

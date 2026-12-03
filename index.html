@@ -56,14 +56,16 @@
       #view-timeline input { flex: 1; min-width: 0; }
       #view-timeline button { cursor: pointer; }
       #view-timeline output { min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }
-      #camera-panel { position: absolute; z-index: 3; top: 8px; left: 8px; max-width: calc(100% - 16px); max-height: 60%; overflow: auto; border-radius: 6px; background: #17171fed; font-size: 12px; }
-      #camera-panel > summary { cursor: pointer; padding: 8px; }
-      #camera-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
-      #camera-controls input[type="text"] { width: 9em; }
-      #camera-controls input[type="number"] { width: 5.5em; }
-      #camera-controls input[type="range"] { flex: 1; min-width: 100px; }
+      #camera-panel { overflow: auto; background: #17171f; font-size: 14px; }
+      #camera-panel h2 { margin: 0; padding: 12px 8px 0; font-size: 1.1em; }
+      #camera-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 8px; padding: 8px; }
+      #camera-controls label { grid-column: 1; }
+      #camera-controls label + input, #camera-controls label + select { grid-column: 2; }
+      #camera-controls input, #camera-controls select, #camera-controls button { box-sizing: border-box; max-width: 100%; }
+      #camera-controls input[type="text"], #camera-controls input[type="number"], #camera-controls input[type="range"] { width: 100%; min-width: 0; }
       #camera-controls output { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
       #camera-controls [hidden] { display: none; }
+      #camera-status:not(:empty) { display: block; padding: 8px; color: #f48771; white-space: pre-wrap; overflow-wrap: anywhere; }
       #render-controls { position: absolute; z-index: 2; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-radius: 6px; background: #17171fed; font-size: 12px; }
       #render-controls button { cursor: pointer; }
       #render-controls output { flex: 1 1 100%; }
@@ -141,15 +143,14 @@
         #activity-bar button { min-width: 44px; min-height: 44px; }
         #activity-bar .activity-separator { width: 1px; height: 28px; margin: 0 4px; }
         #layout-select { display: none; }
-        #activity-bar #toggle-view-panel, #activity-bar #toggle-render-panel, #activity-bar #open-script-editor { display: none; }
+        #activity-bar #toggle-view-panel, #activity-bar #toggle-camera-panel, #activity-bar #toggle-render-panel, #activity-bar #open-script-editor { display: none; }
         #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { left: 6px; right: 6px; top: auto; bottom: -4px; width: auto; height: 2px; }
         #ui { width: 100%; height: 100%; }
         #view { width: auto; height: 100%; max-width: 100%; }
         #mobile-nav { display: flex; flex: none; overflow-x: auto; padding-bottom: env(safe-area-inset-bottom); background: #18181f; }
         #mobile-nav button { flex: 1; min-width: 62px; min-height: 48px; color: inherit; background: none; border: 0; border-top: 2px solid transparent; }
         #mobile-nav button[aria-pressed="true"] { border-color: #4fc1ff; background: #2a2a36; }
-        #render-controls button, #camera-panel summary, #camera-controls button { min-height: 44px; }
-        #camera-panel { max-height: 55%; }
+        #render-controls button, #camera-controls button, #camera-controls input, #camera-controls select { min-height: 44px; }
         #workbench .mx-workbench-actions { display: none; }
         #app:has(#mobile-nav [data-panel="script"][aria-pressed="true"]) { height: var(--script-viewport-height, 100dvh); }
         #app:has(#mobile-nav [data-panel="script"][aria-pressed="true"]) #activity-bar { display: none; }
@@ -161,8 +162,8 @@
         #script-editor-panel .mx-mobile-more { display: inline-flex; align-items: center; padding: 6px; color: #eee; background: #333; border: 1px solid #555; border-radius: 8px; }
         #script-editor-panel .mx-script-options { display: none; }
         #script-editor-panel[data-mobile-tools="open"] .mx-script-options { display: flex; flex-direction: column; gap: 6px; max-height: 25vh; overflow: auto; flex-shrink: 0; }
-        #script-editor-panel .mx-mobile-views, #script-editor-panel .mx-touch-keys { display: flex; gap: 4px; flex-shrink: 0; overflow-x: auto; }
-        #script-editor-panel .mx-mobile-views button, #script-editor-panel .mx-touch-keys button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 4px 8px; color: #eee; background: #252526; border: 1px solid #555; border-radius: 6px; }
+        #script-editor-panel .mx-mobile-views { display: flex; gap: 4px; flex-shrink: 0; overflow-x: auto; }
+        #script-editor-panel .mx-mobile-views button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 4px 8px; color: #eee; background: #252526; border: 1px solid #555; border-radius: 6px; }
         #script-editor-panel .mx-mobile-views button[aria-pressed="true"] { border-color: #4fc1ff; background: #04395e; }
         #script-editor-panel .mx-tabs { overflow-x: auto; flex-shrink: 0; }
         #script-editor-panel .mx-tabs button { min-height: 44px; }
@@ -172,7 +173,6 @@
         #script-editor-panel[data-mobile-view="console"] .mx-tabs button[data-tab]:not([data-tab="console"]):not([data-tab="variables"]):not([data-tab="xml"]),
         #script-editor-panel[data-mobile-view="graph"] .mx-tabs [data-action="clear-console"] { display: none; }
         #script-editor-panel:not([data-mobile-view="code"]) .mx-code,
-        #script-editor-panel:not([data-mobile-view="code"]) .mx-touch-keys,
         #script-editor-panel:not([data-mobile-view="code"]) .mx-helper { display: none; }
         #script-editor-panel .mx-code { flex: 1; min-height: 60px; }
         #script-editor-panel .cm-scroller { font-size: 16px; line-height: 1.4; }
@@ -199,6 +199,7 @@
         </div>
         <div id="activity-panels">
           <button id="toggle-view-panel" type="button" aria-pressed="true">View</button>
+          <button id="toggle-camera-panel" type="button" aria-pressed="false">Camera</button>
           <button id="toggle-render-panel" type="button" aria-controls="ui" aria-pressed="true">Interactive render</button>
           <button id="toggle-node-reference-panel" type="button" aria-pressed="false">Node reference</button>
         </div>
@@ -219,6 +220,7 @@
       <div id="workbench"></div>
       <nav id="mobile-nav" aria-label="Mobile navigation">
         <button type="button" data-panel="view" aria-pressed="true">View</button>
+        <button type="button" data-panel="camera" aria-pressed="false">Camera</button>
         <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene</button>
         <button type="button" data-panel="script" aria-pressed="false">Create / Script</button>
         <button type="button" data-panel="render" aria-pressed="false">Render</button>
@@ -272,10 +274,9 @@
         <select id="mobile-object-select" disabled></select>
         <button id="mobile-open-files" type="button" disabled>Open a glTF scene</button>
       </div>
-      <div id="canvas-container">
-        <canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas>
-        <details id="camera-panel">
-        <summary>Camera and views</summary>
+      <section id="camera-panel" aria-label="Camera and views">
+        <h2>Camera and views</h2>
+        <output id="camera-status" role="alert"></output>
         <div id="camera-controls" role="group" aria-label="Camera and views">
           <label for="camera-select">Camera</label>
           <select id="camera-select" aria-label="Scene camera"></select>
@@ -316,7 +317,9 @@
           <input id="camera-time" type="range" min="0" max="1" step="any" value="0" aria-label="Camera time" hidden />
           <output id="camera-time-value" for="camera-time" hidden>0</output>
         </div>
-        </details>
+      </section>
+      <div id="canvas-container">
+        <canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas>
         <div id="render-controls" role="group" aria-label="Interactive render">
           <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
           <button id="render-pause" type="button" title="Pause or resume interactive accumulation" disabled>Pause</button>
