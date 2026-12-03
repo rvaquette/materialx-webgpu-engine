@@ -357,10 +357,18 @@ async function main(): Promise<void> {
     workbench.onVisibilityChange((id, visible) => {
       if (mobileQuery.matches && visible) markActive(id);
     });
+    let appliedCompact: boolean | undefined;
     const applyResponsiveLayout = (): void => {
+      if (appliedCompact === mobileQuery.matches || document.querySelector('.mx-graph-fullscreen[open]')) return;
       workbench.setCompactMode(mobileQuery.matches);
+      appliedCompact = mobileQuery.matches;
       if (mobileQuery.matches) markActive('view');
     };
+    document.addEventListener('close', event => {
+      if (event.target instanceof HTMLDialogElement && event.target.classList.contains('mx-graph-fullscreen')) {
+        queueMicrotask(applyResponsiveLayout);
+      }
+    }, true);
     mobileQuery.addEventListener('change', applyResponsiveLayout);
     applyResponsiveLayout();
   }

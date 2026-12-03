@@ -89,6 +89,29 @@ export interface GraphViewport {
 
 type OverviewProjection = { left: number; top: number; scale: number; x: number; y: number };
 
+const graphTouchStyle = (graph: string): string => `
+${graph}:not(.mx-graph-show-canvas) .mx-graph-overview { display: none; }
+${graph} .mx-graph-map-actions button { min-height: 44px; }
+${graph} .mx-graph-mobile { display: flex; position: absolute; inset: 0; flex-direction: column; gap: 8px;
+  overflow: auto; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #ddd; font: 14px system-ui, sans-serif; }
+${graph}.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 60px; overflow: hidden; background: transparent; }
+${graph} .mx-graph-actions { display: flex; gap: 6px; }
+${graph} .mx-graph-actions .mx-graph-toggle { flex: 1; min-width: 0; }
+${graph} .mx-graph-actions .mx-graph-zoom { display: none; min-width: 44px; }
+${graph}.mx-graph-show-canvas .mx-graph-actions .mx-graph-zoom { display: block; }
+${graph} .mx-graph-mobile label, ${graph} .mx-graph-mobile .mx-graph-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+${graph} .mx-graph-mobile label > span, ${graph} .mx-graph-mobile .mx-graph-input > span { flex-basis: 100%; }
+${graph} .mx-graph-mobile select, ${graph} .mx-graph-mobile input, ${graph} .mx-graph-mobile button { min-height: 44px; max-width: 100%;
+  box-sizing: border-box; color: #eee; background: #252526; border: 1px solid #596278; border-radius: 6px; padding: 6px; }
+${graph} .mx-graph-mobile input[type="number"] { width: 5.5em; }
+${graph} .mx-graph-mobile input[type="checkbox"] { width: 44px; }
+${graph} .mx-graph-mobile select { flex: 1; min-width: 0; }
+${graph} .mx-graph-mobile p { margin: 0; }
+${graph} .mx-graph-mobile .mx-graph-form { display: flex; flex-direction: column; gap: 10px; }
+${graph} .mx-graph-mobile [role="alert"] { color: #f48771; }
+${graph}.mx-graph-show-canvas .mx-graph-mobile > :not(.mx-graph-actions) { display: none; }
+`;
+
 const PICKER_STYLE = `
 .mx-graph-picker { position: absolute; z-index: 5; width: min(360px, calc(100% - 16px)); max-height: min(360px, calc(100% - 16px));
   display: flex; flex-direction: column; gap: 4px; padding: 6px; box-sizing: border-box; background: #20212b; color: #ddd;
@@ -115,27 +138,9 @@ const PICKER_STYLE = `
   margin: 0; padding: 0; border: 0; overflow: hidden; background: #1a1a1a; color: #ddd; }
 .mx-graph-fullscreen::backdrop { background: #000; }
 @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
-  .mx-node-graph:not(.mx-graph-show-canvas) .mx-graph-overview { display: none; }
-  .mx-graph-map-actions button { min-height: 44px; }
-  .mx-node-graph .mx-graph-mobile { display: flex; position: absolute; inset: 0; flex-direction: column; gap: 8px;
-    overflow: auto; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #ddd; font: 14px system-ui, sans-serif; }
-  .mx-node-graph.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 60px; overflow: hidden; background: transparent; }
-  .mx-graph-actions { display: flex; gap: 6px; }
-  .mx-graph-actions .mx-graph-toggle { flex: 1; min-width: 0; }
-  .mx-graph-actions .mx-graph-zoom { display: none; min-width: 44px; }
-  .mx-graph-show-canvas .mx-graph-actions .mx-graph-zoom { display: block; }
-  .mx-graph-mobile label, .mx-graph-mobile .mx-graph-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .mx-graph-mobile label > span, .mx-graph-mobile .mx-graph-input > span { flex-basis: 100%; }
-  .mx-graph-mobile select, .mx-graph-mobile input, .mx-graph-mobile button { min-height: 44px; max-width: 100%;
-    box-sizing: border-box; color: #eee; background: #252526; border: 1px solid #596278; border-radius: 6px; padding: 6px; }
-  .mx-graph-mobile input[type="number"] { width: 5.5em; }
-  .mx-graph-mobile input[type="checkbox"] { width: 44px; }
-  .mx-graph-mobile select { flex: 1; min-width: 0; }
-  .mx-graph-mobile p { margin: 0; }
-  .mx-graph-mobile .mx-graph-form { display: flex; flex-direction: column; gap: 10px; }
-  .mx-graph-mobile [role="alert"] { color: #f48771; }
-  .mx-graph-show-canvas .mx-graph-mobile > :not(.mx-graph-actions) { display: none; }
+  ${graphTouchStyle('.mx-node-graph')}
 }
+${graphTouchStyle('.mx-graph-fullscreen .mx-node-graph')}
 `;
 
 // litegraph appends its context menus to <body>, under a modal <dialog> (top layer): move them into it.
