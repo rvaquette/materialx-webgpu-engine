@@ -31,8 +31,11 @@ graphe de scène. Sur petit écran, sélectionner un nœud dans la liste pour
 modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
 le graphe** retrouve le canevas. **Plein écran** agrandit le formulaire ou le
 canevas à la fenêtre du navigateur ; **Réduire** revient au panneau. Sur le
-canevas, les boutons **− / +** permettent de dézoomer ou zoomer. Le graphe
-MaterialX du matériau utilise les mêmes commandes. Le graphe de script ne modifie que les entrées représentables
+canevas, les boutons **− / +** permettent de dézoomer ou zoomer. La mini-carte
+montre les nœuds et le cadre de la vue ; toucher ou glisser dessus déplace la
+vue. **Tout** recentre le graphe et **Nœud** recentre le nœud sélectionné.
+Ces commandes sont aussi disponibles dans le graphe MaterialX du matériau.
+Le graphe de script ne modifie que les entrées représentables
 dans le code ; le graphe de scène conserve les instructions qu'il ne peut pas
 éditer. Les scripts plus complexes restent modifiables en code. Les paramètres
 exposés ne réécrivent pas le code et sont disponibles après exécution.

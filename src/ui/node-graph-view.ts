@@ -87,6 +87,8 @@ export interface GraphViewport {
   offset: readonly [number, number];
 }
 
+type OverviewProjection = { left: number; top: number; scale: number; x: number; y: number };
+
 const PICKER_STYLE = `
 .mx-graph-picker { position: absolute; z-index: 5; width: min(360px, calc(100% - 16px)); max-height: min(360px, calc(100% - 16px));
   display: flex; flex-direction: column; gap: 4px; padding: 6px; box-sizing: border-box; background: #20212b; color: #ddd;
@@ -99,11 +101,22 @@ const PICKER_STYLE = `
 .mx-graph-picker li[aria-selected="true"] { background: #04395e; color: #fff; }
 .mx-graph-picker li small { color: #8a93a8; margin-left: 6px; }
 .mx-graph-picker p { margin: 4px 8px; color: #8a93a8; }
+.mx-graph-overview { position: absolute; top: 8px; right: 8px; z-index: 3; width: 144px;
+  padding: 4px; background: #171922ed; border: 1px solid #596278; border-radius: 6px; }
+.mx-graph-map { display: block; width: 144px; height: 88px; padding: 0; border: 0;
+  background: #11131a; cursor: crosshair; touch-action: none; }
+.mx-graph-map canvas { display: block; width: 100%; height: 100%; }
+.mx-graph-map-actions { display: flex; gap: 4px; margin-top: 4px; }
+.mx-graph-map-actions button { flex: 1; min-height: 36px; padding: 4px; color: #eee; background: #252526;
+  border: 1px solid #596278; border-radius: 6px; cursor: pointer; }
+.mx-graph-map-actions button:disabled { opacity: .45; cursor: default; }
 .mx-graph-mobile { display: none; }
 .mx-graph-fullscreen { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0; overflow: hidden; background: #1a1a1a; color: #ddd; }
 .mx-graph-fullscreen::backdrop { background: #000; }
 @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+  .mx-node-graph:not(.mx-graph-show-canvas) .mx-graph-overview { display: none; }
+  .mx-graph-map-actions button { min-height: 44px; }
   .mx-node-graph .mx-graph-mobile { display: flex; position: absolute; inset: 0; flex-direction: column; gap: 8px;
     overflow: auto; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #ddd; font: 14px system-ui, sans-serif; }
   .mx-node-graph.mx-graph-show-canvas .mx-graph-mobile { inset: auto 0 0; max-height: 60px; overflow: hidden; background: transparent; }
@@ -172,6 +185,10 @@ export class NodeGraphView {
   readonly #mobile: HTMLElement;
   readonly #mobileNodes: HTMLSelectElement;
   readonly #mobileForm: HTMLElement;
+  readonly #overview: HTMLCanvasElement;
+  readonly #centerSelected: HTMLButtonElement;
+  #overviewProjection: OverviewProjection | undefined;
+  #overviewKey = '';
   readonly #nodes = new Map<string, LGraphNode>();
   readonly #ids = new Map<LGraphNode, string>();
   readonly #positions = new Map<string, [number, number]>();
@@ -193,6 +210,53 @@ export class NodeGraphView {
     this.#canvas.setAttribute('aria-label', 'Graphe des nœuds : glisser pour déplacer, molette pour zoomer, glisser d’une sortie vers une entrée pour connecter');
     this.#canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
     this.element.append(this.#canvas);
+    const overview = document.createElement('div');
+    overview.className = 'mx-graph-overview';
+    const map = Object.assign(document.createElement('button'), { type: 'button', className: 'mx-graph-map' });
+    map.setAttribute('aria-label', 'Mini-carte du graphe : toucher ou glisser pour déplacer la vue, utiliser les flèches au clavier');
+    this.#overview = Object.assign(document.createElement('canvas'), { width: 288, height: 176 });
+    this.#overview.setAttribute('aria-hidden', 'true');
+    map.append(this.#overview);
+    const mapActions = document.createElement('div');
+    mapActions.className = 'mx-graph-map-actions';
+    const centerAll = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Tout' });
+    centerAll.setAttribute('aria-label', 'Centrer le graphe');
+    centerAll.title = 'Centrer le graphe';
+    centerAll.addEventListener('click', () => this.fit());
+    this.#centerSelected = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Nœud', disabled: true });
+    this.#centerSelected.setAttribute('aria-label', 'Centrer le nœud sélectionné');
+    this.#centerSelected.title = 'Centrer le nœud sélectionné';
+    this.#centerSelected.addEventListener('click', () => {
+      if (this.#selected) this.select(this.#selected, true);
+    });
+    mapActions.append(centerAll, this.#centerSelected);
+    overview.append(map, mapActions);
+    this.element.append(overview);
+    let dragProjection: OverviewProjection | undefined;
+    const moveMap = (event: PointerEvent): void => {
+      if (!dragProjection) return;
+      const bounds = map.getBoundingClientRect();
+      const x = dragProjection.left + ((event.clientX - bounds.left) * 144 / bounds.width - dragProjection.x) / dragProjection.scale;
+      const y = dragProjection.top + ((event.clientY - bounds.top) * 88 / bounds.height - dragProjection.y) / dragProjection.scale;
+      this.#centerAt(x, y);
+    };
+    map.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !this.#overviewProjection) return;
+      event.preventDefault();
+      dragProjection = { ...this.#overviewProjection };
+      map.setPointerCapture(event.pointerId);
+      moveMap(event);
+    });
+    map.addEventListener('pointermove', event => { if (map.hasPointerCapture(event.pointerId)) moveMap(event); });
+    map.addEventListener('lostpointercapture', () => { dragProjection = undefined; });
+    map.addEventListener('keydown', event => {
+      const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const scale = this.#view.ds.scale;
+      this.#centerAt(-this.#view.ds.offset[0] + this.element.clientWidth / scale * (0.5 + direction[0]! * 0.25),
+        -this.#view.ds.offset[1] + this.element.clientHeight / scale * (0.5 + direction[1]! * 0.25));
+    });
     this.#mobile = document.createElement('div');
     this.#mobile.className = 'mx-graph-mobile';
     const actions = document.createElement('div');
@@ -281,6 +345,7 @@ export class NodeGraphView {
     keepContextMenusVisible();
     LiteGraph.release_link_on_empty_shows_menu = false;
     this.#view = new LGraphCanvas(this.#canvas, this.#graph);
+    this.#view.onDrawForeground = () => this.#drawOverview();
     this.#view.allow_searchbox = false;
     this.#view.render_canvas_border = false;
     this.#view.show_info = false;
@@ -399,6 +464,7 @@ export class NodeGraphView {
 
   #renderMobileForm(): void {
     const selected = this.#selected;
+    this.#centerSelected.disabled = !selected || !this.#nodes.has(selected);
     this.#mobileNodes.replaceChildren(new Option('Choisir un nœud…', ''),
       ...this.#model.nodes.map(node => new Option(node.title, node.id)));
     this.#mobileNodes.value = selected ?? '';
@@ -657,6 +723,49 @@ export class NodeGraphView {
     this.#view.selectNode(node);
     if (center) this.#view.centerOnNode(node);
     this.#view.setDirty(true, true);
+  }
+
+  #centerAt(x: number, y: number): void {
+    const scale = this.#view.ds.scale;
+    this.#view.ds.offset[0] = this.element.clientWidth / (2 * scale) - x;
+    this.#view.ds.offset[1] = this.element.clientHeight / (2 * scale) - y;
+    this.#view.setDirty(true, true);
+  }
+
+  #drawOverview(): void {
+    if (!this.#overview.isConnected || !this.#overview.getClientRects().length) return;
+    const scale = this.#view.ds.scale;
+    const view = { left: -this.#view.ds.offset[0], top: -this.#view.ds.offset[1],
+      width: this.element.clientWidth / scale, height: this.element.clientHeight / scale };
+    let left = view.left, top = view.top, right = view.left + view.width, bottom = view.top + view.height;
+    const nodes = [...this.#nodes.values()];
+    for (const node of nodes) {
+      left = Math.min(left, node.pos[0]);
+      top = Math.min(top, node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT);
+      right = Math.max(right, node.pos[0] + node.size[0]);
+      bottom = Math.max(bottom, node.pos[1] + node.size[1]);
+    }
+    const key = JSON.stringify([view, this.#selected, ...nodes.map(node => [node.pos[0], node.pos[1], node.size[0], node.size[1]])]);
+    if (key === this.#overviewKey) return;
+    this.#overviewKey = key;
+    const margin = 4;
+    const mapScale = Math.min((144 - margin * 2) / Math.max(1, right - left), (88 - margin * 2) / Math.max(1, bottom - top));
+    const x = (144 - (right - left) * mapScale) / 2;
+    const y = (88 - (bottom - top) * mapScale) / 2;
+    this.#overviewProjection = { left, top, scale: mapScale, x, y };
+    const context = this.#overview.getContext('2d');
+    if (!context) throw new Error('Impossible d’afficher la mini-carte du graphe.');
+    context.setTransform(2, 0, 0, 2, 0, 0);
+    context.clearRect(0, 0, 144, 88);
+    for (const node of nodes) {
+      context.fillStyle = this.#ids.get(node) === this.#selected ? '#70c8ff' : '#697c99';
+      context.fillRect(x + (node.pos[0] - left) * mapScale, y + (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT - top) * mapScale,
+        Math.max(2, node.size[0] * mapScale), Math.max(2, (node.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * mapScale));
+    }
+    context.strokeStyle = '#ffdb70';
+    context.lineWidth = 1.5;
+    context.strokeRect(x + (view.left - left) * mapScale, y + (view.top - top) * mapScale,
+      view.width * mapScale, view.height * mapScale);
   }
 
   /** Zooms and pans so every node is visible. */
