@@ -93,6 +93,10 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     await expect(editor).toBeVisible();
     await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
       .toContain('surface = new StandardSurface();');
+    await page.locator('#quick-view').click();
+    await expect(page.locator('#quick-preview-canvas')).toBeVisible();
+    await page.locator('#quick-preview-open').click();
+    await expect(page.locator('#view')).toBeVisible();
   } finally {
     await browser.close();
   }

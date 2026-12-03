@@ -161,6 +161,14 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     const paused = await progress.textContent();
     await page.waitForTimeout(500);
     expect(await progress.textContent()).toBe(paused);
+    await page.locator('#quick-view').tap();
+    await expect.poll(() => page.locator('#quick-preview-canvas').evaluate(canvas => {
+      const pixels = (canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 128, 128).data;
+      return pixels.some((value, index) => index % 4 !== 3 && value > 0);
+    }), { timeout: 60_000 }).toBe(true);
+    await page.waitForTimeout(1200);
+    expect(await progress.textContent()).toBe(paused);
+    await page.locator('#quick-view').tap();
     await tapMobileNavigation(page, '[data-panel="camera"]');
     await page.locator('#camera-forward').tap();
     await tapMobileNavigation(page, '[data-panel="view"]');
