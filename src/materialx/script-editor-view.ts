@@ -33,7 +33,7 @@ import {
   setGeneralSceneGraphValue, validateGeneralSceneGraph, type GeneralSceneCommandField, type GeneralSceneGraph,
   type GeneralSceneResultSchema, type GeneralSceneValue,
 } from './scene-graph-general.ts';
-import { loadDraft, saveDraft, ScriptStore, shareLink } from './script-store.ts';
+import { loadDraft, saveDraft, ScriptStore } from './script-store.ts';
 import { validateStoredSceneGraph, type StoredSceneGraph } from './scene-graph-persistence.ts';
 import { SCRIPT_TEMPLATES } from './script-templates.ts';
 import { requestNodeReference } from './node-reference.ts';
@@ -52,22 +52,23 @@ const STYLE = `
   display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box; background: #1e1e1e; color: #ddd;
   font: 13px system-ui, sans-serif; box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5); }
 #script-editor-panel[hidden] { display: none; }
-#script-editor-panel .mx-toolbar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-#script-editor-panel .mx-toolbar strong { margin-right: auto; }
-#script-editor-panel .mx-separator { width: 1px; align-self: stretch; background: #444; margin: 0 4px; }
+.mx-script-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box;
+  min-width: 0; min-height: 0; overflow: auto; background: #1e1e1e; color: #ddd; font: 13px system-ui, sans-serif; }
+.mx-script-panel .mx-toolbar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
+.mx-script-panel .mx-toolbar strong { margin-right: auto; }
+.mx-script-panel .mx-separator { width: 1px; align-self: stretch; background: #444; margin: 0 4px; }
 #script-editor-panel .mx-bar { display: flex; gap: 6px; align-items: center; }
 #script-editor-panel .mx-bar[hidden] { display: none; }
-#script-editor-panel select, #script-editor-panel input[type="text"], #script-editor-panel input[type="url"],
-#script-editor-panel input[type="password"] { flex: 1; min-width: 0; background: #252526; color: #eee; border: 1px solid #555;
+.mx-script-panel select, .mx-script-panel input[type="text"], .mx-script-panel input[type="url"],
+.mx-script-panel input[type="password"] { flex: 1; min-width: 0; background: #252526; color: #eee; border: 1px solid #555;
   border-radius: 8px; padding: 4px 6px; }
-#script-editor-panel .mx-remote[hidden] { display: none; }
-#script-editor-panel .mx-remote div { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
-#script-editor-panel .mx-remote textarea { width: 100%; min-width: 0; box-sizing: border-box; background: #252526; color: #eee; }
-#script-editor-panel .mx-remote input[type="number"] { width: 65px; }
-#script-editor-panel .mx-remote input[data-testid="script-grid-size"] { width: 90px; }
+.mx-script-panel .mx-remote[hidden] { display: none; }
+.mx-script-panel .mx-remote div { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.mx-script-panel .mx-remote textarea { width: 100%; min-width: 0; box-sizing: border-box; background: #252526; color: #eee; }
+.mx-script-panel .mx-remote input[type="number"] { width: 65px; }
+.mx-script-panel .mx-remote input[data-testid="script-grid-size"] { width: 90px; }
 #script-editor-panel :where(.mx-script-options) { display: contents; }
 #script-editor-panel :where(.mx-mobile-views, .mx-mobile-more) { display: none; }
-${ICON_BUTTON_STYLE}
 .mx-code { flex: 3; min-height: 160px; border: 1px solid #444; border-radius: 8px; overflow: hidden; display: flex; }
 .mx-code .cm-editor { flex: 1; min-width: 0; height: 100%; }
 .mx-code .cm-scroller { font: 13px/18px Consolas, 'Courier New', monospace; }
@@ -228,6 +229,10 @@ interface RemoteRun {
 
 export class MaterialXScriptEditor {
   readonly element: HTMLElement;
+  readonly graphPanel: HTMLElement;
+  readonly resultsPanel: HTMLElement;
+  readonly remotePanel: HTMLElement;
+  readonly #roots: readonly HTMLElement[];
   readonly #options: ScriptEditorOptions;
   readonly #view: EditorView;
   readonly #tokens = new Compartment();
@@ -269,7 +274,7 @@ export class MaterialXScriptEditor {
   readonly #gridSize: HTMLInputElement;
   readonly #gridResume: HTMLInputElement;
   readonly #importFile: HTMLInputElement;
-  readonly #buttons: Record<string, HTMLButtonElement>;
+  readonly #buttons: Record<string, HTMLButtonElement[]>;
   readonly #store = new ScriptStore();
   readonly #documents = new Map<string, Promise<string>>();
   #validation = 0;
@@ -287,13 +292,21 @@ export class MaterialXScriptEditor {
   constructor(options: ScriptEditorOptions) {
     this.#options = options;
     if (!document.getElementById('mx-script-style')) {
-      document.head.append(Object.assign(document.createElement('style'), { id: 'mx-script-style', textContent: STYLE }));
+      // Resolve the shared style after the static bundle's cyclic chunks have initialized.
+      document.head.append(Object.assign(document.createElement('style'), { id: 'mx-script-style', textContent: ICON_BUTTON_STYLE + STYLE }));
     }
     this.element = document.createElement('aside');
     this.element.id = 'script-editor-panel';
+    this.element.className = 'mx-script-panel';
     this.element.dataset['mobileView'] = 'code';
     this.element.setAttribute('aria-label', 'MaterialX script editor');
     const separator = '<span class="mx-separator" aria-hidden="true"></span>';
+    const sharedControls = `<div class="mx-toolbar" role="toolbar" aria-label="Script execution">
+      ${iconButton('play', 'Apply / run (Ctrl+Enter)', { class: 'primary', 'data-action': 'apply' }, 'Run')}
+      ${iconButton('pause', 'Pause the script and render (F6)', { 'data-action': 'pause', disabled: '' }, 'Pause')}
+      ${iconButton('stepOver', 'Step to the next instruction (F10)', { 'data-action': 'step', disabled: '' }, 'Step')}
+      ${iconButton('stop', 'Stop the script (Shift+F5)', { 'data-action': 'stop', disabled: '' }, 'Stop')}
+    </div><div class="mx-status" role="status" data-shared-status></div>`;
     this.element.innerHTML = `
       <div class="mx-toolbar" role="toolbar" aria-label="Script MaterialX">
         ${iconButton('play', 'Apply / run (Ctrl+Enter)', { class: 'primary', 'data-action': 'apply', 'data-testid': 'script-apply' }, 'Run')}
@@ -310,9 +323,8 @@ export class MaterialXScriptEditor {
         ${iconButton('save', 'Save to My scripts (Ctrl+S)', { 'data-action': 'save', 'data-testid': 'script-save' }, 'Save')}
         ${iconButton('upload', 'Import a script (.js)', { 'data-action': 'import', 'data-testid': 'script-import' }, 'Import')}
         ${iconButton('file', 'Export script (.js)', { 'data-action': 'export-js', 'data-testid': 'script-export-js' }, 'Export')}
-        ${iconButton('link', 'Copy a script sharing link', { 'data-action': 'share', 'data-testid': 'script-share' }, 'Share')}
-        ${iconButton('close', 'Close (Escape)', { 'data-action': 'close', 'data-testid': 'script-close', style: 'margin-left:auto' }, 'Close')}
-        <button type="button" class="mx-mobile-more" data-action="mobile-more" aria-expanded="false">Tools</button>
+        ${options.workbench ? '' : iconButton('close', 'Close (Escape)', { 'data-action': 'close', 'data-testid': 'script-close', style: 'margin-left:auto' }, 'Close')}
+        <button type="button" class="mx-mobile-more" data-action="mobile-more" aria-expanded="false">+ Tools</button>
       </div>
       <div class="mx-script-options">
       <div class="mx-bar">
@@ -327,7 +339,9 @@ export class MaterialXScriptEditor {
         <select aria-label="Validation scripts" data-testid="script-examples"><option value="">Validation scripts…</option></select>
         ${iconButton('play', 'Load the selected script and run it in the viewer', { 'data-action': 'run-example', 'data-testid': 'script-run-example' }, 'Run')}
       </div>
-      <details class="mx-remote" data-testid="script-remote" hidden>
+      <section id="script-remote-panel" class="mx-script-panel" aria-label="Remote render">
+      ${sharedControls}
+      <details class="mx-remote" data-testid="script-remote" hidden open>
         <summary>Remote render</summary>
         <div>
           <input type="url" placeholder="https://render-server.example/" aria-label="Render server URL" data-testid="script-remote-url">
@@ -346,6 +360,7 @@ export class MaterialXScriptEditor {
           <label><input type="checkbox" data-testid="script-grid-resume"> Reprendre les lots sauvegardés</label>
         </div>
       </details>
+      </section>
       </div>
       <nav class="mx-mobile-views" aria-label="Script views">
         <button type="button" data-mobile-view="code" aria-pressed="true">Code</button>
@@ -357,19 +372,34 @@ export class MaterialXScriptEditor {
       <div class="mx-code" data-testid="script-code"></div>
       <div class="mx-helper" data-testid="script-value-helper" hidden></div>
       <div class="mx-status" role="status" data-testid="script-status"></div>
+      <section id="script-results-panel" class="mx-script-panel" aria-label="Script results">
+      ${sharedControls}
+      <div class="mx-toolbar">
+        ${iconButton('toXml', 'Script → XML MaterialX', { 'data-action': 'to-xml' }, '→ XML')}
+        ${iconButton('fromXml', 'XML MaterialX → script', { 'data-action': 'from-xml' }, 'XML →')}
+      </div>
       <div class="mx-tabs" role="tablist" aria-label="Script results">
         <button type="button" role="tab" data-tab="console" aria-selected="true" data-testid="script-tab-console">Console</button>
         <button type="button" role="tab" data-tab="variables" aria-selected="false" data-testid="script-tab-variables">Variables</button>
         <button type="button" role="tab" data-tab="parameters" aria-selected="false" data-testid="script-tab-parameters">Parameters</button>
-        <button type="button" role="tab" data-tab="graph" aria-selected="false" data-testid="script-tab-graph">Graph</button>
-        <button type="button" role="tab" data-tab="scene-graph" aria-selected="false" data-testid="script-tab-scene-graph">Scene</button>
         <button type="button" role="tab" data-tab="xml" aria-selected="false" data-testid="script-tab-xml">XML</button>
         ${iconButton('trash', 'Clear console', { 'data-action': 'clear-console', 'data-testid': 'script-clear-console', style: 'margin-left:auto' })}
       </div>
       <div class="mx-tab-panel" role="tabpanel" data-panel="console"><ol class="mx-console" data-testid="script-console" aria-live="polite"></ol></div>
       <div class="mx-tab-panel" role="tabpanel" data-panel="variables" data-testid="script-variables" hidden></div>
       <div class="mx-tab-panel mx-parameters" role="tabpanel" data-panel="parameters" data-testid="script-parameters" hidden></div>
-      <div class="mx-tab-panel mx-graph" role="tabpanel" data-panel="graph" hidden>
+      <div class="mx-tab-panel" role="tabpanel" data-panel="xml" hidden>
+        <textarea class="mx-xml" spellcheck="false" aria-label="Document MaterialX" data-testid="script-xml"
+          placeholder="MaterialX document: use “Script → XML” to generate one, or paste a document and use “XML → Script”."></textarea>
+      </div>
+      </section>
+      <section id="script-graph-panel" class="mx-script-panel" aria-label="Script graphs">
+      ${sharedControls}
+      <div class="mx-tabs" role="tablist" aria-label="Script graphs">
+        <button type="button" role="tab" data-tab="graph" aria-selected="true" data-testid="script-tab-graph">Graph</button>
+        <button type="button" role="tab" data-tab="scene-graph" aria-selected="false" data-testid="script-tab-scene-graph">Scene</button>
+      </div>
+      <div class="mx-tab-panel mx-graph" role="tabpanel" data-panel="graph">
         <p class="mx-graph-help">Drag from an output to an input to connect, edit values in nodes, and double-click to find the script line. Right-click to add an input.</p>
         <div class="mx-graph-canvas" data-testid="script-graph"></div>
         <p class="mx-sr-only" role="status" data-testid="script-graph-summary"></p>
@@ -390,11 +420,12 @@ export class MaterialXScriptEditor {
         <p class="mx-graph-help" role="status" data-testid="scene-graph-summary"></p>
         <p class="mx-status error" role="alert" data-testid="scene-graph-error" hidden></p>
       </div>
-      <div class="mx-tab-panel" role="tabpanel" data-panel="xml" hidden>
-        <textarea class="mx-xml" spellcheck="false" aria-label="Document MaterialX" data-testid="script-xml"
-          placeholder="MaterialX document: use “Script → XML” to generate one, or paste a document and use “XML → Script”."></textarea>
-      </div>
+      </section>
       <input type="file" accept=".js,text/javascript" hidden data-testid="script-import-file">`;
+    this.graphPanel = this.element.querySelector<HTMLElement>('#script-graph-panel')!;
+    this.resultsPanel = this.element.querySelector<HTMLElement>('#script-results-panel')!;
+    this.remotePanel = this.element.querySelector<HTMLElement>('#script-remote-panel')!;
+    this.#roots = [this.element, this.graphPanel, this.resultsPanel, this.remotePanel];
     const $ = <T extends Element>(testId: string): T => this.element.querySelector<T>(`[data-testid="${testId}"]`)!;
     this.#helper = $('script-value-helper');
     this.#status = $('script-status');
@@ -443,8 +474,10 @@ export class MaterialXScriptEditor {
     try { this.#gridWorkers.value = localStorage.getItem('mx-grid-workers') ?? ''; }
     catch (error) { this.#log('error', `Connexions de grille non restaurées : ${String(error)}`); }
     this.#importFile = $('script-import-file');
-    this.#buttons = Object.fromEntries([...this.element.querySelectorAll<HTMLButtonElement>('button[data-action]')]
-      .map(button => [button.dataset['action']!, button]));
+    this.#buttons = {};
+    for (const button of this.element.querySelectorAll<HTMLButtonElement>('button[data-action]')) {
+      (this.#buttons[button.dataset['action']!] ??= []).push(button);
+    }
     for (const [index, example] of (options.examples ?? []).entries()) {
       this.#examples.append(new Option(example.label, String(index)));
     }
@@ -482,6 +515,11 @@ export class MaterialXScriptEditor {
     });
     // Script text for automation and tests: `document.querySelector('#script-editor-panel').script`.
     Object.defineProperty(this.element, 'script', { get: () => this.script, set: (code: string) => { this.script = code; } });
+    if (options.workbench) {
+      this.graphPanel.remove();
+      this.resultsPanel.remove();
+      this.remotePanel.remove();
+    }
     this.#bind();
     window.addEventListener('pagehide', () => this.#saveDraft());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.#saveDraft(); });
@@ -504,7 +542,7 @@ export class MaterialXScriptEditor {
       }
       this.#view.dispatch({ effects: this.#tokens.reconfigure(this.#tokenExtension()) });
       forceLinting(this.#view);
-      if (this.element.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
+      if (this.graphPanel.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
     }, (error: unknown) => this.#setStatus(`Bibliothèque MaterialX indisponible : ${error instanceof Error ? error.message : String(error)}`, true));
   }
 
@@ -549,7 +587,7 @@ export class MaterialXScriptEditor {
     this.#pendingSceneGraph = state ? { source: code, state } : undefined;
     this.#restoredScenePositions = undefined;
     this.#sceneGraphView?.resetPositions();
-    if (this.element.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
+    if (this.graphPanel.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
   }
 
   focus(): void {
@@ -751,16 +789,15 @@ export class MaterialXScriptEditor {
     const running = state !== 'idle';
     const busy = running || this.#parameterBusy;
     for (const action of ['apply', 'debug', 'run-example', 'remote', 'from-material', 'from-xml']) {
-      const button = this.#buttons[action];
-      if (button) button.disabled = busy;
+      for (const button of this.#buttons[action] ?? []) button.disabled = busy;
     }
-    const pause = this.#buttons['pause']!;
-    pause.disabled = !running || (this.#remote !== undefined && this.#remote.stage !== 'running' && this.#remote.stage !== 'paused');
     const paused = state === 'paused';
-    setIconButton(pause, paused ? 'play' : 'pause', paused ? 'Resume (F6, F8)' : 'Pause the script and render (F6)', paused ? 'Resume' : 'Pause');
-    pause.dataset['testid'] = 'script-pause';
-    this.#buttons['step']!.disabled = !(this.#local?.debug && paused);
-    this.#buttons['stop']!.disabled = !running;
+    for (const pause of this.#buttons['pause'] ?? []) {
+      pause.disabled = !running || (this.#remote !== undefined && this.#remote.stage !== 'running' && this.#remote.stage !== 'paused');
+      setIconButton(pause, paused ? 'play' : 'pause', paused ? 'Resume (F6, F8)' : 'Pause the script and render (F6)', paused ? 'Resume' : 'Pause');
+    }
+    for (const step of this.#buttons['step'] ?? []) step.disabled = !(this.#local?.debug && paused);
+    for (const stop of this.#buttons['stop'] ?? []) stop.disabled = !running;
     const task = this.#local?.task ?? this.#remote?.task;
     if (task) {
       const remote = this.#remote;
@@ -1135,6 +1172,7 @@ export class MaterialXScriptEditor {
 
   async scriptToXml(): Promise<void> {
     this.#selectTab('xml');
+    this.#options.workbench?.show('script-results');
     await this.#guard('Document MaterialX généré.', async () => { this.#xml.value = await this.generateXml(); });
   }
 
@@ -1200,7 +1238,8 @@ export class MaterialXScriptEditor {
       const name = this.#scriptName.value.trim() || this.#library_.value;
       if (!name) {
         this.element.dataset['mobileTools'] = 'open';
-        this.element.querySelector<HTMLButtonElement>('[data-action="mobile-more"]')?.setAttribute('aria-expanded', 'true');
+        const tools = this.element.querySelector<HTMLButtonElement>('[data-action="mobile-more"]');
+        if (tools) { tools.setAttribute('aria-expanded', 'true'); tools.textContent = '- Tools'; }
         this.#scriptName.focus();
         throw new Error('Donner un nom au script avant de l’enregistrer.');
       }
@@ -1245,22 +1284,6 @@ export class MaterialXScriptEditor {
     if (this.sceneGraphState(false) && !confirm('Le fichier JavaScript ne conserve pas les identifiants ni la disposition du graphe. Continuer ?')) return;
     const name = (this.#scriptName.value.trim() || 'script').replace(/[\\/:*?"<>|]+/g, '_');
     downloadBlob(new Blob([this.script], { type: 'text/javascript' }), `${name}.js`);
-  }
-
-  async share(): Promise<string> {
-    let link = '';
-    await this.#guard('', async () => {
-      link = await shareLink(this.script);
-      const graphNote = this.sceneGraphState(false) ? ' Les identifiants et la disposition du graphe ne sont pas inclus.' : '';
-      try {
-        await navigator.clipboard.writeText(link);
-        return `Lien de partage copié dans le presse-papiers. Il s’ouvre sans exécuter le script.${graphNote}`;
-      } catch {
-        this.#log('info', link);
-        return `Lien de partage affiché dans la console (copie automatique refusée).${graphNote}`;
-      }
-    });
-    return link;
   }
 
   // --- Panels -------------------------------------------------------------------------
@@ -1355,14 +1378,17 @@ export class MaterialXScriptEditor {
   #selectTab(tab: Tab): void {
     const mobileView: MobileView = tab === 'parameters' ? 'parameters'
       : tab === 'graph' || tab === 'scene-graph' ? 'graph' : 'console';
-    this.element.dataset['mobileView'] = mobileView;
-    for (const button of this.element.querySelectorAll<HTMLButtonElement>('[data-mobile-view]')) {
-      button.setAttribute('aria-pressed', String(button.dataset['mobileView'] === mobileView));
+    if (!this.#options.workbench) {
+      this.element.dataset['mobileView'] = mobileView;
+      for (const button of this.element.querySelectorAll<HTMLButtonElement>('[data-mobile-view]')) {
+        button.setAttribute('aria-pressed', String(button.dataset['mobileView'] === mobileView));
+      }
     }
-    for (const button of this.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+    const root = mobileView === 'graph' ? this.graphPanel : this.resultsPanel;
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
       button.setAttribute('aria-selected', String(button.dataset['tab'] === tab));
     }
-    for (const panel of this.element.querySelectorAll<HTMLElement>('[role="tabpanel"]')) panel.hidden = panel.dataset['panel'] !== tab;
+    for (const panel of root.querySelectorAll<HTMLElement>('[role="tabpanel"]')) panel.hidden = panel.dataset['panel'] !== tab;
     if (tab === 'scene-graph') this.#showSceneGraph();
   }
 
@@ -1629,7 +1655,8 @@ export class MaterialXScriptEditor {
     const target = doc.line(line);
     this.#setMobileView('code');
     this.#view.dispatch({ selection: { anchor: target.from }, scrollIntoView: true });
-    this.#view.focus();
+    if (this.#options.workbench) requestAnimationFrame(() => this.#view.focus());
+    else this.#view.focus();
   }
 
   #showVariables(variables: readonly ScriptVariable[], line: number): void {
@@ -1850,10 +1877,15 @@ export class MaterialXScriptEditor {
   #setStatus(text: string, error = false): void {
     this.#status.textContent = text;
     this.#status.classList.toggle('error', error);
+    for (const root of [this.graphPanel, this.resultsPanel, this.remotePanel]) {
+      const status = root.querySelector<HTMLElement>('[data-shared-status]')!;
+      status.textContent = text;
+      status.classList.toggle('error', error);
+    }
   }
 
   #bind(): void {
-    this.element.addEventListener('click', (event) => {
+    const onClick = (event: MouseEvent): void => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
       const mobileView = button?.dataset['mobileView'] as MobileView | undefined;
       if (mobileView) { this.#setMobileView(mobileView); return; }
@@ -1872,7 +1904,6 @@ export class MaterialXScriptEditor {
       else if (action === 'save') void this.saveScript();
       else if (action === 'import') this.#importFile.click();
       else if (action === 'export-js') this.#exportScript();
-      else if (action === 'share') void this.share();
       else if (action === 'delete') void this.#deleteStored();
       else if (action === 'run-example') void this.runExample();
       else if (action === 'script-to-scene-graph') this.#scriptToSceneGraph();
@@ -1940,11 +1971,15 @@ export class MaterialXScriptEditor {
         const open = this.element.dataset['mobileTools'] !== 'open';
         this.element.dataset['mobileTools'] = open ? 'open' : 'closed';
         button?.setAttribute('aria-expanded', String(open));
+        if (button) button.textContent = open ? '- Tools' : '+ Tools';
       }
       else if (action === 'close') this.element.dispatchEvent(new CustomEvent('script-editor-close', { bubbles: true }));
-    });
+    };
+    for (const root of this.#options.workbench ? this.#roots : [this.element]) root.addEventListener('click', onClick);
     // Keep viewer shortcuts from reacting to typing in the editor.
-    this.element.addEventListener('keydown', event => event.stopPropagation());
+    for (const root of this.#options.workbench ? this.#roots : [this.element]) {
+      root.addEventListener('keydown', event => event.stopPropagation());
+    }
     this.#examples.addEventListener('change', () => this.loadExample());
     this.#library_.addEventListener('change', () => { if (this.#library_.value) void this.#openStored(this.#library_.value); });
     this.#importFile.addEventListener('change', () => {
@@ -1957,8 +1992,10 @@ export class MaterialXScriptEditor {
   #setMobileView(view: MobileView): void {
     if (view !== 'code') {
       this.#selectTab(view);
+      this.#options.workbench?.show(view === 'graph' ? 'script-graph' : 'script-results');
       return;
     }
+    this.#options.workbench?.show('script');
     this.element.dataset['mobileView'] = view;
     for (const button of this.element.querySelectorAll<HTMLButtonElement>('[data-mobile-view]')) {
       button.setAttribute('aria-pressed', String(button.dataset['mobileView'] === view));

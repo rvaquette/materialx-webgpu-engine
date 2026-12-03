@@ -265,7 +265,7 @@ function editor(page: Page): Editor {
     completions: page.locator('.cm-tooltip-autocomplete'),
     helper: panel.getByTestId('script-value-helper'),
     status: panel.getByTestId('script-status'),
-    xml: panel.getByTestId('script-xml'),
+    xml: page.getByTestId('script-xml'),
   };
 }
 
@@ -300,6 +300,18 @@ async function openEditor(page: Page, url = '/'): Promise<Editor> {
   await expect(e.panel).toBeVisible();
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
   return e;
+}
+
+async function openGraphs(page: Page): Promise<void> {
+  const button = page.getByRole('button', { name: 'Script graphs', exact: true });
+  if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  await expect(page.locator('#script-graph-panel')).toBeVisible();
+}
+
+async function openResults(page: Page): Promise<void> {
+  const button = page.getByRole('button', { name: 'Script results', exact: true });
+  if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  await expect(page.locator('#script-results-panel')).toBeVisible();
 }
 
 async function expectCode(e: Editor, text: string): Promise<void> {
@@ -371,7 +383,8 @@ test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', asy
   await e.panel.getByTestId('script-debug').click();
   await expect(e.status).toContainText('Pause ligne 4');
   await expect(e.panel.locator('.cm-paused-line')).toHaveCount(1);
-  const variables = e.panel.getByTestId('script-variables');
+  await openResults(page);
+  const variables = page.getByTestId('script-variables');
   const cells = variables.locator('td');
   await expect(cells).toHaveText(['a', '1', 'b', '2']);
   await pause(page, info, 2500);
@@ -386,15 +399,16 @@ test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', asy
   await expect(e.panel.locator('.cm-paused-line')).toHaveCount(0);
 });
 
-test('documente au survol, enregistre, partage et insère des modèles', async ({ page, context }, info) => {
+test('documente au survol, enregistre, ouvre un ancien lien et insère des modèles', async ({ page, context }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const e = await openEditor(page);
   await e.panel.locator('.tok-input', { hasText: 'octaves' }).hover();
   await expect(page.getByTestId('script-hover')).toContainText('noise.octaves : entrée integer');
-  await e.panel.getByTestId('script-tab-graph').click();
-  await expect(e.panel.getByTestId('script-graph-summary')).toHaveText('Graphe : 3 nœuds, 2 liens.');
+  await openGraphs(page);
+  await page.getByTestId('script-tab-graph').click();
+  await expect(page.getByTestId('script-graph-summary')).toHaveText('Graphe : 3 nœuds, 2 liens.');
   // Editing in the litegraph canvas rewrites the script: the octaves widget's right arrow adds 1.
-  const graph = e.panel.locator('.mx-node-graph');
+  const graph = page.locator('#script-graph-panel .mx-node-graph');
   await expect(graph.getByRole('button', { name: /Mini-carte du graphe/ })).toBeVisible();
   await expect(graph.getByRole('button', { name: 'Centrer le graphe' })).toBeVisible();
   const arrow = await graph.evaluate(element => (element as HTMLElement & {
@@ -407,7 +421,7 @@ test('documente au survol, enregistre, partage et insère des modèles', async (
     void (element as HTMLElement & { mxGraph: { openUpstream(id: string, input: string): Promise<void> } })
       .mxGraph.openUpstream('surface', 'specular_color');
   });
-  const picker = e.panel.locator('.mx-graph-picker');
+  const picker = page.locator('#script-graph-panel .mx-graph-picker');
   await expect(picker.locator('strong')).toHaveText('En amont de specular_color (color3)');
   await expect(picker.getByRole('option', { name: /^blend\.out/ })).toBeVisible();
   await picker.getByRole('searchbox').fill('ND_image_color3');
@@ -417,16 +431,19 @@ test('documente au survol, enregistre, partage et insère des modèles', async (
 
   await e.panel.getByTestId('script-name').fill('essai');
   await e.panel.getByTestId('script-save').click();
-  await expect(e.panel.getByTestId('script-console')).toContainText('Script « essai » enregistré dans Mes scripts.');
+  await openResults(page);
+  await expect(page.getByTestId('script-console')).toContainText('Script « essai » enregistré dans Mes scripts.');
   await setScript(e, '');
   await e.panel.getByTestId('script-templates').selectOption({ label: 'Rendu path tracing d’une scène' });
   await expectCode(e, 'await render(256);');
   await e.panel.getByTestId('script-library').selectOption('essai');
   await expectCode(e, 'noise.octaves = 5;');
 
-  await e.panel.getByTestId('script-share').click();
-  await expect(e.panel.getByTestId('script-console')).toContainText('Lien de partage copié');
-  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const link = await page.evaluate(async code => {
+    const path = '/src/materialx/script-store.ts';
+    const { shareLink } = await import(/* @vite-ignore */ path) as typeof import('../../src/materialx/script-store.ts');
+    return shareLink(code);
+  }, await scriptOf(e));
   const shared = await context.newPage();
   await shared.goto(link);
   const opened = editor(shared);
@@ -449,10 +466,11 @@ test('affiche les shaders d’extension P16 dans le graphe', async ({ page }) =>
     height = new CustomAovShader(); height.source = "scalar"; height.scalar = split.outy;
   `);
   await expect(e.status).toContainText('Script valide');
-  await e.panel.getByTestId('script-tab-graph').click();
-  await expect(e.panel.getByTestId('script-graph-summary')).toHaveText('Graphe : 6 nœuds, 2 liens.');
+  await openGraphs(page);
+  await page.getByTestId('script-tab-graph').click();
+  await expect(page.getByTestId('script-graph-summary')).toHaveText('Graphe : 6 nœuds, 2 liens.');
 
-  const graph = e.panel.locator('.mx-node-graph');
+  const graph = page.locator('#script-graph-panel .mx-node-graph');
   const widgets = await graph.evaluate(element => {
     const view = element as HTMLElement & { mxGraph: { point(id: string, kind: string, name: string): { x: number; y: number } | undefined } };
     return [
@@ -470,26 +488,30 @@ test('sépare le graphe MaterialX du graphe scène et génère sans exécuter', 
   const source = (await readFile(join('examples', 'scripts', 'p30bis-graphe-scene.js'), 'utf8')).replace(/\r\n/g, '\n');
   await setScript(e, source);
   await expect(e.status).toContainText('Script valide');
-  await e.panel.getByTestId('script-tab-scene-graph').click();
-  await e.panel.getByTestId('script-to-scene-graph').click();
-  await expect(e.panel.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
-  await e.panel.getByTestId('scene-graph-to-script').click();
+  await openGraphs(page);
+  await page.getByTestId('script-tab-scene-graph').click();
+  await page.getByTestId('script-to-scene-graph').click();
+  await expect(page.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
+  await page.getByTestId('scene-graph-to-script').click();
   expect(await scriptOf(e)).toBe(source);
   await expect(e.status).toContainText('il n’a pas été exécuté');
 
-  await e.panel.getByTestId('script-tab-graph').click();
-  await expect(e.panel.getByTestId('script-graph-summary')).toContainText('Graphe');
-  await e.panel.getByTestId('script-tab-scene-graph').click();
-  await expect(e.panel.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
+  await openGraphs(page);
+  await page.getByTestId('script-tab-graph').click();
+  await expect(page.getByTestId('script-graph-summary')).toContainText('Graphe');
+  await openGraphs(page);
+  await page.getByTestId('script-tab-scene-graph').click();
+  await expect(page.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
 });
 
 test('conserve la disposition du graphe de scène dans le brouillon', async ({ page }) => {
   const e = await openEditor(page);
   await setScript(e, 'ball = new Sphere();\nawait render(1);');
   await expect(e.status).toContainText('Script valide');
-  await e.panel.getByTestId('script-tab-scene-graph').click();
-  await e.panel.getByTestId('script-to-scene-graph').click();
-  const graph = e.panel.getByTestId('scene-graph').locator('.mx-node-graph');
+  await openGraphs(page);
+  await page.getByTestId('script-tab-scene-graph').click();
+  await page.getByTestId('script-to-scene-graph').click();
+  const graph = page.getByTestId('scene-graph').locator('.mx-node-graph');
   const position = () => graph.evaluate(element => {
     const view = (element as HTMLElement & { mxGraph: {
       positions: ReadonlyMap<string, readonly [number, number]>;
@@ -516,7 +538,8 @@ test('conserve la disposition du graphe de scène dans le brouillon', async ({ p
   await expect(page.locator('#open-script-editor')).toBeVisible();
   if (!await e.panel.isVisible()) await page.locator('#open-script-editor').click();
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-  await e.panel.getByTestId('script-tab-scene-graph').click();
+  await openGraphs(page);
+  await page.getByTestId('script-tab-scene-graph').click();
   await expect.poll(position).toEqual(moved);
 });
 
@@ -554,8 +577,9 @@ await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
       await e.panel.getByTestId('script-apply').click();
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
-      await e.panel.getByTestId('script-tab-parameters').click();
-      const parameters = e.panel.getByTestId('script-parameters');
+      await openResults(page);
+      await page.getByTestId('script-tab-parameters').click();
+      const parameters = page.getByTestId('script-parameters');
       await expect(parameters.locator('label')).toHaveCount(2);
       await expect(parameters).not.toContainText('specular_roughness');
       const canvas = page.locator('#view');
@@ -577,7 +601,7 @@ await render(1);`);
       await page.waitForTimeout(1000);
       const afterImage = await canvas.screenshot();
       expect((await imageDifference(page, afterSurface, afterImage)).mean).toBeGreaterThan(1);
-      await expect(e.panel.getByTestId('script-console').getByText('exécution unique')).toHaveCount(1);
+      await expect(page.getByTestId('script-console').getByText('exécution unique')).toHaveCount(1);
       await expectCode(e, 'surface.base_color = [0.1, 0.1, 0.9];');
     } finally {
       await browser.close();
@@ -619,8 +643,9 @@ log("dispersion unique"); await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
       await e.panel.getByTestId('script-apply').click();
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
-      await e.panel.getByTestId('script-tab-parameters').click();
-      const parameters = e.panel.getByTestId('script-parameters');
+      await openResults(page);
+      await page.getByTestId('script-tab-parameters').click();
+      const parameters = page.getByTestId('script-parameters');
       const canvas = page.locator('#view');
       await parameters.getByLabel('Émission du volume').fill('10');
       await parameters.getByLabel('Émission du volume').press('Tab');
@@ -650,7 +675,7 @@ log("dispersion unique"); await render(1);`);
       await expect(parameters.getByRole('alert')).toHaveCount(0);
       await page.waitForTimeout(1000);
       expect((await imageDifference(page, before, await canvas.screenshot())).mean).toBeLessThan(0.3);
-      await expect(e.panel.getByTestId('script-console').getByText('dispersion unique')).toHaveCount(1);
+      await expect(page.getByTestId('script-console').getByText('dispersion unique')).toHaveCount(1);
     } finally {
       await browser.close();
     }
@@ -681,8 +706,9 @@ await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
       await e.panel.getByTestId('script-apply').click();
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
-      await e.panel.getByTestId('script-tab-parameters').click();
-      const parameters = e.panel.getByTestId('script-parameters');
+      await openResults(page);
+      await page.getByTestId('script-tab-parameters').click();
+      const parameters = page.getByTestId('script-parameters');
       const canvas = page.locator('#view');
       await page.waitForTimeout(1000);
       const before = await canvas.screenshot();
@@ -739,8 +765,9 @@ log("filtre unique"); await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
       await e.panel.getByTestId('script-apply').click();
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
-      await e.panel.getByTestId('script-tab-parameters').click();
-      const parameters = e.panel.getByTestId('script-parameters');
+      await openResults(page);
+      await page.getByTestId('script-tab-parameters').click();
+      const parameters = page.getByTestId('script-parameters');
       await parameters.getByLabel('Lumière').fill('/World/SpotB');
       await parameters.getByLabel('Lumière').press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
@@ -752,7 +779,7 @@ log("filtre unique"); await render(1);`);
       await parameters.getByLabel('Lumière').fill('/World/Absent');
       await parameters.getByLabel('Lumière').press('Tab');
       await expect(parameters.getByRole('alert')).toContainText('Unknown light');
-      await expect(e.panel.getByTestId('script-console').getByText('filtre unique')).toHaveCount(1);
+      await expect(page.getByTestId('script-console').getByText('filtre unique')).toHaveCount(1);
     } finally {
       await browser.close();
     }
@@ -1055,21 +1082,22 @@ test('préserve le script modifié et les instructions non représentables', asy
   const example = (await readFile(join('examples', 'scripts', 'p30bis-graphe-scene.js'), 'utf8')).replace(/\r\n/g, '\n');
   await setScript(e, example);
   await expect(e.status).toContainText('Script valide');
-  await e.panel.getByTestId('script-tab-scene-graph').click();
-  await e.panel.getByTestId('script-to-scene-graph').click();
-  await expect(e.panel.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
+  await openGraphs(page);
+  await page.getByTestId('script-tab-scene-graph').click();
+  await page.getByTestId('script-to-scene-graph').click();
+  await expect(page.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
   const changedScene = example.replace('render.resolution = 256;', 'render.resolution = 512;');
   await setScript(e, changedScene);
-  await e.panel.getByTestId('scene-graph-to-script').click();
-  await expect(e.panel.getByTestId('scene-graph-error')).toContainText('Le script a changé');
+  await page.getByTestId('scene-graph-to-script').click();
+  await expect(page.getByTestId('scene-graph-error')).toContainText('Le script a changé');
   expect(await scriptOf(e)).toBe(changedScene);
 
   const unsupported = changedScene.replace('await render(16);', 'if (true) { log("non converti"); }');
   await setScript(e, unsupported);
-  await e.panel.getByTestId('script-to-scene-graph').click();
-  await expect(e.panel.getByTestId('scene-graph-summary')).toContainText('lecture seule');
+  await page.getByTestId('script-to-scene-graph').click();
+  await expect(page.getByTestId('scene-graph-summary')).toContainText('lecture seule');
   expect(await scriptOf(e)).toBe(unsupported);
-  await e.panel.getByTestId('scene-graph-to-script').click();
+  await page.getByTestId('scene-graph-to-script').click();
   expect(await scriptOf(e)).toBe(unsupported);
 });
 
@@ -1185,12 +1213,14 @@ test('convertit le matériau courant (avec nodegraph) en script sans changer le 
   await expect(e.status).toHaveText('Script généré depuis le matériau de l’objet sélectionné.');
   await expectCode(e, 'M_BrickPattern = new Surfacematerial();');
   await expectCode(e, 'node_convert_1.in = 3;');
+  await openResults(page);
+  await page.getByTestId('script-tab-xml').click();
   await expect(e.xml).toHaveValue(/<surfacematerial name="M_BrickPattern" type="material">/);
   await pause(page, info, 3000);
 
   await e.panel.getByTestId('script-apply').click();
   await expect(e.status).toHaveText('Matériau appliqué.', { timeout: 180_000 });
-  await e.panel.getByTestId('script-close').click();
+  await page.getByRole('button', { name: 'Close Script', exact: true }).click();
   await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
   await page.waitForTimeout(3000);
   const difference = await imageDifference(page, before, await page.locator('#view').screenshot());
@@ -1241,7 +1271,7 @@ await render(4);`);
   await expect(e.xml).toHaveValue(/<ifgreater name="ifgreater" type="color3">/);
   await expect(e.xml).toHaveValue(/<absval name="absval" type="float">/);
   await expect(page.locator('#pathtracing-spp')).toBeVisible();
-  await e.panel.getByTestId('script-close').click();
+  await page.getByRole('button', { name: 'Close Script', exact: true }).click();
   await pause(page, info, 4000);
 });
 
@@ -1262,7 +1292,7 @@ test('applique le matériau scripté à l’objet sélectionné', async ({ page 
   await e.panel.getByTestId('script-apply').click();
   await expect(e.status).toHaveText('Matériau appliqué.', { timeout: 180_000 });
   await expect(page.locator('#status')).toBeHidden();
-  await e.panel.getByTestId('script-close').click();
+  await page.getByRole('button', { name: 'Close Script', exact: true }).click();
   await pause(page, info, 5000);
   await info.attach('rendu', { body: await page.locator('#view').screenshot(), contentType: 'image/png' });
 });

@@ -5,6 +5,7 @@ const PATHS = {
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',
+  restart: '<path d="M20 11a8 8 0 1 1-2.3-5.7M20 3v5h-5"/>',
   bug: '<path d="M8 9h8v5a4 4 0 0 1-8 0zM9 9V7a3 3 0 0 1 6 0v2M4 13h4M16 13h4M5 8l3 2M19 8l-3 2M5 19l3-2M19 19l-3-2M12 11v7"/>',
   stepOver: '<path d="M4 15a8 8 0 0 1 15-4"/><path d="M20 6v5h-5"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/>',
   resume: '<path d="M5 5v14"/><path d="M9 5v14l10-7z" fill="currentColor"/>',

@@ -457,6 +457,29 @@ export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptE
       id: 'script', title: 'Script', create: async () => (await attachment.editor).element,
       placement: { direction: 'right', size: 560 },
     });
+    for (const [id, title, field, name, caption] of [
+      ['script-graph', 'Script graphs', 'graphPanel', 'graph', 'Graphs'],
+      ['script-results', 'Script results', 'resultsPanel', 'pulse', 'Results'],
+      ['script-remote', 'Remote render', 'remotePanel', 'cloud', 'Remote'],
+    ] as const) {
+      workbench.register({
+        id, title, create: async () => (await attachment.editor)[field],
+        placement: { direction: 'right', size: 480 },
+      });
+      if (id === 'script-remote' && !options.remoteView) continue;
+      const panelButton = activityButton(document.createElement('button'), name, title, caption);
+      panelButton.type = 'button';
+      panelButton.classList.add('script-panel-toggle');
+      panelButton.setAttribute('aria-pressed', String(workbench.isVisible(id)));
+      panelButton.addEventListener('click', () => {
+        if (workbench.isVisible(id)) workbench.hide(id);
+        else workbench.show(id);
+      });
+      workbench.onVisibilityChange((changed, visible) => {
+        if (changed === id) panelButton.setAttribute('aria-pressed', String(visible));
+      });
+      toolbar?.append(panelButton);
+    }
     button.setAttribute('aria-expanded', String(workbench.isVisible('script')));
     workbench.onVisibilityChange((id, visible) => { if (id === 'script') button.setAttribute('aria-expanded', String(visible)); });
   }

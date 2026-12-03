@@ -174,8 +174,7 @@ const VIEW_STYLE = `
 #remote-render-view[hidden] { display: none; }
 #remote-render-view img { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; }
 #remote-render-view figcaption { display: flex; gap: 8px; align-items: center; padding: 6px; font-size: 0.9em; align-self: flex-start; }
-#remote-render-view figcaption span { white-space: pre-wrap; order: 1; }
-${ICON_BUTTON_STYLE}`;
+#remote-render-view figcaption span { white-space: pre-wrap; order: 1; }`;
 
 /** Shows the remote frames above the local viewer canvas, until closed. */
 export class RemoteRenderView {
@@ -190,7 +189,7 @@ export class RemoteRenderView {
 
   constructor(container: HTMLElement) {
     if (!document.getElementById('mx-remote-style')) {
-      document.head.append(Object.assign(document.createElement('style'), { id: 'mx-remote-style', textContent: VIEW_STYLE }));
+      document.head.append(Object.assign(document.createElement('style'), { id: 'mx-remote-style', textContent: ICON_BUTTON_STYLE + VIEW_STYLE }));
     }
     this.element = document.createElement('figure');
     this.element.id = 'remote-render-view';

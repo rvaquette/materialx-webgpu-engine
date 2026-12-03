@@ -24,6 +24,12 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.locator('#ui')).toBeVisible();
     await nav.locator('[data-panel="view"]').tap();
     await expect(page.locator('#view')).toBeVisible();
+    for (const [id, label] of [['pause', 'Pause'], ['stop', 'Stop'], ['restart', 'Restart']] as const) {
+      const button = page.locator(`#render-${id}`);
+      await expect(button.locator('svg')).toHaveCount(1);
+      await expect(button.locator('.mx-icon-caption')).toHaveText(label);
+      await expect(button).toHaveCSS('flex-direction', 'column');
+    }
     expect(await page.locator('#canvas-container #camera-panel').count()).toBe(0);
     await nav.locator('[data-panel="camera"]').tap();
     await expect(page.locator('#camera-fov')).toBeVisible();
@@ -43,6 +49,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
       { timeout: 120_000 }).toBeGreaterThan(1);
     await page.locator('#render-pause').tap();
     await expect(progress).toContainText('paused');
+    await expect(page.locator('#render-pause .mx-icon-caption')).toHaveText('Resume');
     const paused = await progress.textContent();
     await page.waitForTimeout(500);
     expect(await progress.textContent()).toBe(paused);
@@ -52,6 +59,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.locator('#render-notice')).toBeVisible();
     await page.locator('#render-pause').tap();
     await expect(progress).toContainText('running');
+    await expect(page.locator('#render-pause .mx-icon-caption')).toHaveText('Pause');
     await page.locator('#render-stop').tap();
     await expect(progress).toContainText('stopped');
     await expect(page.locator('#render-pause')).toBeDisabled();

@@ -10,18 +10,25 @@ l'agrandissent. La disposition est conservée d'une visite à l'autre.
 
 Sur ordinateur, **Layout** propose les espaces Creation, Materials,
 Animation et Render, ainsi que la réinitialisation de la disposition.
-Sur téléphone, la navigation **View / Camera / Scene / Create / Render / Project /
-Export** affiche les panneaux et actions correspondants ; un seul panneau est
+Sur téléphone, la navigation **View / Camera / Scene / Create / Graphs / Results /
+Remote / Render / Project / Export** affiche les panneaux et actions correspondants ; un seul panneau est
 visible à la fois. Sur ordinateur, les mêmes parcours sont accessibles depuis
 la barre d'outils. Le retour sur un écran large restaure la disposition
 ordinateur. Le panneau **Camera**, accessible aussi depuis la barre latérale sur
 ordinateur, contient les réglages de caméra et les vues enregistrées sans masquer l'image.
 
-Sur téléphone, **Create / Script** ouvre un atelier avec les commandes Run,
-Pause / Resume, Stop et Save ; **Tools** donne accès au nom,
-aux scripts enregistrés, aux exemples et aux autres actions. Les vues **Code**,
-**Parameters**, **Graph**, **Console** et **Result** restent accessibles en
-haut. Result rejoint la vue de rendu ; revenir par **Create / Script**. Le clavier
+L'atelier comprend quatre panneaux ancrables : **Script** pour le code et les
+scripts enregistrés, **Graphs** pour les graphes de matériau et de scène,
+**Results** pour la console, les variables, paramètres et XML, et **Remote**
+pour le rendu distant et la grille. Ils partagent le même script et les mêmes
+commandes d'exécution ; sur ordinateur ils s'ouvrent depuis la barre latérale.
+
+Sur téléphone, **Create / Script** ouvre l'éditeur avec les commandes Run,
+Pause / Resume, Stop et Save ; **+ Tools** ouvre les options et **- Tools** les
+replie. Ces options donnent accès au nom,
+aux scripts enregistrés, aux exemples et aux autres actions. Les raccourcis
+**Parameters**, **Graph** et **Console** ouvrent les panneaux correspondants ;
+**Result** rejoint la vue de rendu. Revenir au code par **Create / Script**. Le clavier
 du téléphone permet de saisir le code. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
@@ -130,7 +137,7 @@ l'ordre des effets le permettent. Les modifications acceptées sont reportées d
 script ; elles peuvent ainsi être enregistrées avec **Mes scripts** et le
 brouillon. Les identifiants internes et la disposition sont aussi conservés
 dans ces sauvegardes et dans les projets `.mxproject`. Un export `.js` ou un
-lien de partage ne contient que le code : il ne conserve pas ces informations.
+ancien lien de partage ne contient que le code : il ne conserve pas ces informations.
 **Générer le script** ne lance pas de rendu.
 
 Les affectations d'initialisation sans ambiguïté apparaissent comme des entrées
@@ -678,7 +685,7 @@ identiques au pixel près.
 - [src/materialx/script-editor-view.ts](../src/materialx/script-editor-view.ts) :
   éditeur CodeMirror, exécution, débogueur, onglets, rendu distant.
 - [src/materialx/script-store.ts](../src/materialx/script-store.ts) : brouillon,
-  Mes scripts (IndexedDB), liens de partage ;
+  Mes scripts (IndexedDB), ouverture des anciens liens de partage ;
   [script-templates.ts](../src/materialx/script-templates.ts) : modèles.
 - [src/ui/node-graph-view.ts](../src/ui/node-graph-view.ts) : vue litegraph
   (`@comfyorg/litegraph` 0.17.2, version figée : le paquet n'est plus publié),

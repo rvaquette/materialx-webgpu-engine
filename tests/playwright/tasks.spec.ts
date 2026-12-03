@@ -70,11 +70,11 @@ test('remote task follows server events, controls, results and disconnection', a
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await page.locator('#workflow-create').click();
-    const editor = page.locator('#script-editor-panel');
-    await expect(editor).toBeVisible();
-    await editor.getByTestId('script-remote').locator('summary').click();
-    await editor.getByTestId('script-remote-url').fill('http://localhost:8787/');
-    await editor.getByTestId('script-remote-run').click();
+    await expect(page.locator('#script-editor-panel')).toBeVisible();
+    await page.getByRole('button', { name: 'Remote render', exact: true }).click();
+    const remote = page.locator('#script-remote-panel');
+    await remote.getByTestId('script-remote-url').fill('http://localhost:8787/');
+    await remote.getByTestId('script-remote-run').click();
     await page.locator('#open-tasks').click();
     const task = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
     await expect(task).toContainText('Queued');
@@ -100,7 +100,7 @@ test('remote task follows server events, controls, results and disconnection', a
     await expect(task).toContainText('1 fichier(s) reçus');
     await page.locator('[data-tasks-close]').click();
 
-    await editor.getByTestId('script-remote-run').click();
+    await remote.getByTestId('script-remote-run').click();
     await page.locator('#open-tasks').click();
     const disconnected = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
     await expect(disconnected).toContainText('Queued');
@@ -110,7 +110,7 @@ test('remote task follows server events, controls, results and disconnection', a
     await expect(disconnected).toContainText('aucune reprise distante');
     await page.locator('[data-tasks-close]').click();
 
-    await editor.getByTestId('script-remote-run').click();
+    await remote.getByTestId('script-remote-run').click();
     await page.locator('#open-tasks').click();
     const cancelled = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
     await expect(cancelled).toContainText('Queued');

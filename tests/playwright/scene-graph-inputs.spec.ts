@@ -14,6 +14,8 @@ test('graphe de scène : les entrées de blend sont réunies et restent éditabl
     await page.locator('#mobile-nav [data-panel="script"]').tap();
     const panel = page.locator('#script-editor-panel');
     await expect(panel.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
+    const editor = await panel.elementHandle();
+    if (!editor) throw new Error('Éditeur indisponible.');
     const source = `noise = new Fractal3d("float");
 noise.octaves = 4;
 blend = new Mix("color3");
@@ -24,7 +26,8 @@ surface = new StandardSurface();
 surface.base_color = blend.out;`;
     await panel.evaluate((element, code) => { (element as HTMLElement & { script: string }).script = code; }, source);
     await panel.locator('[data-mobile-view="graph"]').tap();
-    const scriptGraph = panel.getByTestId('script-graph').locator('.mx-node-graph');
+    const graphs = page.locator('#script-graph-panel');
+    const scriptGraph = graphs.getByTestId('script-graph').locator('.mx-node-graph');
     await scriptGraph.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
     await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toBeVisible();
     const fullscreenBounds = await scriptGraph.boundingBox();
@@ -76,9 +79,9 @@ surface.base_color = blend.out;`;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#mobile-nav [data-panel="script"]').tap();
     await panel.locator('[data-mobile-view="graph"]').tap();
-    await panel.getByTestId('script-tab-scene-graph').tap();
-    await panel.getByTestId('script-to-scene-graph').tap();
-    const scene = panel.getByTestId('scene-graph').locator('.mx-node-graph');
+    await graphs.getByTestId('script-tab-scene-graph').tap();
+    await graphs.getByTestId('script-to-scene-graph').tap();
+    const scene = graphs.getByTestId('scene-graph').locator('.mx-node-graph');
     const chooser = scene.getByLabel('Choisir un nœud du graphe');
     await chooser.selectOption('blend');
     const labels = await chooser.locator('option').allTextContents();
@@ -89,7 +92,7 @@ surface.base_color = blend.out;`;
     await expect(scene.getByText('Connecté à noise.out')).toBeVisible();
     await scene.getByLabel('fg 1', { exact: true }).fill('0.6');
     await scene.getByLabel('fg 1', { exact: true }).press('Tab');
-    await expect.poll(() => panel.evaluate(element => (element as HTMLElement & { script: string }).script))
+    await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
       .toContain('blend.fg = [0.6, 0.35, 0.1]');
     await expect(scene.getByText('Connecté à noise.out')).toBeVisible();
     await chooser.selectOption('surface');
@@ -106,7 +109,7 @@ surface.base_color = blend.out;`;
     await chooser.selectOption('blend');
     await scene.getByLabel('fg 1', { exact: true }).fill('0.4');
     await scene.getByLabel('fg 1', { exact: true }).press('Tab');
-    await expect.poll(() => panel.evaluate(element => (element as HTMLElement & { script: string }).script))
+    await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
       .toContain('blend.fg = [0.4, 0.35, 0.1]');
     await scene.getByRole('button', { name: 'Quitter le plein écran du graphe' }).tap();
     await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);

@@ -76,7 +76,7 @@ les USD binaires s'y chargent, contrairement à GitHub Pages.
 
 ## Viewer
 
-Éditeur de script (icône **Script** ou F2) → **Rendu distant** : URL du serveur (HTTPS, ou HTTP sur
+Panneau **Remote** (barre latérale ou navigation mobile) : URL du serveur (HTTPS, ou HTTP sur
 `localhost`) et jeton, enregistrés dès la saisie, puis l'icône nuage. Les images du serveur remplacent
 celles du viewer pendant le rendu, avec le nombre d'échantillons, le débit et le bruit. **Pause /
 Reprendre** (dans la vue ou la barre d'outils de l'éditeur, F6) gèle le script au début de sa

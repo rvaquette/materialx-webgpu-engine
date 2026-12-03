@@ -1,5 +1,6 @@
 import type { ViewerStatus } from '../render/viewer.ts';
 import type { TaskState } from './tasks.ts';
+import { ICON_BUTTON_STYLE, setIconButton } from './icons.ts';
 
 export function interactiveTaskState(
   status: ViewerStatus | undefined, stopped: boolean, deviceLost: boolean, resultReady: boolean, completionError: boolean,
@@ -56,6 +57,12 @@ export class RenderControls {
     this.#stop = stop;
     this.#restart = restart;
     this.#notice = notice;
+    if (!document.getElementById('mx-render-controls-style')) {
+      document.head.append(Object.assign(document.createElement('style'), { id: 'mx-render-controls-style', textContent: ICON_BUTTON_STYLE }));
+    }
+    setIconButton(pause, 'pause', 'Pause interactive accumulation', 'Pause');
+    setIconButton(stop, 'stop', 'Stop interactive accumulation; restarting begins from zero', 'Stop');
+    setIconButton(restart, 'restart', 'Clear accumulation and restart', 'Restart');
     pause.addEventListener('click', actions.pause);
     stop.addEventListener('click', actions.stop);
     restart.addEventListener('click', actions.restart);
@@ -72,7 +79,11 @@ export class RenderControls {
     this.#output.textContent = describeInteractiveRender(status, stopped);
     const available = !!status && status.backend !== 'raster' && status.pathTracer === 'ready' && !status.fallback && !busy;
     this.#pause.disabled = !available || stopped || !!status?.pathTracingProgress?.stopReason;
-    this.#pause.textContent = status?.pathTracingPaused ? 'Resume' : 'Pause';
+    const paused = !!status?.pathTracingPaused;
+    const pauseLabel = paused ? 'Resume interactive accumulation' : 'Pause interactive accumulation';
+    if (this.#pause.getAttribute('aria-label') !== pauseLabel) {
+      setIconButton(this.#pause, paused ? 'play' : 'pause', pauseLabel, paused ? 'Resume' : 'Pause');
+    }
     this.#stop.disabled = !available || stopped;
     this.#restart.disabled = !available;
   }

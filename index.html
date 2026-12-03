@@ -144,6 +144,7 @@
         #activity-bar .activity-separator { width: 1px; height: 28px; margin: 0 4px; }
         #layout-select { display: none; }
         #activity-bar #toggle-view-panel, #activity-bar #toggle-camera-panel, #activity-bar #toggle-render-panel, #activity-bar #open-script-editor { display: none; }
+        #activity-bar button.script-panel-toggle { display: none; }
         #activity-bar button.activity[aria-pressed="true"]::before, #activity-bar button.activity[aria-expanded="true"]::before { left: 6px; right: 6px; top: auto; bottom: -4px; width: auto; height: 2px; }
         #ui { width: 100%; height: 100%; }
         #view { width: auto; height: 100%; max-width: 100%; }
@@ -184,6 +185,18 @@
         #script-editor-panel .mx-parameters input, #script-editor-panel .mx-parameters select { min-height: 44px; box-sizing: border-box; }
         #script-editor-panel input, #script-editor-panel select, .mx-graph-mobile input, .mx-graph-mobile select { font-size: 16px; }
         #script-editor-panel .mx-status { max-height: 3em; }
+        #script-graph-panel, #script-results-panel, #script-remote-panel { gap: 4px; padding: 4px; }
+        #script-graph-panel .mx-toolbar button, #script-results-panel .mx-toolbar button, #script-remote-panel .mx-toolbar button,
+        #script-graph-panel .mx-tabs button, #script-results-panel .mx-tabs button,
+        #script-graph-panel .mx-scene-graph-toolbar button { min-width: 44px; min-height: 44px; }
+        #script-graph-panel .mx-tabs, #script-results-panel .mx-tabs { overflow-x: auto; flex-shrink: 0; }
+        #script-graph-panel .mx-scene-graph-toolbar { flex-wrap: wrap; }
+        #script-graph-panel .mx-scene-graph-toolbar p { flex-basis: 100%; }
+        #script-graph-panel input, #script-graph-panel select, #script-results-panel input, #script-results-panel select,
+        #script-remote-panel input, #script-remote-panel select, #script-remote-panel textarea { font-size: 16px; }
+        #script-graph-panel input, #script-graph-panel select, #script-results-panel input, #script-results-panel select,
+        #script-remote-panel input { min-height: 44px; box-sizing: border-box; }
+        #script-graph-panel .mx-status, #script-results-panel .mx-status, #script-remote-panel .mx-status { max-height: 3em; }
       }
     </style>
   </head>
@@ -223,6 +236,9 @@
         <button type="button" data-panel="camera" aria-pressed="false">Camera</button>
         <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene</button>
         <button type="button" data-panel="script" aria-pressed="false">Create / Script</button>
+        <button type="button" data-panel="script-graph" aria-pressed="false">Graphs</button>
+        <button type="button" data-panel="script-results" aria-pressed="false">Results</button>
+        <button type="button" data-panel="script-remote" aria-pressed="false">Remote</button>
         <button type="button" data-panel="render" aria-pressed="false">Render</button>
         <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Project</button>
         <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Export</button>
@@ -322,11 +338,10 @@
         <canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas>
         <div id="render-controls" role="group" aria-label="Interactive render">
           <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
-          <button id="render-pause" type="button" title="Pause or resume interactive accumulation" disabled>Pause</button>
-          <button id="render-stop" type="button" title="Stop interactive accumulation; restarting begins from zero" disabled>Stop render</button>
-          <button id="render-restart" type="button" title="Clear accumulation and restart the interactive render" disabled>Restart render</button>
+          <button id="render-pause" class="mx-icon-button" type="button" title="Pause interactive accumulation" disabled>Pause</button>
+          <button id="render-stop" class="mx-icon-button" type="button" title="Stop interactive accumulation; restarting begins from zero" disabled>Stop</button>
+          <button id="render-restart" class="mx-icon-button" type="button" title="Clear accumulation and restart" disabled>Restart</button>
           <small id="render-notice" role="status" hidden></small>
-          <small>Camera, scene, and material changes can reset accumulation. Scripts and video: Script panel; turntable capture: Render panel.</small>
         </div>
         <div id="view-timeline" role="group" aria-label="Animation" hidden>
           <button id="view-timeline-play" type="button">Play</button>

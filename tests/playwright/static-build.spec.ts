@@ -9,5 +9,12 @@ test('le build statique initialise le workbench et ouvre le script', async ({ pa
   await expect(script).toBeVisible({ timeout: 30_000 });
   await script.click();
   await expect(page.locator('#script-editor-panel')).toBeVisible({ timeout: 30_000 });
+  const run = page.getByTestId('script-apply');
+  await expect(run).toHaveCSS('flex-direction', 'column');
+  await expect(run).toHaveCSS('border-radius', '10px');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#mobile-nav [data-panel="script"]').click();
+  await expect(run).toHaveCSS('flex-direction', 'column');
+  await expect(run).toHaveCSS('border-radius', '10px');
   expect(errors).toEqual([]);
 });
