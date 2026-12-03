@@ -6,6 +6,11 @@ export async function tapMobileNavigation(page: Page, selector: string): Promise
   await nav.locator(selector).tap();
 }
 
+export async function openRenderView(page: Page): Promise<void> {
+  if (!await page.locator('#quick-preview').isVisible()) await page.locator('#quick-view').tap();
+  await page.locator('#quick-preview-open').tap();
+}
+
 export async function tapScriptView(page: Page, view: 'graph' | 'console' | 'parameters'): Promise<void> {
   await tapMobileNavigation(page, '[data-panel="script"]');
   await page.locator(`#script-editor-panel [data-mobile-view="${view}"]`).tap();

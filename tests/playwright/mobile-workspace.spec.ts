@@ -39,8 +39,8 @@ test('atelier et pause sur Android', async ({}, info) => {
     await tap('#mobile-nav [data-panel="script"]');
     await expect.poll(() => tab.evaluate<boolean>("!!document.querySelector('#script-editor-panel')"),
       { timeout: 30_000 }).toBe(true);
-    await tap('#mobile-nav-toggle');
-    await tap('#mobile-nav [data-panel="view"]');
+    await tap('#quick-view');
+    await tap('#quick-preview-open');
     await tap('#render-pause');
     await expect.poll(() => tab.evaluate<string>("document.getElementById('render-progress')?.textContent ?? ''"))
       .toContain('paused');

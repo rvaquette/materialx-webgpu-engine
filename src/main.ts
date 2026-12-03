@@ -16,11 +16,11 @@ import { nodePreviewScript } from './materialx/node-preview.ts';
 import { FAST_MATERIAL_PREVIEW_SIZE } from './render/material-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
-import { icon } from './ui/icons.ts';
+import { icon, setIconButton } from './ui/icons.ts';
 import { Workbench } from './ui/workbench.ts';
 import { describeInteractiveRender, interactiveTaskState, RenderControls } from './ui/render-controls.ts';
 import { TaskCenter, type TaskHandle } from './ui/tasks.ts';
-import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset } from './ui/render-settings.ts';
+import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset, type RenderPreset } from './ui/render-settings.ts';
 import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
 import { downloadBlob } from './assets/download.ts';
 import { DiagnosticJournal } from './diagnostics/journal.ts';
@@ -215,6 +215,18 @@ async function main(): Promise<void> {
     return element;
   }
   const viewContainer = required(document.querySelector<HTMLElement>('#canvas-container'));
+  const viewSurface = required(viewContainer.querySelector<HTMLElement>('#view-surface'));
+  const viewSizeToggle = required(viewContainer.querySelector<HTMLButtonElement>('#view-size-toggle'));
+  const viewSettingsButton = required(viewContainer.querySelector<HTMLButtonElement>('#view-settings-button'));
+  const viewSettingsDialog = required(document.querySelector<HTMLDialogElement>('#view-render-settings'));
+  setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)');
+  viewSizeToggle.addEventListener('click', () => {
+    const actual = !viewSurface.hasAttribute('data-actual-size');
+    viewSurface.toggleAttribute('data-actual-size', actual);
+    viewSizeToggle.setAttribute('aria-pressed', String(actual));
+    setIconButton(viewSizeToggle, actual ? 'maximize' : 'minimize', actual ? 'Fit image to view' : 'Actual size (1:1)');
+  });
+  setIconButton(viewSettingsButton, 'sliders', 'Render settings', 'Settings');
   viewStatusOutput = required(viewContainer.querySelector<HTMLElement>('#status'));
   const cameraPanel = required(document.querySelector<HTMLElement>('#camera-panel'));
   cameraStatusOutput = required(cameraPanel.querySelector<HTMLOutputElement>('#camera-status'));
@@ -315,7 +327,6 @@ async function main(): Promise<void> {
     ['open-tasks', 'pulse', 'Track render and export tasks', 'Tasks'],
     ['open-material-library', 'book', 'Material library for the selected object', 'Materials'],
     ['open-material-graph', 'graph', 'Material graph for the selected object', 'Graph'],
-    ['export-diagnostics', 'pulse', 'Export diagnostics: log, GPU capabilities and memory (JSON)', 'Diagnostics'],
   ] as const) {
     const button = document.getElementById(id);
     if (button instanceof HTMLButtonElement) activityButton(button, name, label, caption);
@@ -345,16 +356,20 @@ async function main(): Promise<void> {
   document.getElementById('workflow-render')?.addEventListener('click', () => workbench.show('render'));
   required(renderPanel.querySelector<HTMLButtonElement>('#render-remote')).addEventListener('click', () => workbench.showCompact('script-remote'));
   mobileGraphButton.addEventListener('click', () => document.getElementById('open-material-graph')?.click());
-  const outsideTools = (event: MouseEvent | PointerEvent): boolean => {
-    const rect = toolsDialog.getBoundingClientRect();
-    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+  const closeOnOutsideClick = (dialog: HTMLDialogElement): void => {
+    const outside = (event: MouseEvent | PointerEvent): boolean => {
+      const rect = dialog.getBoundingClientRect();
+      return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+    };
+    let pointerStartedOutside = false;
+    dialog.addEventListener('pointerdown', event => { pointerStartedOutside = outside(event); });
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog && pointerStartedOutside && outside(event)) dialog.close();
+      pointerStartedOutside = false;
+    });
   };
-  let toolsPointerStartedOutside = false;
-  toolsDialog.addEventListener('pointerdown', event => { toolsPointerStartedOutside = outsideTools(event); });
-  toolsDialog.addEventListener('click', event => {
-    if (event.target === toolsDialog && toolsPointerStartedOutside && outsideTools(event)) toolsDialog.close();
-    toolsPointerStartedOutside = false;
-  });
+  closeOnOutsideClick(toolsDialog);
+  closeOnOutsideClick(viewSettingsDialog);
   let captureCurrentRender: (() => Promise<RgbaCapture>) | undefined;
   const mobileNav = document.getElementById('mobile-nav');
   if (mobileNav) {
@@ -472,7 +487,6 @@ async function main(): Promise<void> {
       ['[data-panel="script"]', 'code', 'Script editor and graphs', 'Script / Graphs'],
       ['[data-panel="camera"]', 'camera', 'Camera and views', 'Camera'],
       ['[data-panel="render"]', 'sliders', 'Interactive render settings', 'Render'],
-      ['[data-panel="view"]', 'monitor', 'Render view', 'View'],
     ] as const) {
       const button = mobileNav.querySelector<HTMLButtonElement>(selector);
       if (button) activityButton(button, name, label, caption);
@@ -480,7 +494,6 @@ async function main(): Promise<void> {
     for (const [id, name, label, caption] of [
       ['mobile-node-reference', 'book', 'Nodes Library', 'Nodes Library'],
       ['mobile-material-library', 'book', 'Materials Library', 'Materials Library'],
-      ['mobile-diagnostics', 'pulse', 'Export diagnostics', 'Diagnostics'],
     ] as const) {
       const button = document.getElementById(id);
       if (button instanceof HTMLButtonElement) activityButton(button, name, label, caption);
@@ -491,7 +504,6 @@ async function main(): Promise<void> {
     });
     for (const [mobileId, desktopId] of [
       ['mobile-material-library', 'open-material-library'],
-      ['mobile-diagnostics', 'export-diagnostics'],
     ] as const) {
       document.getElementById(mobileId)?.addEventListener('click', () => {
         toolsDialog.close();
@@ -1063,17 +1075,8 @@ async function main(): Promise<void> {
     }, edit);
     refreshAnimation();
   }
-  const exportDiagnostics = document.querySelector<HTMLButtonElement>('#export-diagnostics');
-  const mobileDiagnostics = document.querySelector<HTMLButtonElement>('#mobile-diagnostics');
   const diagnosticsJson = (): string =>
     journal.export({ scene: state.entry, backend: viewer.backend, gpuMemory: viewer.gpuMemory, status: state.status });
-  if (exportDiagnostics) {
-    exportDiagnostics.hidden = false;
-    if (mobileDiagnostics) mobileDiagnostics.hidden = false;
-    exportDiagnostics.onclick = () => {
-      downloadBlob(new Blob([diagnosticsJson()], { type: 'application/json' }), `materialx-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-    };
-  }
   viewer.setBackend(initialBackend);
 
   const graphButton = document.querySelector<HTMLButtonElement>('#open-material-graph');
@@ -2528,7 +2531,7 @@ async function main(): Promise<void> {
       if (!operationBusy && !deviceLost && state.objectPath) openLibrary(state.objectPath, state.materialPath);
     };
   }
-  const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, preset => {
+  const applyRenderPreset = (preset: RenderPreset): void => {
     if (operationBusy || deviceLost) return;
     const settings = renderPreset(state.backend, preset);
     void operation('Préréglage de rendu :', async () => {
@@ -2542,8 +2545,24 @@ async function main(): Promise<void> {
         state.pathTracingDepth = viewer.pathTracingDepth;
       }
     });
+  };
+  const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, applyRenderPreset);
+  const popupPanel = createRenderSettingsPanel(undefined, 'view-render');
+  const popupSettings = new RenderSettingsPanel(popupPanel, state, actions, applyRenderPreset);
+  const renderAdvanced = required(renderPanel.querySelector<HTMLDetailsElement>('details'));
+  const popupAdvanced = required(popupPanel.querySelector<HTMLDetailsElement>('details'));
+  viewSettingsDialog.append(popupPanel);
+  viewSettingsButton.addEventListener('click', () => {
+    popupAdvanced.append(uiCanvas);
+    popupSettings.update();
+    viewSettingsDialog.showModal();
   });
-  const stopUi = await startViewerUi(uiCanvas, state, actions, parameterEditor, () => renderSettings.update());
+  viewSettingsDialog.addEventListener('close', () => renderAdvanced.append(uiCanvas));
+  const stopUi = await startViewerUi(uiCanvas, state, actions, parameterEditor, () => {
+    renderSettings.update();
+    if (viewSettingsDialog.open) popupSettings.update();
+  });
+  viewSettingsButton.disabled = false;
   document.getElementById('app')?.classList.add('ui-ready');
 
   let recoveries = 0;

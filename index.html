@@ -55,7 +55,12 @@
       /* Docked, the graph takes the panel's remaining height. */
       .mx-workbench-content > #material-graph #material-graph-diagram { flex: 1 1 320px; height: auto; }
       #canvas-container { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-      #view { width: min(100%, 100%); max-height: 100%; aspect-ratio: auto; object-fit: contain; touch-action: none; user-select: none; }
+      #view-surface { position: absolute; inset: 0; display: flex; overflow: auto; }
+      #view { flex: none; margin: auto; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; }
+      #view-surface[data-actual-size] #view { width: auto; height: auto; }
+      #view-size-toggle { position: absolute; z-index: 3; top: 8px; right: 8px; }
+      #view-render-settings { box-sizing: border-box; width: min(94vw, 520px); max-height: 90dvh; padding: 0; color: #eee; background: #14141b; border: 1px solid #596278; border-radius: 8px; overflow: auto; }
+      #view-render-settings::backdrop { background: #000a; }
       #view-timeline { position: absolute; z-index: 2; bottom: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: #17171fed; font-size: 12px; }
       #view-timeline[hidden] { display: none; }
       #view-timeline input { flex: 1; min-width: 0; }
@@ -243,7 +248,6 @@
         <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Material library</button>
         <button id="open-material-graph" type="button" hidden>View graph</button>
         <button id="mobile-material-graph" type="button" hidden>Selected material graph</button>
-        <button id="export-diagnostics" type="button" hidden>Export diagnostics</button>
         <select id="layout-select" aria-label="Workspace layout" title="Workspace layout">
           <option value="">Layout…</option>
           <option value="creation">Creation</option>
@@ -269,17 +273,19 @@
         <button type="button" data-panel="script" aria-pressed="false">Script / Graphs</button>
         <button type="button" data-panel="camera" aria-pressed="false">Camera</button>
         <button type="button" data-panel="render" aria-pressed="false">Render</button>
-        <button type="button" data-panel="view" aria-pressed="true">View</button>
       </nav>
       </div>
     </div>
-    <dialog id="mobile-tools-dialog" aria-labelledby="mobile-tools-title">
+    <dialog id="mobile-tools-dialog" aria-labelledby="mobile-tools-title" aria-describedby="mobile-tools-help">
       <h2 id="mobile-tools-title">Tools</h2>
+      <p id="mobile-tools-help" class="sr-only">Press Escape or click outside to close.</p>
       <div class="mobile-tools-actions">
         <button id="mobile-node-reference" type="button">Nodes Library</button>
         <button id="mobile-material-library" type="button" hidden>Materials Library</button>
-        <button id="mobile-diagnostics" type="button" hidden>Export diagnostics</button>
       </div>
+    </dialog>
+    <dialog id="view-render-settings" aria-label="Render settings" aria-describedby="view-render-settings-help">
+      <p id="view-render-settings-help" class="sr-only">Press Escape or click outside to close.</p>
     </dialog>
     <dialog id="tasks-dialog" aria-labelledby="tasks-title">
       <h2 id="tasks-title">Render and export tasks</h2>
@@ -406,9 +412,11 @@
         </div>
       </section>
       <div id="canvas-container">
-        <canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas>
+        <div id="view-surface"><canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas></div>
+        <button id="view-size-toggle" class="mx-icon-button" type="button" aria-label="Actual size (1:1)" aria-pressed="false" title="Actual size (1:1)">Actual size</button>
         <div id="render-controls" role="group" aria-label="Interactive render">
           <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
+          <button id="view-settings-button" class="mx-icon-button" type="button" aria-haspopup="dialog" aria-controls="view-render-settings" disabled>Settings</button>
           <button id="render-pause" class="mx-icon-button" type="button" title="Pause interactive accumulation" disabled>Pause</button>
           <button id="render-stop" class="mx-icon-button" type="button" title="Stop interactive accumulation; restarting begins from zero" disabled>Stop</button>
           <button id="render-restart" class="mx-icon-button" type="button" title="Clear accumulation and restart" disabled>Restart</button>

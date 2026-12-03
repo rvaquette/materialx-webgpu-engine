@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { tapMobileNavigation, tapRenderAction, tapSceneProject, tapScriptView } from './mobile-navigation.ts';
+import { openRenderView, tapMobileNavigation, tapRenderAction, tapSceneProject, tapScriptView } from './mobile-navigation.ts';
 
 test('script mobile : saisie, paramètres, graphes, résultat et brouillon', async ({ baseURL }) => {
   test.setTimeout(300_000);
@@ -194,14 +194,14 @@ await render(1);`;
     await graphs.getByTestId('scene-graph-to-script').tap();
     await expect.poll(script).toContain('radius: 0.9');
     const savedNodeIds = await nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value));
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
     await expect(page.locator('#view')).toBeVisible();
     await tapMobileNavigation(page, '[data-panel="script"]');
     await tapMobileNavigation(page, '[data-panel="script"]');
     const changed = await script();
     await page.reload();
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
     await expect(page.locator('#busy-indicator')).toHaveAttribute('hidden', '', { timeout: 120_000 });
     await tapMobileNavigation(page, '[data-panel="script"]');
     editor = await getEditor();

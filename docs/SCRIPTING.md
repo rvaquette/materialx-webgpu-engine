@@ -8,14 +8,14 @@ sur téléphone en paysage. Toujours vertical, il défile pour afficher tous les
 et se referme après une sélection. Un seul panneau est visible à la fois, sans
 onglet d'ancrage ni bouton de fermeture.
 Le menu suit le parcours **Scene / Project**, **Script / Graphs**, **Camera**,
-**Render**, puis **View**. Les fonctions complémentaires se trouvent dans
+puis **Render**. Les fonctions complémentaires se trouvent dans
 les écrans concernés.
 **Scene / Project** réunit le choix et l'import d'une scène ainsi que
 **Open or save a project**, pour ouvrir ou enregistrer un projet.
 L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
 128 × 128 pixels ; **Open render view** rejoint la vue complète.
 L'icône **Tools**, à côté de l'œil et accessible depuis tous les écrans, donne
-accès à **Nodes Library**, **Materials Library** et à l'export des diagnostics.
+accès à **Nodes Library** et **Materials Library**.
 Un clic hors de Tools ou la touche Échap le ferme.
 Dans **Script / Graphs**, **Selected material graph** ouvre le graphe du matériau de
 l'objet sélectionné, distinct des graphes du script. Les actions de matériau
@@ -64,7 +64,11 @@ expose la couleur et la rugosité d'une sphère.
 
 La barre **Interactive render** près de l'image indique le backend, l'état et
 les échantillons, ainsi que le temps et une estimation lorsqu'ils sont
-disponibles. **Pause / Resume** conserve l'accumulation tant qu'elle n'est
+disponibles. **Settings** ouvre les réglages de rendu sans quitter la vue ;
+Échap ou un clic à l'extérieur ferme la fenêtre. Le bouton superposé en haut
+à droite alterne entre l'image ajustée à la vue et sa taille réelle (1 pixel
+de rendu par pixel CSS), en conservant ses proportions ; à taille réelle,
+la zone de l'image défile si nécessaire. **Pause / Resume** conserve l'accumulation tant qu'elle n'est
 pas invalidée. **Stop render** arrête l'accumulation interactive et
 conserve l'image affichée ; pour repartir, **Restart render** efface
 l'accumulation après confirmation si elle contient des échantillons. Une

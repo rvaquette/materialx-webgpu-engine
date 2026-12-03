@@ -17,7 +17,7 @@ export function renderPreset(backend: BackendKind, preset: RenderPreset): Preset
     : { resolution: [256, 512, 1024][index]!, depth: [4, 12, 24][index]! };
 }
 
-export function createRenderSettingsPanel(canvas: HTMLCanvasElement): HTMLElement {
+export function createRenderSettingsPanel(canvas?: HTMLCanvasElement, prefix = 'render'): HTMLElement {
   const root = document.createElement('section');
   root.className = 'mx-render-settings';
   root.setAttribute('aria-label', 'Render');
@@ -36,23 +36,23 @@ export function createRenderSettingsPanel(canvas: HTMLCanvasElement): HTMLElemen
       @media (max-width: 700px) { .mx-render-settings select, .mx-render-settings summary { min-height: 44px; } }
     </style>
     <h2>Render</h2>
-    <div class="mx-render-actions">
+    ${canvas ? `<div class="mx-render-actions">
       <button id="render-remote" type="button">Remote render and grid</button>
       <button id="render-tasks" type="button" aria-haspopup="dialog">Tasks</button>
       <button id="render-export" type="button" aria-haspopup="dialog" disabled>Export</button>
-    </div>
-    <label for="render-backend">Engine</label>
-    <select id="render-backend"><option value="raster">Raster</option><option value="pathtracing">Path tracing</option><option value="disney">Disney</option></select>
-    <label for="render-preset">Preset</label>
-    <select id="render-preset"><option value="">Custom</option><option value="draft">Draft</option><option value="balanced">Balanced</option><option value="final">Final</option></select>
+    </div>` : ''}
+    <label for="${prefix}-backend">Engine</label>
+    <select id="${prefix}-backend" data-setting="backend"><option value="raster">Raster</option><option value="pathtracing">Path tracing</option><option value="disney">Disney</option></select>
+    <label for="${prefix}-preset">Preset</label>
+    <select id="${prefix}-preset" data-setting="preset"><option value="">Custom</option><option value="draft">Draft</option><option value="balanced">Balanced</option><option value="final">Final</option></select>
     <p>A preset changes the resolution and raster quality or bounce depth; other settings are preserved. Changes may reset accumulation.</p>
-    <label for="render-resolution">Interactive resolution</label>
-    <select id="render-resolution"><option value="128">128 × 128</option><option value="256">256 × 256</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option><option value="1024x768">1024 × 768</option></select>
-    <div data-render="raster"><label for="render-quality">Raster quality</label><select id="render-quality"><option value="interactive">Interactive</option><option value="reference">Reference</option></select></div>
-    <div data-render="tracer"><label for="render-depth">Bounce depth</label><select id="render-depth"></select></div>
-    <p id="render-compatibility" role="status"></p>
+    <label for="${prefix}-resolution">Interactive resolution</label>
+    <select id="${prefix}-resolution" data-setting="resolution"><option value="128">128 × 128</option><option value="256">256 × 256</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option><option value="1024x768">1024 × 768</option></select>
+    <div data-render="raster"><label for="${prefix}-quality">Raster quality</label><select id="${prefix}-quality" data-setting="quality"><option value="interactive">Interactive</option><option value="reference">Reference</option></select></div>
+    <div data-render="tracer"><label for="${prefix}-depth">Bounce depth</label><select id="${prefix}-depth" data-setting="depth"></select></div>
+    <p id="${prefix}-compatibility" data-setting="compatibility" role="status"></p>
     <details><summary>Advanced settings, scene and materials</summary></details>`;
-  root.querySelector('details')!.append(canvas);
+  if (canvas) root.querySelector('details')!.append(canvas);
   return root;
 }
 
@@ -74,14 +74,14 @@ export class RenderSettingsPanel {
       return element;
     };
     this.#state = state;
-    this.#backend = get('#render-backend');
-    this.#preset = get('#render-preset');
-    this.#resolution = get('#render-resolution');
-    this.#quality = get('#render-quality');
-    this.#depth = get('#render-depth');
+    this.#backend = get('[data-setting="backend"]');
+    this.#preset = get('[data-setting="preset"]');
+    this.#resolution = get('[data-setting="resolution"]');
+    this.#quality = get('[data-setting="quality"]');
+    this.#depth = get('[data-setting="depth"]');
     this.#raster = get('[data-render="raster"]');
     this.#tracer = get('[data-render="tracer"]');
-    this.#compatibility = get('#render-compatibility');
+    this.#compatibility = get('[data-setting="compatibility"]');
     this.#backend.addEventListener('change', () => {
       const value = this.#backend.value;
       if (value === 'raster' || value === 'pathtracing' || value === 'disney') actions.backend(value);

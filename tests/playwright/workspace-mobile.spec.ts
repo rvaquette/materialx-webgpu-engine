@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { tapMobileNavigation, tapRenderAction } from './mobile-navigation.ts';
+import { openRenderView, tapMobileNavigation, tapRenderAction } from './mobile-navigation.ts';
 
 test('navigation mobile unique : icônes et outils restent accessibles', async ({ baseURL }) => {
   test.setTimeout(300_000);
@@ -14,6 +14,7 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     const nav = page.locator('#mobile-nav');
     const tools = page.locator('#mobile-tools-dialog');
+    const toolsButton = page.locator('#quick-tools');
     const toggle = page.locator('#mobile-nav-toggle');
     await expect(nav).toBeHidden();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -29,17 +30,23 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await expect(nav).toBeHidden();
     await toggle.tap();
     await expect(page.locator('#activity-bar')).toBeHidden();
-    await expect(nav.locator('button')).toHaveCount(5);
-    await expect(nav.locator('button svg')).toHaveCount(5);
+    await expect(nav.locator('button')).toHaveCount(4);
+    await expect(nav.locator('button svg')).toHaveCount(4);
     await expect(nav.locator('button .activity-caption')).toHaveText([
-      'Scene / Project', 'Script / Graphs', 'Camera', 'Render', 'View',
+      'Scene / Project', 'Script / Graphs', 'Camera', 'Render',
     ]);
-    await expect(nav.locator('[data-panel="view"]')).toHaveCSS('flex-direction', 'row');
+    await expect(nav.locator('[data-panel="render"]')).toHaveCSS('flex-direction', 'row');
     await expect(nav).toHaveCSS('flex-direction', 'column');
     const portraitNav = await nav.boundingBox();
     const portraitToolbar = await page.locator('#mobile-toolbar').boundingBox();
     expect(portraitToolbar!.y).toBe(0);
     expect(portraitNav!.y).toBeGreaterThanOrEqual(portraitToolbar!.y + portraitToolbar!.height);
+    await toolsButton.tap();
+    await expect(tools).toBeVisible();
+    await expect(nav).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(tools).toBeHidden();
+    await expect(page.locator('#view')).toBeVisible();
 
     await tapMobileNavigation(page, '[data-panel="script"]');
     await expect(nav).toBeHidden();
@@ -60,15 +67,15 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await page.locator('#quick-preview-open').tap();
     await expect(page.locator('#view')).toBeVisible();
     await tapMobileNavigation(page, '[data-panel="script"]');
-    const toolsButton = page.locator('#quick-tools');
     await expect(toolsButton.locator('svg')).toHaveCount(1);
     await expect(toolsButton.locator('span')).toHaveCount(0);
     expect((await toolsButton.boundingBox())!.x + (await toolsButton.boundingBox())!.width).toBe(previewButtonBounds!.x);
     await toolsButton.tap();
     await expect(tools).toBeVisible();
     await expect(toolsButton).toHaveAttribute('aria-expanded', 'true');
-    await expect(tools.locator('button svg')).toHaveCount(3);
-    await expect(tools.locator('.activity-caption')).toHaveText(['Nodes Library', 'Materials Library', 'Diagnostics']);
+    await expect(tools.locator('button svg')).toHaveCount(2);
+    await expect(tools.locator('.activity-caption')).toHaveText(['Nodes Library', 'Materials Library']);
+    await expect(tools.locator('#mobile-diagnostics')).toHaveCount(0);
     await tools.locator('h2').tap();
     await expect(tools).toBeVisible();
     await page.touchscreen.tap(1, 1);
@@ -94,11 +101,6 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await toolsButton.tap();
     await page.locator('#mobile-node-reference').tap();
     await expect(page.locator('.mx-node-reference')).toBeVisible();
-
-    await toolsButton.tap();
-    const download = page.waitForEvent('download');
-    await page.locator('#mobile-diagnostics').tap();
-    expect((await download).suggestedFilename()).toMatch(/^materialx-diagnostics-.*\.json$/);
 
     await page.setViewportSize({ width: 844, height: 390 });
     await toggle.tap();
@@ -151,7 +153,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(page.getByRole('heading', { name: 'Render', exact: true })).toBeVisible();
     await page.getByText('Advanced settings, scene and materials').tap();
     await expect(page.locator('#ui')).toBeVisible();
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
     await expect(page.locator('#view')).toBeVisible();
     for (const [id, label] of [['pause', 'Pause'], ['stop', 'Stop'], ['restart', 'Restart']] as const) {
       const button = page.locator(`#render-${id}`);
@@ -169,7 +171,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await near.press('Tab');
     await expect(page.locator('#camera-status')).toContainText('Caméra invalide');
     await expect(near).toHaveValue(originalNear);
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
     await expect(page.locator('#status')).toContainText('Caméra invalide');
 
     const progress = page.locator('#render-progress');
@@ -192,7 +194,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await page.locator('#quick-view').tap();
     await tapMobileNavigation(page, '[data-panel="camera"]');
     await page.locator('#camera-forward').tap();
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
     await expect(page.locator('#render-notice')).toBeVisible();
     await page.locator('#render-pause').tap();
     await expect(progress).toContainText('running');
@@ -228,7 +230,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await expect(renderTask).toContainText('Finished', { timeout: 120_000 });
     await expect(renderTask).toContainText('Image available in the view.');
     await page.locator('[data-tasks-close]').tap();
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
 
     const switched = await page.evaluate(async () => {
       const run = (globalThis as { __mxRunScript?: (code: string) => Promise<{ ok: boolean }> }).__mxRunScript;
@@ -243,7 +245,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     const [selected] = await scene.selectOption({ label: 'Pathtracer - test veach' }, { timeout: 30_000 });
     await expect(scene).toBeEnabled({ timeout: 120_000 });
     await expect(scene).toHaveValue(selected!);
-    await tapMobileNavigation(page, '[data-panel="view"]');
+    await openRenderView(page);
     await expect(progress).toContainText('raster');
   } finally {
     await browser.close();
