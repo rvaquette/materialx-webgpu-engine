@@ -28,12 +28,19 @@ export function createRenderSettingsPanel(canvas: HTMLCanvasElement): HTMLElemen
       .mx-render-settings label { display: block; margin: 9px 0 4px; }
       .mx-render-settings select { width: 100%; min-height: 36px; }
       .mx-render-settings p { margin: 8px 0; font-size: 12px; line-height: 1.4; }
+      .mx-render-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+      .mx-render-actions button { min-height: 44px; padding: 6px 12px; color: inherit; background: #333; border: 1px solid #555; border-radius: 6px; }
       .mx-render-settings details { margin-top: 12px; }
       .mx-render-settings summary { cursor: pointer; min-height: 36px; }
       .mx-render-settings #ui { width: 100%; height: 800px; }
       @media (max-width: 700px) { .mx-render-settings select, .mx-render-settings summary { min-height: 44px; } }
     </style>
     <h2>Render</h2>
+    <div class="mx-render-actions">
+      <button id="render-remote" type="button">Remote render and grid</button>
+      <button id="render-tasks" type="button" aria-haspopup="dialog">Tasks</button>
+      <button id="render-export" type="button" aria-haspopup="dialog" disabled>Export</button>
+    </div>
     <label for="render-backend">Engine</label>
     <select id="render-backend"><option value="raster">Raster</option><option value="pathtracing">Path tracing</option><option value="disney">Disney</option></select>
     <label for="render-preset">Preset</label>

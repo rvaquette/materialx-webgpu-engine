@@ -50,7 +50,9 @@ test('a project with an embedded texture transfers from desktop to Android', asy
       __mxRunScript: (code: string) => Promise<{ ok: boolean; message?: string }>;
     }).__mxRunScript(code), script);
     expect(result.ok, result.message).toBe(true);
-    await page.locator('#workflow-project').click();
+    await page.locator('#mobile-nav-toggle').click();
+    await page.locator('#mobile-nav [data-panel="mobile-scene"]').click();
+    await page.locator('#mobile-project').click();
     const download = page.waitForEvent('download', { timeout: 120_000 });
     await page.locator('#save-project').click();
     const projectText = readFileSync((await (await download).path())!, 'utf8');
@@ -68,11 +70,18 @@ test('a project with an embedded texture transfers from desktop to Android', asy
       { timeout: 180_000 }).toBe('false');
     await tab.evaluate(`document.getElementById('mobile-nav-toggle').click()`);
     const point = await tab.evaluate<{ x: number; y: number }>(`(() => {
-      document.querySelector('#mobile-project').scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const rect = document.querySelector('#mobile-project').getBoundingClientRect();
+      const rect = document.querySelector('#mobile-nav [data-panel="mobile-scene"]').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await tab.tap(point.x, point.y);
+    await expect.poll(() => tab!.evaluate<boolean>("document.getElementById('mobile-project') !== null")).toBe(true);
+    const projectPoint = await tab.evaluate<{ x: number; y: number }>(`(() => {
+      const button = document.querySelector('#mobile-project');
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const rect = button.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await tab.tap(projectPoint.x, projectPoint.y);
     await expect.poll(() => tab!.evaluate<boolean>("document.getElementById('project-dialog')?.open === true")).toBe(true);
     await tab.evaluate(`(() => {
       const input = document.getElementById('project-file');

@@ -13,6 +13,7 @@ import { attachScriptEditor, type ScriptEditorAttachment, type ScriptRunControl 
 import { NODE_REFERENCE_EVENT, type NodeReferenceRequest } from './materialx/node-reference.ts';
 import { NodeReferencePanel } from './materialx/node-reference-panel.ts';
 import { nodePreviewScript } from './materialx/node-preview.ts';
+import { FAST_MATERIAL_PREVIEW_SIZE } from './render/material-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
 import { activityButton } from './ui/layout.ts';
 import { icon } from './ui/icons.ts';
@@ -84,9 +85,14 @@ function setStatus(text: string, error = true): void {
 }
 
 async function main(): Promise<void> {
+  const uiCanvas = document.querySelector<HTMLCanvasElement>('#ui');
+  if (!uiCanvas) throw new Error('Viewer controls are missing.');
+  const renderPanel = createRenderSettingsPanel(uiCanvas);
+  const renderTasks = renderPanel.querySelector<HTMLButtonElement>('#render-tasks')!;
+  const renderExport = renderPanel.querySelector<HTMLButtonElement>('#render-export')!;
   const tasks = new TaskCenter(
     document.querySelector<HTMLDialogElement>('#tasks-dialog')!,
-    [document.querySelector<HTMLButtonElement>('#open-tasks')!, document.querySelector<HTMLButtonElement>('#mobile-tasks')!],
+    [document.querySelector<HTMLButtonElement>('#open-tasks')!, renderTasks],
   );
   let scriptRenderTask: TaskHandle | undefined;
   const scriptOperation = async <T>(title: string, details: string, action: () => Promise<T>, signal?: AbortSignal,
@@ -213,8 +219,11 @@ async function main(): Promise<void> {
   const cameraPanel = required(document.querySelector<HTMLElement>('#camera-panel'));
   cameraStatusOutput = required(cameraPanel.querySelector<HTMLOutputElement>('#camera-status'));
   const canvas = required(viewContainer.querySelector<HTMLCanvasElement>('#view'));
-  const uiCanvas = required(document.querySelector<HTMLCanvasElement>('#ui'));
-  const renderPanel = createRenderSettingsPanel(uiCanvas);
+  const scenePanel = required(document.querySelector<HTMLElement>('#mobile-scene'));
+  const sceneProject = required(scenePanel.querySelector<HTMLButtonElement>('#mobile-project'));
+  const toolsDialog = required(document.querySelector<HTMLDialogElement>('#mobile-tools-dialog'));
+  const mobileGraphButton = required(document.querySelector<HTMLButtonElement>('#mobile-material-graph'));
+  const showTools = (): void => { if (!toolsDialog.open) toolsDialog.showModal(); };
   const timelineBar = required(viewContainer.querySelector<HTMLElement>('#view-timeline'));
   const timelinePlay = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-play'));
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
@@ -259,7 +268,7 @@ async function main(): Promise<void> {
     { id: 'render', title: 'Interactive render', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
     { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
     { id: 'nodes', title: 'Node reference', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
-    { id: 'mobile-scene', title: 'Scene', create: () => panelContent('mobile-scene'), placement: { direction: 'within' } },
+    { id: 'mobile-scene', title: 'Scene', create: () => scenePanel, placement: { direction: 'within' } },
   ]);
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
@@ -319,6 +328,7 @@ async function main(): Promise<void> {
     runControl: scriptControl,
     tasks,
     onShowResult: () => workbench.showCompact('view'),
+    materialGraphButton: mobileGraphButton,
     remoteView: viewContainer,
     selectedObject: () => state.objectPath,
     onApply: (xml) => {
@@ -333,15 +343,35 @@ async function main(): Promise<void> {
   });
   document.getElementById('workflow-create')?.addEventListener('click', () => workbench.show('script'));
   document.getElementById('workflow-render')?.addEventListener('click', () => workbench.show('render'));
+  required(renderPanel.querySelector<HTMLButtonElement>('#render-remote')).addEventListener('click', () => workbench.showCompact('script-remote'));
+  mobileGraphButton.addEventListener('click', () => document.getElementById('open-material-graph')?.click());
+  const outsideTools = (event: MouseEvent | PointerEvent): boolean => {
+    const rect = toolsDialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+  };
+  let toolsPointerStartedOutside = false;
+  toolsDialog.addEventListener('pointerdown', event => { toolsPointerStartedOutside = outsideTools(event); });
+  toolsDialog.addEventListener('click', event => {
+    if (event.target === toolsDialog && toolsPointerStartedOutside && outsideTools(event)) toolsDialog.close();
+    toolsPointerStartedOutside = false;
+  });
   let captureCurrentRender: (() => Promise<RgbaCapture>) | undefined;
   const mobileNav = document.getElementById('mobile-nav');
   if (mobileNav) {
     const quickView = document.querySelector<HTMLButtonElement>('#quick-view');
+    const quickTools = required(document.querySelector<HTMLButtonElement>('#quick-tools'));
     const navToggle = document.querySelector<HTMLButtonElement>('#mobile-nav-toggle');
     const setNavOpen = (open: boolean): void => {
       mobileNav.hidden = !open;
       navToggle?.setAttribute('aria-expanded', String(open));
     };
+    quickTools.innerHTML = icon('wand');
+    quickTools.addEventListener('click', () => {
+      setNavOpen(false);
+      showTools();
+      quickTools.setAttribute('aria-expanded', 'true');
+    });
+    toolsDialog.addEventListener('close', () => quickTools.setAttribute('aria-expanded', 'false'));
     const preview = document.querySelector<HTMLElement>('#quick-preview');
     const previewCanvas = document.querySelector<HTMLCanvasElement>('#quick-preview-canvas');
     const previewStatus = document.querySelector<HTMLOutputElement>('#quick-preview-status');
@@ -438,57 +468,41 @@ async function main(): Promise<void> {
       });
     }
     for (const [selector, name, label, caption] of [
-      ['[data-panel="view"]', 'monitor', 'Render view', 'View'],
+      ['[data-panel="mobile-scene"]', 'template', 'Scene and project', 'Scene / Project'],
+      ['[data-panel="script"]', 'code', 'Script editor and graphs', 'Script / Graphs'],
       ['[data-panel="camera"]', 'camera', 'Camera and views', 'Camera'],
-      ['[data-panel="mobile-scene"]', 'template', 'Scene', 'Scene'],
-      ['[data-panel="script"]', 'code', 'Script editor', 'Create'],
-      ['[data-panel="script-graph"]', 'graph', 'Graphs', 'Graphs'],
-      ['[data-panel="script-results"]', 'toXml', 'Script results', 'Results'],
-      ['[data-panel="script-remote"]', 'cloud', 'Remote render', 'Remote'],
       ['[data-panel="render"]', 'sliders', 'Interactive render settings', 'Render'],
-      ['#mobile-tools', 'wand', 'More tools', 'Tools'],
-      ['#mobile-project', 'file', 'Project', 'Project'],
-      ['#mobile-export', 'download', 'Export', 'Export'],
-      ['#mobile-tasks', 'pulse', 'Tasks', 'Tasks'],
+      ['[data-panel="view"]', 'monitor', 'Render view', 'View'],
     ] as const) {
       const button = mobileNav.querySelector<HTMLButtonElement>(selector);
       if (button) activityButton(button, name, label, caption);
     }
     for (const [id, name, label, caption] of [
-      ['mobile-node-reference', 'book', 'MaterialX node reference', 'Nodes'],
-      ['mobile-material-library', 'book', 'Material library for the selected object', 'Materials'],
-      ['mobile-material-graph', 'graph', 'Material graph for the selected object', 'Graph'],
+      ['mobile-node-reference', 'book', 'Nodes Library', 'Nodes Library'],
+      ['mobile-material-library', 'book', 'Materials Library', 'Materials Library'],
       ['mobile-diagnostics', 'pulse', 'Export diagnostics', 'Diagnostics'],
-      ['mobile-tools-close', 'close', 'Close tools', 'Close'],
     ] as const) {
       const button = document.getElementById(id);
       if (button instanceof HTMLButtonElement) activityButton(button, name, label, caption);
     }
-    const toolsButton = document.querySelector<HTMLButtonElement>('#mobile-tools');
-    const toolsDialog = document.querySelector<HTMLDialogElement>('#mobile-tools-dialog');
-    if (toolsButton && toolsDialog) {
-      toolsButton.addEventListener('click', () => {
-        toolsDialog.showModal();
-        toolsButton.setAttribute('aria-expanded', 'true');
-      });
-      toolsDialog.addEventListener('close', () => toolsButton.setAttribute('aria-expanded', 'false'));
-      document.getElementById('mobile-node-reference')?.addEventListener('click', () => {
+    document.getElementById('mobile-node-reference')?.addEventListener('click', () => {
+      toolsDialog.close();
+      workbench.showCompact('nodes');
+    });
+    for (const [mobileId, desktopId] of [
+      ['mobile-material-library', 'open-material-library'],
+      ['mobile-diagnostics', 'export-diagnostics'],
+    ] as const) {
+      document.getElementById(mobileId)?.addEventListener('click', () => {
         toolsDialog.close();
-        workbench.showCompact('nodes');
+        document.getElementById(desktopId)?.click();
       });
-      for (const [mobileId, desktopId] of [
-        ['mobile-material-library', 'open-material-library'],
-        ['mobile-material-graph', 'open-material-graph'],
-        ['mobile-diagnostics', 'export-diagnostics'],
-      ] as const) {
-        document.getElementById(mobileId)?.addEventListener('click', () => {
-          toolsDialog.close();
-          document.getElementById(desktopId)?.click();
-        });
-      }
     }
     const buttons = mobileNav.querySelectorAll<HTMLButtonElement>('button[data-panel]');
     const markActive = (id: string): void => {
+      if (id === 'script-graph' || id === 'script-results' || id === 'graph') id = 'script';
+      else if (id === 'script-remote') id = 'render';
+      else if (id === 'nodes') id = 'mobile-scene';
       for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.panel === id));
     };
     const viewport = window.visualViewport;
@@ -540,10 +554,11 @@ async function main(): Promise<void> {
   let currentGpu = gpu;
   (globalThis as { __mxGpu?: unknown }).__mxGpu = gpu;
   async function captureScriptPreview(
-    code: string, objectPath: string, signal: AbortSignal, material?: { path: string; compiled?: string }, size = 256,
+    code: string, objectPath: string, signal: AbortSignal, material?: { path: string; compiled?: string },
+    backend: 'raster' | 'pathtracing' = 'raster',
   ) {
     const previewViewer = new InteractiveViewer({
-      device: currentGpu.device, width: size, height: size, outputFormat: 'rgba8unorm',
+      device: currentGpu.device, width: FAST_MATERIAL_PREVIEW_SIZE, height: FAST_MATERIAL_PREVIEW_SIZE, outputFormat: 'rgba8unorm',
     });
     const entry = new URL('./__node_reference__/scene.usda', document.baseURI).href;
     let stageLoad: Promise<void> | undefined;
@@ -571,7 +586,9 @@ async function main(): Promise<void> {
         await previewViewer.setObjectMaterial(objectPath, path, compiled);
       }
       return await previewViewer.captureObjectMaterialPreview(objectPath, {
-        target: 'object', backend: 'raster',
+        target: 'object', ...(backend === 'pathtracing'
+          ? { backend, samples: 16, size: FAST_MATERIAL_PREVIEW_SIZE }
+          : { backend }),
       }, signal);
     } catch (error) {
       runFailed = true;
@@ -1063,7 +1080,6 @@ async function main(): Promise<void> {
   const graphDialog = document.querySelector<HTMLDialogElement>('#material-graph');
   const libraryButton = document.querySelector<HTMLButtonElement>('#open-material-library');
   const libraryDialog = document.querySelector<HTMLDialogElement>('#material-library');
-  const mobileGraphButton = document.querySelector<HTMLButtonElement>('#mobile-material-graph');
   const mobileLibraryButton = document.querySelector<HTMLButtonElement>('#mobile-material-library');
   if (graphButton && graphDialog) {
     graphButton.onclick = () => {
@@ -1131,7 +1147,7 @@ async function main(): Promise<void> {
             return target.captureNodeOutputPreview(snapshot, nodeId, output, signal);
           }
           const code = nodePreviewScript(snapshot, nodeId, output, await scriptLibrary);
-          return captureScriptPreview(code, '/World/mxPreviewSphere', signal, undefined, 128);
+          return captureScriptPreview(code, '/World/mxPreviewSphere', signal);
         },
         async captureVariants(options, signal) {
           ensureEditable();
@@ -1647,9 +1663,9 @@ async function main(): Promise<void> {
     });
     renderControls.update(state.status, !!state.pathTracingStopped, operationBusy || deviceLost);
   }
-  const sceneSelect = document.getElementById('mobile-scene-select');
-  const objectSelect = document.getElementById('mobile-object-select');
-  const openMobileFiles = document.getElementById('mobile-open-files');
+  const sceneSelect = scenePanel.querySelector('#mobile-scene-select');
+  const objectSelect = scenePanel.querySelector('#mobile-object-select');
+  const openMobileFiles = scenePanel.querySelector('#mobile-open-files');
   if (typeof HTMLSelectElement !== 'undefined' && sceneSelect instanceof HTMLSelectElement
     && objectSelect instanceof HTMLSelectElement && openMobileFiles instanceof HTMLButtonElement) {
     syncMobileScene = () => {
@@ -1812,10 +1828,10 @@ async function main(): Promise<void> {
                 : 'Scène de script incorporée.'} Le script peut nécessiter ses propres ressources pour être réexécuté.`;
       }
       if (saveProjectButton && openProjectButton && projectInput) {
-        required(document.querySelector<HTMLButtonElement>('#workflow-project')).disabled = false;
-        required(document.querySelector<HTMLButtonElement>('#mobile-project')).disabled = false;
-        for (const id of ['workflow-project', 'mobile-project']) {
-          required(document.getElementById(id)).addEventListener('click', () => {
+        const workflowProject = required(document.querySelector<HTMLButtonElement>('#workflow-project'));
+        workflowProject.disabled = sceneProject.disabled = false;
+        for (const button of [workflowProject, sceneProject]) {
+          button.addEventListener('click', () => {
             projectStatus.textContent = '';
             projectDialog.showModal();
           });
@@ -2367,6 +2383,7 @@ async function main(): Promise<void> {
   };
   exportProgress = bindExportAssistant({
     tasks,
+    openButton: renderExport,
     context: () => {
       const timeline = viewer.timeline;
       return {
@@ -2504,7 +2521,7 @@ async function main(): Promise<void> {
     const openLibrary = bindMaterialLibrary(libraryDialog, MATERIAL_CATALOG, actions.material, {
       capturePreview: (entry, signal) => captureScriptPreview(
         'previewSphere = new Sphere();\npreviewSurface = new StandardSurface();\npreviewSphere.material = previewSurface;',
-        '/World/previewSphere', signal, { path: entry.path, ...(entry.compiled ? { compiled: entry.compiled } : {}) }, 128,
+        '/World/previewSphere', signal, { path: entry.path, ...(entry.compiled ? { compiled: entry.compiled } : {}) }, 'pathtracing',
       ),
     });
     libraryButton.onclick = () => {

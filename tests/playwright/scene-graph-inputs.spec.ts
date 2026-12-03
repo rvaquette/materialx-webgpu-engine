@@ -1,7 +1,7 @@
 import { chromium, expect, test } from '@playwright/test';
 import { tapMobileNavigation } from './mobile-navigation.ts';
 
-test('graphe de scène : les entrées de blend sont réunies et restent éditables', async ({ baseURL }) => {
+test('graphe de scène : shaders en lecture seule et accès à leur graphe', async ({ baseURL }) => {
   test.setTimeout(180_000);
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -24,7 +24,15 @@ blend.fg = [0.8, 0.35, 0.1];
 blend.bg = [0.1, 0.15, 0.4];
 blend.mix = noise.out;
 surface = new StandardSurface();
-surface.base_color = blend.out;`;
+surface.base_color = blend.out;
+sphere = new Sphere();
+sphere.material = surface;
+sphere.radius = 0.5;
+render.backend = "raster";
+render.depth = 2;
+await render(1);
+render.depth = 4;
+await render(2);`;
     await panel.evaluate((element, code) => { (element as HTMLElement & { script: string }).script = code; }, source);
     await panel.locator('[data-mobile-view="graph"]').tap();
     const graphs = page.locator('#script-graph-panel');
@@ -84,20 +92,44 @@ surface.base_color = blend.out;`;
     await graphs.getByTestId('script-to-scene-graph').tap();
     const scene = graphs.getByTestId('scene-graph').locator('.mx-node-graph');
     const chooser = scene.getByLabel('Choisir un nœud du graphe');
-    await chooser.selectOption('blend');
     const labels = await chooser.locator('option').allTextContents();
-    expect(labels.filter(label => label.startsWith('blend :'))).toHaveLength(1);
-    expect(labels.some(label => /^blend\.(fg|bg|mix)/.test(label))).toBe(false);
-    await expect(scene.getByLabel('fg 1', { exact: true })).toHaveValue('0.8');
-    await expect(scene.getByLabel('bg 1', { exact: true })).toHaveValue('0.1');
-    await expect(scene.getByText('Connecté à noise.out')).toBeVisible();
-    await scene.getByLabel('fg 1', { exact: true }).fill('0.6');
-    await scene.getByLabel('fg 1', { exact: true }).press('Tab');
-    await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
-      .toContain('blend.fg = [0.6, 0.35, 0.1]');
-    await expect(scene.getByText('Connecté à noise.out')).toBeVisible();
+    expect(labels.filter(label => label.startsWith('surface :'))).toHaveLength(1);
+    expect(labels.filter(label => label === 'Render')).toHaveLength(1);
+    expect(labels.some(label => /^(blend|noise)\s*[:.]/.test(label))).toBe(false);
     await chooser.selectOption('surface');
-    await expect(scene.getByText('Connecté à blend.out')).toBeVisible();
+    await expect(scene.getByRole('button', { name: 'Ouvrir le graphe shader' })).toBeVisible();
+    await expect(scene.getByLabel('base_color', { exact: true })).toHaveCount(0);
+    expect(await editor.evaluate(element => (element as HTMLElement & { script: string }).script)).toBe(source);
+    await chooser.selectOption('sphere');
+    await expect(scene.getByText('Connecté à surface.out')).toBeVisible();
+    await scene.getByLabel('radius', { exact: true }).fill('0.6');
+    await scene.getByLabel('radius', { exact: true }).press('Tab');
+    await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
+      .toContain('sphere.radius = 0.6');
+    await chooser.selectOption({ label: 'Render' });
+    const depths = scene.locator('input[aria-label^="depth · ligne"]');
+    await expect(depths).toHaveCount(2);
+    await expect(depths.nth(0)).toHaveValue('2');
+    await expect(depths.nth(1)).toHaveValue('4');
+    await expect(scene.getByRole('button', { name: 'Supprimer ce nœud' })).toHaveCount(0);
+    await depths.nth(1).fill('6');
+    await depths.nth(1).press('Tab');
+    await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
+      .toContain('render.depth = 6;');
+    expect(await editor.evaluate(element => (element as HTMLElement & { script: string }).script))
+      .toContain('render.depth = 2;\nawait render(1);');
+    const samples = scene.locator('input[aria-label^="samples · ligne"]');
+    await expect(samples).toHaveCount(2);
+    await samples.nth(1).fill('3');
+    await samples.nth(1).press('Tab');
+    await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
+      .toContain('await render(3);');
+    const beforeMove = await editor.evaluate(element => (element as HTMLElement & { script: string }).script);
+    await graphs.getByRole('button', { name: 'Move earlier' }).tap();
+    await expect(graphs.getByTestId('scene-graph-error')).toContainText('regroupe plusieurs instructions');
+    expect(await editor.evaluate(element => (element as HTMLElement & { script: string }).script)).toBe(beforeMove);
+    await chooser.selectOption('surface');
+    await expect(scene.getByRole('button', { name: 'Ouvrir le graphe shader' })).toBeVisible();
     await scene.getByRole('button', { name: 'Afficher le graphe' }).tap();
     await expect(scene.getByLabel('Graphe des nœuds : glisser pour déplacer, molette pour zoomer, glisser d’une sortie vers une entrée pour connecter')).toBeVisible();
     await expect(scene.getByRole('button', { name: /Mini-carte du graphe/ })).toBeVisible();
@@ -106,18 +138,17 @@ surface.base_color = blend.out;`;
     expect(await scene.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
     await scene.getByRole('button', { name: 'Afficher le formulaire' }).tap();
     await expect(chooser).toHaveValue('surface');
-    await expect(scene.getByText('Connecté à blend.out')).toBeVisible();
-    await chooser.selectOption('blend');
-    await scene.getByLabel('fg 1', { exact: true }).fill('0.4');
-    await scene.getByLabel('fg 1', { exact: true }).press('Tab');
+    await scene.getByRole('button', { name: 'Ouvrir le graphe shader' }).tap();
+    await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
+    await expect(scriptGraph.getByLabel('Choisir un nœud du graphe')).toHaveValue('surface');
+    await scriptGraph.getByRole('button', { name: 'Afficher le formulaire' }).tap();
+    await scriptGraph.getByLabel('Choisir un nœud du graphe').selectOption('blend');
+    await scriptGraph.getByLabel('fg 1', { exact: true }).fill('0.4');
+    await scriptGraph.getByLabel('fg 1', { exact: true }).press('Tab');
     await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
       .toContain('blend.fg = [0.4, 0.35, 0.1]');
-    await scene.getByRole('button', { name: 'Quitter le plein écran du graphe' }).tap();
-    await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
-    await expect(chooser).toHaveValue('blend');
-    await expect(scene.getByLabel('fg 1', { exact: true })).toHaveValue('0.4');
-    await scene.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
-    await scene.getByRole('button', { name: 'Render view' }).tap();
+    await scriptGraph.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
+    await scriptGraph.getByRole('button', { name: 'Render view' }).tap();
     await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
     await expect(page.locator('#view')).toBeVisible();
   } finally {

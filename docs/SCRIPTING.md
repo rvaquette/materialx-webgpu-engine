@@ -1,31 +1,47 @@
 # Scripts de matériaux MaterialX
 
 Le viewer permet de créer un matériau MaterialX avec un script JavaScript
-minimal. Ouvrir l'éditeur avec **Create** dans le menu ou la touche **F2**.
+minimal. Ouvrir l'éditeur avec **Script / Graphs** dans le menu ou la touche **F2**.
 Sur ordinateur comme sur téléphone, le bouton à trois traits ouvre ou masque
 le menu de navigation. Il s'ouvre en haut sur ordinateur et en portrait, à gauche
 sur téléphone en paysage. Toujours vertical, il défile pour afficher tous les panneaux et actions
 et se referme après une sélection. Un seul panneau est visible à la fois, sans
 onglet d'ancrage ni bouton de fermeture.
+Le menu suit le parcours **Scene / Project**, **Script / Graphs**, **Camera**,
+**Render**, puis **View**. Les fonctions complémentaires se trouvent dans
+les écrans concernés.
+**Scene / Project** réunit le choix et l'import d'une scène ainsi que
+**Open or save a project**, pour ouvrir ou enregistrer un projet.
 L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
 128 × 128 pixels ; **Open render view** rejoint la vue complète.
-**Tools** donne accès à la référence des nœuds, à la bibliothèque et au graphe
-du matériau sélectionné, ainsi qu'à l'export des diagnostics. Les actions de
-matériau ne sont disponibles que lorsqu'un objet est sélectionné.
+L'icône **Tools**, à côté de l'œil et accessible depuis tous les écrans, donne
+accès à **Nodes Library**, **Materials Library** et à l'export des diagnostics.
+Un clic hors de Tools ou la touche Échap le ferme.
+Dans **Script / Graphs**, **Selected material graph** ouvre le graphe du matériau de
+l'objet sélectionné, distinct des graphes du script. Les actions de matériau
+ne sont disponibles que lorsqu'un objet est sélectionné.
+Dans la bibliothèque, les vignettes calculées ne démarrent pas automatiquement :
+les icônes lecture, pause et arrêt pilotent leur rendu path tracing en
+64 × 64 pixels (16 échantillons). La pause interrompt la vignette en cours,
+qui est recalculée à la reprise ; l'arrêt conserve les vignettes terminées.
+Fermer la bibliothèque arrête les calculs. Les images fournies par les sources
+externes restent affichées sans calcul.
 Le panneau **Camera** contient les réglages de caméra et les vues enregistrées.
 
 L'atelier comprend quatre écrans : **Script** pour le code et les
 scripts enregistrés, **Graphs** pour les graphes de matériau et de scène,
 **Results** pour la console, les variables, paramètres et XML, et **Remote**
 pour le rendu distant et la grille. Ils partagent le même script et les mêmes
-commandes d'exécution et s'ouvrent depuis le menu.
+commandes d'exécution. Les graphes et résultats s'ouvrent depuis **Script / Graphs** ;
+le rendu distant et la grille depuis **Render**.
 
-Sur téléphone, **Create / Script** ouvre l'éditeur avec les commandes Run,
+Sur téléphone, **Script / Graphs** ouvre l'éditeur avec les commandes Run,
 Pause / Resume, Stop et Save ; **+ Tools** ouvre les options et **- Tools** les
 replie. Ces options donnent accès au nom,
-aux scripts enregistrés, aux exemples et aux autres actions. Les raccourcis
+aux scripts enregistrés, aux exemples et aux autres actions. Sur ordinateur
+comme sur téléphone, les raccourcis
 **Parameters**, **Graph** et **Console** ouvrent les panneaux correspondants ;
-**Result** rejoint la vue de rendu. Revenir au code par **Create / Script**. Le clavier
+**Result** rejoint la vue de rendu. Revenir au code par **Script / Graphs**. Le clavier
 du téléphone permet de saisir le code. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
@@ -61,7 +77,9 @@ attend le rendu interactif peut rester en attente pendant son arrêt.
 Le panneau **Render** regroupe le choix du moteur, la résolution et les
 préréglages **Draft**, **Balanced** et **Final**. On peut modifier ensuite
 la résolution, la qualité raster ou la profondeur de rebonds ; les autres
-réglages restent inchangés. **Advanced settings, scene and materials** ouvre les
+réglages restent inchangés. Les boutons **Remote render and grid**, **Tasks**
+et **Export** ouvrent respectivement le rendu distant, le suivi et l'assistant
+d'export. **Advanced settings, scene and materials** ouvre les
 contrôles historiques. Changer les paramètres de rendu peut réinitialiser
 l'accumulation.
 
@@ -77,7 +95,7 @@ image, une scène et une vidéo de caméra animée.
 
 ### Suivi des tâches
 
-**Tasks**, dans le menu de navigation, réunit le rendu
+**Tasks**, dans **Render**, réunit le rendu
 interactif, les scripts locaux et distants, leurs rendus et fichiers, les
 captures turntable et les exports de l'assistant, des AOV et du graphe de
 matériau. L'assistant propose aussi **View tasks** pendant un export.
@@ -128,7 +146,20 @@ L'onglet **Graphe** reste dédié aux shaders MaterialX. Dans **Scène**,
 **Script → scène** analyse le script sans l'exécuter. Le sélecteur permet
 d'ajouter des nœuds en indiquant éventuellement leur nom ; certaines commandes
 demandent un chemin ou un nom de fichier. Le menu contextuel ou le formulaire
-mobile permet de modifier leurs entrées et connexions et de les supprimer.
+mobile permet de modifier les entrées et connexions des objets et de les supprimer.
+Chaque matériau est représenté par un seul nœud en lecture seule ; son réseau
+interne et ses affectations restent dans le script et le graphe shader.
+Une sortie shader également utilisée directement ailleurs dans la scène reste
+visible séparément pour conserver ses connexions.
+Sélectionner **Ouvrir le graphe shader** dans le formulaire ou le menu contextuel
+(ou double-cliquer sur le nœud) pour ouvrir le graphe shader sur ce nœud et
+modifier le matériau. Les liens affectant un matériau à un objet restent modifiables
+sur l'objet.
+Les réglages `render.*` et appels `render()` apparaissent dans un seul nœud
+**Render**. Les entrées répétées sont distinguées par leur ligne et modifient
+uniquement l'instruction correspondante ; l'ordre des instructions reste dans
+le script. Un groupe de plusieurs instructions ne peut pas être déplacé ni
+supprimé d'un bloc depuis le graphe.
 Les flèches déplacent l'instruction sélectionnée lorsque ses dépendances et
 l'ordre des effets le permettent. Les modifications acceptées sont reportées dans le
 script ; elles peuvent ainsi être enregistrées avec **Mes scripts** et le
@@ -165,8 +196,8 @@ une extension du moteur, pas un nœud MaterialX ; voir le guide
 
 ## Enregistrer et rouvrir un projet
 
-Sur ordinateur comme sur mobile, **Projet** ouvre les actions **Enregistrer le
-projet** et **Ouvrir un projet**. La sauvegarde télécharge un fichier JSON versionné `.mxproject`,
+Sur ordinateur comme sur mobile, **Scene / Project > Open or save a project**
+ouvre les actions d'enregistrement et d'ouverture. La sauvegarde télécharge un fichier JSON versionné `.mxproject`,
 dont le nom est modifiable dans le dialogue. L'ouverture restaure
 sans réexécuter le script son texte éditable, la scène et ses matériaux
 MaterialX incorporés, leurs modifications de graphe et de paramètres, les

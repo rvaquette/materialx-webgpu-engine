@@ -7,7 +7,7 @@ import type { ResolvedGraph, ResolvedNodeDefRef } from './materialx/graph.ts';
 import type { SurfaceInputDiagnostic } from './materialx/surface-graph.ts';
 import { requestNodeReference } from './materialx/node-reference.ts';
 import type { BackendKind, InteractiveViewer, MaterialVariantSlot } from './render/viewer.ts';
-import type { MaterialPreviewOptions } from './render/material-preview.ts';
+import { FAST_MATERIAL_PREVIEW_SIZE, type MaterialPreviewOptions } from './render/material-preview.ts';
 import type { RgbaCapture } from './gpu/capture.ts';
 import type { TaskCenter, TaskHandle } from './ui/tasks.ts';
 import { compatibleNodeInputChoices, compatibleNodeOutputChoices, type MaterialGraphOutput, type MaterialParameter } from './render/material-parameters.ts';
@@ -134,7 +134,7 @@ function materialPreview(dialog: HTMLDialogElement) {
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
+  canvas.width = canvas.height = FAST_MATERIAL_PREVIEW_SIZE;
   canvas.hidden = true;
   canvas.setAttribute('role', 'img');
   controls.append(heading, targetLabel, modeLabel, samplesLabel, refreshButton, status);

@@ -1232,7 +1232,8 @@ ressources depuis la géométrie source, sans rechargement USD.
 
 **Soixante-huitième étape :** le graphe affiche un aperçu du matériau sur
 l'objet sélectionné ou sur un shaderball, en raster ou en path tracing MaterialX
-(de 1 à 64 échantillons par pixel). L'image de 256 × 256 pixels est actualisée
+(de 1 à 64 échantillons par pixel). L'aperçu rapide raster est de 64 × 64 pixels ;
+le path tracing reste en 256 × 256. L'image est actualisée
 à l'ouverture, après application des valeurs ou modification du graphe, et lors
 du changement de support ou de moteur. Les captures isolent le matériau et la
 géométrie, reprennent l'éclairage, l'exposition et la direction de vue, et
@@ -2049,7 +2050,7 @@ surface affichent une erreur explicite. La scène éditée n'est jamais modifié
 pour calculer un aperçu.
 
 La bibliothèque conserve le catalogue MaterialX compilé local et fournit une
-recherche, des favoris, des vignettes raster calculées à la demande dans le
+recherche, des favoris, des vignettes path tracing calculées à la demande dans le
 viewer isolé et un glisser-déposer sur la zone de l'objet sélectionné. Les
 sources distantes disponibles sont :
 

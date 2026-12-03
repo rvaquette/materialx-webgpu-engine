@@ -26,7 +26,6 @@
       #mobile-tools-dialog button.activity { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 90px; min-height: 56px; padding: 6px; color: inherit; background: #333; border: 1px solid #555; border-radius: 8px; cursor: pointer; }
       #mobile-tools-dialog button.activity:disabled { opacity: 0.4; }
       #mobile-tools-dialog .activity-caption { font: 11px/1.15 system-ui, sans-serif; }
-      #mobile-tools-dialog form { margin-top: 12px; }
       #mobile-tools-dialog [hidden] { display: none; }
       #tasks-dialog button { min-height: 44px; padding: 6px 12px; font: inherit; }
       #tasks-dialog .task-card { margin: 10px 0; padding: 10px; border: 1px solid #596278; border-radius: 6px; overflow-wrap: anywhere; }
@@ -102,6 +101,9 @@
       .material-library-preview { position: relative; flex: none; width: 96px; min-height: 60px; display: grid; align-content: center; justify-items: center; color: #a8a8b8; font-size: 0.7em; }
       .material-library-preview canvas, .material-library-preview img { display: block; width: 96px; height: 60px; object-fit: cover; background: #101018; }
       .material-library-preview small { position: absolute; inset: auto 2px 2px; padding: 2px; background: #101018d9; overflow-wrap: anywhere; }
+      #material-library-preview-controls { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+      #material-library-preview-controls button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: #eee; background: #333; border: 1px solid #555; border-radius: 8px; cursor: pointer; }
+      #material-library-preview-controls button:disabled { opacity: 0.4; cursor: default; }
       #material-library-external { font-size: 0.9em; }
       #material-library-storage:not(:empty) { color: #ffce91; }
       #material-graph-diagram { height: 60dvh; min-height: 260px; margin-top: 12px; display: flex; flex-direction: column; background: #101018; border: 1px solid #444d61; border-radius: 8px; overflow: hidden; }
@@ -149,12 +151,14 @@
       #mobile-nav-toggle[aria-expanded="true"] { background: #2a2a36; }
       #quick-view { position: fixed; top: env(safe-area-inset-top); right: env(safe-area-inset-right); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
       #quick-view[aria-expanded="true"] { background: #2a2a36; }
+      #quick-tools { position: fixed; top: env(safe-area-inset-top); right: calc(48px + env(safe-area-inset-right)); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
+      #quick-tools[aria-expanded="true"] { background: #2a2a36; }
       #quick-preview { position: fixed; top: calc(48px + env(safe-area-inset-top)); right: env(safe-area-inset-right); padding: 8px; background: #18181f; border: 1px solid #596278; border-radius: 6px; box-shadow: 0 4px 12px #0008; }
       #quick-preview[hidden] { display: none; }
       #quick-preview canvas { display: block; width: 128px; height: 128px; background: #101014; }
       #quick-preview button { width: 100%; min-height: 44px; margin-top: 6px; }
       #quick-preview output:not(:empty) { display: block; max-width: 128px; font-size: 11px; overflow-wrap: anywhere; }
-      #mobile-nav { position: absolute; top: 100%; left: 0; display: flex; flex-direction: column; width: 120px; max-height: calc(100dvh - 48px - env(safe-area-inset-top)); overflow-y: auto; background: #18181f; box-shadow: 0 4px 12px #0008; }
+      #mobile-nav { position: absolute; top: 100%; left: 0; display: flex; flex-direction: column; width: 145px; max-height: calc(100dvh - 48px - env(safe-area-inset-top)); overflow-y: auto; background: #18181f; box-shadow: 0 4px 12px #0008; }
       #mobile-nav[hidden] { display: none; }
       #mobile-nav button { flex: 0 0 auto; min-width: 62px; min-height: 48px; color: inherit; background: none; border: 0; border-right: 2px solid transparent; }
       #mobile-nav button.activity { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 10px; }
@@ -163,6 +167,9 @@
       #mobile-nav button[aria-expanded="true"] { background: #2a2a36; }
       #mobile-scene { padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
       #mobile-scene select, #mobile-scene button { min-height: 44px; max-width: 100%; }
+      #script-editor-panel .mx-mobile-views { display: flex; gap: 4px; flex-shrink: 0; overflow-x: auto; }
+      #script-editor-panel .mx-mobile-views button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 4px 8px; color: #eee; background: #252526; border: 1px solid #555; border-radius: 6px; }
+      #script-editor-panel .mx-mobile-views button[aria-pressed="true"] { border-color: #4fc1ff; background: #04395e; }
       @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
         #ui { width: 100%; height: 100%; }
         #view { width: auto; height: 100%; max-width: 100%; }
@@ -176,9 +183,6 @@
         #script-editor-panel .mx-mobile-more { display: inline-flex; align-items: center; padding: 6px; color: #eee; background: #333; border: 1px solid #555; border-radius: 8px; }
         #script-editor-panel .mx-script-options { display: none; }
         #script-editor-panel[data-mobile-tools="open"] .mx-script-options { display: flex; flex-direction: column; gap: 6px; max-height: 25vh; overflow: auto; flex-shrink: 0; }
-        #script-editor-panel .mx-mobile-views { display: flex; gap: 4px; flex-shrink: 0; overflow-x: auto; }
-        #script-editor-panel .mx-mobile-views button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 4px 8px; color: #eee; background: #252526; border: 1px solid #555; border-radius: 6px; }
-        #script-editor-panel .mx-mobile-views button[aria-pressed="true"] { border-color: #4fc1ff; background: #04395e; }
         #script-editor-panel .mx-tabs { overflow-x: auto; flex-shrink: 0; }
         #script-editor-panel .mx-tabs button { min-height: 44px; }
         #script-editor-panel[data-mobile-view="code"] .mx-tabs, #script-editor-panel[data-mobile-view="parameters"] .mx-tabs,
@@ -238,6 +242,7 @@
         <span class="activity-separator" aria-hidden="true"></span>
         <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Material library</button>
         <button id="open-material-graph" type="button" hidden>View graph</button>
+        <button id="mobile-material-graph" type="button" hidden>Selected material graph</button>
         <button id="export-diagnostics" type="button" hidden>Export diagnostics</button>
         <select id="layout-select" aria-label="Workspace layout" title="Workspace layout">
           <option value="">Layout…</option>
@@ -252,6 +257,7 @@
       <div id="workbench"></div>
       <div id="mobile-toolbar">
       <button type="button" id="mobile-nav-toggle" aria-label="Navigation menu" aria-controls="mobile-nav" aria-expanded="false">Menu</button>
+      <button type="button" id="quick-tools" aria-label="Tools" title="Tools" aria-haspopup="dialog" aria-controls="mobile-tools-dialog" aria-expanded="false">Tools</button>
       <button type="button" id="quick-view" aria-label="Render preview" aria-controls="quick-preview" aria-expanded="false">View</button>
       <div id="quick-preview" hidden>
         <canvas id="quick-preview-canvas" width="128" height="128" aria-label="Current render preview"></canvas>
@@ -259,30 +265,21 @@
         <button type="button" id="quick-preview-open">Open render view</button>
       </div>
       <nav id="mobile-nav" aria-label="Navigation" hidden>
-        <button type="button" data-panel="view" aria-pressed="true">View</button>
+        <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene / Project</button>
+        <button type="button" data-panel="script" aria-pressed="false">Script / Graphs</button>
         <button type="button" data-panel="camera" aria-pressed="false">Camera</button>
-        <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene</button>
-        <button type="button" data-panel="script" aria-pressed="false">Create / Script</button>
-        <button type="button" data-panel="script-graph" aria-pressed="false">Graphs</button>
-        <button type="button" data-panel="script-results" aria-pressed="false">Results</button>
-        <button type="button" data-panel="script-remote" aria-pressed="false">Remote</button>
         <button type="button" data-panel="render" aria-pressed="false">Render</button>
-        <button type="button" id="mobile-tools" aria-haspopup="dialog" aria-expanded="false">Tools</button>
-        <button type="button" id="mobile-project" aria-haspopup="dialog" disabled>Project</button>
-        <button type="button" id="mobile-export" aria-haspopup="dialog" disabled>Export</button>
-        <button type="button" id="mobile-tasks" aria-haspopup="dialog">Tasks</button>
+        <button type="button" data-panel="view" aria-pressed="true">View</button>
       </nav>
       </div>
     </div>
     <dialog id="mobile-tools-dialog" aria-labelledby="mobile-tools-title">
       <h2 id="mobile-tools-title">Tools</h2>
       <div class="mobile-tools-actions">
-        <button id="mobile-node-reference" type="button">Node reference</button>
-        <button id="mobile-material-library" type="button" hidden>Material library</button>
-        <button id="mobile-material-graph" type="button" hidden>Material graph</button>
+        <button id="mobile-node-reference" type="button">Nodes Library</button>
+        <button id="mobile-material-library" type="button" hidden>Materials Library</button>
         <button id="mobile-diagnostics" type="button" hidden>Export diagnostics</button>
       </div>
-      <form method="dialog"><button id="mobile-tools-close">Close</button></form>
     </dialog>
     <dialog id="tasks-dialog" aria-labelledby="tasks-title">
       <h2 id="tasks-title">Render and export tasks</h2>
@@ -343,6 +340,12 @@
       <p id="material-library-count" role="status"></p>
       <p id="material-library-source-status" role="status"></p>
       <p id="material-library-storage" role="status"></p>
+      <div id="material-library-preview-controls" role="group" aria-label="Material preview rendering">
+        <button id="material-library-preview-start" type="button" aria-label="Start or resume material previews" title="Start or resume material previews"></button>
+        <button id="material-library-preview-pause" type="button" aria-label="Pause material previews" title="Pause material previews" disabled></button>
+        <button id="material-library-preview-stop" type="button" aria-label="Stop material previews" title="Stop material previews" disabled></button>
+        <output id="material-library-preview-state" role="status" aria-live="polite"></output>
+      </div>
       <ul id="material-library-results" aria-label="Materials"></ul>
       <button id="material-library-more" type="button" hidden>Show more</button>
       <input id="material-library-files" type="file" multiple accept=".mtlx,.zip,.png,.jpg,.jpeg,.tif,.tiff,.exr,.webp" hidden />
@@ -350,6 +353,8 @@
     <div id="panel-store">
       <canvas id="ui" aria-label="Dear ImGui controls" tabindex="0"></canvas>
       <div id="mobile-scene">
+        <h2>Scene and project</h2>
+        <button id="mobile-project" type="button" aria-haspopup="dialog" disabled>Open or save a project</button>
         <label for="mobile-scene-select">Scene</label>
         <select id="mobile-scene-select" disabled></select>
         <label for="mobile-object-select">Selected object</label>

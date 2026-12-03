@@ -103,7 +103,7 @@ import type { PrimAttribute, SceneAsset } from '../scene/types.ts';
 import type { SceneCamera } from '../usd/cameras.ts';
 import { packAnalyticLights } from './pathtracing/analytic-lights.ts';
 import {
-  loadMaterialPreviewShaderBall, materialPreviewCamera, materialPreviewResources, type MaterialPreviewOptions,
+  FAST_MATERIAL_PREVIEW_SIZE, loadMaterialPreviewShaderBall, materialPreviewCamera, materialPreviewResources, type MaterialPreviewOptions,
 } from './material-preview.ts';
 import { convertDisneySceneMaterial, prepareDisneyScene } from './pathtracing/disney-scene.ts';
 import { materialBackendApproximations } from './material-approximations.ts';
@@ -1133,6 +1133,10 @@ export class InteractiveViewer {
     if (options.backend === 'pathtracing' && (!Number.isInteger(options.samples) || options.samples < 1 || options.samples > 64)) {
       throw new RangeError('Le nombre d’échantillons doit être un entier de 1 à 64.');
     }
+    if (options.backend === 'pathtracing' && options.size !== undefined &&
+      (!Number.isInteger(options.size) || options.size < 1 || options.size > 4096)) {
+      throw new RangeError('La taille de l’aperçu doit être un entier de 1 à 4096.');
+    }
     const loaded = this.#loaded;
     const current = this.#current;
     const parameterResources = loaded?.parameterResources;
@@ -1190,7 +1194,7 @@ export class InteractiveViewer {
       environment: { ...current.frame.environment }, frameCamera: camera,
     });
     let shaderErrors: readonly ShaderCompilationError[] = [];
-    const size = 256;
+    const size = options.backend === 'raster' ? FAST_MATERIAL_PREVIEW_SIZE : options.size ?? 256;
     const offscreen = new InteractiveViewer({
       device: this.#device, width: size, height: size, outputFormat: 'rgba8unorm',
       onShaderErrors: errors => { shaderErrors = errors; },

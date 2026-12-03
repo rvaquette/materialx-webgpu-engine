@@ -1,6 +1,8 @@
 import type { MaterialCatalogEntry } from './scene/material-catalog.ts';
 import type { RgbaCapture } from './gpu/capture.ts';
 import { importMaterialFiles, loadExternalMaterialCatalog, resolveExternalMaterial } from './materialx/material-library-sources.ts';
+import { FAST_MATERIAL_PREVIEW_SIZE } from './render/material-preview.ts';
+import { icon } from './ui/icons.ts';
 
 const favoritesKey = 'materialx-webgpu-engine.material-favorites.v1';
 type LibrarySource = 'local' | 'ambientcg' | 'physicallybased' | 'imported';
@@ -41,6 +43,13 @@ export function bindMaterialLibrary(
   const storageStatus = dialog.querySelector<HTMLElement>('#material-library-storage')!;
   const sourceStatus = dialog.querySelector<HTMLElement>('#material-library-source-status')!;
   const target = dialog.querySelector<HTMLElement>('#material-library-target')!;
+  const previewStart = dialog.querySelector<HTMLButtonElement>('#material-library-preview-start')!;
+  const previewPause = dialog.querySelector<HTMLButtonElement>('#material-library-preview-pause')!;
+  const previewStop = dialog.querySelector<HTMLButtonElement>('#material-library-preview-stop')!;
+  const previewStateOutput = dialog.querySelector<HTMLOutputElement>('#material-library-preview-state')!;
+  previewStart.innerHTML = icon('play');
+  previewPause.innerHTML = icon('pause');
+  previewStop.innerHTML = icon('stop');
   const favorites = new Set<string>();
   const imported: MaterialCatalogEntry[] = [];
   const external = new Map<'ambientcg' | 'physicallybased', MaterialCatalogEntry[]>();
@@ -50,10 +59,13 @@ export function bindMaterialLibrary(
   let source: LibrarySource = 'local';
   let activeCatalog: readonly MaterialCatalogEntry[] = catalog;
   let visibleLimit = 100;
+  type PreviewRequest = { entry: MaterialCatalogEntry; canvas: HTMLCanvasElement; status: HTMLElement; queued: boolean; complete: boolean };
+  let previewState: 'stopped' | 'running' | 'paused' = 'stopped';
   let previewObserver: IntersectionObserver | undefined;
-  let previewQueue: { entry: MaterialCatalogEntry; canvas: HTMLCanvasElement; status: HTMLElement }[] = [];
+  let previewQueue: PreviewRequest[] = [];
+  const previewTargets = new Map<Element, PreviewRequest>();
   let previewRunning = false;
-  const previewControllers = new Set<AbortController>();
+  let activePreview: { request: PreviewRequest; controller: AbortController } | undefined;
   const applying = new Set<string>();
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(favoritesKey) ?? '[]');
@@ -65,20 +77,48 @@ export function bindMaterialLibrary(
 
   function cancelPreviews(): void {
     previewObserver?.disconnect();
+    for (const request of previewQueue) request.queued = false;
     previewQueue = [];
-    for (const controller of previewControllers) controller.abort();
-    previewControllers.clear();
+    if (activePreview) {
+      activePreview.request.status.textContent = '';
+      activePreview.controller.abort();
+    }
+  }
+
+  function updatePreviewControls(): void {
+    previewStart.disabled = !options.capturePreview || previewState === 'running';
+    previewPause.disabled = previewState !== 'running';
+    previewStop.disabled = previewState === 'stopped';
+    previewStateOutput.textContent = !options.capturePreview ? 'Previews unavailable.'
+      : previewState === 'running' ? 'Rendering previews.'
+        : previewState === 'paused' ? 'Previews paused.' : 'Previews stopped.';
+  }
+
+  function queuePreview(request: PreviewRequest): void {
+    if (request.complete || request.queued) return;
+    request.queued = true;
+    previewQueue.push(request);
+  }
+
+  function observePreviews(): void {
+    for (const [element, request] of previewTargets) {
+      if (request.complete || request.queued) continue;
+      if (previewObserver) previewObserver.observe(element);
+      else queuePreview(request);
+    }
+    void drainPreviews();
   }
 
   async function drainPreviews(): Promise<void> {
-    if (previewRunning || !options.capturePreview) return;
+    if (previewRunning || previewState !== 'running' || !options.capturePreview) return;
     previewRunning = true;
     try {
-      while (previewQueue.length) {
+      while (previewState === 'running' && previewQueue.length) {
         const request = previewQueue.shift()!;
+        request.queued = false;
         if (!request.canvas.isConnected) continue;
         const controller = new AbortController();
-        previewControllers.add(controller);
+        activePreview = { request, controller };
         request.status.textContent = 'Rendering thumbnail…';
         try {
           const image = await options.capturePreview(request.entry, controller.signal);
@@ -88,6 +128,7 @@ export function bindMaterialLibrary(
             request.canvas.getContext('2d')?.putImageData(
               new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0,
             );
+            request.complete = true;
             request.status.textContent = '';
           }
         } catch (error) {
@@ -95,13 +136,44 @@ export function bindMaterialLibrary(
             request.status.textContent = `Preview unavailable: ${error instanceof Error ? error.message : String(error)}`;
           }
         } finally {
-          previewControllers.delete(controller);
+          if (activePreview?.controller === controller) activePreview = undefined;
         }
       }
     } finally {
       previewRunning = false;
+      if (previewState === 'running' && previewQueue.length) void drainPreviews();
     }
   }
+
+  previewStart.onclick = () => {
+    if (!options.capturePreview) return;
+    previewState = 'running';
+    updatePreviewControls();
+    observePreviews();
+  };
+  previewPause.onclick = () => {
+    if (previewState !== 'running') return;
+    previewState = 'paused';
+    if (activePreview && !activePreview.controller.signal.aborted) {
+      const { request, controller } = activePreview;
+      request.status.textContent = '';
+      request.queued = true;
+      previewQueue.unshift(request);
+      controller.abort();
+    }
+    updatePreviewControls();
+  };
+  previewStop.onclick = () => {
+    previewState = 'stopped';
+    cancelPreviews();
+    updatePreviewControls();
+  };
+  dialog.addEventListener('close', () => {
+    previewState = 'stopped';
+    cancelPreviews();
+    updatePreviewControls();
+  });
+  updatePreviewControls();
 
   async function choose(material: MaterialCatalogEntry): Promise<void> {
     if (applying.has(material.path)) return;
@@ -123,12 +195,12 @@ export function bindMaterialLibrary(
 
   function render(): void {
     cancelPreviews();
+    previewTargets.clear();
     const matches = filterMaterials(activeCatalog, search.value, onlyFavorites.checked ? favorites : undefined);
     count.textContent = matches.length
       ? `Showing ${Math.min(matches.length, visibleLimit)} of ${matches.length} material${matches.length === 1 ? '' : 's'}`
       : 'No materials found.';
     moreButton.hidden = matches.length <= visibleLimit;
-    const targets = new Map<Element, { entry: MaterialCatalogEntry; canvas: HTMLCanvasElement; status: HTMLElement }>();
     const rows = matches.slice(0, visibleLimit).map(material => {
       const row = document.createElement('li');
       row.draggable = true;
@@ -147,12 +219,12 @@ export function bindMaterialLibrary(
         preview.append(image);
       } else {
         const canvas = document.createElement('canvas');
-        canvas.width = 128;
-        canvas.height = 80;
-        canvas.setAttribute('aria-label', `Raster thumbnail of ${material.label}`);
+        canvas.width = FAST_MATERIAL_PREVIEW_SIZE;
+        canvas.height = FAST_MATERIAL_PREVIEW_SIZE;
+        canvas.setAttribute('aria-label', `Path-traced thumbnail of ${material.label}`);
         const previewStatus = document.createElement('small');
         preview.append(canvas, previewStatus);
-        targets.set(preview, { entry: material, canvas, status: previewStatus });
+        previewTargets.set(preview, { entry: material, canvas, status: previewStatus, queued: false, complete: false });
       }
       const choice = document.createElement('button');
       choice.type = 'button';
@@ -188,11 +260,7 @@ export function bindMaterialLibrary(
       return row;
     });
     results.replaceChildren(...rows);
-    for (const [element, request] of targets) {
-      if (previewObserver) previewObserver.observe(element);
-      else if (options.capturePreview) previewQueue.push(request);
-    }
-    if (!previewObserver && previewQueue.length) void drainPreviews();
+    if (previewState !== 'stopped') observePreviews();
   }
 
   if (typeof window !== 'undefined' && 'IntersectionObserver' in window) {
@@ -200,16 +268,9 @@ export function bindMaterialLibrary(
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         previewObserver?.unobserve(entry.target);
-        const request = (entry.target as HTMLElement);
-        const targetEntry = [...results.querySelectorAll<HTMLElement>('.material-library-preview')].find(item => item === request);
-        if (!targetEntry) continue;
-        const row = targetEntry.closest('li');
-        const path = row?.querySelector<HTMLButtonElement>('button')?.dataset.materialPath;
-        const entryData = activeCatalog.find(item => item.path === path);
-        const canvas = targetEntry.querySelector('canvas');
-        const status = targetEntry.querySelector('small');
-        if (entryData && canvas && status) {
-          previewQueue.push({ entry: entryData, canvas, status });
+        const request = previewTargets.get(entry.target);
+        if (request && previewState !== 'stopped') {
+          queuePreview(request);
           void drainPreviews();
         }
       }

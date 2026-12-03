@@ -48,6 +48,7 @@ export interface ScriptEditorOptions {
   tasks?: TaskCenter;
   /** Show the rendered image from the compact script workspace. */
   onShowResult?: () => void;
+  materialGraphButton?: HTMLButtonElement;
   /** Layout element the panel is docked in (as its last child); without it the panel floats over the page. */
   dock?: HTMLElement | null;
   /** Dockable workbench hosting the editor as its « script » panel (instead of `dock`). */

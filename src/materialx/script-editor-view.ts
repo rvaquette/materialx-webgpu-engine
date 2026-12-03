@@ -26,9 +26,10 @@ import {
 } from './script-editor.ts';
 import { layoutScriptGraph } from './script-graph-layout.ts';
 import {
-  addGeneralSceneCommand, addGeneralSceneNode, compileGeneralSceneGraph, exportGeneralSceneIdentityManifest, generalSceneCommandTemplate,
+  addGeneralSceneCommand, addGeneralSceneNode, compactGeneralSceneGraphView, compileGeneralSceneGraph, exportGeneralSceneIdentityManifest, generalSceneCommandTemplate,
   generalSceneGraphInputSource, generalSceneGraphTypes, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
-  importGeneralSceneGraph, isGeneralSceneCommandName, restoreGeneralSceneIdentityManifest,
+  generalSceneShaderTarget,
+  importGeneralSceneGraph, isGeneralSceneCommandName, isGeneralSceneShaderNode, restoreGeneralSceneIdentityManifest,
   moveGeneralSceneInstruction, removeGeneralSceneGraphLink, removeGeneralSceneNode, setGeneralSceneGraphLink,
   setGeneralSceneGraphValue, validateGeneralSceneGraph, type GeneralSceneCommandField, type GeneralSceneGraph,
   type GeneralSceneResultSchema, type GeneralSceneValue,
@@ -422,6 +423,10 @@ export class MaterialXScriptEditor {
       </div>
       </section>
       <input type="file" accept=".js,text/javascript" hidden data-testid="script-import-file">`;
+    if (options.materialGraphButton) {
+      const views = this.element.querySelector('.mx-mobile-views')!;
+      views.insertBefore(options.materialGraphButton, views.querySelector('[data-action="show-result"]'));
+    }
     this.graphPanel = this.element.querySelector<HTMLElement>('#script-graph-panel')!;
     this.resultsPanel = this.element.querySelector<HTMLElement>('#script-results-panel')!;
     this.remotePanel = this.element.querySelector<HTMLElement>('#script-remote-panel')!;
@@ -529,8 +534,9 @@ export class MaterialXScriptEditor {
     options.library.then((library) => {
       this.#library = library;
       const groups = new Map<string, HTMLOptGroupElement>();
-      const labels = { object: 'Objets', deformer: 'Déformeurs', shader: 'MaterialX', command: 'Commandes' };
+      const labels = { object: 'Objets', deformer: 'Déformeurs', command: 'Commandes' };
       for (const type of generalSceneGraphTypes(library)) {
+        if (type.kind === 'shader') continue;
         let group = groups.get(type.kind);
         if (!group) {
           group = document.createElement('optgroup');
@@ -538,7 +544,7 @@ export class MaterialXScriptEditor {
           groups.set(type.kind, group);
           this.#sceneGraphTypes.append(group);
         }
-        group.append(new Option(type.kind === 'shader' ? type.id : type.definition.className ?? type.id, type.id));
+        group.append(new Option(type.definition.className ?? type.id, type.id));
       }
       this.#view.dispatch({ effects: this.#tokens.reconfigure(this.#tokenExtension()) });
       forceLinting(this.#view);
@@ -1419,19 +1425,23 @@ export class MaterialXScriptEditor {
       this.#sceneGraphView = new NodeGraphView(this.#sceneGraphCanvas, {
         ...(this.#options.onShowResult ? { onShowResult: this.#options.onShowResult } : {}),
         onSelect: id => { this.#sceneGraphSelection = id; },
+        canActivate: id => Boolean(this.#sceneGraphModel && generalSceneShaderTarget(this.#sceneGraphModel, id)),
+        onActivate: id => { void this.#openSceneShader(id); },
         onMove: () => {
           this.#draftDirty = true;
           clearTimeout(this.#draftTimer);
           this.#draftTimer = setTimeout(() => this.#saveDraft(), 500);
         },
         onValue: (id, input, value) => this.#updateSceneGraph(() => {
-          return setGeneralSceneGraphValue(this.#sceneGraphModel!, id, input, this.#sceneGraphLiteral(value));
+          const target = this.#sceneGraphRenderInput(id, input);
+          return setGeneralSceneGraphValue(this.#sceneGraphModel!, target.id, target.name, this.#sceneGraphLiteral(value));
         }),
         onLink: link => this.#updateSceneGraph(() => {
-          return setGeneralSceneGraphLink(this.#sceneGraphModel!, link);
+          return setGeneralSceneGraphLink(this.#sceneGraphModel!, this.#sceneGraphRenderLink(link));
         }),
         onUnlink: (id, input) => this.#updateSceneGraph(() => {
-          return removeGeneralSceneGraphLink(this.#sceneGraphModel!, id, input);
+          const target = this.#sceneGraphRenderInput(id, input);
+          return removeGeneralSceneGraphLink(this.#sceneGraphModel!, target.id, target.name);
         }),
         canConnectIndexed: () => {
           const graph = this.#sceneGraphModel;
@@ -1454,9 +1464,9 @@ export class MaterialXScriptEditor {
               (typeof part === 'string' && part.length > 0) || (typeof part === 'number' && Number.isInteger(part) && part >= 0))) {
               throw new Error('Le chemin doit être un tableau JSON de noms et d’indices positifs.');
             }
-            this.#updateSceneGraph(() => setGeneralSceneGraphLink(this.#sceneGraphModel!, {
+            this.#updateSceneGraph(() => setGeneralSceneGraphLink(this.#sceneGraphModel!, this.#sceneGraphRenderLink({
               from, output: generalSceneResultOutput(access), to: id, input,
-            }));
+            })));
           } catch (error) {
             this.#reportSceneGraphError(error);
           }
@@ -1488,7 +1498,7 @@ export class MaterialXScriptEditor {
       this.#sceneGraphView.restorePositions(new Map(this.#restoredScenePositions.map(([id, x, y]) => [id, [x, y]])));
       this.#restoredScenePositions = undefined;
     }
-    const graph = generalSceneGraphView(this.#sceneGraphModel!);
+    const graph = compactGeneralSceneGraphView(this.#sceneGraphModel!);
     const selected = this.#sceneGraphSelection;
     const groupedSelection = selected && !graph.nodes.some(node => node.id === selected)
       ? Object.entries(graph.instructionGroups).find(([, ids]) => ids.includes(selected))?.[0] : undefined;
@@ -1509,6 +1519,46 @@ export class MaterialXScriptEditor {
       return { kind: 'literal', value };
     }
     return { kind: 'array', items: value.map(component => ({ kind: 'literal', value: component })) };
+  }
+
+  #sceneGraphRenderInput(id: string, input: string): { id: string; name: string } {
+    const render = compactGeneralSceneGraphView(this.#sceneGraphModel!).render;
+    if (render?.id !== id) return { id, name: input };
+    const source = render.inputs.get(input);
+    if (!source) throw new Error(`Entrée de rendu inconnue : ${input}.`);
+    return source;
+  }
+
+  #sceneGraphRenderLink(link: GraphLink): GraphLink {
+    const render = compactGeneralSceneGraphView(this.#sceneGraphModel!).render;
+    const from = render?.id === link.from ? render.outputs.get(link.output) : { id: link.from, name: link.output };
+    const to = render?.id === link.to ? render.inputs.get(link.input) : { id: link.to, name: link.input };
+    if (!from || !to) throw new Error('Entrée ou sortie de rendu inconnue.');
+    return { from: from.id, output: from.name, to: to.id, input: to.name };
+  }
+
+  async #openSceneShader(id: string): Promise<void> {
+    const graph = this.#sceneGraphModel;
+    const library = this.#library;
+    const target = graph && generalSceneShaderTarget(graph, id);
+    if (!graph || !library || !target) return;
+    try {
+      const source = this.script;
+      if (source !== this.#sceneGraphSource) throw new Error('Le script a changé : reconvertissez le graphe de scène.');
+      const run = await this.#dryRun(library, source);
+      if (this.script !== source || this.#sceneGraphModel !== graph) {
+        throw new Error('Le script a changé pendant l’ouverture du graphe shader.');
+      }
+      if (!run.nodes.some(node => node.name === target)) {
+        throw new Error(`Le nœud shader « ${target} » est introuvable dans le graphe du script.`);
+      }
+      this.#showGraph(run.nodes);
+      this.#sceneGraphView?.exitFullscreen();
+      this.#selectTab('graph');
+      this.#graphView?.select(target, true);
+    } catch (error) {
+      this.#reportSceneGraphError(error);
+    }
   }
 
   #sceneGraphJson(value: unknown): GeneralSceneValue {
@@ -1557,6 +1607,13 @@ export class MaterialXScriptEditor {
       const graph = this.#sceneGraphModel!;
       const index = graph.nodes.findIndex(node => node.id === this.#sceneGraphSelection);
       if (index < 0) throw new Error('Sélectionner une instruction à déplacer.');
+      const render = compactGeneralSceneGraphView(graph).render;
+      if (render?.id === graph.nodes[index]!.id && render.instructions.length > 1) {
+        throw new Error('Le nœud Render regroupe plusieurs instructions : modifier leur ordre dans le code.');
+      }
+      if (isGeneralSceneShaderNode(graph, graph.nodes[index]!.id)) {
+        throw new Error('Les instructions shader se modifient dans le graphe shader ou dans le code.');
+      }
       const target = index + direction;
       if (target < 0 || target >= graph.nodes.length) throw new Error('Cette instruction est déjà en limite de séquence.');
       const before = direction < 0 ? graph.nodes[target]!.id : graph.nodes[target + 1]?.id;

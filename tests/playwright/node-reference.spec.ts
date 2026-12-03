@@ -4,7 +4,8 @@ test('opens a MaterialX node example in the script editor', async ({ page }) => 
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto('/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda');
-  await page.locator('#toggle-node-reference-panel').click();
+  await page.locator('#quick-tools').click();
+  await page.locator('#mobile-node-reference').click();
   const reference = page.locator('.mx-node-reference');
   await expect(reference.locator('.mx-node-reference-page h2')).toContainText('standard_surface', { timeout: 30_000 });
   await expect(reference.locator('.mx-node-reference-meta').filter({ hasText: 'Raster :' })).toContainText('supported');

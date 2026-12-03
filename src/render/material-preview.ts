@@ -7,10 +7,12 @@ import type { DiagnosticSink } from '../core/diagnostics.ts';
 import { buildGeometry, transformBounds, type GeometryResource, type SceneResources } from './scene-resources.ts';
 import type { FrameCamera } from './raster/scene-frame.ts';
 
+export const FAST_MATERIAL_PREVIEW_SIZE = 64;
+
 export type MaterialPreviewTarget = 'object' | 'shaderball';
 export type MaterialPreviewOptions =
   | { target: MaterialPreviewTarget; backend: 'raster' }
-  | { target: MaterialPreviewTarget; backend: 'pathtracing'; samples: number };
+  | { target: MaterialPreviewTarget; backend: 'pathtracing'; samples: number; size?: number };
 
 export async function loadMaterialPreviewShaderBall(baseUrl: string, sink: DiagnosticSink): Promise<GeometryResource> {
   const url = new URL('scenes/pathtracer/ShaderBall.glb', baseUrl).href;

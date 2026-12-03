@@ -1450,8 +1450,9 @@ describe('interactive viewer resource lifecycle', () => {
     const options = backend === 'raster'
       ? { target: 'object' as const, backend } : { target: 'object' as const, backend, samples: 2 };
     const capture = await viewer.captureObjectMaterialPreview('/World/Ball', options, new AbortController().signal);
-    expect(capture).toMatchObject({ width: 256, height: 256 });
-    expect(capture.rgba).toHaveLength(256 * 256 * 4);
+    const size = backend === 'raster' ? 64 : 256;
+    expect(capture).toMatchObject({ width: size, height: size });
+    expect(capture.rgba).toHaveLength(size * size * 4);
     if (backend === 'pathtracing') {
       const resources = vi.mocked(buildCachedPathTraceScene).mock.calls[0]![0];
       expect(resources.instances).toHaveLength(1);
@@ -1466,6 +1467,22 @@ describe('interactive viewer resource lifecycle', () => {
     expect(viewer.objectSurfaceGraph('/World/Ball')).toBe(graph);
     expect(loaded.resources).toBe(originalResources);
     expect(loaded.mtlx.documents?.delete).not.toHaveBeenCalled();
+  });
+
+  it('captures a path-traced material thumbnail at the requested size', async () => {
+    const { viewer, pass } = await setup(false, true, 'raster', true);
+    const actual = await vi.importActual<typeof import('../../src/render/pathtracing/scene-buffers.ts')>(
+      '../../src/render/pathtracing/scene-buffers.ts');
+    vi.mocked(buildCachedPathTraceScene).mockImplementation(actual.buildCachedPathTraceScene);
+    const capture = await viewer.captureObjectMaterialPreview(
+      '/World/Ball', { target: 'object', backend: 'pathtracing', samples: 2, size: 64 }, new AbortController().signal,
+    );
+    expect(capture).toMatchObject({ width: 64, height: 64 });
+    expect(capture.rgba).toHaveLength(64 * 64 * 4);
+    expect(pass.dispatchWorkgroups).toHaveBeenCalledTimes(2 * pathTraceTileCount(64, 64));
+    await expect(viewer.captureObjectMaterialPreview(
+      '/World/Ball', { target: 'object', backend: 'pathtracing', samples: 1, size: 0 }, new AbortController().signal,
+    )).rejects.toThrow('taille');
   });
 
   it('loads the shaderball only once and keeps the selected material', async () => {
@@ -1514,7 +1531,7 @@ describe('interactive viewer resource lifecycle', () => {
       const pathtracing = await viewer.captureObjectMaterialPreview(
         '/World/Ball', { target, backend: 'pathtracing', samples: 1 }, signal,
       );
-      expect(raster).toMatchObject({ width: 256, height: 256 });
+      expect(raster).toMatchObject({ width: 64, height: 64 });
       expect(pathtracing).toMatchObject({ width: 256, height: 256 });
     }
     expect(viewer.backend).toBe('raster');

@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { tapMobileNavigation } from './mobile-navigation.ts';
+import { tapMobileNavigation, tapRenderAction, tapSceneProject, tapScriptView } from './mobile-navigation.ts';
 
 test('script mobile : saisie, paramètres, graphes, résultat et brouillon', async ({ baseURL }) => {
   test.setTimeout(300_000);
@@ -56,11 +56,11 @@ await render(1);`;
 
     await panel.getByTestId('script-apply').tap();
     await expect(status).toHaveText('Script exécuté.', { timeout: 120_000 });
-    await tapMobileNavigation(page, '#mobile-tasks');
+    await tapRenderAction(page, 'tasks');
     await expect(page.locator('.task-card').filter({ hasText: 'Script local' }).first()).toContainText('Finished');
     await expect(page.locator('.task-card').filter({ hasText: 'Rendu du script local' }).first()).toContainText('Finished');
     await page.locator('[data-tasks-close]').tap();
-    await tapMobileNavigation(page, '[data-panel="script-results"]');
+    await tapScriptView(page, 'console');
     await results.getByTestId('script-tab-parameters').tap();
     const parameters = results.getByTestId('script-parameters');
     await expect(parameters.getByLabel('Couleur 1')).toBeVisible();
@@ -70,7 +70,7 @@ await render(1);`;
     await expect(parameters.getByRole('alert')).toHaveCount(0);
     expect(await script()).toBe(code);
 
-    await tapMobileNavigation(page, '[data-panel="script-graph"]');
+    await tapScriptView(page, 'graph');
     const graph = graphs.getByTestId('script-graph').locator('.mx-node-graph');
     await graph.getByLabel('Choisir un nœud du graphe').selectOption('surface');
     await graph.getByLabel('specular_roughness', { exact: true }).fill('0.2');
@@ -206,13 +206,13 @@ await render(1);`;
     await tapMobileNavigation(page, '[data-panel="script"]');
     editor = await getEditor();
     await expect.poll(script, { timeout: 60_000 }).toBe(changed);
-    await tapMobileNavigation(page, '[data-panel="script-graph"]');
+    await tapScriptView(page, 'graph');
     await graphs.getByTestId('script-tab-scene-graph').tap();
     await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
       .toEqual(savedNodeIds);
     await graphs.getByRole('button', { name: 'Apply / run (Ctrl+Enter)' }).tap();
     await expect(graphs.locator('[data-shared-status]')).toHaveText('Script exécuté.', { timeout: 120_000 });
-    await tapMobileNavigation(page, '#mobile-project');
+    await tapSceneProject(page);
     await expect(page.locator('#project-dialog')).toBeVisible();
     await expect(page.locator('#open-project')).toBeFocused();
     const projectDownload = page.waitForEvent('download', { timeout: 120_000 });
@@ -222,14 +222,14 @@ await render(1);`;
     await expect(page.locator('#project-status')).toContainText('Projet enregistré');
     await page.locator('#close-project').tap();
     await setCode('temporary = new Sphere();');
-    await tapMobileNavigation(page, '#mobile-project');
+    await tapSceneProject(page);
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#open-project').tap();
     await (await chooser).setFiles(projectPath!);
     await expect(page.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 120_000 });
     await page.locator('#close-project').tap();
     await expect.poll(script, { timeout: 120_000 }).toBe(changed);
-    await tapMobileNavigation(page, '[data-panel="script-graph"]');
+    await tapScriptView(page, 'graph');
     await graphs.getByTestId('script-tab-scene-graph').tap();
     await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
       .toEqual(savedNodeIds);
@@ -242,7 +242,7 @@ await render(1);`;
     await setCode('temporary = new Sphere();');
     await panel.getByTestId('script-library').selectOption('atelier tactile');
     await expect.poll(script).toBe(changed);
-    await tapMobileNavigation(page, '[data-panel="script-graph"]');
+    await tapScriptView(page, 'graph');
     await graphs.getByTestId('script-tab-scene-graph').tap();
     await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
       .toEqual(savedNodeIds);
@@ -259,12 +259,13 @@ await render(1);`;
     await expect(panel.getByTestId('script-apply')).toBeEnabled();
     await panel.getByTestId('script-debug').tap();
     await expect(status).toContainText('Pause ligne 2');
-    await tapMobileNavigation(page, '#mobile-tasks');
+    await tapRenderAction(page, 'tasks');
     const debugTask = page.locator('.task-card').filter({ hasText: 'Débogage local' }).first();
     await expect(debugTask).toContainText('Paused');
     await debugTask.getByRole('button', { name: 'Arrêter' }).tap();
     await expect(debugTask).toContainText('Stopped');
     await page.locator('[data-tasks-close]').tap();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     await expect(status).toContainText('Script arrêté');
 
     await tapMobileNavigation(page, '[data-panel="script"]');

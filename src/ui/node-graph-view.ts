@@ -34,6 +34,10 @@ export interface GraphNode {
   /** Inputs not shown that the node's context menu can add. */
   optionalInputs?: readonly { name: string; type: string }[];
   editable: boolean;
+  /** Omit the delete action for nodes representing several instructions. */
+  removable?: boolean;
+  /** Optional explicit action for the selected node. */
+  activationLabel?: string;
   /** Highlight, e.g. a node the renderer does not support. */
   warning?: boolean;
   previewArea?: boolean;
@@ -52,6 +56,7 @@ export interface NodeGraphHandlers {
   onSelect?(id: string | undefined): void;
   /** Double click on a node. */
   onActivate?(id: string): void;
+  canActivate?(id: string): boolean;
   /** F1 on the focused graph canvas. */
   onHelp?(id: string): void;
   onValue?(id: string, input: string, value: GraphValue): void;
@@ -192,6 +197,7 @@ export class NodeGraphView {
   readonly #mobile: HTMLElement;
   readonly #mobileNodes: HTMLSelectElement;
   readonly #mobileForm: HTMLElement;
+  readonly #fullscreenDialog: HTMLDialogElement;
   readonly #overview: HTMLCanvasElement;
   readonly #centerSelected: HTMLButtonElement;
   #overviewProjection: OverviewProjection | undefined;
@@ -277,6 +283,7 @@ export class NodeGraphView {
     const fullscreen = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Plein écran' });
     fullscreen.setAttribute('aria-label', 'Agrandir le graphe en plein écran');
     const dialog = document.createElement('dialog');
+    this.#fullscreenDialog = dialog;
     dialog.className = 'mx-graph-fullscreen';
     dialog.setAttribute('aria-label', 'Graphe en plein écran');
     let showResultAfterClose = false;
@@ -390,7 +397,7 @@ export class NodeGraphView {
     };
     this.#view.onNodeDblClicked = (node) => {
       const id = this.#ids.get(node);
-      if (id) this.#handlers.onActivate?.(id);
+      if (id && (this.#handlers.canActivate?.(id) ?? true)) this.#handlers.onActivate?.(id);
     };
     this.#view.onNodeMoved = (node) => {
       const id = node && this.#ids.get(node);
@@ -509,7 +516,12 @@ export class NodeGraphView {
     if (!node.editable) this.#mobileForm.append(Object.assign(document.createElement('p'), {
       textContent: 'Ce nœud est en lecture seule ; modifier le code ou le matériau pour le changer.',
     }));
-    if (node.editable && this.#handlers.onRemove) {
+    if (node.activationLabel && this.#handlers.onActivate) {
+      const activate = Object.assign(document.createElement('button'), { type: 'button', textContent: node.activationLabel });
+      activate.addEventListener('click', () => this.#handlers.onActivate?.(node.id));
+      this.#mobileForm.append(activate);
+    }
+    if (node.editable && node.removable !== false && this.#handlers.onRemove) {
       const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Supprimer ce nœud' });
       remove.addEventListener('click', () => this.#handlers.onRemove?.(node.id));
       this.#mobileForm.append(remove);
@@ -757,6 +769,10 @@ export class NodeGraphView {
     this.#view.setDirty(true, true);
   }
 
+  exitFullscreen(): void {
+    if (this.#fullscreenDialog.open) this.#fullscreenDialog.close();
+  }
+
   #centerAt(x: number, y: number): void {
     const scale = this.#view.ds.scale;
     this.#view.ds.offset[0] = this.element.clientWidth / (2 * scale) - x;
@@ -867,6 +883,7 @@ export class NodeGraphView {
     node.removable = false;
     node.block_delete = true;
     node.resizable = true;
+    node.onConnectInput = () => this.#updating || model.editable;
     for (const output of model.outputs) node.addOutput(output.name, output.type);
     for (const input of model.inputs) {
       const widget = model.editable && input.widget && input.value !== undefined ? this.#addWidget(node, model, input) : undefined;
@@ -887,7 +904,12 @@ export class NodeGraphView {
           callback: (_value, _options, event) => { void this.#openUpstream(model.id, input.name, event); },
         });
       }
-      if (input?.link != null || slot.output?.links?.length) items.push({ content: 'Disconnect Links', slot } as IContextMenuValue);
+      const outputLinksEditable = !slot.output || this.#model.links
+        .filter(link => link.from === model.id && link.output === slot.output?.name)
+        .every(link => this.#model.nodes.find(candidate => candidate.id === link.to)?.editable);
+      if ((input?.link != null && model.editable) || (slot.output?.links?.length && outputLinksEditable)) {
+        items.push({ content: 'Disconnect Links', slot } as IContextMenuValue);
+      }
       return items;
     };
     const size = node.computeSize();
@@ -959,6 +981,10 @@ export class NodeGraphView {
       const node = this.#nodes.get(id);
       const slot = node?.inputs.find(candidate => candidate.name === input);
       if (!node || !slot) return;
+      if (!this.#model.nodes.find(candidate => candidate.id === id)?.editable) {
+        this.set(this.#model.nodes, this.#model.links);
+        return;
+      }
       const link = slot.link === null ? undefined : this.#graph.links.get(slot.link);
       const origin = link ? this.#graph.getNodeById(link.origin_id) : undefined;
       const from = origin ? this.#ids.get(origin) : undefined;
@@ -972,8 +998,10 @@ export class NodeGraphView {
     const model = id ? this.#model.nodes.find(candidate => candidate.id === id) : undefined;
     if (!id || !model) return [];
     const items: IContextMenuValue<string>[] = [];
-    if (this.#handlers.onActivate) items.push({ content: 'Aller au nœud', callback: () => { this.#handlers.onActivate!(id); } });
-    if (model.editable && this.#handlers.onRemove) {
+    if (this.#handlers.onActivate && (this.#handlers.canActivate?.(id) ?? true)) {
+      items.push({ content: model.activationLabel ?? 'Aller au nœud', callback: () => { this.#handlers.onActivate!(id); } });
+    }
+    if (model.editable && model.removable !== false && this.#handlers.onRemove) {
       items.push({ content: 'Supprimer le nœud', callback: () => { this.#handlers.onRemove!(id); } });
     }
     const indexedInputs = model.inputs.filter(input => this.#handlers.canConnectIndexed?.(id, input.name) ?? true);

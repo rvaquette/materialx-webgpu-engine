@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { tapMobileNavigation } from './mobile-navigation.ts';
+import { tapMobileNavigation, tapRenderAction, tapScriptView } from './mobile-navigation.ts';
 
 test('mobile : panneaux de script partagés et rendu distant accessibles', async ({ baseURL }) => {
   test.setTimeout(180_000);
@@ -25,7 +25,8 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
       (element as HTMLElement & { script: string }).script = 'surface = new StandardSurface();\nsurface.specular_roughness = 0.5;\nlog("workspace");';
     });
     await expect(editor.getByTestId('script-status')).toContainText('Script valide');
-    await tapMobileNavigation(page, '[data-panel="script-graph"]');
+    await tapScriptView(page, 'graph');
+    await expect(page.locator('#mobile-nav [data-panel="script"]')).toHaveAttribute('aria-pressed', 'true');
     const graphs = page.locator('#script-graph-panel');
     await expect(graphs).toBeVisible();
     await expect(page.getByRole('button', { name: 'Script graphs', exact: true })).toBeHidden();
@@ -36,12 +37,13 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
     await tapMobileNavigation(page, '[data-panel="script"]');
     await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))
       .toContain('surface.specular_roughness = 0.2;');
-    await tapMobileNavigation(page, '[data-panel="script-results"]');
+    await tapScriptView(page, 'console');
     const results = page.locator('#script-results-panel');
     await results.getByRole('button', { name: 'Apply / run (Ctrl+Enter)' }).tap();
     await expect(results.locator('[data-shared-status]')).toContainText('Matériau appliqué.', { timeout: 120_000 });
     await expect(results.getByTestId('script-console')).toContainText('workspace');
-    await tapMobileNavigation(page, '[data-panel="script-remote"]');
+    await tapRenderAction(page, 'remote');
+    await expect(page.locator('#mobile-nav [data-panel="render"]')).toHaveAttribute('aria-pressed', 'true');
     const remote = page.locator('#script-remote-panel');
     await expect(remote.getByTestId('script-remote-url')).toBeVisible();
     await remote.getByTestId('script-grid-mode').check();
@@ -82,13 +84,46 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     await editor.evaluate(element => {
       (element as HTMLElement & { script: string }).script = 'surface = new StandardSurface();';
     });
-    await choose('[data-panel="script-graph"]');
+    await page.locator('#quick-tools').click();
+    await expect(page.locator('#mobile-tools-dialog')).toBeVisible();
+    await page.mouse.click(1, 1);
+    await expect(page.locator('#mobile-tools-dialog')).toBeHidden();
+    await expect(page.locator('#quick-tools')).toBeFocused();
+    await expect(editor.locator('#mobile-material-graph')).toBeVisible({ timeout: 120_000 });
+    await editor.locator('#mobile-material-graph').click();
+    await expect(page.locator('#material-graph')).toBeVisible();
+    await expect(nav.locator('[data-panel="script"]')).toHaveAttribute('aria-pressed', 'true');
+    await choose('[data-panel="script"]');
+    await editor.locator('[data-mobile-view="graph"]').click();
     await expect(page.locator('#script-graph-panel')).toBeVisible();
+    await page.locator('#quick-tools').click();
+    await expect(page.locator('#mobile-tools-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#mobile-tools-dialog')).toBeHidden();
     await expect(editor).toBeHidden();
-    await choose('[data-panel="script-results"]');
+    await choose('[data-panel="script"]');
+    await editor.locator('[data-mobile-view="console"]').click();
     await expect(page.locator('#script-results-panel')).toBeVisible();
-    await choose('[data-panel="script-remote"]');
+    await choose('[data-panel="render"]');
+    await page.locator('#render-remote').click();
     await expect(page.locator('#script-remote-panel')).toBeVisible();
+    await page.locator('#quick-tools').click();
+    await expect(page.locator('#mobile-tools-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await choose('[data-panel="render"]');
+    await page.locator('#render-export').click();
+    await expect(page.locator('#export-dialog')).toBeVisible();
+    await page.locator('#export-close').click();
+    await expect(page.locator('#render-export')).toBeFocused();
+    await page.locator('#render-tasks').click();
+    await expect(page.locator('#tasks-dialog')).toBeVisible();
+    await page.locator('[data-tasks-close]').click();
+    await choose('[data-panel="mobile-scene"]');
+    await page.locator('#mobile-project').click();
+    await expect(page.locator('#open-project')).toBeVisible();
+    await expect(page.locator('#save-project')).toBeVisible();
+    await page.locator('#close-project').click();
+    await expect(page.locator('#mobile-project')).toBeFocused();
     await choose('[data-panel="script"]');
     await expect(editor).toBeVisible();
     await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { script: string }).script))

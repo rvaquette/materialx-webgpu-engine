@@ -69,6 +69,7 @@ export function exportIssue(request: ExportRequest, context: ExportContext, offs
 
 export interface ExportAssistantHost {
   tasks?: TaskCenter;
+  openButton?: HTMLButtonElement;
   context(): ExportContext;
   resize(size: number | '1024x768'): Promise<void>;
   codec(format: string, width: number, height: number, fps: number): Promise<boolean>;
@@ -200,9 +201,9 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
     generation++;
   });
   get<HTMLButtonElement>('open-export').disabled = false;
-  const mobileExport = get<HTMLButtonElement>('mobile-export');
-  mobileExport.disabled = false;
-  mobileExport.onclick = () => get<HTMLButtonElement>('open-export').click();
+  const openButton = host.openButton ?? get<HTMLButtonElement>('mobile-export');
+  openButton.disabled = false;
+  openButton.onclick = () => get<HTMLButtonElement>('open-export').click();
   close.onclick = () => { if (!resizing) dialog.close(); };
   get<HTMLButtonElement>('export-tasks').onclick = () => {
     if (resizing) return;

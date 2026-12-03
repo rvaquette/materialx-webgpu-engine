@@ -5,9 +5,9 @@ import { ScriptLibrary } from '../../src/materialx/script-api.ts';
 import { ENGINE_SHADER_LIBRARY_XML } from '../../src/materialx/engine-shaders.ts';
 import {
   GeneralSceneGraphError, addGeneralSceneCommand, addGeneralSceneNode, addGeneralSceneProperty,
-  compileGeneralSceneGraph, exportGeneralSceneIdentityManifest,
+  compactGeneralSceneGraphView, compileGeneralSceneGraph, exportGeneralSceneIdentityManifest,
   generalSceneCommandTemplate, generalSceneGraphTypes,
-  generalSceneGraphInputSource, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
+  generalSceneGraphInputSource, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema, generalSceneShaderTarget,
   importGeneralSceneGraph, isGeneralSceneCommandName, isGeneralSceneIdentityManifest,
   moveGeneralSceneInstruction, removeGeneralSceneGraphLink, removeGeneralSceneLink, removeGeneralSceneNode,
   reorderGeneralSceneInstructions, restoreGeneralSceneIdentityManifest,
@@ -82,6 +82,144 @@ log(blend.out);
       'blend', property(graph, 'blend', 'fg'), property(graph, 'blend', 'bg'), property(graph, 'blend', 'mix'),
     ]);
     expect(view.effectOrder).toEqual(graph.nodes.map(node => node.id));
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+  });
+
+  it('keeps shared shaders and ordered writes read-only while scene objects remain editable', () => {
+    const source = 'const shader = new StandardSurface(); shader.roughness = 0.3; ' +
+      'const a = new Sphere({ material: shader }); const b = new Cube({ material: shader }); ' +
+      'shader.roughness = 0.5;';
+    const graph = importGeneralSceneGraph(source, library);
+    const view = generalSceneGraphView(graph);
+    const shader = view.nodes.find(node => node.id === 'shader')!;
+    const writes = graph.nodes.filter(node => node.target === 'shader');
+    expect(shader.editable).toBe(false);
+    expect(shader.activationLabel).toBe('Ouvrir le graphe shader');
+    expect(writes).toHaveLength(2);
+    for (const write of writes) {
+      expect(view.nodes.find(node => node.id === write.id)?.editable).toBe(false);
+      expect(generalSceneShaderTarget(graph, write.id)).toBe('shader');
+    }
+    for (const id of ['a', 'b']) {
+      expect(view.nodes.find(node => node.id === id)?.editable).toBe(true);
+      expect(view.links).toContainEqual(expect.objectContaining({ from: 'shader', to: id, input: 'material' }));
+    }
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+  });
+
+  it('shows one node for each material, retaining shared object links and hiding shader internals', () => {
+    const source = 'const color = new Constant("color3"); color.value = [0.2, 0.3, 0.4]; ' +
+      'const surface = new StandardSurface(); surface.base_color = color.out; ' +
+      'const material = new Surfacematerial(); material.surfaceshader = surface; ' +
+      'const other = new StandardSurface(); other.base_color = color.out; ' +
+      'const a = new Sphere({ material: material }); const b = new Cube({ material: material }); ' +
+      'const c = new Sphere({ material: other }); surface.roughness = 0.3; surface.roughness = 0.4;';
+    const graph = importGeneralSceneGraph(source, library);
+    const view = compactGeneralSceneGraphView(graph);
+    expect(view.nodes.map(node => node.id)).toEqual(['material', 'other', 'a', 'b', 'c']);
+    expect(view.nodes.filter(node => node.activationLabel).map(node => node.id)).toEqual(['material', 'other']);
+    expect(view.nodes.find(node => node.id === 'material')).toMatchObject({ editable: false, inputs: [] });
+    expect(view.links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'material', to: 'a', input: 'material' }),
+      expect.objectContaining({ from: 'material', to: 'b', input: 'material' }),
+      expect.objectContaining({ from: 'other', to: 'c', input: 'material' }),
+    ]));
+    expect(view.links).toHaveLength(3);
+    expect(view.effectOrder).toEqual(graph.nodes.map(node => node.id));
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+    const changed = setGeneralSceneGraphLink(graph, { from: 'other', output: 'out', to: 'a', input: 'material' });
+    expect(compileGeneralSceneGraph(changed)).toContain('const a = new Sphere({ material: other.out })');
+    expect(compileGeneralSceneGraph(changed)).toContain('const b = new Cube({ material: material })');
+  });
+
+  it('keeps directly used shader outputs and resolves material aliases to a single node', () => {
+    const source = 'const color = new Constant("color3"); const surface = new StandardSurface(); ' +
+      'surface.base_color = color.out; const alias = node("surface"); ' +
+      'const a = new Sphere({ material: alias }); const b = new Cube({ material: surface }); log(color.out);';
+    const graph = importGeneralSceneGraph(source, library);
+    const view = compactGeneralSceneGraphView(graph);
+    expect(view.nodes.filter(node => node.activationLabel).map(node => node.id)).toEqual(['color', 'surface']);
+    expect(view.nodes.some(node => node.id === 'alias')).toBe(false);
+    expect(view.links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'surface', to: 'a', input: 'material' }),
+      expect.objectContaining({ from: 'surface', to: 'b', input: 'material' }),
+      expect.objectContaining({ from: 'color', input: 'value0' }),
+    ]));
+    expect(view.instructionGroups['surface']).toContain('alias');
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+  });
+
+  it('keeps an unassigned material and a surface used both directly and inside another material', () => {
+    const source = 'const surface = new StandardSurface(); const material = new Surfacematerial(); ' +
+      'material.surfaceshader = surface; const unused = new StandardSurface(); ' +
+      'const a = new Sphere({ material: surface }); const b = new Cube({ material });';
+    const graph = importGeneralSceneGraph(source, library);
+    const view = compactGeneralSceneGraphView(graph);
+    expect(view.nodes.filter(node => node.activationLabel).map(node => node.id))
+      .toEqual(['surface', 'material', 'unused']);
+    expect(view.links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'surface', to: 'a', input: 'material' }),
+      expect.objectContaining({ from: 'material', to: 'b', input: 'material' }),
+    ]));
+    expect(view.links).toHaveLength(2);
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+  });
+
+  it('groups render settings and repeated calls while retaining their exact instructions and result links', () => {
+    const source = 'render.backend = "raster";\nrender.depth = 2;\nconst first = await render(2);\n' +
+      'await setTime(1);\nrender.depth = 4;\nconst second = await render(8);\nlog(first, second);';
+    const graph = importGeneralSceneGraph(source, library);
+    const view = compactGeneralSceneGraphView(graph);
+    const render = view.render!;
+    const node = view.nodes.find(candidate => candidate.id === render.id)!;
+    expect(view.nodes.filter(candidate => candidate.title === 'Render')).toHaveLength(1);
+    expect(render.instructions).toHaveLength(5);
+    expect(view.instructionGroups[render.id]).toEqual(render.instructions);
+    expect(node.removable).toBe(false);
+    expect(node.inputs.map(input => input.name)).toEqual([
+      'backend', 'depth · ligne 2', 'samples · ligne 3', 'depth · ligne 5', 'samples · ligne 6',
+    ]);
+    expect(node.outputs.map(output => output.name)).toEqual(['samples · ligne 3', 'samples · ligne 6']);
+    const first = graph.nodes.find(candidate => candidate.id === 'first')!;
+    const second = graph.nodes.find(candidate => candidate.id === 'second')!;
+    expect(render.outputs.get('samples · ligne 3')).toEqual({ id: first.id, name: 'samples' });
+    expect(render.outputs.get('samples · ligne 6')).toEqual({ id: second.id, name: 'samples' });
+    expect(view.links.filter(link => link.from === render.id)).toEqual([
+      expect.objectContaining({ output: 'samples · ligne 3', input: 'value0' }),
+      expect.objectContaining({ output: 'samples · ligne 6', input: 'value1' }),
+    ]);
+    const depth = render.inputs.get('depth · ligne 5')!;
+    const changed = setGeneralSceneGraphValue(graph, depth.id, depth.name, lit(6));
+    expect(compileGeneralSceneGraph(changed)).toBe(source.replace('render.depth = 4', 'render.depth = 6'));
+    expect(view.effectOrder).toEqual(graph.nodes.map(candidate => candidate.id));
+    expect(compileGeneralSceneGraph(graph)).toBe(source);
+  });
+
+  it('distinguishes render writes on the same line and omits the node when there are none', () => {
+    const graph = importGeneralSceneGraph('render.depth = 2; render.depth = 3; await render(1);', library);
+    const view = compactGeneralSceneGraphView(graph);
+    const render = view.render!;
+    expect(view.nodes.find(node => node.id === render.id)!.inputs.map(input => input.name))
+      .toEqual(['depth · ligne 1', 'depth · ligne 1 (2)', 'samples']);
+    expect(render.inputs.get('depth · ligne 1')).not.toEqual(render.inputs.get('depth · ligne 1 (2)'));
+    expect(compactGeneralSceneGraphView(importGeneralSceneGraph('const ball = new Sphere();', library)).render).toBeUndefined();
+  });
+
+  it('identifies dependencies between render calls within the grouped node', () => {
+    const source = 'const first = await render(2);\nawait render(first);';
+    const graph = importGeneralSceneGraph(source, library);
+    const view = compactGeneralSceneGraphView(graph);
+    const render = view.render!;
+    const node = view.nodes.find(candidate => candidate.id === render.id)!;
+    expect(node.inputs.map(input => input.name)).toEqual([
+      'samples · ligne 1', 'samples · ligne 2 ← samples',
+    ]);
+    expect(render.inputs.get('samples · ligne 2 ← samples')).toEqual({
+      id: graph.nodes[1]!.id, name: 'samples',
+    });
+    expect(view.links).toContainEqual({
+      from: render.id, output: 'samples', to: render.id, input: 'samples · ligne 2 ← samples',
+    });
     expect(compileGeneralSceneGraph(graph)).toBe(source);
   });
 

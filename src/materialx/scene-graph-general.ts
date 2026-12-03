@@ -676,6 +676,22 @@ function resultTypeFor(graph: GeneralSceneGraph, node: GeneralSceneNode): Genera
 function canonicalId(graph: GeneralSceneGraph, id: string): string {
   return graph.nodes.find(node => node.id === id)?.aliasOf ?? id;
 }
+function sceneShaderOwner(graph: GeneralSceneGraph, node: GeneralSceneNode): GeneralSceneNode | undefined {
+  const id = canonicalId(graph, node.kind === 'property' ? node.target ?? node.id : node.id);
+  const owner = graph.nodes.find(candidate => candidate.id === id);
+  return owner && resultTypeFor(graph, owner)?.kind === 'shader' ? owner : undefined;
+}
+
+/** Shader constructor associated with a displayed node or an ordered property write. */
+export function generalSceneShaderTarget(graph: GeneralSceneGraph, id: string): string | undefined {
+  const node = graph.nodes.find(candidate => candidate.id === id);
+  const owner = node && sceneShaderOwner(graph, node);
+  return owner && !owner.anonymous ? owner.id : undefined;
+}
+export function isGeneralSceneShaderNode(graph: GeneralSceneGraph, id: string): boolean {
+  const node = graph.nodes.find(candidate => candidate.id === id);
+  return Boolean(node && sceneShaderOwner(graph, node));
+}
 function selectors(reference: Extract<GeneralSceneValue, { kind: 'reference' }>): readonly (string | number)[] {
   if (reference.access !== undefined && reference.output !== undefined) reject('Use output or access, not both.');
   return reference.access ?? (reference.output === undefined ? [] : [reference.output]);
@@ -2006,6 +2022,7 @@ export function generalSceneGraphView(graph: GeneralSceneGraph): {
   const links: GraphLink[] = [];
   const nodes = graph.nodes.filter(node => !presentation.hidden.has(node.id)).map((node): GraphNode => {
     const type = typeFor(graph, node);
+    const shader = sceneShaderOwner(graph, node);
     const folded = presentation.folded.get(node.id);
     const values = { ...node.inputs };
     for (const [name, write] of folded ?? []) values[name] = write.inputs[name]!;
@@ -2050,7 +2067,8 @@ export function generalSceneGraphView(graph: GeneralSceneGraph): {
         (folded?.size ? ` · initialization lines ${[...folded.values()].map(write => write.line).join(', ')}` : '') +
         (explicitWrites.size && producer(node) ? ' · ordered property writes shown separately' : ''),
       inputs, outputs: nodeOutputs(graph, node),
-      editable: graph.editable && node.kind !== 'opaque',
+      editable: graph.editable && node.kind !== 'opaque' && !shader,
+      ...(shader && !shader.anonymous ? { activationLabel: 'Ouvrir le graphe shader' } : {}),
       warning: node.kind === 'opaque' || graph.diagnostics.some(diagnostic => diagnostic.node === node.id ||
         [...(folded?.values() ?? [])].some(write => write.id === diagnostic.node)),
       ...((node.kind === 'create' || node.kind === 'command') && type ? {
@@ -2067,4 +2085,135 @@ export function generalSceneGraphView(graph: GeneralSceneGraph): {
     node.id, [node.id, ...[...(presentation.folded.get(node.id)?.values() ?? [])].map(write => write.id)],
   ]));
   return { nodes, links, effectOrder: graph.nodes.map(node => node.id), instructionGroups };
+}
+
+interface CompactRenderSlot { readonly id: string; readonly name: string }
+interface CompactRenderGroup {
+  readonly id: string;
+  readonly instructions: readonly string[];
+  readonly inputs: ReadonlyMap<string, CompactRenderSlot>;
+  readonly outputs: ReadonlyMap<string, CompactRenderSlot>;
+}
+
+/** Scene presentation: shader networks and render instructions are grouped without changing source order. */
+export function compactGeneralSceneGraphView(graph: GeneralSceneGraph): ReturnType<typeof generalSceneGraphView> & {
+  render?: CompactRenderGroup;
+} {
+  const view = generalSceneGraphView(graph);
+  const renderInstructions = graph.nodes.filter(node =>
+    node.type === 'command:render' || (node.kind === 'property' && node.target === 'render'));
+  const renderId = renderInstructions[0]?.id;
+  const renderIds = new Set(renderInstructions.map(node => node.id));
+  const renderInputs = new Map<string, CompactRenderSlot>();
+  const renderOutputs = new Map<string, CompactRenderSlot>();
+  const inputNames = new Map<string, string>();
+  const outputNames = new Map<string, string>();
+  const renderViewNodes = renderInstructions.flatMap(instruction => {
+    const node = view.nodes.find(candidate => candidate.id === instruction.id);
+    return node ? [{ instruction, node }] : [];
+  });
+  const slots = <T extends { name: string }>(
+    entries: { instruction: GeneralSceneNode; slot: T }[], mapping: Map<string, CompactRenderSlot>, reverse: Map<string, string>,
+  ): T[] => {
+    const counts = new Map<string, number>();
+    for (const { slot } of entries) counts.set(slot.name, (counts.get(slot.name) ?? 0) + 1);
+    const names = new Set<string>();
+    return entries.map(({ instruction, slot }) => {
+      const base = counts.get(slot.name) === 1 ? slot.name : `${slot.name} · ligne ${instruction.line}`;
+      let name = base;
+      for (let index = 2; names.has(name); index++) name = `${base} (${index})`;
+      names.add(name);
+      mapping.set(name, { id: instruction.id, name: slot.name });
+      reverse.set(`${instruction.id}\u0000${slot.name}`, name);
+      return { ...slot, name };
+    });
+  };
+  const inputs = slots(renderViewNodes.flatMap(({ instruction, node }) =>
+    node.inputs.map(slot => ({ instruction, slot }))), renderInputs, inputNames);
+  const outputs = slots(renderViewNodes.flatMap(({ instruction, node }) =>
+    node.outputs.map(slot => ({ instruction, slot }))), renderOutputs, outputNames);
+  for (const link of view.links) {
+    if (!renderIds.has(link.from) || !renderIds.has(link.to)) continue;
+    const key = `${link.to}\u0000${link.input}`;
+    const name = inputNames.get(key);
+    const output = outputNames.get(`${link.from}\u0000${link.output}`);
+    const slot = inputs.find(input => input.name === name);
+    if (!name || !output || !slot) continue;
+    const source = renderInputs.get(name)!;
+    const label = `${name} ← ${output}`;
+    slot.name = label;
+    renderInputs.delete(name);
+    renderInputs.set(label, source);
+    inputNames.set(key, label);
+  }
+  const owners = new Map(graph.nodes.map(node => [node.id, sceneShaderOwner(graph, node)]));
+  const shaderDependencies = new Map<string, Set<string>>();
+  const usedByShader = new Set<string>();
+  const usedByScene = new Set<string>();
+  for (const link of view.links) {
+    const from = owners.get(link.from);
+    const to = owners.get(link.to);
+    if (!from) continue;
+    if (to) {
+      if (from.id !== to.id) {
+        usedByShader.add(from.id);
+        const upstream = shaderDependencies.get(to.id) ?? new Set<string>();
+        upstream.add(from.id);
+        shaderDependencies.set(to.id, upstream);
+      }
+    } else usedByScene.add(from.id);
+  }
+  const shaderRoots = new Set(graph.nodes.flatMap(node => {
+    const owner = owners.get(node.id);
+    if (!owner || owner.id !== node.id) return [];
+    const terminal = resultTypeFor(graph, owner)?.definition.outputs.some(output =>
+      ['material', 'surfaceshader', 'volumeshader'].includes(output.type.toLowerCase()));
+    return usedByScene.has(owner.id) || (terminal && !usedByShader.has(owner.id)) ? [owner.id] : [];
+  }));
+  const displayed = new Set(view.nodes.filter(node => {
+    if (renderIds.has(node.id)) return node.id === renderId;
+    const owner = owners.get(node.id);
+    return !owner || (node.id === owner.id && shaderRoots.has(owner.id));
+  }).map(node => node.id));
+  const shaderWarnings = (root: string): boolean => {
+    const pending = [root];
+    const visited = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      if (graph.diagnostics.some(diagnostic => diagnostic.node && owners.get(diagnostic.node)?.id === id)) return true;
+      pending.push(...shaderDependencies.get(id) ?? []);
+    }
+    return false;
+  };
+  const nodes = view.nodes.filter(node => displayed.has(node.id)).map(node => {
+    if (node.id === renderId) return {
+      ...node, title: 'Render', subtitle: `${renderInstructions.length} instruction(s) de rendu`,
+      inputs, outputs, optionalInputs: [], removable: renderInstructions.length === 1,
+      warning: renderViewNodes.some(entry => entry.node.warning),
+    };
+    if (!shaderRoots.has(node.id)) return node;
+    return {
+      ...node, inputs: [], optionalInputs: [], warning: node.warning || shaderWarnings(node.id),
+      subtitle: 'Matériau ou sortie shader · lecture seule',
+    };
+  });
+  const links = view.links.flatMap(link => {
+    if ((!displayed.has(link.to) && !renderIds.has(link.to)) || owners.get(link.to)) return [];
+    const from = renderIds.has(link.from) ? renderId! : owners.get(link.from)?.id ?? link.from;
+    const to = renderIds.has(link.to) ? renderId! : link.to;
+    const output = renderIds.has(link.from) ? outputNames.get(`${link.from}\u0000${link.output}`) : link.output;
+    const input = renderIds.has(link.to) ? inputNames.get(`${link.to}\u0000${link.input}`) : link.input;
+    return displayed.has(from) && output !== undefined && input !== undefined ? [{ from, to, output, input }] : [];
+  });
+  const instructionGroups = Object.fromEntries(nodes.map(node => [
+    node.id, node.id === renderId ? renderInstructions.map(instruction => instruction.id) : shaderRoots.has(node.id)
+      ? graph.nodes.filter(candidate => owners.get(candidate.id)?.id === node.id).map(candidate => candidate.id)
+      : view.instructionGroups[node.id] ?? [node.id],
+  ]));
+  return {
+    nodes, links, effectOrder: view.effectOrder, instructionGroups,
+    ...(renderId ? { render: { id: renderId, instructions: [...renderIds], inputs: renderInputs, outputs: renderOutputs } } : {}),
+  };
 }

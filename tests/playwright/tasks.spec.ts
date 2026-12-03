@@ -69,13 +69,17 @@ test('remote task follows server events, controls, results and disconnection', a
   try {
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    await page.locator('#workflow-create').click();
-    await expect(page.locator('#script-editor-panel')).toBeVisible();
-    await page.getByRole('button', { name: 'Remote render', exact: true }).click();
+    const showRender = async () => {
+      await page.locator('#mobile-nav-toggle').click();
+      await page.locator('#mobile-nav [data-panel="render"]').click();
+    };
+    const showRemote = async () => { await showRender(); await page.locator('#render-remote').click(); };
+    const showTasks = async () => { await showRender(); await page.locator('#render-tasks').click(); };
+    await showRemote();
     const remote = page.locator('#script-remote-panel');
     await remote.getByTestId('script-remote-url').fill('http://localhost:8787/');
     await remote.getByTestId('script-remote-run').click();
-    await page.locator('#open-tasks').click();
+    await showTasks();
     const task = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
     await expect(task).toContainText('Queued');
     await expect(task).toContainText('2 avant');
@@ -100,8 +104,9 @@ test('remote task follows server events, controls, results and disconnection', a
     await expect(task).toContainText('1 fichier(s) reçus');
     await page.locator('[data-tasks-close]').click();
 
+    await showRemote();
     await remote.getByTestId('script-remote-run').click();
-    await page.locator('#open-tasks').click();
+    await showTasks();
     const disconnected = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
     await expect(disconnected).toContainText('Queued');
     await page.evaluate(() => (window as typeof window & { taskDisconnect(): void }).taskDisconnect());
@@ -110,8 +115,9 @@ test('remote task follows server events, controls, results and disconnection', a
     await expect(disconnected).toContainText('aucune reprise distante');
     await page.locator('[data-tasks-close]').click();
 
+    await showRemote();
     await remote.getByTestId('script-remote-run').click();
-    await page.locator('#open-tasks').click();
+    await showTasks();
     const cancelled = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();
     await expect(cancelled).toContainText('Queued');
     await cancelled.getByRole('button', { name: 'Arrêter' }).click();
