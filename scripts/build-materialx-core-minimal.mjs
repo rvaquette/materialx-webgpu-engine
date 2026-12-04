@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -92,14 +92,15 @@ try {
       rmSync(buildRoot, { recursive: true, force: true });
     } finally {
       try {
-        rmSync(bindingFile, { force: true });
+        if (existsSync(bindingFile)) unlinkSync(bindingFile);
       } finally {
-        rmSync(formatBindingFile, { force: true });
+        if (existsSync(formatBindingFile)) unlinkSync(formatBindingFile);
       }
     }
   }
-  rmSync(bindingFile, { force: true });
-  rmSync(formatBindingFile, { force: true });
+  if (existsSync(bindingFile) || existsSync(formatBindingFile)) {
+    throw new Error('Temporary MaterialX binding files were not removed.');
+  }
   const cleanupStatus = git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']);
   if (cleanupStatus !== '') {
     throw new Error(`MaterialX source cleanup was incomplete:\n${cleanupStatus}`);

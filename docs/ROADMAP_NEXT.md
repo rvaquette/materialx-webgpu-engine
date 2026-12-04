@@ -51,10 +51,12 @@ du fork effectivement utilisé.
 3. **Intégrer l'amont au fork MaterialX-rva** — fait localement : merge sur
    `mx-upstream-1.39.6` (`a3aabb27`), en conservant `viewer.js` du fork lors du
    conflit. Les builds natif (`MaterialXGenGlsl`) et JavaScript/WASM ont réussi.
-4. **Déplacer et vérifier les épingles** — en cours : le build Core et les
-   workflows ciblent maintenant l'amont officiel `670d0928`; le fork local est
-   accepté s'il contient ce commit dans son historique. Recompiler le WASM,
-   régénérer les inventaires, puis vérifier les workflows et la documentation.
+4. **Déplacer et vérifier les épingles** — fait : le build Core et les workflows
+   ciblent l'amont officiel `670d0928`; un build exact depuis ce commit et un
+   build du fork intégré ont réussi. L'inventaire des NodeDefs et la matrice
+   backend ont été régénérés depuis `a3aabb27`; les 555 probes raster sont
+   conformes. Le rapport path tracing est volontairement partiel (50/555) et
+   doit être repris à l'étape 8.
 5. **Compléter la gestion des espaces couleur** — à faire : ajouter les espaces
    scène normalisés et `data` seulement avec une conversion de textures
    correcte et préserver l'alpha ; tester les matériaux `.mtlx` et les scripts.
@@ -65,9 +67,9 @@ du fork effectivement utilisé.
 7. **Vérifier UV et canaux d'image** — à faire : comparer des fixtures
    asymétriques avec les conventions du dépôt amont ; modifier le chargement ou
    l'échantillonnage seulement si la comparaison démontre un écart.
-8. **Valider et clôturer** — à faire : exécuter les tests ciblés, le build
-   statique et les rendus de référence concernés ; régénérer les inventaires et
-   consigner les limites restantes dans
+8. **Valider et clôturer** — à faire : reprendre les probes path tracing,
+   exécuter les tests ciblés et les rendus de référence concernés ; consigner
+   les limites restantes dans
    [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
 
 ## Vérifications d'exploitation de la grille de rendu
