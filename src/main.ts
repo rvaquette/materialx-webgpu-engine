@@ -1305,6 +1305,7 @@ async function main(): Promise<void> {
     state.objects = viewer.objects;
     if (state.turntable) state.turntable.lights = viewer.lights.filter(light => light.type !== 'dome' && light.type !== 'unknown');
     if (!state.objects.some(object => object.path === state.objectPath)) state.objectPath = state.objects[0]?.path ?? '';
+    viewer.setSelectedObjectPath(state.objectPath || undefined);
     refreshCameraControls();
     refreshMaterialSelection();
     syncMobileScene();
@@ -1587,7 +1588,13 @@ async function main(): Promise<void> {
       recordUi('Pause du rendu', () => viewer.pathTracingPaused, value => viewer.setPathTracingPaused(value), !viewer.pathTracingPaused);
     },
     openFiles: folder => (folder ? localFolder : localFiles)?.click(),
-    object: path => { state.objectPath = path; refreshCameraControls(); refreshMaterialSelection(); syncMobileScene(); },
+    object: path => {
+      state.objectPath = path;
+      viewer.setSelectedObjectPath(path || undefined);
+      refreshCameraControls();
+      refreshMaterialSelection();
+      syncMobileScene();
+    },
     time: time => {
       if (!state.animation) return;
       forgetHistory();

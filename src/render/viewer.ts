@@ -68,6 +68,7 @@ import {
   type EnvironmentShaderSettings, type ImageShaderSettings,
 } from '../materialx/engine-shaders.ts';
 import { DisplayImageShader } from './image-shader.ts';
+import { SelectionOutlineRenderer } from './selection-outline.ts';
 import { assembleIrForwardShader, type RasterQuality } from './raster/ir-forward.ts';
 import { SHADOW_DEPTH_WGSL, SHADOW_SIZE, shadowMatrix } from './raster/shadows.ts';
 import { rasterVolumeWgsl, RASTER_VOLUME_UNIFORM_BYTES } from './raster/volume-pass.ts';
@@ -344,6 +345,7 @@ interface SceneDynamicUpdate {
 /** A disposable per-scene GPU render set (raster + lazily built path tracer) for one loaded USD. */
 interface SceneRender {
   pickObject: (viewProj: readonly number[], x: number, y: number) => string | undefined;
+  setSelectedObjectPath: (path: string | undefined) => void;
   setEnvironmentEnabled: (enabled: boolean) => void;
   setEnvironmentShader: (settings: EnvironmentShaderSettings | undefined, time: number, reset?: boolean) => Promise<void>;
   setImageShader: (settings: ImageShaderSettings | undefined) => void;
@@ -358,10 +360,10 @@ interface SceneRender {
   setPathTracingDepth: (depth: number) => void;
   setExposure: (exposure: number) => void;
   setTonemap: (tonemap: Tonemap) => Promise<void>;
-  renderRaster: (targetView: GPUTextureView) => void;
+  renderRaster: (targetView: GPUTextureView, includeSelection?: boolean) => void;
   prepareRaster: () => Promise<void>;
   /** Starts the path tracer build on first call; renders nothing until it is ready. */
-  renderPathTrace: (targetView: GPUTextureView, tiled: boolean, accumulate: boolean) => void;
+  renderPathTrace: (targetView: GPUTextureView, tiled: boolean, accumulate: boolean, includeSelection?: boolean) => void;
   capturePathTrace: (
     targetView: GPUTextureView | undefined, samples: number, check?: () => void,
     options?: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void },
@@ -892,6 +894,13 @@ export class InteractiveViewer {
       throw new Error('Object selection requires the standard camera projection.');
     }
     return this.#current?.pickObject(this.#orbit.viewProj(), x, y);
+  }
+
+  setSelectedObjectPath(path: string | undefined): void {
+    this.#current?.setSelectedObjectPath(path);
+    if (this.#backend === 'raster') this.#rasterDirty = true;
+    else this.#ptDisplayDirty = true;
+    this.#renderNextFrame();
   }
 
   objectBounds(path: string): Aabb | undefined {
@@ -2693,7 +2702,7 @@ export class InteractiveViewer {
     if (!this.#current || this.#backend !== 'raster' || this.#disposed) {
       throw new Error('A loaded raster scene is required.');
     }
-    this.#current.renderRaster(targetView);
+    this.#current.renderRaster(targetView, false);
   }
 
   /**
@@ -3062,6 +3071,17 @@ export class InteractiveViewer {
     };
     const rasterBackground = (): Vec3 => frame.environment.enabled === false ? [0, 0, 0] : frame.environment.radiance;
     const imageShader = track(new DisplayImageShader(device, outputFormat, this.#imageShader));
+    const selectionOutline = track(new SelectionOutlineRenderer(device, resources.geometries, resources.instances));
+    let selectedObjectPath: string | undefined;
+    const recordSelectionMask = (encoder: GPUCommandEncoder): void => {
+      const mask = selectionOutline.record(encoder, width, height, cameraViewProj, frame.draws, hiddenInstances);
+      imageShader.setSelectionMask(mask);
+    };
+    const submitSelectionMask = (): void => {
+      const encoder = device.createCommandEncoder();
+      recordSelectionMask(encoder);
+      device.queue.submit([encoder.finish()]);
+    };
 
     // Keep material textures, geometry buffers and driver pipelines out of a PT-only load.
     const buildRaster = async () => {
@@ -3620,7 +3640,7 @@ export class InteractiveViewer {
       }
 
       // Keep watchdog-safe bands for reference quadrature, not interactive IBL.
-      const renderRaster = (targetView: GPUTextureView): void => {
+      const renderRaster = (targetView: GPUTextureView, includeSelection = true): void => {
         const { hdrView, depthView, resolveBindGroup } = targets;
         const bandRows = rasterQuality === 'interactive' ? height : Math.max(1, Math.floor(RASTER_BAND_PIXELS / width));
         let encoder = device.createCommandEncoder();
@@ -3695,7 +3715,8 @@ export class InteractiveViewer {
         device.queue.writeBuffer(resolveUniform, 0, new Float32Array([currentExposure, tonemapIndex(currentTonemap)]));
         const displayTarget = imageShader.targetView(width, height, targetView);
         resolveBackend.recordResolvePass(encoder, { outputView: displayTarget, bindGroup: resolveBindGroup });
-        imageShader.record(encoder, targetView);
+        if (includeSelection) recordSelectionMask(encoder);
+        imageShader.record(encoder, targetView, includeSelection);
         device.queue.submit([encoder.finish()]);
       };
       return {
@@ -3743,7 +3764,7 @@ export class InteractiveViewer {
         colorAttachments: [{ view: displayTarget, clearValue: { r: color[0], g: color[1], b: color[2], a: 1 }, loadOp: 'clear', storeOp: 'store' }],
       });
       pass.end();
-      imageShader.record(encoder, targetView);
+      imageShader.record(encoder, targetView, false);
       device.queue.submit([encoder.finish()]);
     };
 
@@ -3759,8 +3780,8 @@ export class InteractiveViewer {
         detail: { backend: from, limit: error.limit, required: error.required, available: error.available },
       });
     };
-    const drawRaster = (targetView: GPUTextureView): void => {
-      if (raster) raster.render(targetView);
+    const drawRaster = (targetView: GPUTextureView, includeSelection = true): void => {
+      if (raster) raster.render(targetView, includeSelection);
       else {
         clearOutput(targetView);
         if (!rasterBuild) {
@@ -4348,6 +4369,7 @@ export class InteractiveViewer {
       };
       const renderPathTrace = (
         targetView: GPUTextureView | undefined, tiled: boolean, accumulate: boolean, captureTiles?: number,
+        includeSelection = captureTiles === undefined,
       ): void => {
         const capturing = captureTiles !== undefined;
         const nextAovStorageEnabled = pathTraceViewStoresAov(this.#pathTracingView);
@@ -4483,7 +4505,8 @@ export class InteractiveViewer {
           renderPass.setBindGroup(0, ptDisplayBindGroup);
           renderPass.draw(3);
           renderPass.end();
-          imageShader.record(encoder, targetView);
+          if (includeSelection) recordSelectionMask(encoder);
+          imageShader.record(encoder, targetView, includeSelection);
         }
         device.queue.submit([encoder.finish()]);
         if (convergenceRequest) void readConvergence(
@@ -4853,6 +4876,7 @@ export class InteractiveViewer {
         try {
           const displayTarget = imageShader.targetView(width, height, targetView);
           backend.display(displayTarget, [width, height], currentExposure, currentTonemap);
+          submitSelectionMask();
           imageShader.apply(targetView, width, height);
         } catch (error) {
           setDisneyError(error, 'Disney path tracing - display');
@@ -4864,6 +4888,7 @@ export class InteractiveViewer {
         for (let i = 0; i < DISNEY_TILES_PER_FRAME; i++) {
           renderDisneyTile(backend, displayTarget, i === DISNEY_TILES_PER_FRAME - 1);
         }
+        submitSelectionMask();
         imageShader.apply(targetView, width, height);
         if (!disneyErrorReadback) {
           disneyErrorReadback = true;
@@ -5002,7 +5027,7 @@ export class InteractiveViewer {
         checkCapture();
         remaining -= tiles;
       }
-      if (targetView) await withGpuValidation(device, () => renderPathTrace(targetView, true, false, 0));
+      if (targetView) await withGpuValidation(device, () => renderPathTrace(targetView, true, false, 0, false));
       checkCapture();
     };
 
@@ -5098,6 +5123,7 @@ export class InteractiveViewer {
         pathTracer.applyGeometry(updates);
       }
       const sceneChanged = changed.size > 0 || lightsChanged || update.materialsChanged === true;
+      if (sceneChanged || update.cameraChanged) selectionOutline.invalidate();
       if (!sceneChanged && !update.cameraChanged) return;
       if (sceneChanged) {
         performance.measure('viewer:dynamic-update', { start: started, end: performance.now(),
@@ -5117,6 +5143,7 @@ export class InteractiveViewer {
       cameraViewProj = viewProj;
       cameraEye = eye;
       backgroundInvViewProj = backgroundInverse;
+      selectionOutline.invalidate();
       const viewProjArray = new Float32Array(viewProj);
       const eyeArray = new Float32Array([eye[0], eye[1], eye[2], 0]);
       for (const { buffer: buf } of frameUniforms) {
@@ -5147,6 +5174,13 @@ export class InteractiveViewer {
 
     return {
       pickObject: (viewProj, x, y) => pick(viewProj, x, y, hiddenInstances),
+      setSelectedObjectPath: (path) => {
+        selectedObjectPath = path;
+        selectionOutline.setSelectedPath(path);
+        imageShader.setSelectionMask(path ? selectionOutline.ensure(width, height) : undefined);
+        if (this.#backend === 'raster') this.#rasterDirty = true;
+        else this.#ptDisplayDirty = true;
+      },
       setEnvironmentEnabled: (enabled) => {
         frame.environment.enabled = enabled;
         if (pathTraceScene) pathTraceScene.environment.enabled = enabled;
@@ -5166,6 +5200,7 @@ export class InteractiveViewer {
       },
       updateMaterial: (key, material) => {
         resources.materials.set(key, material);
+        selectionOutline.invalidate();
         const data = materialUniformData(material);
         for (const buffer of parameterBuffers.get(key) ?? []) device.queue.writeBuffer(buffer, 0, data);
         uploadPtParameters?.();
@@ -5179,6 +5214,7 @@ export class InteractiveViewer {
           frame.draws = nextFrame.draws;
           frame.passes = nextFrame.passes;
           frame.skipped = nextFrame.skipped;
+          selectionOutline.invalidate();
           commit();
           invalidatePathTracer();
           invalidateDisneyTracer();
@@ -5196,6 +5232,7 @@ export class InteractiveViewer {
         imageShader.resize();
         width = w;
         height = h;
+        if (selectedObjectPath) imageShader.setSelectionMask(selectionOutline.ensure(width, height));
         if (disneyBackend || disneyState === 'compiling') {
           invalidateDisneyTracer();
           if (this.#backend === 'disney') startDisneyTracer();

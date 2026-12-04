@@ -13,6 +13,7 @@ export const imageShaderWgsl = /* wgsl */ `
 struct Settings { values: vec4f, lens: vec4f, toon: vec4f };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> settings: Settings;
+@group(0) @binding(2) var selectionMask: texture_2d<f32>;
 
 struct VertexOutput {
   @builtin(position) position: vec4f,
@@ -41,6 +42,7 @@ fn colorContrast(a: vec3f, b: vec3f) -> f32 {
 
 @fragment fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let pixelDimensions = vec2i(textureDimensions(source));
+  let maskDimensions = vec2i(textureDimensions(selectionMask));
   let dimensions = vec2f(pixelDimensions);
   let uv = position.xy / dimensions;
   let centered = (uv - vec2f(0.5)) * vec2f(dimensions.x / dimensions.y, 1.0);
@@ -81,6 +83,23 @@ fn colorContrast(a: vec3f, b: vec3f) -> f32 {
     let outline = smoothstep(threshold, threshold + 0.08, edge) * settings.toon.z;
     color = mix(color, vec3f(0.0), outline);
   }
+  if (settings.lens.z > 0.5) {
+    let maskPixel = clamp(vec2i(position.xy), vec2i(0), maskDimensions - vec2i(1));
+    let selected = textureLoad(selectionMask, maskPixel, 0).r > 0.5;
+    var neighboringSelection = false;
+    var neighboringNonSelection = false;
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        if (x == 0 && y == 0) { continue; }
+        let neighbor = textureLoad(selectionMask, clamp(maskPixel + vec2i(x, y), vec2i(0), maskDimensions - vec2i(1)), 0).r > 0.5;
+        neighboringSelection = neighboringSelection || neighbor;
+        neighboringNonSelection = neighboringNonSelection || !neighbor;
+      }
+    }
+    if ((selected && neighboringNonSelection) || (!selected && neighboringSelection)) {
+      color = mix(color, vec3f(1.0, 0.72, 0.05), 0.95);
+    }
+  }
   return vec4f(color, 1.0);
 }
 `;
@@ -90,11 +109,15 @@ export class DisplayImageShader {
   readonly #device: GPUDevice;
   readonly #format: GPUTextureFormat;
   #uniform: GPUBuffer | undefined;
+  #plainUniform: GPUBuffer | undefined;
   #pipeline: GPURenderPipeline | undefined;
   #settings: ImageShaderSettings | undefined;
   #texture: GPUTexture | undefined;
   #view: GPUTextureView | undefined;
   #bindGroup: GPUBindGroup | undefined;
+  #plainBindGroup: GPUBindGroup | undefined;
+  #selectionMask: GPUTextureView | undefined;
+  #emptyMask: GPUTexture | undefined;
   #width = 0;
   #height = 0;
 
@@ -106,15 +129,23 @@ export class DisplayImageShader {
   }
 
   get enabled(): boolean {
-    return this.#settings !== undefined;
+    return this.#settings !== undefined || this.#selectionMask !== undefined;
+  }
+
+  setSelectionMask(mask: GPUTextureView | undefined): void {
+    if (mask === this.#selectionMask) return;
+    this.#selectionMask = mask;
+    if (mask) this.#ensurePipeline();
+    if (this.#pipeline) this.#writeUniforms();
+    if (this.#view && this.#uniform && this.#pipeline) this.#bindSource();
   }
 
   setSettings(settings: ImageShaderSettings | undefined): void {
     this.#settings = settings ? { ...settings } : undefined;
     if (this.#settings) {
       this.#ensurePipeline();
-      this.#device.queue.writeBuffer(this.#uniform!, 0, imageShaderUniformData(this.#settings));
     } else this.resize();
+    if (this.#pipeline) this.#writeUniforms();
   }
 
   #ensurePipeline(): void {
@@ -128,6 +159,46 @@ export class DisplayImageShader {
       primitive: { topology: 'triangle-list' },
     });
     this.#uniform = this.#device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#plainUniform = this.#device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#emptyMask = this.#device.createTexture({
+      label: 'Empty selection mask',
+      size: [1, 1],
+      format: 'r8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    this.#device.queue.writeTexture(
+      { texture: this.#emptyMask }, new Uint8Array([0]), { bytesPerRow: 1, rowsPerImage: 1 }, [1, 1, 1],
+    );
+    this.#writeUniforms();
+  }
+
+  #writeUniforms(): void {
+    const data = this.#settings ? imageShaderUniformData(this.#settings) : new Float32Array(12);
+    if (!this.#settings) data.set([0, 1, 1, 0]);
+    data[6] = this.#selectionMask ? 1 : 0;
+    this.#device.queue.writeBuffer(this.#uniform!, 0, data);
+    data[6] = 0;
+    this.#device.queue.writeBuffer(this.#plainUniform!, 0, data);
+  }
+
+  #bindSource(): void {
+    if (!this.#view || !this.#pipeline || !this.#uniform || !this.#plainUniform || !this.#emptyMask) return;
+    this.#bindGroup = this.#device.createBindGroup({
+      layout: this.#pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.#view },
+        { binding: 1, resource: { buffer: this.#uniform } },
+        { binding: 2, resource: this.#selectionMask ?? this.#emptyMask.createView() },
+      ],
+    });
+    this.#plainBindGroup = this.#device.createBindGroup({
+      layout: this.#pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.#view },
+        { binding: 1, resource: { buffer: this.#plainUniform } },
+        { binding: 2, resource: this.#emptyMask.createView() },
+      ],
+    });
   }
 
   targetView(width: number, height: number, output: GPUTextureView): GPUTextureView {
@@ -141,16 +212,8 @@ export class DisplayImageShader {
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
       });
       let view: GPUTextureView;
-      let bindGroup: GPUBindGroup;
       try {
         view = texture.createView();
-        bindGroup = this.#device.createBindGroup({
-          layout: this.#pipeline!.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: view },
-            { binding: 1, resource: { buffer: this.#uniform! } },
-          ],
-        });
       } catch (error) {
         texture.destroy();
         throw error;
@@ -158,9 +221,9 @@ export class DisplayImageShader {
       this.#texture?.destroy();
       this.#texture = texture;
       this.#view = view;
-      this.#bindGroup = bindGroup;
       this.#width = width;
       this.#height = height;
+      this.#bindSource();
     }
     return this.#view!;
   }
@@ -170,33 +233,37 @@ export class DisplayImageShader {
     this.#texture = undefined;
     this.#view = undefined;
     this.#bindGroup = undefined;
+    this.#plainBindGroup = undefined;
     this.#width = 0;
     this.#height = 0;
   }
 
-  record(encoder: GPUCommandEncoder, output: GPUTextureView): void {
-    if (!this.enabled || !this.#pipeline || !this.#bindGroup) return;
+  record(encoder: GPUCommandEncoder, output: GPUTextureView, includeSelection = true): void {
+    const bindGroup = includeSelection ? this.#bindGroup : this.#plainBindGroup;
+    if (!this.enabled || !this.#pipeline || !bindGroup) return;
     const pass = encoder.beginRenderPass({
       colorAttachments: [{ view: output, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
     });
     pass.setPipeline(this.#pipeline);
-    pass.setBindGroup(0, this.#bindGroup);
+    pass.setBindGroup(0, bindGroup);
     pass.draw(3);
     pass.end();
   }
 
-  apply(target: GPUTextureView, width: number, height: number): void {
+  apply(target: GPUTextureView, width: number, height: number, includeSelection = true): void {
     if (!this.enabled) return;
     if (width !== this.#width || height !== this.#height || !this.#bindGroup) {
       throw new Error('The image-shader source texture must match the display dimensions.');
     }
     const encoder = this.#device.createCommandEncoder();
-    this.record(encoder, target);
+    this.record(encoder, target, includeSelection);
     this.#device.queue.submit([encoder.finish()]);
   }
 
   destroy(): void {
     this.resize();
     this.#uniform?.destroy();
+    this.#plainUniform?.destroy();
+    this.#emptyMask?.destroy();
   }
 }

@@ -49,8 +49,14 @@ await render(1);`);
         if (mobile) await page.touchscreen.tap(position.x, position.y);
         else await page.mouse.click(position.x, position.y);
       };
+      const beforeSelection: Uint8Array = await view.screenshot();
       await pick(0.72, 0.5);
       await expect(label).toContainText('right');
+      await expect.poll(async () => {
+        const afterSelection: Uint8Array = await view.screenshot();
+        return beforeSelection.length !== afterSelection.length
+          || beforeSelection.some((value, index) => value !== afterSelection[index]);
+      }, { timeout: 15_000 }).toBe(true);
       const rightLabel = await label.textContent();
       const start = await point(0.72, 0.5);
       const end = await point(0.28, 0.5);
@@ -110,6 +116,53 @@ await render(1);`);
     }
   });
 }
+
+test('path tracing selection highlight is a display-only outline', async ({ baseURL }) => {
+  test.setTimeout(300_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, hasTouch: true });
+  try {
+    await page.goto(`${baseURL}/?backend=pathtracing&res=128`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU unavailable.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    const result = await page.evaluate(async () => {
+      const run = (window as typeof window & { __mxRunScript(code: string): Promise<{ ok: boolean; message?: string }> }).__mxRunScript;
+      return run(`surface = new StandardSurface();
+surface.base_color = [0.2, 0.4, 0.8];
+left = new Sphere({ radius: 0.6, material: surface });
+left.translate = [-0.9, 0, 0];
+right = new Sphere({ radius: 0.6, material: surface });
+right.translate = [0.9, 0, 0];
+render.backend = "pathtracing";
+render.resolution = 128;
+setCamera({ eye: [0, 0, 5], target: [0, 0, 0], fov: 45, projection: "perspective" });
+await render(1);`);
+    });
+    expect(result.ok, result.message).toBe(true);
+    await openRenderView(page);
+    const pause = page.getByRole('button', { name: 'Pause interactive accumulation' });
+    await expect(pause).toBeEnabled({ timeout: 120_000 });
+    await pause.click();
+    await expect(page.getByRole('button', { name: 'Resume interactive accumulation' })).toBeEnabled();
+    const view = page.locator('#view');
+    const beforeSelection: Uint8Array = await view.screenshot();
+    await page.locator('#view-select-toggle').click();
+    const box = await view.boundingBox();
+    if (!box) throw new Error('View is missing.');
+    await page.mouse.click(box.x + box.width * 0.72, box.y + box.height * 0.5);
+    await expect(page.locator('#view-selection-label')).toContainText('right');
+    await expect.poll(async () => {
+      const afterSelection: Uint8Array = await view.screenshot();
+      return beforeSelection.length !== afterSelection.length
+        || beforeSelection.some((value, index) => value !== afterSelection[index]);
+    }, { timeout: 15_000 }).toBe(true);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('selection excludes letterboxing and never sends its pointer gestures to orbit controls', async ({ page }) => {
   await page.route('**/__selection_test__', route => route.fulfill({
