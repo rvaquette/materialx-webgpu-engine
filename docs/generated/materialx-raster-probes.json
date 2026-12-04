@@ -1,17 +1,17 @@
 {
-  "browser": "158.0.8127.37",
+  "browser": "159.0.8154.6",
   "adapter": {
     "vendor": "nvidia",
     "architecture": "turing",
     "device": ""
   },
   "sources": {
-    "docs/generated/materialx-nodedefs.json": "613e642160f7924aa6b354eaedb3958950c861cc350e3eb5a0ea26354b37e9c0",
+    "docs/generated/materialx-nodedefs.json": "6d4e0d92681f0aa40c315694f18a291871eb73abab6e87bb75e004ccfb1643ac",
     "scripts/materialx-compatibility-cpu.ts": "062060fc871325f9c554998c7efee3dfd6579c58ef640ff4231a3d915aa11758",
     "scripts/materialx-compatibility-raster.mjs": "3fc0366a2c1c936bddeb2ec1dff7aee1805b211bf598f68b9c3c1d0ed2727a13",
     "src/compiler/cache.ts": "80e1de67feafce519b63d79ec1c1dd92f87bd253450b8e5157b2bbb7707818af",
-    "src/compiler/closure-library.ts": "d0bb118fa37175d6a91fb5c947af594ae3942595cef0d98c8f4aff201b1a1677",
-    "src/compiler/color-transforms.ts": "98639f7a94a762b61cabb8cb29092c04fa7093710898df3d22b1318f73f90244",
+    "src/compiler/closure-library.ts": "ca653e0d4be9f4a5a2df2d46b6a25c7f685e6d95cbb0017b2441bd5281650b3f",
+    "src/compiler/color-transforms.ts": "a46142843c3b9612ecc9f09b8c579c5c9e9e558af8165987c940f83a3fd20527",
     "src/compiler/features.ts": "727b942be28f4a0925ecd91cdf3d7d94c10091eeddda6e0053498bf03e19f773",
     "src/compiler/hextile.ts": "1038f8b30476f359a580c92b9a2458cb81c523eb56f44e4d10797cf328e74a3e",
     "src/compiler/ir-eval.ts": "67ce67fe2d267f4249ed79e72ed649a05d73b5d5b8d9d2eb351d53423b004581",
@@ -23,7 +23,7 @@
     "src/compiler/surface-eval.ts": "61b9dedb508a8d60e1d0d252073297d23cf2d3b15287b6445981c7bafa9c1ae0",
     "src/compiler/surface-ir.ts": "92dcffc8c64ae5b2c8b8e429b8754109311b7cd78a322ac83ca352c21d279083",
     "src/compiler/surface-lower.ts": "a1fec8c0d8eac76ef6b22d4bec4b0308d4c5059970d3ca79d7089f9aac172dce",
-    "src/compiler/surface-wgsl.ts": "4fc661e02d2315444eea2ea1cf58dcef7604f2e95c88b86a27cf3120a3ab7861",
+    "src/compiler/surface-wgsl.ts": "e7ba8889a0ecdb20f823bf77e5b00b394c1dcccb56797565bc42cfea4681a129",
     "src/compiler/volume-ir.ts": "56b377cddfa8de25bc6e9c421f1b30e2c83f59adcdd6e4bd5bbe6b2d8ea4f90b",
     "src/compiler/volume-wgsl.ts": "ac20ed6294d12a55120cde779cdc0ad9d34a064ebaa1dbcb407eb179ab8bd554",
     "src/compiler/wgsl-reachability.ts": "2727e653881648cf620d81c4b66d9db5c9807ca368460158ba1565197ab4543a",
@@ -3769,6 +3769,62 @@
       ]
     },
     {
+      "nodedef": "ND_lin_ap0_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ap0_scene_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ciexyzd65_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ciexyzd65_scene_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
       "nodedef": "ND_lin_displayp3_to_lin_rec709_color3",
       "status": "matched",
       "expected": [
@@ -3784,6 +3840,34 @@
     },
     {
       "nodedef": "ND_lin_displayp3_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_rec2020_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_rec2020_scene_to_lin_rec709_color4",
       "status": "matched",
       "expected": [
         0,
@@ -6962,6 +7046,34 @@
     },
     {
       "nodedef": "ND_sqrt_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_ap1_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_ap1_scene_to_lin_rec709_color4",
       "status": "matched",
       "expected": [
         0,

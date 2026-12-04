@@ -16,9 +16,9 @@ Les définitions et sources de référence sont celles du dépôt officiel au co
 [générateur GLSL](https://github.com/AcademySoftwareFoundation/MaterialX/tree/670d0928feb760bdc7c52f86690aa0837afe35cd/source/MaterialXGenGlsl)
 et [générateur OSL](https://github.com/AcademySoftwareFoundation/MaterialX/tree/670d0928feb760bdc7c52f86690aa0837afe35cd/source/MaterialXGenOsl).
 Ces sources servent de référence ; le moteur utilise ses propres générateurs
-WGSL, et non les générateurs GLSL ou OSL officiels. MaterialXView 1.39.6 a été
-construit depuis ce commit et utilisé pour rendre `p28-standard.mtlx` ; sa
-capture raster OpenGL est incluse plus bas. C'est un rendu de référence
+WGSL, et non les générateurs GLSL ou OSL officiels. La capture MaterialXView
+incluse plus bas provient de la baseline précédente `bea1e925` ; elle n'a pas
+été régénérée avec le commit de référence actuel. C'est un rendu de référence
 reproductible, pas une comparaison pixel à pixel : MaterialXView utilise son
 shader-ball, sa caméra et son éclairage par défaut, contrairement à l'exemple
 du moteur. Cela ne fournit pas de baseline officielle path tracing, Disney ou
@@ -366,11 +366,13 @@ copies sans fichiers externes, il a été retiré. Pour un matériau texturé, i
 faut au contraire empaqueter les textures et réécrire leurs chemins, par
 exemple avec l'export du graphe.
 
-Le renderer officiel MaterialXView 1.39.6, construit depuis le commit épinglé,
-charge et rend `p28-standard.mtlx` via son générateur GLSL. La capture montre
-le matériau sur la géométrie shader-ball et l'éclairage par défaut du viewer ;
-elle confirme que ce graphe standard est exploitable dans ce renderer, sans
-établir une équivalence pixel à pixel ni qualifier d'autres graphes.
+La commande ci-dessous construit le renderer officiel MaterialXView 1.39.6
+depuis le commit amont épinglé, puis rend `p28-standard.mtlx` via son générateur
+GLSL. La capture actuellement incluse a été rendue avec la baseline précédente
+`bea1e925` ; jusqu'à son remplacement, elle n'est pas une preuve visuelle pour
+le commit amont courant. Dans les deux cas, le matériau utilise la géométrie
+shader-ball et l'éclairage par défaut du viewer ; cela ne prouve pas une
+équivalence pixel à pixel ni ne qualifie d'autres graphes.
 
 Pour reproduire la capture sous Windows depuis la racine du dépôt moteur avec
 Visual Studio 2022 et CMake :

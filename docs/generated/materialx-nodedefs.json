@@ -1,5 +1,5 @@
 {
-  "reference": "MaterialX 1.39.6 / bea1e9251d8f936a73930ad19a6f3b37265d46f5",
+  "reference": "MaterialX 1.39.6 / a3aabb27b51e61076763b805d342ffd460d42916",
   "scope": "Script NodeDefs addressable by name, including older versions; classifications are conditional, not a conformance claim.",
   "files": [
     "stdlib/stdlib_defs.mtlx",
@@ -2052,7 +2052,7 @@
             0.776,
             0.373
           ],
-          "colorSpace": "lin_rec709"
+          "colorSpace": "lin_rec709_scene"
         },
         {
           "name": "edge_color",
@@ -2062,7 +2062,7 @@
             0.981,
             0.751
           ],
-          "colorSpace": "lin_rec709"
+          "colorSpace": "lin_rec709_scene"
         }
       ],
       "outputs": [
@@ -8184,7 +8184,7 @@
             0.498077,
             0.254107
           ],
-          "colorSpace": "lin_rec709"
+          "colorSpace": "lin_rec709_scene"
         },
         {
           "name": "pheomelanin_color",
@@ -8194,7 +8194,7 @@
             0.67032,
             0.349938
           ],
-          "colorSpace": "lin_rec709"
+          "colorSpace": "lin_rec709_scene"
         }
       ],
       "outputs": [
@@ -10945,6 +10945,26 @@
           "name": "chromaticAberration",
           "type": "float",
           "default": 0
+        },
+        {
+          "name": "toon",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "toonLevels",
+          "type": "integer",
+          "default": 4
+        },
+        {
+          "name": "outlineStrength",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "outlineThreshold",
+          "type": "float",
+          "default": 0.12
         }
       ],
       "outputs": [
@@ -11093,6 +11113,26 @@
           "name": "bokehRotation",
           "type": "float",
           "default": 0
+        },
+        {
+          "name": "toon",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "toonLevels",
+          "type": "integer",
+          "default": 4
+        },
+        {
+          "name": "outlineStrength",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "outlineThreshold",
+          "type": "float",
+          "default": 0.12
         }
       ],
       "outputs": [
@@ -23323,6 +23363,164 @@
     },
     {
       "origin": "library",
+      "category": "lin_ap0_scene_to_lin_rec709",
+      "class": "LinAp0SceneToLinRec709",
+      "nodedef": "ND_lin_ap0_scene_to_lin_rec709_color3",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color3",
+          "default": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color3"
+        }
+      ],
+      "compatibility": "cpuProbeDisneyRejected",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0
+        ]
+      },
+      "disneyProbe": {
+        "status": "rejected",
+        "message": "Unsupported Disney texture graph: expected multiply color3 at value.",
+        "diagnostics": []
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "lin_ap0_scene_to_lin_rec709",
+      "class": "LinAp0SceneToLinRec709",
+      "nodedef": "ND_lin_ap0_scene_to_lin_rec709_color4",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color4",
+          "default": [
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color4"
+        }
+      ],
+      "compatibility": "cpuProbe",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "disneyProbe": {
+        "status": "not-tested",
+        "reason": "requires one float or color3 output"
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "lin_ciexyzd65_scene_to_lin_rec709",
+      "class": "LinCiexyzd65SceneToLinRec709",
+      "nodedef": "ND_lin_ciexyzd65_scene_to_lin_rec709_color3",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color3",
+          "default": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color3"
+        }
+      ],
+      "compatibility": "cpuProbeDisneyRejected",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0
+        ]
+      },
+      "disneyProbe": {
+        "status": "rejected",
+        "message": "Unsupported Disney texture graph: expected multiply color3 at value.",
+        "diagnostics": []
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "lin_ciexyzd65_scene_to_lin_rec709",
+      "class": "LinCiexyzd65SceneToLinRec709",
+      "nodedef": "ND_lin_ciexyzd65_scene_to_lin_rec709_color4",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color4",
+          "default": [
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color4"
+        }
+      ],
+      "compatibility": "cpuProbe",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "disneyProbe": {
+        "status": "not-tested",
+        "reason": "requires one float or color3 output"
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
       "category": "lin_displayp3_to_lin_rec709",
       "class": "LinDisplayp3ToLinRec709",
       "nodedef": "ND_lin_displayp3_to_lin_rec709_color3",
@@ -23365,6 +23563,85 @@
       "category": "lin_displayp3_to_lin_rec709",
       "class": "LinDisplayp3ToLinRec709",
       "nodedef": "ND_lin_displayp3_to_lin_rec709_color4",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color4",
+          "default": [
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color4"
+        }
+      ],
+      "compatibility": "cpuProbe",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "disneyProbe": {
+        "status": "not-tested",
+        "reason": "requires one float or color3 output"
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "lin_rec2020_scene_to_lin_rec709",
+      "class": "LinRec2020SceneToLinRec709",
+      "nodedef": "ND_lin_rec2020_scene_to_lin_rec709_color3",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color3",
+          "default": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color3"
+        }
+      ],
+      "compatibility": "cpuProbeDisneyRejected",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0
+        ]
+      },
+      "disneyProbe": {
+        "status": "rejected",
+        "message": "Unsupported Disney texture graph: expected multiply color3 at value.",
+        "diagnostics": []
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "lin_rec2020_scene_to_lin_rec709",
+      "class": "LinRec2020SceneToLinRec709",
+      "nodedef": "ND_lin_rec2020_scene_to_lin_rec709_color4",
       "selectableBy": "variant",
       "inputs": [
         {
@@ -37150,6 +37427,85 @@
           0,
           0,
           0
+        ]
+      },
+      "disneyProbe": {
+        "status": "not-tested",
+        "reason": "requires one float or color3 output"
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "srgb_ap1_scene_to_lin_rec709",
+      "class": "SrgbAp1SceneToLinRec709",
+      "nodedef": "ND_srgb_ap1_scene_to_lin_rec709_color3",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color3",
+          "default": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color3"
+        }
+      ],
+      "compatibility": "cpuProbeDisneyRejected",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0
+        ]
+      },
+      "disneyProbe": {
+        "status": "rejected",
+        "message": "Unsupported Disney texture graph: expected multiply color3 at value.",
+        "diagnostics": []
+      },
+      "surfaceValueCategoryRegistered": true
+    },
+    {
+      "origin": "library",
+      "category": "srgb_ap1_scene_to_lin_rec709",
+      "class": "SrgbAp1SceneToLinRec709",
+      "nodedef": "ND_srgb_ap1_scene_to_lin_rec709_color4",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "in",
+          "type": "color4",
+          "default": [
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color4"
+        }
+      ],
+      "compatibility": "cpuProbe",
+      "cpuProbe": {
+        "status": "evaluated",
+        "value": [
+          0,
+          0,
+          0,
+          1
         ]
       },
       "disneyProbe": {

@@ -98,7 +98,8 @@ try {
       }
     }
   }
-  if (git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']) !== '') {
-    throw new Error('MaterialX source cleanup was incomplete.');
+  const cleanupStatus = git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']);
+  if (cleanupStatus !== '') {
+    throw new Error(`MaterialX source cleanup was incomplete:\n${cleanupStatus}`);
   }
 }

@@ -55,7 +55,7 @@ const definitions = library.namedDefinitions
     };
   });
 const output = {
-  reference: 'MaterialX 1.39.6 / bea1e9251d8f936a73930ad19a6f3b37265d46f5',
+  reference: `MaterialX 1.39.6 / ${commit}`,
   scope: 'Script NodeDefs addressable by name, including older versions; classifications are conditional, not a conformance claim.',
   files: SCRIPT_LIBRARY_FILES,
   compatibilityCases: COMPATIBILITY_CASES,
