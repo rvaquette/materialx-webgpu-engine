@@ -244,13 +244,28 @@ NodeDefs, les extensions du moteur, les limites par backend, les écarts sourcé
 et des stratégies d'export illustrées par des exemples. MaterialXView officiel
 a chargé et rendu `p28-standard.mtlx`.
 
-Les sondes de rendu couvrent 547 variantes numériques dans chacun des backends
-raster et path tracing : les 547 cas correspondent au calcul GPU isolé dans ce
+Les sondes de rendu couvrent 555 variantes numériques dans chacun des backends
+raster et path tracing : les 555 cas correspondent au calcul GPU isolé dans ce
 scénario synthétique, sans différence ni erreur. La matrice conserve néanmoins
 184 NodeDefs `unknown` par backend ; les essais ne prouvent pas l'équivalence
 avec le renderer officiel, ni celle de textures, closures ou graphes arbitraires.
 Les limites non vérifiées sont exposées comme telles plutôt que présentées
 comme des capacités ou une conformité globale.
+
+### Alignement sur MaterialX amont 1.39.6
+
+Le Core et les workflows sont épinglés à l'amont officiel `670d0928`. Le fork
+`MaterialX-rva` a été intégré sur `mx-upstream-1.39.6` (`a3aabb27`), en
+conservant `viewer.js` ; les builds natif et JavaScript/WASM ont réussi. Le
+moteur prend en charge les nouveaux espaces couleur et leur héritage, et
+aligne `standard_surface.thin_walled` sur le nodegraph officiel. Le détail des
+limites et des vérifications est dans le
+[guide de compatibilité](MATERIALX_COMPATIBILITY.md).
+
+La validation a passé 555/555 probes raster et path tracing, le typecheck,
+886 tests ciblés, le build statique, dix goldens GPU path tracing et quatre
+scénarios PT Android. Les huit références P17 ont été actualisées après les
+évolutions du transport volumique et des closures, sans élargir les tolérances.
 
 ## Surfaces implicites SDF définies par script
 
