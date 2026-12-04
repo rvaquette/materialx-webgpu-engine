@@ -50,7 +50,7 @@ du fork effectivement utilisé.
    n'est pas encore implémenté pour ces espaces.
 3. **Intégrer l'amont au fork MaterialX-rva** — fait localement : merge sur
    `mx-upstream-1.39.6` (`a3aabb27`), en conservant `viewer.js` du fork lors du
-   conflit. Le build JavaScript/WASM a réussi ; le build natif reste à valider.
+   conflit. Les builds natif (`MaterialXGenGlsl`) et JavaScript/WASM ont réussi.
 4. **Déplacer et vérifier les épingles** — en cours : le build Core et les
    workflows ciblent maintenant l'amont officiel `670d0928`; le fork local est
    accepté s'il contient ce commit dans son historique. Recompiler le WASM,

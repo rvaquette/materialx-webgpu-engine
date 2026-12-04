@@ -89,15 +89,17 @@ try {
     writeFileSync(cmakeFile, originalCmake);
   } finally {
     try {
-      rmSync(bindingFile, { force: true });
+      rmSync(buildRoot, { recursive: true, force: true });
     } finally {
       try {
-        rmSync(formatBindingFile, { force: true });
+        rmSync(bindingFile, { force: true });
       } finally {
-        rmSync(buildRoot, { recursive: true, force: true });
+        rmSync(formatBindingFile, { force: true });
       }
     }
   }
+  rmSync(bindingFile, { force: true });
+  rmSync(formatBindingFile, { force: true });
   const cleanupStatus = git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']);
   if (cleanupStatus !== '') {
     throw new Error(`MaterialX source cleanup was incomplete:\n${cleanupStatus}`);
