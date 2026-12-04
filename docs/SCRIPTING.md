@@ -20,6 +20,13 @@ Un clic hors de Tools ou la touche Échap le ferme.
 Dans **Script / Graphs**, **Selected material graph** ouvre le graphe du matériau de
 l'objet sélectionné, distinct des graphes du script. Les actions de matériau
 ne sont disponibles que lorsqu'un objet est sélectionné.
+La vue propose aussi un mode **Select object** et deux raccourcis vers le graphe
+ou le script de son matériau. Le graphe réserve la zone principale au diagramme :
+une barre d'outils à icônes ouvre les options, informations, exports et aperçus
+en superposition, sans réduire la zone du graphe, sur PC comme sur mobile.
+Un clic extérieur ou Échap ferme ces commandes. La zone
+« Aperçu de la sortie » du nœud sélectionné n'est plus affichée.
+L'aperçu du matériau ne se calcule que lorsque son panneau superposé est ouvert.
 Dans la bibliothèque, les vignettes calculées ne démarrent pas automatiquement :
 les icônes lecture, pause et arrêt pilotent leur rendu path tracing en
 64 × 64 pixels (16 échantillons). La pause interrompt la vignette en cours,

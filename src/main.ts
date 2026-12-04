@@ -34,6 +34,7 @@ import type { ScriptStage } from './materialx/script-api.ts';
 import { History } from './history.ts';
 import { DEFAULT_IMAGE_SHADER } from './materialx/engine-shaders.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
+import { bindViewSelection } from './ui/view-selection.ts';
 import { bindExportAssistant, disneyImageIssue, fileNameIssue } from './ui/export-assistant.ts';
 import {
   cameraPose, copyCameraPose, focusCameraPoseOnBounds, removeCameraKeyframe, sampleCameraKeyframes,
@@ -215,6 +216,19 @@ async function main(): Promise<void> {
   const viewSizeToggle = required(viewContainer.querySelector<HTMLButtonElement>('#view-size-toggle'));
   const viewSettingsButton = required(viewContainer.querySelector<HTMLButtonElement>('#view-settings-button'));
   const viewSettingsDialog = required(document.querySelector<HTMLDialogElement>('#view-render-settings'));
+  const viewSelectToggle = required(viewContainer.querySelector<HTMLButtonElement>('#view-select-toggle'));
+  const viewSelectionLabel = required(viewContainer.querySelector<HTMLOutputElement>('#view-selection-label'));
+  const viewMaterialGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-graph'));
+  const viewMaterialScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-script'));
+  let selectingObjects = false;
+  setIconButton(viewSelectToggle, 'select', 'Select object');
+  setIconButton(viewMaterialGraph, 'graph', 'Selected material graph');
+  setIconButton(viewMaterialScript, 'code', 'Selected material script');
+  viewSelectToggle.addEventListener('click', () => {
+    selectingObjects = !selectingObjects;
+    viewSelectToggle.setAttribute('aria-pressed', String(selectingObjects));
+    viewSurface.toggleAttribute('data-selecting', selectingObjects);
+  });
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)');
   viewSizeToggle.addEventListener('click', () => {
     const actual = !viewSurface.hasAttribute('data-actual-size');
@@ -280,11 +294,25 @@ async function main(): Promise<void> {
   ]);
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
+  const closeMaterialGraph = required(materialGraph.querySelector<HTMLButtonElement>('header button'));
+  closeMaterialGraph.classList.add('mx-icon-button');
+  setIconButton(closeMaterialGraph, 'close', 'Close material graph');
+  for (const [target, name] of [
+    ['material-options-popover', 'sliders'], ['material-node-popover', 'info'],
+    ['material-export-popover', 'download'], ['material-preview-popover', 'eye'],
+    ['material-variants-popover', 'template'], ['material-help-popover', 'help'],
+  ] as const) {
+    const button = required(materialGraph.querySelector<HTMLButtonElement>(`[popovertarget="${target}"]`));
+    setIconButton(button, name, button.textContent!);
+  }
   setMaterialGraphPresenter((dialog) => {
     workbench.show('graph');
     if (!dialog.open) dialog.show();
   });
-  materialGraph.addEventListener('close', () => workbench.hide('graph'));
+  materialGraph.addEventListener('close', () => {
+    for (const popover of materialGraph.querySelectorAll<HTMLElement>(':popover-open')) popover.hidePopover();
+    workbench.hide('graph');
+  });
   workbench.onVisibilityChange((id, visible) => {
     if (id === 'graph' && !visible && materialGraph.open) materialGraph.close();
     if (id === 'nodes') nodeReference.setVisible(visible);
@@ -1034,6 +1062,14 @@ async function main(): Promise<void> {
     void history.record('Déplacement sur la timeline caméra', () => read++ === 0 ? before : after, restoreCameraPose, async () => {})
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
+  bindViewSelection(canvas, {
+    enabled: () => selectingObjects,
+    select: (x, y) => {
+      if (operationBusy || deviceLost) return;
+      try { actions.object(viewer.pickObject(x, y) ?? ''); }
+      catch (error) { setStatus(`Sélection : ${error instanceof Error ? error.message : String(error)}`); }
+    },
+  });
   const activeCameraPointers = new Set<number>();
   let cameraGestureStart: ReturnType<typeof activeCameraState> | undefined;
   function recordCameraGesture(before: ReturnType<typeof activeCameraState>, label: string): void {
@@ -1080,6 +1116,18 @@ async function main(): Promise<void> {
   const libraryButton = document.querySelector<HTMLButtonElement>('#open-material-library');
   const libraryDialog = document.querySelector<HTMLDialogElement>('#material-library');
   const mobileLibraryButton = document.querySelector<HTMLButtonElement>('#mobile-material-library');
+  viewMaterialGraph.addEventListener('click', () => graphButton?.click());
+  viewMaterialScript.addEventListener('click', () => {
+    if (operationBusy || deviceLost || !state.objectPath || !scriptEditor) return;
+    const path = state.objectPath;
+    void (async () => {
+      await scriptEditor.toggle(true);
+      const editor = await scriptEditor.editor;
+      if (state.objectPath !== path || operationBusy || deviceLost) throw new Error('La sélection a changé.');
+      await editor.materialToScript();
+      editor.focus();
+    })().catch(error => setStatus(`Script du matériau : ${error instanceof Error ? error.message : String(error)}`));
+  });
   if (graphButton && graphDialog) {
     graphButton.onclick = () => {
       const path = state.objectPath;
@@ -1172,8 +1220,20 @@ async function main(): Promise<void> {
     if (localFiles) localFiles.disabled = busy;
     if (localFolder) localFolder.disabled = busy;
     renderControls?.update(state.status, !!state.pathTracingStopped, busy || deviceLost);
+    refreshViewSelection();
     updateInteractiveTask();
     syncMobileScene();
+  }
+
+  function refreshViewSelection(): void {
+    const object = state.objects.find(item => item.path === state.objectPath);
+    const hasGraph = !!object && !!viewer.objectSurfaceGraph(object.path);
+    viewSelectionLabel.hidden = !object;
+    viewSelectionLabel.textContent = object ? `${object.path.split('/').at(-1)} · ${object.material}` : '';
+    viewSelectionLabel.title = object?.path ?? '';
+    viewMaterialGraph.hidden = viewMaterialScript.hidden = !hasGraph;
+    viewMaterialGraph.disabled = viewMaterialScript.disabled = operationBusy || deviceLost;
+    viewSelectToggle.disabled = operationBusy || deviceLost;
   }
 
   function refreshMaterialSelection(): void {
@@ -1185,6 +1245,7 @@ async function main(): Promise<void> {
     }
     if (graphDialog?.open) graphDialog.close();
     if (libraryDialog?.open) libraryDialog.close();
+    refreshViewSelection();
   }
 
   let cancelPlaybackFrames: (() => void) | undefined;

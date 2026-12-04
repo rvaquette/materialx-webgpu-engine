@@ -11,8 +11,10 @@ import { probeDisneyDirect } from './materialx-compatibility-disney.ts';
 const root = process.argv[2] ?? process.env['MX_LIB_ROOT'];
 if (!root) throw new Error('Provide the MaterialX libraries directory as an argument or MX_LIB_ROOT.');
 const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (commit !== 'bea1e9251d8f936a73930ad19a6f3b37265d46f5') {
-  throw new Error(`Expected MaterialX 1.39.6 at bea1e925; found ${commit}.`);
+const upstreamRevision = '670d0928feb760bdc7c52f86690aa0837afe35cd';
+const upstreamBase = execFileSync('git', ['-C', root, 'merge-base', upstreamRevision, 'HEAD'], { encoding: 'utf8' }).trim();
+if (upstreamBase !== upstreamRevision) {
+  throw new Error(`Expected MaterialX 1.39.6 including ${upstreamRevision}; found ${commit}.`);
 }
 const changes = execFileSync('git', ['-C', root, 'status', '--porcelain', '--', '.'], { encoding: 'utf8' }).trim();
 if (changes) throw new Error('MaterialX libraries have local changes; use a clean checkout.');

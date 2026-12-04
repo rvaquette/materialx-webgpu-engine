@@ -206,6 +206,7 @@ await render();`;
     expect(result.ok, result.message).toBe(true);
 
     await page.locator('#open-material-graph').click();
+    await page.getByRole('toolbar', { name: 'Material tools' }).getByRole('button', { name: 'Layout and export' }).click();
     await expect(page.locator('#export-material-graph')).toBeVisible({ timeout: 60_000 });
     const materialDownload = page.waitForEvent('download', { timeout: 60_000 });
     await page.locator('#export-material-graph').click();

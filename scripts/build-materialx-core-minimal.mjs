@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = resolve(process.env.MX_SOURCE_DIR ?? 'D:/WebGL2/MaterialX/MaterialX-rva');
-const pinnedRevision = 'bea1e9251d8f936a73930ad19a6f3b37265d46f5';
+const pinnedRevision = '670d0928feb760bdc7c52f86690aa0837afe35cd';
 const emsdkRoot = resolve(process.env.EMSDK ?? 'D:/emsdk');
 const cmakeFile = join(sourceRoot, 'source', 'JsMaterialX', 'CMakeLists.txt');
 const bindingFile = join(sourceRoot, 'source', 'JsMaterialX', 'JsMaterialXCore', 'JsMaterialXCoreMinimal.cpp');
@@ -31,7 +31,10 @@ if (!existsSync(cmakeFile) || !existsSync(coreTemplate) || !existsSync(formatTem
   throw new Error('MaterialX source or binding template is missing.');
 }
 const revision = git(['-C', sourceRoot, 'rev-parse', 'HEAD']);
-if (revision !== pinnedRevision) throw new Error(`Expected MaterialX ${pinnedRevision}, found ${revision}.`);
+const upstreamBase = git(['-C', sourceRoot, 'merge-base', pinnedRevision, 'HEAD']);
+if (upstreamBase !== pinnedRevision) {
+  throw new Error(`MaterialX source must include upstream ${pinnedRevision}; found ${revision}.`);
+}
 if (git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']) !== '') {
   throw new Error('MaterialX source must be clean before applying the temporary minimal-binding patch.');
 }

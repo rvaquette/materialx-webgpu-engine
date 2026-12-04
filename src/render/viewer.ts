@@ -23,6 +23,7 @@ import {
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
 import { transformAabb, type Aabb } from '../geometry/bvh.ts';
+import { createScenePicker } from './scene-picking.ts';
 import { buildEnvCdf } from '../assets/environment-cdf.ts';
 import {
   bakePathTraceVolumeGridsGpu, buildCachedPathTraceScene, buildPathTraceScene,
@@ -342,6 +343,7 @@ interface SceneDynamicUpdate {
 
 /** A disposable per-scene GPU render set (raster + lazily built path tracer) for one loaded USD. */
 interface SceneRender {
+  pickObject: (viewProj: readonly number[], x: number, y: number) => string | undefined;
   setEnvironmentEnabled: (enabled: boolean) => void;
   setEnvironmentShader: (settings: EnvironmentShaderSettings | undefined, time: number, reset?: boolean) => Promise<void>;
   setImageShader: (settings: ImageShaderSettings | undefined) => void;
@@ -879,6 +881,17 @@ export class InteractiveViewer {
 
   get objects(): ReadonlyArray<{ path: string; material: string; assetPath?: string }> {
     return this.#objects;
+  }
+
+  /** Image-relative coordinates, excluding any letterboxing around the rendered image. */
+  pickObject(x: number, y: number): string | undefined {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+      throw new RangeError('Picking coordinates must be between 0 and 1.');
+    }
+    if (this.#imageShader?.projection && this.#imageShader.projection !== 'perspective') {
+      throw new Error('Object selection requires the standard camera projection.');
+    }
+    return this.#current?.pickObject(this.#orbit.viewProj(), x, y);
   }
 
   objectBounds(path: string): Aabb | undefined {
@@ -2880,6 +2893,7 @@ export class InteractiveViewer {
     let currentTonemap = this.#tonemap;
     const outputFormat = this.#outputFormat;
     const resources = { ...loaded.resources, materials: new Map(loaded.resources.materials) };
+    const pick = createScenePicker(resources);
     // Dynamic scene state (setTime, transforms, visibility, lights): see applyDynamics.
     const hiddenInstances = new Set<string>();
     const callInstance = new WeakMap<SceneDrawCall, string>();
@@ -5132,6 +5146,7 @@ export class InteractiveViewer {
     if (this.#backend === 'raster') await ensureRaster();
 
     return {
+      pickObject: (viewProj, x, y) => pick(viewProj, x, y, hiddenInstances),
       setEnvironmentEnabled: (enabled) => {
         frame.environment.enabled = enabled;
         if (pathTraceScene) pathTraceScene.environment.enabled = enabled;

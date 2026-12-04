@@ -161,6 +161,8 @@ function materialPreview(dialog: HTMLDialogElement) {
   });
   function refresh(): void {
     if (!capture || !dialog.open || !section.isConnected) return;
+    const popover = section.closest('[popover]');
+    if (popover && !popover.matches(':popover-open')) { scheduler.cancel(); return; }
     if (mode.value === 'pathtracing' && !samples.checkValidity()) {
       scheduler.cancel();
       status.textContent = 'Le nombre d’échantillons doit être un entier de 1 à 64.';
@@ -180,6 +182,7 @@ function materialPreview(dialog: HTMLDialogElement) {
   };
   samples.onchange = refresh;
   refreshButton.onclick = refresh;
+  dialog.querySelector('#material-preview')?.closest('[popover]')?.addEventListener('toggle', refresh);
   dialog.addEventListener('close', () => scheduler.cancel());
   return {
     section,
@@ -487,6 +490,8 @@ export function showMaterialGraph(
   title.textContent = `Graphe du matériau${material ? ` : ${material}` : ''}`;
   diagram.replaceChildren();
   details.replaceChildren();
+  dialog.querySelector('#material-graph-options')!.replaceChildren();
+  dialog.querySelector('#material-graph-variants')!.replaceChildren();
   reset.hidden = !graph?.nodes.size;
   reset.onclick = null;
   exportButton.hidden = !graph?.nodes.size;
@@ -534,7 +539,6 @@ export function showMaterialGraph(
   const unsupportedNodes = new Set(unsupportedSurfaceGraphNodes(graph));
   const nodePreviews = new Map<string, RgbaCapture>();
   const nodePreviewErrors = new Map<string, string>();
-  let selectedNodePreview: { id: string; output: string; canvas: HTMLCanvasElement; status: HTMLElement } | undefined;
   let nodePreviewController: AbortController | undefined;
   let exporting = false;
   function setExporting(value: boolean): void {
@@ -677,7 +681,8 @@ export function showMaterialGraph(
   const graphBar = document.createElement('div');
   graphBar.className = 'material-graph-bar';
   graphBar.append(nodeChooser);
-  diagram.append(graphBar, canvasHost);
+  dialog.querySelector('#material-graph-options')!.replaceChildren(graphBar);
+  diagram.append(canvasHost);
   let graphView: NodeGraphView | undefined;
   const surface = canvasHost;
   reset.onclick = () => {
@@ -880,6 +885,7 @@ export function showMaterialGraph(
   void loadNodeGraphView().then(({ NodeGraphView: View }) => {
     if (!surface.isConnected) return;
     graphView = new View(canvasHost, {
+      initialView: 'graph',
       ...(editing?.onShowResult ? { onShowResult: editing.onShowResult } : {}),
       onSelect: id => { if (id && id !== nodeChooser.value) select(id); },
       onHelp: id => {
@@ -978,16 +984,8 @@ export function showMaterialGraph(
         tools.append(download);
       }
     }
-    graphBar.append(tools);
+    dialog.querySelector('#material-graph-variants')!.replaceChildren(tools);
     if (a && b) variantComparisonTable = variantComparison([a, b]);
-  }
-
-  function drawNodePreview(canvas: HTMLCanvasElement, image: RgbaCapture): void {
-    canvas.width = image.width;
-    canvas.height = image.height;
-    canvas.getContext('2d')?.putImageData(
-      new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0,
-    );
   }
 
   function startNodePreviewBatch(firstId: string, firstOutput: string): void {
@@ -1008,25 +1006,16 @@ export function showMaterialGraph(
         if (controller.signal.aborted || currentGraph !== snapshot) return;
         const key = `${task.id}\u0000${task.output}`;
         if (nodePreviews.has(key) || nodePreviewErrors.has(key)) continue;
-        if (selectedNodePreview?.id === task.id && selectedNodePreview.output === task.output) {
-          selectedNodePreview.status.textContent = 'Calcul de l’aperçu raster…';
-        }
         try {
           const image = await capture(snapshot, task.id, task.output, controller.signal);
           if (controller.signal.aborted || currentGraph !== snapshot) return;
           nodePreviews.set(key, image);
-          if (selectedNodePreview?.id === task.id && selectedNodePreview.output === task.output) {
-            drawNodePreview(selectedNodePreview.canvas, image);
-            selectedNodePreview.status.textContent = '';
-          }
           showGraphView(false);
         } catch (error) {
           if (controller.signal.aborted) return;
           const message = error instanceof Error ? error.message : String(error);
           nodePreviewErrors.set(key, message);
-          if (selectedNodePreview?.id === task.id && selectedNodePreview.output === task.output) {
-            selectedNodePreview.status.textContent = `Aperçu impossible : ${message}`;
-          }
+          console.warn(`Aperçu du nœud ${task.id}.${task.output} impossible : ${message}`);
         }
       }
     })();
@@ -1046,39 +1035,7 @@ export function showMaterialGraph(
     status.textContent = message;
     details.replaceChildren(heading, status);
     const outputs = node.nodeDef?.outputs?.length ? node.nodeDef.outputs : [{ name: 'out', type: node.type }];
-    const previewSection = document.createElement('section');
-    previewSection.className = 'material-node-preview';
-    const previewHeading = document.createElement('h3');
-    previewHeading.textContent = 'Aperçu de la sortie';
-    const outputChooser = document.createElement('select');
-    outputChooser.setAttribute('aria-label', 'Sortie à prévisualiser');
-    for (const output of outputs) outputChooser.add(new Option(`${output.name} (${output.type})`, output.name));
-    const canvas = document.createElement('canvas');
-    canvas.width = 160;
-    canvas.height = 120;
-    canvas.setAttribute('aria-label', 'Aperçu raster de la sortie MaterialX');
-    const previewStatus = document.createElement('p');
-    previewStatus.role = 'status';
-    previewSection.append(previewHeading, ...(outputs.length > 1 ? [outputChooser] : []), canvas, previewStatus);
-    details.append(previewSection);
-    const showOutputPreview = (outputName: string): void => {
-      const key = `${id}\u0000${outputName}`;
-      selectedNodePreview = { id, output: outputName, canvas, status: previewStatus };
-      const cached = nodePreviews.get(key);
-      if (cached) {
-        drawNodePreview(canvas, cached);
-        previewStatus.textContent = '';
-      } else {
-        canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-        previewStatus.textContent = nodePreviewErrors.has(key)
-          ? `Aperçu impossible : ${nodePreviewErrors.get(key)}`
-          : editing?.captureNodePreview ? 'Calcul de l’aperçu raster…' : 'Aperçu de sortie indisponible.';
-      }
-      startNodePreviewBatch(id, outputName);
-    };
-    outputChooser.value = outputs[0]!.name;
-    outputChooser.onchange = () => showOutputPreview(outputChooser.value);
-    showOutputPreview(outputChooser.value);
+    startNodePreviewBatch(id, outputs[0]!.name);
     if (unsupportedNodes.has(id)) {
       const warning = document.createElement('p');
       warning.className = 'material-graph-warning';

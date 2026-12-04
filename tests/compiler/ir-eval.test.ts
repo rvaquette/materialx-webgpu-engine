@@ -877,6 +877,26 @@ describe('evaluateShaderIr (T057i2)', () => {
     -0.04205868 * r + 1.04205894 * g - 0.00000001 * b,
     -0.01964128 * r - 0.07864794 * g + 1.09828925 * b,
   ];
+  const matrixTransform = (values: readonly number[]) => ([r, g, b]: number[]) => [
+    values[0]! * r! + values[3]! * g! + values[6]! * b!,
+    values[1]! * r! + values[4]! * g! + values[7]! * b!,
+    values[2]! * r! + values[5]! * g! + values[8]! * b!,
+  ];
+  const ap0 = matrixTransform([
+    2.521686186744, -0.276479914230, -0.015378064966,
+    -1.134130988240, 1.372719087668, -0.152975335867,
+    -0.387555198504, -0.096239173438, 1.16835340083,
+  ]);
+  const rec2020 = matrixTransform([
+    1.660491002108, -0.124550474522, -0.018150763355,
+    -0.587641138788, 1.132899897126, -0.100578898008,
+    -0.072849863320, -0.008349422604, 1.11872966136,
+  ]);
+  const cieXyzD65 = matrixTransform([
+    3.240969941905, -0.969243636281, 0.055630079697,
+    -1.53738317757, 1.875967501508, -0.203976958889,
+    -0.498610760293, 0.041555057407, 1.056971514243,
+  ]);
   const srgb = (value: number) => value > 0.04045 ? ((value + 0.055) / 1.055) ** 2.4 : value / 12.92;
   const gamma = (power: number) => (value: number) => Math.max(value, 0) ** power;
   const transforms: readonly [string, (rgb: number[]) => number[]][] = [
@@ -890,6 +910,13 @@ describe('evaluateShaderIr (T057i2)', () => {
     ['adobergb_to_lin_rec709', rgb => { const [r, g, b] = rgb.map(gamma(563 / 256)); return adobe(r!, g!, b!); }],
     ['srgb_displayp3_to_lin_rec709', rgb => { const [r, g, b] = rgb.map(srgb); return p3(r!, g!, b!); }],
     ['lin_displayp3_to_lin_rec709', ([r, g, b]) => p3(r!, g!, b!)],
+    ['lin_ap0_scene_to_lin_rec709', ap0],
+    ['lin_rec2020_scene_to_lin_rec709', rec2020],
+    ['lin_ciexyzd65_scene_to_lin_rec709', cieXyzD65],
+    ['srgb_ap1_scene_to_lin_rec709', rgb => {
+      const [r, g, b] = rgb.map(srgb);
+      return aces(r!, g!, b!);
+    }],
   ];
 
   it.each(transforms)('evaluates %s for primaries, signed HDR and sRGB thresholds', (op, expected) => {

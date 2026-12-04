@@ -33,6 +33,43 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
 
+## Plan pas à pas — alignement sur MaterialX amont 1.39.6
+
+Référence amont consultée : `670d0928` (2 décembre 2026). Le fork local
+`MaterialX-rva` est intégré sur `mx-upstream-1.39.6` au commit
+`a3aabb27`; son parent amont est `670d0928`. Le build et les workflows vérifient
+la baseline officielle, tandis que les inventaires locaux identifient le SHA
+du fork effectivement utilisé.
+
+1. **Établir la baseline et protéger le fork** — fait : relever les commits,
+   les fichiers amont modifiés et les API Core/Format utilisées par le moteur.
+2. **Ajouter les conversions couleur de la nouvelle CMLib** — fait :
+   prendre en charge les opérateurs ACES2065-1, Rec.2020, CIE XYZ-D65 et sRGB
+   AP1, avec tests CPU/WGSL. Ne pas proposer encore les nouveaux noms
+   `colorspace` dans l'éditeur : le décodage des textures et leur conversion
+   n'est pas encore implémenté pour ces espaces.
+3. **Intégrer l'amont au fork MaterialX-rva** — fait localement : merge sur
+   `mx-upstream-1.39.6` (`a3aabb27`), en conservant `viewer.js` du fork lors du
+   conflit. Le build natif et JavaScript/WASM restent à valider.
+4. **Déplacer et vérifier les épingles** — en cours : le build Core et les
+   workflows ciblent maintenant l'amont officiel `670d0928`; le fork local est
+   accepté s'il contient ce commit dans son historique. Recompiler le WASM,
+   régénérer les inventaires, puis vérifier les workflows et la documentation.
+5. **Compléter la gestion des espaces couleur** — à faire : ajouter les espaces
+   scène normalisés et `data` seulement avec une conversion de textures
+   correcte et préserver l'alpha ; tester les matériaux `.mtlx` et les scripts.
+6. **Aligner les surfaces à paroi mince** — à faire : comparer OpenPBR 1.1.2 et
+   `standard_surface` avec les nodegraphs officiels, porter les changements
+   nécessaires dans les chemins raster et path tracing, puis ajouter des tests
+   de rendu qui isolent la couleur subsurface et l'anisotropie.
+7. **Vérifier UV et canaux d'image** — à faire : comparer des fixtures
+   asymétriques avec les conventions du dépôt amont ; modifier le chargement ou
+   l'échantillonnage seulement si la comparaison démontre un écart.
+8. **Valider et clôturer** — à faire : exécuter les tests ciblés, le build
+   statique et les rendus de référence concernés ; régénérer les inventaires et
+   consigner les limites restantes dans
+   [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
+
 ## Vérifications d'exploitation de la grille de rendu
 
 La priorité 39 est implémentée ; son historique et son rendu sont dans

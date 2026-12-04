@@ -48,16 +48,21 @@
       #panel-store { display: none; }
       .mx-workbench-content > #script-editor-panel { position: static; width: auto; height: auto; box-shadow: none; }
       .mx-workbench-content > #material-graph { position: static; display: block; margin: 0; width: auto; height: auto; max-width: none; max-height: none; overflow: auto; border: 0; border-radius: 0; box-sizing: border-box; }
-      .mx-workbench-content > #material-graph[open] { display: flex; flex-direction: column; }
+      .mx-workbench-content > #material-graph[open] { display: flex; flex-direction: column; overflow: hidden; }
       .mx-workbench-content > #material-graph:not([open]) { display: none; }
       .mx-workbench-content > #material-graph > * { flex: none; }
       /* Docked, the graph takes the panel's remaining height. */
-      .mx-workbench-content > #material-graph #material-graph-diagram { flex: 1 1 320px; height: auto; }
+      .mx-workbench-content > #material-graph .material-graph-layout { flex: 1 1 0; }
       #canvas-container { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
       #view-surface { position: absolute; inset: 0; display: flex; overflow: auto; }
       #view { flex: none; margin: auto; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; }
       #view-surface[data-actual-size] #view { width: auto; height: auto; max-width: none; max-height: none; touch-action: pan-x pan-y; }
       #view-size-toggle { position: absolute; z-index: 3; top: 8px; right: 8px; }
+      #view-selection { position: absolute; z-index: 3; top: 8px; left: 8px; right: 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
+      #view-selection > * { pointer-events: auto; }
+      #view-selection-label { max-width: min(320px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: #17171fed; font-size: 12px; }
+      #view-select-toggle[aria-pressed="true"] { background: #0e639c; border-color: #4fc1ff; }
+      #view-surface[data-selecting] #view { cursor: crosshair; touch-action: none; }
       #view-render-settings { box-sizing: border-box; width: min(94vw, 520px); max-height: 90dvh; padding: 0; color: #eee; background: #14141b; border: 1px solid #596278; border-radius: 8px; overflow: auto; }
       #view-render-settings::backdrop { background: #000a; }
       #view-timeline { position: absolute; z-index: 2; bottom: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: #17171fed; font-size: 12px; }
@@ -110,7 +115,17 @@
       #material-library-preview-controls button:disabled { opacity: 0.4; cursor: default; }
       #material-library-external { font-size: 0.9em; }
       #material-library-storage:not(:empty) { color: #ffce91; }
-      #material-graph-diagram { height: 60dvh; min-height: 260px; margin-top: 12px; display: flex; flex-direction: column; background: #101018; border: 1px solid #444d61; border-radius: 8px; overflow: hidden; }
+      .material-graph-layout { display: flex; flex-direction: column; min-height: 0; }
+      .material-graph-tools { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 8px; }
+      .material-graph-tools .mx-icon-button { min-width: 36px; min-height: 36px; }
+      .material-graph-popover { box-sizing: border-box; position: fixed; inset: 100px 16px auto auto; margin: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 120px); overflow: auto; padding: 12px; border: 1px solid #596278; border-radius: 8px; background: #171721; color: #eee; box-shadow: 0 8px 24px #0008; }
+      .material-graph-popover::backdrop { background: transparent; }
+      .material-graph-popover h3 { margin-top: 0; }
+      .material-graph-popover button, .material-graph-popover select { min-height: 36px; max-width: 100%; }
+      #material-graph-export-status { position: absolute; z-index: 4; left: 24px; right: 24px; bottom: 76px; padding: 8px; border-radius: 6px; background: #17171fed; pointer-events: none; overflow-wrap: anywhere; }
+      #material-graph-export-status:empty { display: none; }
+      #material-graph-diagram { flex: 1; height: 70dvh; min-height: 260px; min-width: 0; display: flex; flex-direction: column; background: #101018; border: 1px solid #444d61; border-radius: 8px; overflow: hidden; }
+      #material-graph header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 1rem; }
       .material-graph-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; }
       .material-graph-bar select { max-width: 100%; background: #171721; color: inherit; border: 1px solid #596278; border-radius: 8px; padding: 2px 6px; }
       .material-graph-variants { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
@@ -118,12 +133,9 @@
       .material-graph-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .material-graph-toolbar button[hidden] { display: none; }
       .material-graph-canvas { flex: 1; min-height: 0; }
-      #material-graph-details { height: 22dvh; min-height: 10em; overflow: auto; overflow-wrap: anywhere; }
+      #material-graph-details { overflow-wrap: anywhere; }
       #material-graph-details h3 { margin: 0.5em 0 0.2em; font-size: 1em; }
       #material-graph-details p { margin: 0.35em 0; }
-      .material-node-preview { display: grid; grid-template-columns: minmax(0, 1fr) min(160px, 30vw); align-items: start; gap: 4px 12px; }
-      .material-node-preview h3, .material-node-preview select, .material-node-preview p { grid-column: 1; }
-      .material-node-preview canvas { grid-column: 2; grid-row: 1 / span 3; width: 100%; height: auto; background: #101018; }
       .material-graph-warning { display: block; color: #ffce91; }
       #material-graph-backend ul { max-height: 18dvh; overflow: auto; overflow-wrap: anywhere; margin-block: 0.4em; }
       .material-preview { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-block: 0.5em; padding: 8px; border: 1px solid #444d61; }
@@ -411,6 +423,12 @@
       </section>
       <div id="canvas-container">
         <div id="view-surface"><canvas id="view" width="512" height="512" aria-label="Scene render" aria-busy="true"></canvas></div>
+        <div id="view-selection" role="group" aria-label="Object selection">
+          <button id="view-select-toggle" class="mx-icon-button" type="button" aria-pressed="false">Select object</button>
+          <output id="view-selection-label" aria-live="polite" hidden></output>
+          <button id="view-material-graph" class="mx-icon-button" type="button" hidden>Material graph</button>
+          <button id="view-material-script" class="mx-icon-button" type="button" hidden>Material script</button>
+        </div>
         <button id="view-size-toggle" class="mx-icon-button" type="button" aria-label="Actual size (1:1)" aria-pressed="false" title="Actual size (1:1)">Actual size</button>
         <div id="render-controls" role="group" aria-label="Interactive render">
           <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
@@ -444,23 +462,44 @@
           <h2 id="material-graph-title">Material graph</h2>
           <form method="dialog"><button autofocus>Close</button></form>
         </header>
-        <p id="material-graph-help">Click a node (or choose it from the list); drag to move it and use the wheel to zoom. Edit values in nodes and drag from an output to an input to connect them. Drop a link on empty space (or right-click an input) to create a node at its other end.</p>
-        <div class="material-graph-toolbar">
-          <button id="reset-material-graph" type="button" hidden>Reset layout</button>
-          <button id="export-material-graph" type="button" title="Download the .mtlx or a ZIP if the material uses textures" hidden>Export .mtlx</button>
-          <button id="bake-material-graph" type="button" title="Bake PBR maps and download a portable MaterialX ZIP" hidden>Bake maps</button>
-          <button id="export-scene-gltf" type="button" title="Export the visible scene as GLB with baked materials" hidden>Export glTF scene</button>
-          <button id="export-scene-usd" type="button" title="Export the scene as USD with baked maps and MaterialX documents" hidden>Export USD scene</button>
-          <span id="material-graph-export-status" role="status"></span>
+        <div class="material-graph-tools" role="toolbar" aria-label="Material tools">
+          <button type="button" class="mx-icon-button" popovertarget="material-options-popover" aria-label="Graph options">Graph options</button>
+          <button type="button" class="mx-icon-button" popovertarget="material-node-popover" aria-label="Selected node information">Selected node information</button>
+          <button type="button" class="mx-icon-button" popovertarget="material-export-popover" aria-label="Layout and export">Layout and export</button>
+          <button type="button" class="mx-icon-button" popovertarget="material-preview-popover" aria-label="Material preview">Material preview</button>
+          <button type="button" class="mx-icon-button" popovertarget="material-variants-popover" aria-label="Variants A/B">Variants A/B</button>
+          <button type="button" class="mx-icon-button" popovertarget="material-help-popover" aria-label="Graph help">Graph help</button>
         </div>
-        <details id="material-graph-backend" hidden>
-          <summary>Material compatibility with the render engine</summary>
-          <ul class="material-graph-warning"></ul>
-        </details>
-        <div id="material-preview"></div>
-        <div id="material-variant-renders"></div>
-        <div id="material-graph-diagram" role="region" aria-label="Node diagram"></div>
-        <section id="material-graph-details" aria-label="Selected node" aria-live="polite"></section>
+        <div class="material-graph-layout">
+          <div id="material-graph-diagram" role="region" aria-label="Node diagram"></div>
+        </div>
+        <div id="material-options-popover" class="material-graph-popover" popover aria-label="Graph options">
+          <h3>Graph options</h3><div id="material-graph-options"></div>
+        </div>
+        <div id="material-node-popover" class="material-graph-popover" popover aria-label="Selected node information">
+          <section id="material-graph-details" aria-label="Selected node" aria-live="polite"></section>
+          <details id="material-graph-backend" hidden>
+            <summary>Material compatibility with the render engine</summary>
+            <ul class="material-graph-warning"></ul>
+          </details>
+        </div>
+        <div id="material-help-popover" class="material-graph-popover" popover aria-label="Graph help">
+          <h3>Help</h3>
+          <p id="material-graph-help">Click a node (or choose it from the list); drag to move it and use the wheel to zoom. Edit values in nodes and drag from an output to an input to connect them. Drop a link on empty space (or right-click an input) to create a node at its other end.</p>
+        </div>
+        <div id="material-export-popover" class="material-graph-popover" popover aria-label="Layout and export">
+          <h3>Layout and export</h3>
+          <div class="material-graph-toolbar">
+            <button id="reset-material-graph" type="button" hidden>Reset layout</button>
+            <button id="export-material-graph" type="button" title="Download the .mtlx or a ZIP if the material uses textures" hidden>Export .mtlx</button>
+            <button id="bake-material-graph" type="button" title="Bake PBR maps and download a portable MaterialX ZIP" hidden>Bake maps</button>
+            <button id="export-scene-gltf" type="button" title="Export the visible scene as GLB with baked materials" hidden>Export glTF scene</button>
+            <button id="export-scene-usd" type="button" title="Export the scene as USD with baked maps and MaterialX documents" hidden>Export USD scene</button>
+          </div>
+        </div>
+        <output id="material-graph-export-status" role="status"></output>
+        <div id="material-preview-popover" class="material-graph-popover" popover aria-label="Material preview"><div id="material-preview"></div></div>
+        <div id="material-variants-popover" class="material-graph-popover" popover aria-label="Variants A/B"><h3>Variants A/B</h3><div id="material-graph-variants"></div><div id="material-variant-renders"></div></div>
       </dialog>
     </div>
     <input id="local-scene-files" type="file" multiple hidden />

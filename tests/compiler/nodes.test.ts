@@ -28,6 +28,8 @@ describe('node coverage', () => {
     'acescg_to_lin_rec709', 'g22_ap1_to_lin_rec709', 'srgb_texture_to_lin_rec709',
     'lin_adobergb_to_lin_rec709', 'adobergb_to_lin_rec709',
     'srgb_displayp3_to_lin_rec709', 'lin_displayp3_to_lin_rec709',
+    'lin_ap0_scene_to_lin_rec709', 'lin_rec2020_scene_to_lin_rec709',
+    'lin_ciexyzd65_scene_to_lin_rec709', 'srgb_ap1_scene_to_lin_rec709',
   ])('reports color transform %s as supported', category => {
     expect(isNodeCovered(category)).toBe(true);
     expect(DEFAULT_SUPPORTED_UPSTREAM.has(category)).toBe(true);

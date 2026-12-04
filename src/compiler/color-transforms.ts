@@ -19,6 +19,21 @@ const DISPLAY_P3 = [
   -0.22492968, 1.04205894, -0.07864794,
   0.00000006, -0.00000001, 1.09828925,
 ] as const;
+const ACES2065_1 = [
+  2.521686186744, -0.276479914230, -0.015378064966,
+  -1.134130988240, 1.372719087668, -0.152975335867,
+  -0.387555198504, -0.096239173438, 1.16835340083,
+] as const;
+const REC2020 = [
+  1.660491002108, -0.124550474522, -0.018150763355,
+  -0.587641138788, 1.132899897126, -0.100578898008,
+  -0.072849863320, -0.008349422604, 1.11872966136,
+] as const;
+const CIE_XYZ_D65 = [
+  3.240969941905, -0.969243636281, 0.055630079697,
+  -1.53738317757, 1.875967501508, -0.203976958889,
+  -0.498610760293, 0.041555057407, 1.056971514243,
+] as const;
 
 export const COLOR_TRANSFORMS: ReadonlyMap<string, ColorTransform> = new Map([
   ['g18_rec709_to_lin_rec709', { transfer: 1.8 }],
@@ -31,6 +46,10 @@ export const COLOR_TRANSFORMS: ReadonlyMap<string, ColorTransform> = new Map([
   ['adobergb_to_lin_rec709', { transfer: 563 / 256, matrix: ADOBE_RGB }],
   ['srgb_displayp3_to_lin_rec709', { transfer: 'srgb', matrix: DISPLAY_P3 }],
   ['lin_displayp3_to_lin_rec709', { transfer: 'linear', matrix: DISPLAY_P3 }],
+  ['lin_ap0_scene_to_lin_rec709', { transfer: 'linear', matrix: ACES2065_1 }],
+  ['lin_rec2020_scene_to_lin_rec709', { transfer: 'linear', matrix: REC2020 }],
+  ['lin_ciexyzd65_scene_to_lin_rec709', { transfer: 'linear', matrix: CIE_XYZ_D65 }],
+  ['srgb_ap1_scene_to_lin_rec709', { transfer: 'srgb', matrix: ACESCG }],
 ]);
 
 export function transformColor(color: readonly number[], transform: ColorTransform): number[] {

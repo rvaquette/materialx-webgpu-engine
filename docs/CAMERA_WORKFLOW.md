@@ -15,6 +15,17 @@ choose **Enregistrer la vue** to save the current pose; choose a saved view and
 **Aller à la vue** to apply it, optionally interpolating over the requested
 duration.
 
+In **View**, enable **Select object** (the pointer icon) to select the nearest
+visible mesh by clicking or tapping its surface without orbiting the camera.
+Clicking the background clears the selection; drags do not select. Disable this
+mode to resume camera gestures. Selection works in both fitted and actual-size
+views. The overlay names the selected object and provides **Selected material
+graph** and **Selected material script** shortcuts when a MaterialX graph is
+available. The script shortcut converts the material into the editor's draft;
+it does not run it. Picking uses the mesh surface, not texture transparency,
+and requires a standard perspective or orthographic camera (not a lens-shader
+panorama/fisheye projection).
+
 **Ajouter une clé** stores the current pose at the camera timeline's current
 time. The slider evaluates the sorted keys with linear interpolation for
 position, target, distance, field of view, and clipping planes; projection

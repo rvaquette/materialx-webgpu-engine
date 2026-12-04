@@ -52,6 +52,7 @@ export interface GraphLink {
 }
 
 export interface NodeGraphHandlers {
+  initialView?: 'graph' | 'form';
   onShowResult?(): void;
   onSelect?(id: string | undefined): void;
   /** Double click on a node. */
@@ -274,7 +275,11 @@ export class NodeGraphView {
     this.#mobile.className = 'mx-graph-mobile';
     const actions = document.createElement('div');
     actions.className = 'mx-graph-actions';
-    const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'mx-graph-toggle', textContent: 'Afficher le graphe' });
+    const showCanvas = handlers.initialView === 'graph';
+    this.element.classList.toggle('mx-graph-show-canvas', showCanvas);
+    const toggle = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'mx-graph-toggle', textContent: showCanvas ? 'Afficher le formulaire' : 'Afficher le graphe',
+    });
     toggle.addEventListener('click', () => {
       const showing = this.element.classList.toggle('mx-graph-show-canvas');
       toggle.textContent = showing ? 'Afficher le formulaire' : 'Afficher le graphe';

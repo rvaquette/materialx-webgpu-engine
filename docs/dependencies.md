@@ -114,8 +114,9 @@ The call-site inventory is in [Confirmed APIs](#confirmed-apis); TypeScript
 continues to own MaterialX IR construction and WGSL generation.
 
 `npm run build:materialx-core:minimal` (also the standard `npm run build`)
-checks the clean MaterialX source checkout at pinned commit
-`bea1e9251d8f936a73930ad19a6f3b37265d46f5` (1.39.6), configures a separate
+checks that the clean MaterialX source checkout contains the official 1.39.6
+baseline `670d0928feb760bdc7c52f86690aa0837afe35cd` (the local fork merge is
+`a3aabb27b51e61076763b805d342ffd460d42916`), configures a separate
 Release/Ninja build for `JsMaterialXCore`, and temporarily applies the
 versioned bindings from
 [materialx-core-minimal.cpp](../scripts/materialx-core-minimal.cpp) and
