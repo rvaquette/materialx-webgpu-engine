@@ -196,15 +196,21 @@ officielle. `different` conserve les deux valeurs et `error` le diagnostic.
 Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
 évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
 Chrome, les empreintes des principales sources et leur état `complete`.
-Le relevé raster versionné est complet pour les 547 variantes éligibles. Le
-relevé path tracing est actuellement incomplet : seules 50 variantes sont
-enregistrées et son empreinte de sources est périmée depuis les changements de
-compilation ; il doit être régénéré avant de comparer les backends. La matrice
-conserve 184 statuts inconnus en raster, 184 en PT, 596 en Disney et un en
-CPU/baking. Ces chiffres ne valent que pour ces scènes synthétiques, les
-variantes éligibles et les conditions décrites ; ils ne démontrent ni
-l'équivalence à l'implémentation officielle ni la fidélité de graphes ou
-combinaisons non sondés.
+Les relevés raster et path tracing sont complets pour les 555 variantes
+éligibles : chacun rapporte 555 correspondances, aucune différence et aucune
+erreur. La matrice conserve 184 statuts inconnus en raster, 184 en PT, 600 en
+Disney et un en CPU/baking. Ces chiffres ne valent que pour ces scènes
+synthétiques, les variantes éligibles et les conditions décrites ; ils ne
+démontrent ni l'équivalence à l'implémentation officielle ni la fidélité de
+graphes ou combinaisons non sondés.
+
+Les rendus de référence raster passent. En path tracing, `triangle-pathtracing`
+et `animated-pathtracing-t30` passent, mais les huit scènes P17 (`water`,
+`lava`, `fire`, `smoke`, `clouds`, `ice`, `mud`, `wet-sand`) dépassent leur
+seuil de comparaison. Les résultats et métriques sont identiques en exécutant
+ces mêmes cas sur le commit pré-changement `62a550e7` : ils ne constituent pas
+une régression de cette mise à jour, mais restent une limite de fidélité du
+path tracer à corriger séparément.
 
 Les commandes suivantes utilisent chacune un serveur local isolé et écrivent
 leurs résultats par lots ; une interruption peut être reprise si les sources,

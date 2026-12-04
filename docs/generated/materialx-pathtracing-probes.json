@@ -8,7 +8,7 @@
   "sources": {
     "docs/generated/materialx-nodedefs.json": "6d4e0d92681f0aa40c315694f18a291871eb73abab6e87bb75e004ccfb1643ac",
     "scripts/materialx-compatibility-cpu.ts": "062060fc871325f9c554998c7efee3dfd6579c58ef640ff4231a3d915aa11758",
-    "scripts/materialx-compatibility-pathtracing.mjs": "1edaaf5455ec89cd5dce518c7b6a99c6dff7f4f0405d3671bb0f9416771811c1",
+    "scripts/materialx-compatibility-pathtracing.mjs": "1a25ab0733d4a173b557f67418e8cde0ddb78b4203da1588397d1492c908aa86",
     "src/compiler/cache.ts": "80e1de67feafce519b63d79ec1c1dd92f87bd253450b8e5157b2bbb7707818af",
     "src/compiler/closure-library.ts": "ca653e0d4be9f4a5a2df2d46b6a25c7f685e6d95cbb0017b2441bd5281650b3f",
     "src/compiler/color-transforms.ts": "664f34981fd61a4c71d5119d1b76a2b09cc4d6e761c14b7e54b885276b2115ad",
@@ -22,8 +22,8 @@
     "src/compiler/optimize.ts": "8171721ba6c323c63b05ded34828bb805b61023f793fd9aa4bd84a26fcddfcad",
     "src/compiler/surface-eval.ts": "61b9dedb508a8d60e1d0d252073297d23cf2d3b15287b6445981c7bafa9c1ae0",
     "src/compiler/surface-ir.ts": "0753dbf38f487de7167fb090a5c4be8b4b624c0d2260f8aea985f901d2e7cf9e",
-    "src/compiler/surface-lower.ts": "a1fec8c0d8eac76ef6b22d4bec4b0308d4c5059970d3ca79d7089f9aac172dce",
-    "src/compiler/surface-wgsl.ts": "e7ba8889a0ecdb20f823bf77e5b00b394c1dcccb56797565bc42cfea4681a129",
+    "src/compiler/surface-lower.ts": "054bdc84b0985bb89124324079b38f4caab164c83331623f33ecd021242aa488",
+    "src/compiler/surface-wgsl.ts": "810b5e8cc4d291198dabc244b8efc2c5a1b99d590790df154ccf168dd33d9d68",
     "src/compiler/volume-ir.ts": "56b377cddfa8de25bc6e9c421f1b30e2c83f59adcdd6e4bd5bbe6b2d8ea4f90b",
     "src/compiler/volume-wgsl.ts": "ac20ed6294d12a55120cde779cdc0ad9d34a064ebaa1dbcb407eb179ab8bd554",
     "src/compiler/wgsl-reachability.ts": "2727e653881648cf620d81c4b66d9db5c9807ca368460158ba1565197ab4543a",
@@ -38,6 +38,7 @@
     "src/gpu/pipelines.ts": "b18805b90c814d60e38be2097a89fd5672f22ad4c473836f212d5bf261f56898",
     "src/gpu/shader-diagnostics.ts": "fd941b43dab5be0bc44c4db67304d4d6974b28608854b48b5e77e644d15f3e2a",
     "src/gpu/timing.ts": "513c3c21bdbbd37f91b85dc2ec193f0f29fde92b4bbf4f4db23d77b56cd86741",
+    "src/materialx/graph.ts": "9aa812af835ad46e8a2126b5783fbf597c18f8fdceea6ff86c0e7897afdb069f",
     "src/materialx/surface-graph.ts": "7ae06d25c09afaa46ff4659937c9dbd9efbc678b2f9bb6f2ceba848159ad959b",
     "src/render/pathtracing/analytic-lights.ts": "077e8c2e5b1b2ce060d40af5a4694156467764b48a53d48eba5831b6b252cdbc",
     "src/render/pathtracing/bsdf.ts": "a87a80c3447c640a51cde0439d3422874e6b62eac8aada44e6aef32638d9d585",
@@ -91,7 +92,7 @@
     "src/render/pathtracing/volume-material.ts": "681f4ecfe6e3415413345f396521e2e5d5260dfa54270c3626207b44d8727374",
     "tests/fixtures/materialx-compatibility-pathtracing.ts": "97112948b3fbc8bbb2d589cd1a58c0f0910b03d9167fa9db693cc344229b1e59"
   },
-  "complete": false,
+  "complete": true,
   "results": [
     {
       "nodedef": "ND_absval_color3",
@@ -231,6 +232,7636 @@
         1.5707963705062866,
         1.5707963705062866,
         0
+      ]
+    },
+    {
+      "nodedef": "ND_acos_vector3",
+      "status": "matched",
+      "expected": [
+        1.5707963705062866,
+        1.5707963705062866,
+        1.5707963705062866
+      ],
+      "actual": [
+        1.5707963705062866,
+        1.5707963705062866,
+        1.5707963705062866
+      ]
+    },
+    {
+      "nodedef": "ND_acos_vector4",
+      "status": "matched",
+      "expected": [
+        1.5707963705062866,
+        1.5707963705062866,
+        1.5707963705062866
+      ],
+      "actual": [
+        1.5707963705062866,
+        1.5707963705062866,
+        1.5707963705062866
+      ]
+    },
+    {
+      "nodedef": "ND_add_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_add_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_adobergb_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_adobergb_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_asin_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_asin_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_asin_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_asin_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_atan2_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_atan2_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_atan2_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_atan2_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_bitangent_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        1,
+        0
+      ],
+      "actual": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_blackbody",
+      "status": "matched",
+      "expected": [
+        1.2123188972473145,
+        0.9608890414237976,
+        0.7628536224365234
+      ],
+      "actual": [
+        1.2123188972473145,
+        0.9608890414237976,
+        0.7628536224365234
+      ]
+    },
+    {
+      "nodedef": "ND_blur_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_blur_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_blur_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_blur_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_blur_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_blur_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_burn_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_burn_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_burn_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ceil_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ceil_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ceil_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ceil_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ceil_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ceil_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_cellnoise2d_float",
+      "status": "matched",
+      "expected": [
+        0.8603127598762512,
+        0.8603127598762512,
+        0.8603127598762512
+      ],
+      "actual": [
+        0.8603127598762512,
+        0.8603127598762512,
+        0.8603127598762512
+      ]
+    },
+    {
+      "nodedef": "ND_cellnoise3d_float",
+      "status": "matched",
+      "expected": [
+        0.6110676527023315,
+        0.6110676527023315,
+        0.6110676527023315
+      ],
+      "actual": [
+        0.6110676527023315,
+        0.6110676527023315,
+        0.6110676527023315
+      ]
+    },
+    {
+      "nodedef": "ND_checkerboard_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_chiang_hair_absorption_from_color",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_circle_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_clamp_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_cloverleaf_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_colorcorrect_color3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_colorcorrect_color4",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_combine2_color4CF",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine2_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine2_vector4VF",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine2_vector4VV",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine3_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine3_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine4_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_combine4_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_constant_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_constant_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_constant_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_constant_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_constant_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_constant_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_contrast_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_boolean_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_boolean_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_boolean_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_boolean_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_boolean_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_boolean_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color3_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color3_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color3_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color3_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color4_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color4_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color4_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_color4_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_float_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_float_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_float_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_float_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_float_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_integer_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_integer_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_integer_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_integer_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_integer_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_integer_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector2_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector2_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector2_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector2_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector3_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector3_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector3_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector3_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector4_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector4_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector4_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_convert_vector4_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_cos_float",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_cos_vector2",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        0
+      ],
+      "actual": [
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_cos_vector3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_cos_vector4",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_crosshatch_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_crossproduct_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_deon_hair_absorption_from_melanin",
+      "status": "matched",
+      "expected": [
+        0.19824999570846558,
+        0.37424999475479126,
+        0.8674999475479126
+      ],
+      "actual": [
+        0.19824999570846558,
+        0.37424999475479126,
+        0.8674999475479126
+      ]
+    },
+    {
+      "nodedef": "ND_determinant_matrix33",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_determinant_matrix44",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_difference_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_difference_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_difference_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_disjointover_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_distance_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_distance_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_distance_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_divide_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dodge_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dodge_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dodge_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dot_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dot_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dot_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dot_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dot_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dot_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dotproduct_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dotproduct_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_dotproduct_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_exp_float",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_exp_vector2",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        0
+      ],
+      "actual": [
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_exp_vector3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_exp_vector4",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_extract_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_extract_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_extract_matrix33",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_extract_matrix44",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_extract_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_extract_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_extract_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_floor_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_floor_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_floor_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_floor_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_floor_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_floor_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fract_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fract_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fract_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fract_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fract_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fract_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_fractal3d_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_frame_float",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_g18_rec709_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_g18_rec709_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_g22_ap1_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_g22_ap1_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_g22_rec709_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_g22_rec709_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_grid_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_hexagon_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_hsvadjust_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_hsvadjust_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_hsvtorgb_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_hsvtorgb_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_color3B",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_color3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_color4B",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_color4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_floatB",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_floatI",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector2B",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector2I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector3B",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector4B",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifequal_vector4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_color3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_color4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_floatI",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_vector2I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_vector3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreater_vector4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_color3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_color4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_floatI",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_vector2I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_vector3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ifgreatereq_vector4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_in_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_inside_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_inside_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_inside_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_invert_color3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_color3FA",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_color4",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_color4FA",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_float",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_vector2",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        0
+      ],
+      "actual": [
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_invert_vector2FA",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        0
+      ],
+      "actual": [
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_invert_vector3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_vector3FA",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_vector4",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_invert_vector4FA",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_lin_adobergb_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_adobergb_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ap0_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ap0_scene_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ciexyzd65_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_ciexyzd65_scene_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_displayp3_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_displayp3_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_rec2020_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_lin_rec2020_scene_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_line_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ln_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ln_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ln_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ln_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_luminance_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_luminance_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_magnitude_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_magnitude_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_magnitude_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mask_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_matte_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_max_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_maxcomponent_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_maxcomponent_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_maxcomponent_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_maxcomponent_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_maxcomponent_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_min_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mincomponent_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mincomponent_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mincomponent_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mincomponent_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mincomponent_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_minus_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_minus_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_minus_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_color3_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_color4_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_vector2_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_vector3_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_mix_vector4_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_modulo_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_multiply_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_color3",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ],
+      "actual": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_color3FA",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ],
+      "actual": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_float",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        0.16926074028015137,
+        0.16926074028015137
+      ],
+      "actual": [
+        0.16926074028015137,
+        0.16926074028015137,
+        0.16926074028015137
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_vector2",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0
+      ],
+      "actual": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_vector2FA",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0
+      ],
+      "actual": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_vector3",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ],
+      "actual": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ]
+    },
+    {
+      "nodedef": "ND_noise2d_vector3FA",
+      "status": "matched",
+      "expected": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ],
+      "actual": [
+        0.16926074028015137,
+        -0.3766411244869232,
+        0.44017383456230164
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_noise3d_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_normal_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        1
+      ],
+      "actual": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_normalize_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_normalize_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_normalize_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_normalmap_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        1
+      ],
+      "actual": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_normalmap_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        1
+      ],
+      "actual": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_open_pbr_anisotropy",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_out_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_outside_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_outside_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_outside_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_over_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_overlay_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_overlay_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_overlay_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_place2d_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_plus_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_plus_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_plus_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_position_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_power_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_premult_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramp4_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramp4_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramp4_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramp4_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramp4_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramp4_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramplr_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramplr_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramplr_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramplr_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramplr_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramplr_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramptb_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramptb_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramptb_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramptb_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramptb_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_ramptb_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_randomcolor_float",
+      "status": "matched",
+      "expected": [
+        0.18374091386795044,
+        0.027212858200073242,
+        1
+      ],
+      "actual": [
+        0.18374091386795044,
+        0.027212858200073242,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_randomcolor_integer",
+      "status": "matched",
+      "expected": [
+        0.18374091386795044,
+        0.027212858200073242,
+        1
+      ],
+      "actual": [
+        0.18374091386795044,
+        0.027212858200073242,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_randomfloat_float",
+      "status": "matched",
+      "expected": [
+        0.8603127598762512,
+        0.8603127598762512,
+        0.8603127598762512
+      ],
+      "actual": [
+        0.8603127598762512,
+        0.8603127598762512,
+        0.8603127598762512
+      ]
+    },
+    {
+      "nodedef": "ND_randomfloat_integer",
+      "status": "matched",
+      "expected": [
+        0.8603127598762512,
+        0.8603127598762512,
+        0.8603127598762512
+      ],
+      "actual": [
+        0.8603127598762512,
+        0.8603127598762512,
+        0.8603127598762512
+      ]
+    },
+    {
+      "nodedef": "ND_range_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_range_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_rec709_display_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_rec709_display_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_reflect_vector3",
+      "status": "matched",
+      "expected": [
+        1,
+        0,
+        0
+      ],
+      "actual": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_refract_vector3",
+      "status": "matched",
+      "expected": [
+        1,
+        0,
+        0
+      ],
+      "actual": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_remap_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_rgbtohsv_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_rgbtohsv_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_rotate2d_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_rotate3d_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_roughness_anisotropy",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_roughness_dual",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_round_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_round_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_round_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_round_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_round_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_round_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_safepower_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_saturate_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_saturate_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_screen_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_screen_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_screen_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sign_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sign_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sign_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sign_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sign_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sign_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sin_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sin_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sin_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sin_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_smoothstep_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sqrt_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sqrt_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sqrt_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_sqrt_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_ap1_scene_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_ap1_scene_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_displayp3_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_displayp3_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_texture_to_lin_rec709_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_srgb_texture_to_lin_rec709_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_color3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_color4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_vector2FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_vector3FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_subtract_vector4FA",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_color3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_color3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_color4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_floatI",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_vector2I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_vector3I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_switch_vector4I",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_tan_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_tan_vector2",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_tan_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_tan_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_tangent_vector3",
+      "status": "matched",
+      "expected": [
+        1,
+        0,
+        0
+      ],
+      "actual": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_texcoord_vector2",
+      "status": "matched",
+      "expected": [
+        0.25,
+        0.5,
+        0
+      ],
+      "actual": [
+        0.25,
+        0.5,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_tiledcircles_color3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_tiledcloverleafs_color3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_tiledhexagons_color3",
+      "status": "matched",
+      "expected": [
+        1,
+        1,
+        1
+      ],
+      "actual": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_time_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_transformmatrix_vector2M3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_transformmatrix_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_transformmatrix_vector3M4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_transformmatrix_vector4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_transformnormal_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        1
+      ],
+      "actual": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "nodedef": "ND_transformpoint_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_transformvector_vector3",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_trianglewave_float",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_unpremult_color4",
+      "status": "matched",
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "actual": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_worleynoise2d_float",
+      "status": "matched",
+      "expected": [
+        0.44171616435050964,
+        0.44171616435050964,
+        0.44171616435050964
+      ],
+      "actual": [
+        0.44171616435050964,
+        0.44171616435050964,
+        0.44171616435050964
+      ]
+    },
+    {
+      "nodedef": "ND_worleynoise2d_vector2",
+      "status": "matched",
+      "expected": [
+        0.44171616435050964,
+        0.47861942648887634,
+        0
+      ],
+      "actual": [
+        0.44171616435050964,
+        0.47861942648887634,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_worleynoise2d_vector3",
+      "status": "matched",
+      "expected": [
+        0.44171616435050964,
+        0.47861942648887634,
+        1.0467687845230103
+      ],
+      "actual": [
+        0.44171616435050964,
+        0.47861942648887634,
+        1.0467686653137207
+      ]
+    },
+    {
+      "nodedef": "ND_worleynoise3d_float",
+      "status": "matched",
+      "expected": [
+        0.4834279716014862,
+        0.4834279716014862,
+        0.4834279716014862
+      ],
+      "actual": [
+        0.4834279716014862,
+        0.4834279716014862,
+        0.4834279716014862
+      ]
+    },
+    {
+      "nodedef": "ND_worleynoise3d_vector2",
+      "status": "matched",
+      "expected": [
+        0.4834279716014862,
+        0.5019530653953552,
+        0
+      ],
+      "actual": [
+        0.4834279716014862,
+        0.5019530057907104,
+        0
+      ]
+    },
+    {
+      "nodedef": "ND_worleynoise3d_vector3",
+      "status": "matched",
+      "expected": [
+        0.4834279716014862,
+        0.5019530653953552,
+        0.7959949970245361
+      ],
+      "actual": [
+        0.4834279716014862,
+        0.5019530057907104,
+        0.7959949970245361
       ]
     }
   ]

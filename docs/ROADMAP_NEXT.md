@@ -53,9 +53,8 @@ du fork effectivement utilisé.
 4. **Déplacer et vérifier les épingles** — fait : le build Core et les workflows
    ciblent l'amont officiel `670d0928`; un build exact depuis ce commit et un
    build du fork intégré ont réussi. L'inventaire des NodeDefs et la matrice
-   backend ont été régénérés depuis `a3aabb27`; les 555 probes raster sont
-   conformes. Le rapport path tracing est volontairement partiel (50/555) et
-   doit être repris à l'étape 8.
+   backend ont été régénérés depuis `a3aabb27`; les probes raster et path tracing
+   sont complets (555/555 correspondances chacun).
 5. **Compléter la gestion des espaces couleur** — fait : les espaces scène et
    `data` sont exposés dans les scripts ; les valeurs colorées et les textures
    reconnues, y compris les espaces hérités par portée, sont convertis vers
@@ -73,10 +72,11 @@ du fork effectivement utilisé.
 7. **Vérifier UV et canaux d'image** — fait : les tests d'échantillonnage
    asymétrique et de coordonnées UV/UDIM existants ont été revus ; aucun écart
    n'a justifié de changer le chargement ou l'échantillonnage.
-8. **Valider et clôturer** — à faire : reprendre les probes path tracing,
-   exécuter les tests ciblés et les rendus de référence concernés ; consigner
-   les limites restantes dans
-   [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
+8. **Valider et clôturer** — fait : les deux probes (555/555), le typecheck,
+   886 tests ciblés, le build statique et les rendus de référence raster passent.
+   Huit rendus GPU path tracing P17 échouent, mais les mêmes métriques ont été
+   reproduites sur le commit pré-changement `62a550e7` ; cette limite existante
+   est consignée dans [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
 
 ## Vérifications d'exploitation de la grille de rendu
 
