@@ -93,19 +93,32 @@ test('Disney Principled Gold sur la shader ball en path tracing Android', async 
     await expect.poll(() => tab.evaluate<boolean>("!!document.getElementById('render-backend')")).toBe(true);
     await tab.evaluate(`(() => {
       const backend = document.getElementById('render-backend');
-      backend.value = 'pathtracing';
+      const option = [...backend.options].findIndex(option => option.textContent?.trim() === 'Path tracing');
+      if (option < 0) throw new Error('Path tracing backend option is missing.');
+      backend.selectedIndex = option;
       backend.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+    await tab.evaluate(`document.getElementById('quick-view')?.click()`);
+    await expect.poll(() => tab.evaluate<boolean>("document.getElementById('quick-preview')?.hidden === false")).toBe(true);
+    await tab.evaluate(`document.getElementById('quick-preview-open')?.click()`);
+    await expect.poll(() => tab.evaluate<boolean>(
+      "!!document.getElementById('view')?.isConnected && !!document.getElementById('render-progress')?.isConnected",
+    )).toBe(true);
     let samples = 0;
+    let last = { spp: '', progress: '', backend: '', viewBusy: '', error: '', shader: '' };
     for (const end = Date.now() + 360_000; samples < 2; await new Promise(resolve => setTimeout(resolve, 1000))) {
-      const state = await tab.evaluate<{ progress: string; error: string }>(`({
+      last = await tab.evaluate<typeof last>(`({
+        spp: document.getElementById('pathtracing-spp')?.textContent ?? '',
         progress: document.getElementById('render-progress')?.textContent ?? '',
-        error: document.getElementById('shader-messages')?.textContent ?? ''
+        backend: document.getElementById('view-render-backend')?.value ?? document.getElementById('render-backend')?.value ?? '',
+        viewBusy: document.getElementById('view')?.getAttribute('aria-busy') ?? '',
+        error: document.getElementById('status')?.textContent ?? '',
+        shader: document.getElementById('shader-messages')?.textContent ?? '',
       })`);
-      if (state.error) throw new Error(state.error);
-      if (state.progress.includes('erreur')) throw new Error(`Le rendu a échoué : ${tab.errors.join('\n') || state.progress}`);
-      samples = Number(/(\d+) spp/.exec(state.progress)?.[1] ?? 0);
-      if (Date.now() > end) throw new Error(`Pas 2 échantillons en 6 min (${state.progress}).`);
+      if (last.error || last.shader) throw new Error(`${last.error}\n${last.shader}`.trim());
+      if (last.progress.includes('erreur')) throw new Error(`Le rendu a échoué : ${tab.errors.join('\n') || last.progress}`);
+      samples = Number(/^(\d+)/.exec(last.spp)?.[1] ?? 0);
+      if (Date.now() > end) throw new Error(`Pas 2 échantillons en 6 min : ${JSON.stringify(last)}`);
     }
   } finally {
     await info.attach('rendu', { body: await tab.screenshot().catch(() => new Uint8Array()) as never, contentType: 'image/png' });
