@@ -137,6 +137,18 @@ mobile de 134 217 728 octets. Vérification sur le Samsung SM-F731B (Adreno 7xx)
 compilation du pipeline et rendu à 16 spp sans diagnostic WGSL ni crash observé.
 Ce contrôle valide le démarrage, pas une parité visuelle complète.
 
+Le shader path tracing omet le parcours de diffusion spatiale Burley uniquement
+si aucun matériau ne peut l'utiliser. La subsurface à marche aléatoire de
+standard_surface et OpenPBR reste active ; les matériaux de repli subsurface,
+les variantes spatiales et les anciennes métadonnées conservent le parcours
+Burley. Sur le Samsung SM-F731B (Adreno 7xx), Coffee Pot compilée et
+`scenes/bench/optics.usda` atteignent 16 spp à 256 x 256 sans diagnostic WGSL ;
+avant cette spécialisation, le pilote rejetait leur pipeline compute. Le test
+Android `mobile-pathtracing.spec.ts` reproduit ces contrôles de démarrage.
+Sur le GPU NVIDIA Turing du poste, Optics à 128 x 128 et 64 spp produit une
+image identique octet par octet avec et sans cette spécialisation ; cette
+comparaison ne démontre pas une parité visuelle entre GPU différents.
+
 Dans le viewer, le path tracer regroupe ensuite les images RGBA8 de dimensions
 et de format GPU identiques dans des tableaux `texture_2d_array`. Les vues sRGB
 et linéaires restent séparées : aucun redimensionnement ni changement des pixels

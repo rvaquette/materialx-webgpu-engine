@@ -11,6 +11,8 @@ const SCENES = [
   './scenes/pathtracer/test_veach.usda',
   './scenes/standard-shader-ball/standard-shader-ball.usda',
   './scenes/bench/animated.usda',
+  './scenes/bench/optics.usda',
+  './scenes/compiled/pathtracer/coffee_pot.usda',
 ];
 const SAMPLES = 16;
 

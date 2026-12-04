@@ -115,6 +115,72 @@ describe('pathTraceComputeWgsl', () => {
     expect(shader).toContain('vec3f(3.5) + 100.0 * squared * squared');
     expect(shader).not.toContain('return radius / 2.5;');
   });
+  it('omits spatial Burley only when every graph and fallback excludes it', () => {
+    const graph = brickGraph();
+    const dispatch = buildMaterialDispatch([{ materialIndex: 0, graph, surface: resolveSurface(graph, {})! }]);
+    const empty = packLayeredMaterial({ opacity: 1, lobes: [] });
+    const noSubsurface = pathTraceClosureDispatch(dispatch, empty);
+    const shader = pathTraceComputeWgsl({ dispatch, closureDispatch: noSubsurface, pruneUnusedFunctions: true });
+    expect(shader).not.toContain('fn mx_sample_burley(');
+    expect(shader).not.toContain('let exit = mx_sample_burley(');
+    expect(shader).toContain('let attenuation = mx_spatial_base_attenuation(');
+
+    const sss = packLayeredMaterial({
+      opacity: 1, lobes: [{ kind: 'subsurface', weight: 1, color: [1, 0.5, 0.25] }],
+    });
+    const records = new Float32Array(empty.length + sss.length);
+    records.set(sss, empty.length);
+    const withFallback = pathTraceClosureDispatch(dispatch, records);
+    expect(withFallback.kinds.has(7)).toBe(true);
+    expect(pathTraceComputeWgsl({ dispatch, closureDispatch: withFallback, pruneUnusedFunctions: true }))
+      .toContain('let exit = mx_sample_burley(');
+
+    const editableGraph = surfaceGraph('standard_surface', [{
+      name: 'subsurface', type: 'float', source: { kind: 'value', value: '0', type: 'float' },
+      provenance: { namePath: '/mat/subsurface' },
+    }], []);
+    const surface = resolveSurface(editableGraph, {})!;
+    const inputs = new Map(surface.inputs);
+    inputs.set('subsurface', { ...inputs.get('subsurface')!, parameter: 'editableSubsurface' });
+    const editableDispatch = buildMaterialDispatch([{
+      materialIndex: 0, graph: editableGraph, surface: { ...surface, inputs },
+    }]);
+    const editable = pathTraceClosureDispatch(editableDispatch, empty);
+    expect(editable.kinds.has(7)).toBe(true);
+    const editableShader = pathTraceComputeWgsl({ dispatch: editableDispatch, closureDispatch: editable, pruneUnusedFunctions: true });
+    expect(editableShader).not.toContain('let exit = mx_sample_burley(');
+    expect(editableShader).toContain('mx_family_sss_medium(');
+    expect(editableShader).toContain('case 7u:');
+
+    delete editableDispatch.variants[0]!.features!.spatialSubsurface;
+    const legacy = pathTraceClosureDispatch(editableDispatch, empty);
+    expect(pathTraceComputeWgsl({ dispatch: editableDispatch, closureDispatch: legacy, pruneUnusedFunctions: true }))
+      .toContain('let exit = mx_sample_burley(');
+
+    delete dispatch.variants[0]!.features;
+    const unknown = pathTraceClosureDispatch(dispatch, empty);
+    expect(unknown.kinds.has(7)).toBe(true);
+    expect(pathTraceComputeWgsl({ dispatch, closureDispatch: unknown, pruneUnusedFunctions: true }))
+      .toContain('let exit = mx_sample_burley(');
+    expect(pathTraceComputeWgsl({ pruneUnusedFunctions: true })).toContain('let exit = mx_sample_burley(');
+  });
+  it('retains spatial Burley transport for Lama SSS graph variants', () => {
+    const graph = surfaceGraph('surface', [{
+      name: 'bsdf', type: 'BSDF', source: { kind: 'connection', nodeId: 'skin' },
+      provenance: { namePath: '/mat/bsdf' },
+    }], [{
+      id: 'skin', category: 'LamaSSS', type: 'BSDF', provenance: { namePath: '/mat/skin' },
+      inputs: [
+        { name: 'sssMode', type: 'integer', source: { kind: 'value', type: 'integer', value: '2' }, provenance: { namePath: '/mat/skin/sssMode' } },
+        { name: 'sssRadius', type: 'color3', source: { kind: 'value', type: 'color3', value: '1,2,3' }, provenance: { namePath: '/mat/skin/sssRadius' } },
+      ],
+    }]);
+    const dispatch = buildMaterialDispatch([{ materialIndex: 0, graph, surface: resolveSurface(graph, {})! }]);
+    const closure = pathTraceClosureDispatch(dispatch, packLayeredMaterial({ opacity: 1, lobes: [] }));
+    expect(closure.spatialSubsurface).toBe(true);
+    expect(pathTraceComputeWgsl({ dispatch, closureDispatch: closure, pruneUnusedFunctions: true }))
+      .toContain('let exit = mx_sample_burley(');
+  });
   const src = pathTraceComputeWgsl();
   it('keeps PCG sampling for the reference and Halton for viewer display AOVs', () => {
     expect(src).not.toContain('fn camera_jitter');

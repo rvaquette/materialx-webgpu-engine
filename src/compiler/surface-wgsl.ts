@@ -152,6 +152,8 @@ interface LobeWgsl {
   energyCompensation?: string;
   /** False when the weight is statically zero (default true). */
   active?: boolean;
+  /** False only when this subsurface lobe cannot use spatial diffusion. */
+  spatialSubsurface?: boolean;
 }
 
 const LAMA_SCHLICK_UNSUPPORTED = ['energyCompensation', 'shadowDensity', 'shadowColoring', 'shadowFresnelFront',
@@ -195,6 +197,12 @@ export interface SurfaceFeatures {
   thinFilm: boolean;
   /** MX_LOBE_* kinds of the lobes whose weight may be non-zero. */
   lobeKinds: readonly number[];
+  /** Absent metadata is conservative; false proves spatial Burley is unreachable. */
+  spatialSubsurface?: boolean;
+}
+
+function hasSpatialSubsurface(lobes: readonly LobeWgsl[]): boolean {
+  return lobes.some(lobe => lobe.kind === 'subsurface' && lobe.active !== false && lobe.spatialSubsurface !== false);
 }
 
 export interface LayeredSurfaceModule {
@@ -348,7 +356,7 @@ function familyOpacity(family: SurfaceFamily, c: Ctx): OpacityWgsl {
  * boundary-only interface.
  */
 function diffusionProfile(radius: string, anisotropy: string): Partial<LobeWgsl> {
-  return { hairTintTRT: `max(${radius}, vec3f(0.0))`, dispersion: '0.0', ior: '0.0', anisotropy };
+  return { hairTintTRT: `max(${radius}, vec3f(0.0))`, dispersion: '0.0', ior: '0.0', anisotropy, spatialSubsurface: false };
 }
 
 const FAMILY_SSS_PRELUDE = `struct MxFamilyInterior { sigmaA: vec3f, sigmaS: vec3f, g: f32 };
@@ -1121,6 +1129,7 @@ function buildLamaSurfaceFn(
     transmission: closures.some(item => item.transmission === true || item.lobes.some(lobe => lobe.kind === 'dielectric_transmission' || lobe.kind === 'translucent')),
     dispersion: closures.some(item => item.dispersion === true || item.lobes.some(lobe => lobe.dispersion !== undefined)),
     thinFilm: closures.some(item => item.thinFilm !== undefined), lobeKinds,
+    spatialSubsurface: closures.some(item => hasSpatialSubsurface(item.lobes)),
   };
   return {
     ...(opacity ? { opacity } : {}), fnName: entryName, fnCode, family: surface.family,
@@ -1193,6 +1202,7 @@ function buildGenericSurfaceFn(
     dispersion: transmission && closure.lobes.some(lobe => (lobe.dispersion ?? 0) > 0),
     thinFilm: closure.thinFilm !== undefined,
     lobeKinds: [...new Set(lobes.map(lobe => LOBE_KIND_NUM[lobe.kind]))],
+    spatialSubsurface: hasSpatialSubsurface(lobes),
   };
   const opacity = opacityEntryName === undefined ? undefined : {
     fnName: opacityEntryName,
@@ -1314,6 +1324,7 @@ function buildSurfaceFn(
     dispersion: transmission && (fam.dispersion ?? lobes.some((lobe) => lobe.kind === 'dielectric_transmission' && lobe.dispersion !== undefined)),
     thinFilm: fam.thinFilm !== undefined,
     lobeKinds: [...new Set(lobes.filter((lobe) => lobe.active !== false).map((lobe) => LOBE_KIND_NUM[lobe.kind]))],
+    spatialSubsurface: hasSpatialSubsurface(lobes),
   };
 
   const opacity = opacityEntryName === undefined

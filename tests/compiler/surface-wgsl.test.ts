@@ -114,6 +114,8 @@ describe('emitLayeredSurface (T055d)', () => {
       const surface = resolveSurface(graph, {})!;
       const compute = emitSurfaceVariant(graph, surface, 0);
       const raster = emitLayeredSurface(graph, surface);
+      expect(compute.features?.lobeKinds).toContain(7);
+      expect(compute.features?.spatialSubsurface).toBe(false);
       expect(compute.fnCode).toContain('mx_family_sss_medium(');
       expect(compute.fnCode).toContain('c.hasInterior = select(0u, 1u,');
       expect(compute.fnCode).toContain(radius);

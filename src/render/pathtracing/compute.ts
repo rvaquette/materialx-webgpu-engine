@@ -55,17 +55,23 @@ export const PT_UNIFORM_FLOATS = 112;
 /** Bytes in the path-trace uniform buffer. */
 export const PT_UNIFORM_SIZE = PT_UNIFORM_FLOATS * 4;
 
+interface PathTraceClosureDispatchSpec extends ClosureDispatchSpec {
+  spatialSubsurface?: boolean;
+}
+
 /** Include record fallbacks as well as graph variants; neither may lose a reachable lobe. */
-export function pathTraceClosureDispatch(dispatch: PtMaterialDispatch, materials: Float32Array): ClosureDispatchSpec {
+export function pathTraceClosureDispatch(dispatch: PtMaterialDispatch, materials: Float32Array): PathTraceClosureDispatchSpec {
   const kinds = new Set<number>();
   let thinFilm = false;
   let fuzz = false;
   let coat = false;
   let exactConductor = false;
+  let spatialSubsurface = false;
   const variants = new Set(dispatch.variants.map(variant => variant.index));
   for (const variant of dispatch.variants) {
     if (!variant.features) return { kinds: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), thinFilm: true };
     variant.features.lobeKinds.forEach(kind => kinds.add(kind));
+    spatialSubsurface ||= variant.features.lobeKinds.includes(7) && variant.features.spatialSubsurface !== false;
     thinFilm ||= variant.features.thinFilm;
     fuzz ||= variant.features.fuzz !== false;
     coat ||= variant.features.coat !== false;
@@ -79,14 +85,17 @@ export function pathTraceClosureDispatch(dispatch: PtMaterialDispatch, materials
     coat ||= materials[base + 2]! !== 0;
     for (let lobe = 0; lobe < materials[base]!; lobe++) {
       const offset = base + PT_MATERIAL_HEADER_FLOATS + lobe * PT_LOBE_FLOATS;
-      if (materials[offset + 1]! > 0) kinds.add(materials[offset]!);
+      if (materials[offset + 1]! > 0) {
+        kinds.add(materials[offset]!);
+        spatialSubsurface ||= materials[offset] === 7;
+      }
     }
     if (!exactConductor) {
       exactConductor = unpackLayeredMaterial(materials, index).lobes.some(lobe =>
         lobe.kind === 'conductor' && lobe.weight > 0 && (lobe.conductorEta !== undefined || (lobe.ior ?? 0) > 0.5));
     }
   }
-  return { kinds, thinFilm, fuzz, coat, exactConductor };
+  return { kinds, thinFilm, fuzz, coat, exactConductor, spatialSubsurface };
 }
 
 export function pathTraceOpaqueScene(dispatch: PtMaterialDispatch, materials: Float32Array): boolean {
@@ -604,7 +613,7 @@ ${assigns.join('\n')}
 function wgslIntegrator(
   textures: boolean, dispatch: PtMaterialDispatch | undefined, environment: boolean,
   displayAovs: boolean, opaque: boolean, analyticLights: boolean, rouletteDepth?: number, media = false, volumeEmission = false, volumeGrid = false,
-  volumeDomains = 0,
+  volumeDomains = 0, subsurface = true,
 ): string {
   const envMiss = environment ? 'env_radiance(rd)' : 'U.env.xyz';
   const envNee = environment ? 'env_radiance(wiW)' : 'U.env.xyz';
@@ -1294,9 +1303,9 @@ ${displayAovs ? `    let aovMode = u32(U.envTexture.w);
     if (c.hasEmission != 0u) { radiance = radiance + beta * c.emission; }
     if (subsurfaceExit && subsurfaceMode == 1.0) { break; }
     var allowDirectLighting = !subsurfaceExit || subsurfaceMode >= 1.5;
-    var diffusionCount = 0u;
     var spatialLayers: LayeredClosure;
     var spatialOutgoingCosine = 1.0;
+${subsurface ? `    var diffusionCount = 0u;
     var otherWeight = 0.0;
     for (var index = 0u; index < c.lobeCount; index++) {
       if (mx_is_burley(c.lobes[index])) { diffusionCount++; }
@@ -1337,7 +1346,7 @@ ${displayAovs ? `    let aovMode = u32(U.envTexture.w);
         }
         c = remaining;
       }
-    }
+    }` : ''}
     if (mx_closure_has_dispersion(c) && wavelength == 0.0) {
       let spectral = mx_sample_dispersion_wavelength(rng_next(state));
       wavelength = spectral.w;
@@ -1848,7 +1857,7 @@ export interface PathTraceComputeOptions {
     /** LayeredClosure lobe capacity; must cover every variant and record (default PT_MAX_LOBES). */
     maxLobes?: number;
     /** Specialize runtime lobe dispatch only when all scene materials are known. */
-    closureDispatch?: ClosureDispatchSpec;
+    closureDispatch?: PathTraceClosureDispatchSpec;
     /** Viewer-only radiance/moments prefix followed by one explicitly selected AOV. */
     displayAovs?: boolean;
     opaque?: boolean;
@@ -1927,7 +1936,8 @@ export function pathTraceComputeWgsl(options: PathTraceComputeOptions = {}): str
     ...(varyings !== undefined ? [wgslVaryings(varyings)] : []),
     ...(dispatch !== undefined ? [wgslDispatch(dispatch)] : []),
     wgslIntegrator(textures, dispatch, environment, options.displayAovs ?? false, options.opaque ?? false,
-      options.analyticLights ?? false, options.rouletteDepth, (options.media ?? false) && !(options.opaque ?? false), options.volumeEmission ?? false, options.volumeGrid ?? false, options.volumeDomains?.length ?? 0),
+      options.analyticLights ?? false, options.rouletteDepth, (options.media ?? false) && !(options.opaque ?? false), options.volumeEmission ?? false, options.volumeGrid ?? false, options.volumeDomains?.length ?? 0,
+      options.closureDispatch?.spatialSubsurface ?? options.closureDispatch?.kinds.has(7) ?? true),
     wgslEntry(options.displayAovs ?? false, options.analyticLights ?? false),
   ].join('\n');
   return options.pruneUnusedFunctions ? pruneWgslFunctions(code, [PT_COMPUTE_ENTRY]) : code;
