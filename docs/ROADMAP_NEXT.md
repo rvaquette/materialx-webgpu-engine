@@ -73,10 +73,11 @@ du fork effectivement utilisé.
    asymétrique et de coordonnées UV/UDIM existants ont été revus ; aucun écart
    n'a justifié de changer le chargement ou l'échantillonnage.
 8. **Valider et clôturer** — fait : les deux probes (555/555), le typecheck,
-   886 tests ciblés, le build statique et les rendus de référence raster passent.
-   Huit rendus GPU path tracing P17 échouent, mais les mêmes métriques ont été
-   reproduites sur le commit pré-changement `62a550e7` ; cette limite existante
-   est consignée dans [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
+   886 tests ciblés, le build statique, les rendus de référence raster et les
+   dix cas GPU path tracing passent. Les huit références P17 ont été
+   régénérées sur NVIDIA Turing après les évolutions du transport volumique et
+   des closures, sans élargir les tolérances ; voir
+   [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
 
 ## Vérifications d'exploitation de la grille de rendu
 

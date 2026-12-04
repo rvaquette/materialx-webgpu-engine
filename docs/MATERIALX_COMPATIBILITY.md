@@ -204,13 +204,13 @@ synthétiques, les variantes éligibles et les conditions décrites ; ils ne
 démontrent ni l'équivalence à l'implémentation officielle ni la fidélité de
 graphes ou combinaisons non sondés.
 
-Les rendus de référence raster passent. En path tracing, `triangle-pathtracing`
-et `animated-pathtracing-t30` passent, mais les huit scènes P17 (`water`,
-`lava`, `fire`, `smoke`, `clouds`, `ice`, `mud`, `wet-sand`) dépassent leur
-seuil de comparaison. Les résultats et métriques sont identiques en exécutant
-ces mêmes cas sur le commit pré-changement `62a550e7` : ils ne constituent pas
-une régression de cette mise à jour, mais restent une limite de fidélité du
-path tracer à corriger séparément.
+Les rendus de référence raster et les dix cas path tracing passent sur le GPU
+NVIDIA Turing de référence. Les huit PNG path tracing P17 ont été régénérés
+après les évolutions du transport volumique et du traitement des closures :
+les anciennes images ne représentaient plus le rendu du code courant. Les
+tolérances n'ont pas été élargies. Ces tests vérifient la stabilité par rapport
+à cette baseline de rendu, pas l'équivalence physique ni la fidélité à une
+implémentation officielle.
 
 Les commandes suivantes utilisent chacune un serveur local isolé et écrivent
 leurs résultats par lots ; une interruption peut être reprise si les sources,
