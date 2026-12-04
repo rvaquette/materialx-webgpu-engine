@@ -27,6 +27,7 @@ import { loadMaterialXCore } from '../materialx/wasm.ts';
 import { loadSharedMaterialXLibraries, defaultLibrarySources } from '../materialx/libraries.ts';
 import type { ResolvedNodeDefRef } from '../materialx/graph.ts';
 import type { DecodedPixelImage } from '../assets/images.ts';
+import { materialColorTextureFormat } from '../assets/color-management.ts';
 import { DecodedImageCache } from '../assets/decoded-image-cache.ts';
 import { AsyncResourceCache } from '../assets/cache.ts';
 import { decodeBrowserImage } from '../assets/browser-image.ts';
@@ -324,7 +325,7 @@ export async function uploadMaterialTextures(
         cache.set(fileRef, image);
       }
       const gpuTex = uploadMaterialImage(device, image,
-        t.colorSpace === 'srgb_texture' ? 'rgba8unorm-srgb' : 'rgba8unorm', t.textureKind);
+        materialColorTextureFormat(t.colorSpace), t.textureKind, t.colorSpace);
       textures.push(gpuTex);
       textureViews.set(t.name, gpuTex.createView(t.textureKind === 'udim' ? { dimension: '2d-array' } : {}));
     }

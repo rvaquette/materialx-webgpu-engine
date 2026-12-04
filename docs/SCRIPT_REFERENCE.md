@@ -33,7 +33,7 @@ l'erreur `xxx is not defined.`
 | `x.entree = y` | Connexion à la sortie unique de `y` (erreur si `y` a plusieurs sorties). |
 | `x.sortie` | Référence à une sortie (`out`, `outr`…), à utiliser à droite d'un `=` ou dans une expression. |
 | `x.entree` (lecture) | Valeur littérale assignée, la sortie connectée, ou `undefined`. |
-| `x.colorspace = "srgb_texture"` | Attribut `colorspace` (nœuds à entrée `filename`) ; valeurs : `srgb_texture`, `lin_rec709`, `g22_rec709`, `g18_rec709`, `acescg`, `lin_ap1`, `g22_ap1`, `g18_ap1`… |
+| `x.colorspace = "srgb_texture"` | Attribut `colorspace` ; les espaces reconnus sont `srgb_texture`, `lin_rec709`, `g22_rec709`, `g18_rec709`, `acescg`, `lin_ap1`, `g22_ap1`, `g18_ap1`, `lin_srgb`, `adobergb`, `lin_adobergb`, `srgb_displayp3`, `lin_displayp3`, `lin_ap0_scene`, `lin_rec2020_scene`, `lin_ciexyzd65_scene`, `srgb_ap1_scene` et `data`. |
 | `String(x)`, `` `${x}` `` | Nom du nœud. |
 
 - **Classes** : chaque catégorie des bibliothèques chargées (stdlib, pbrlib, cmlib, bxdf), en

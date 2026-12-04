@@ -67,6 +67,7 @@ import { imageSamplerDescriptor } from '../../src/assets/samplers.ts';
 import { withUdimImages } from '../../src/assets/udim.ts';
 import { sceneUdimIndex } from '../../src/assets/scene-udim.ts';
 import { uploadMaterialImage } from '../../src/gpu/material-texture.ts';
+import { materialColorTextureFormat } from '../../src/assets/color-management.ts';
 import {
   parseSurfaceInputsFromMtlx,
   parsedSurfaceToCanonical,
@@ -545,7 +546,7 @@ async function uploadMaterialTextures(
       cache.set(fileRef, image);
     }
     const gpuTex = uploadMaterialImage(device, image,
-      t.colorSpace === 'srgb_texture' ? 'rgba8unorm-srgb' : 'rgba8unorm', t.textureKind);
+      materialColorTextureFormat(t.colorSpace), t.textureKind, t.colorSpace);
     textureViews.set(t.name, gpuTex.createView(t.textureKind === 'udim' ? { dimension: '2d-array' } : {}));
   }
   for (const s of module.samplers) {
@@ -1328,7 +1329,7 @@ async function renderUsdOnDevice(
   const textureViews = new Map<number, GPUTextureView>();
   for (const tex of bindings.textures) {
     const image = bindings.images[tex.imageIndex];
-    const gpuTex = uploadMaterialImage(device, image, tex.format, tex.textureKind);
+    const gpuTex = uploadMaterialImage(device, image, tex.format, tex.textureKind, tex.colorSpace);
     textureViews.set(tex.binding, gpuTex.createView(tex.textureKind === 'udim' ? { dimension: '2d-array' } : {}));
   }
   const group1 =

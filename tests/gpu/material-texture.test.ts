@@ -4,6 +4,33 @@ import { decodeUdimImage } from '../../src/assets/udim.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+describe('color-managed GPU uploads', () => {
+  it('converts source texels to linear Rec.709 half-floats before filtering', () => {
+    vi.stubGlobal('GPUTextureUsage', { TEXTURE_BINDING: 4, COPY_DST: 2 });
+    const texture = { destroy: vi.fn() } as unknown as GPUTexture;
+    const device = {
+      limits: { maxTextureDimension2D: 8192, maxTextureArrayLayers: 256 },
+      createTexture: vi.fn(() => texture),
+      queue: { writeTexture: vi.fn() },
+    };
+    const image = {
+      kind: 'pixels' as const, data: new Uint8Array([128, 64, 32, 127]), componentType: 'uint8' as const,
+      channels: 4 as const, width: 1, height: 1, colorSpace: 'g22_rec709',
+    };
+    uploadMaterialImage(device, image, 'rgba16float', undefined, 'g22_rec709');
+    expect(device.createTexture).toHaveBeenCalledWith({
+      size: [1, 1, 1], format: 'rgba16float', usage: 6,
+    });
+    const pixel = device.queue.writeTexture.mock.calls[0]![1] as Uint16Array;
+    const r = (pixel[0]! & 0x8000 ? -1 : 1) * 2 ** (((pixel[0]! >> 10) & 0x1f) - 15)
+      * (1 + (pixel[0]! & 0x3ff) / 1024);
+    const a = 2 ** (((pixel[3]! >> 10) & 0x1f) - 15) * (1 + (pixel[3]! & 0x3ff) / 1024);
+    expect(r).toBeCloseTo((128 / 255) ** 2.2, 4);
+    expect(a).toBeCloseTo(127 / 255, 4);
+    expect(device.queue.writeTexture.mock.calls[0]![2]).toMatchObject({ bytesPerRow: 8, rowsPerImage: 1 });
+  });
+});
+
 describe('UDIM GPU uploads', () => {
   it('rejects archived high-precision material pixels instead of uploading an empty texture or truncating them', () => {
     const device = {

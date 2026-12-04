@@ -46,6 +46,36 @@ describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed Ma
     }
   }, 30000);
 
+  it('resolves inherited and locally overridden MaterialX color spaces', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    try {
+      const documents = await loadMaterialXDocuments({
+        core, libraries, texts: new Map([['source', `<materialx version="1.39.6" colorspace="g22_rec709">
+          <standard_surface name="surface" type="surfaceshader">
+            <input name="base_color" type="color3" value="0.5, 0.25, 1" />
+            <input name="specular_color" type="color3" value="1, 0.5, 0.25" colorspace="lin_rec2020_scene" />
+          </standard_surface>
+          <surfacematerial name="mat" type="material"><input name="surfaceshader" type="surfaceshader" nodename="surface" /></surfacematerial>
+        </materialx>`]]),
+      });
+      try {
+        const build = await createGraphMaterialCompiler({ documents }).compile({
+          assetPath: 'source', materialName: 'mat', referencedPrimPath: '/mat', boundPrims: [],
+        });
+        const surface = build?.graph?.nodes.get('surface');
+        expect(surface?.inputs.find(input => input.name === 'base_color')?.colorSpace).toBe('g22_rec709');
+        expect(surface?.inputs.find(input => input.name === 'specular_color')?.colorSpace).toBe('lin_rec2020_scene');
+      } finally {
+        documents.delete();
+      }
+    } finally {
+      libraries.delete();
+    }
+  }, 30000);
+
   it('compiles P17 surface detail and preserves spatial and temporal volume variation with the installed library', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());

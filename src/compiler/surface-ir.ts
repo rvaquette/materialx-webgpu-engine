@@ -8,6 +8,7 @@
 // map (surface input name -> IrRef) is consumed by T055d to fill a LayeredClosure.
 
 import { defaultDiagnosticSink, type DiagnosticSink } from '../core/diagnostics.ts';
+import { COLORSPACE_TO_TRANSFORM_NODE } from './color-transforms.ts';
 import type { ResolvedGraph, ResolvedInput } from '../materialx/graph.ts';
 import type {
   ResolvedSurface,
@@ -194,25 +195,39 @@ export function lowerValueInputsToIr(
     return ref;
   };
 
+  const colorSpaceRef = (ref: IrRef, type: IrType, colorSpace: string | undefined, typeName: string): IrRef => {
+    if (!colorSpace || (typeName !== 'color3' && typeName !== 'color4')) return ref;
+    if (!COLORSPACE_TO_TRANSFORM_NODE.has(colorSpace)) {
+      throw new Error(`Unsupported MaterialX value colorspace '${colorSpace}'.`);
+    }
+    const op = COLORSPACE_TO_TRANSFORM_NODE.get(colorSpace);
+    return op ? builder.add({ kind: 'call', type, op, args: [ref] }) : ref;
+  };
+
   const lowerInput = (input: ResolvedInput): IrRef | undefined => {
+    const irt = irTypeFromMaterialX(input.type) ?? FLOAT;
+    let ref: IrRef | undefined;
     switch (input.source.kind) {
       case 'value': {
-        const irt = irTypeFromMaterialX(input.type) ?? FLOAT;
         if (irt.kind === 'string' || irt.kind === 'filename') return undefined;
         if (input.parameter) {
           const value = parseNumbers(input.source.value);
           builder.declareParam({ name: input.parameter, type: irt, defaultValue: value.length === 1 ? value[0]! : value, editable: true });
-          return builder.add({ kind: 'param', type: irt, name: input.parameter });
+          ref = builder.add({ kind: 'param', type: irt, name: input.parameter });
+          break;
         }
-        return constOfIrType(builder, irt, parseNumbers(input.source.value));
+        ref = constOfIrType(builder, irt, parseNumbers(input.source.value));
+        break;
       }
       case 'connection':
-        return lowerNode(input.source.nodeId, input.source.output);
+        ref = lowerNode(input.source.nodeId, input.source.output);
+        break;
       case 'interface':
       case 'default':
         // No literal value available at this layer; let the registry fallback apply.
         return undefined;
     }
+    return ref === undefined ? undefined : colorSpaceRef(ref, irt, input.colorSpace, input.type);
   };
 
   /** Insert a conversion when an upstream value does not match the declared type. */
@@ -939,7 +954,7 @@ export function lowerValueInputsToIr(
         ref = geomRef(ni.source.name);
         break;
     }
-    inputs.set(name, ref);
+    inputs.set(name, colorSpaceRef(ref, surfaceIrType(ni.type), ni.colorSpace, ni.type));
   }
 
   return inputs;

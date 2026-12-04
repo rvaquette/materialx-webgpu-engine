@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { colorSpaceTransform, transformColor } from '../../src/compiler/color-transforms.ts';
+import { convertColorImageToLinearRec709, materialColorTextureFormat } from '../../src/assets/color-management.ts';
+
+function halfToFloat(value: number): number {
+  const sign = (value & 0x8000) === 0 ? 1 : -1;
+  const exponent = (value >> 10) & 0x1f;
+  const fraction = value & 0x3ff;
+  if (exponent === 0) return sign * 2 ** -14 * fraction / 1024;
+  if (exponent === 31) return fraction === 0 ? sign * Infinity : NaN;
+  return sign * 2 ** (exponent - 15) * (1 + fraction / 1024);
+}
+
+describe('MaterialX texture color management', () => {
+  it('converts declared nonlinear and scene spaces to linear Rec.709 while preserving alpha', () => {
+    const gammaImage = convertColorImageToLinearRec709({
+      kind: 'pixels', data: new Uint8Array([128, 64, 32, 127]), componentType: 'uint8',
+      channels: 4, width: 1, height: 1, colorSpace: 'g22_rec709',
+    }, 'g22_rec709');
+    expect(gammaImage.componentType).toBe('float16');
+    if (!(gammaImage.data instanceof Uint16Array)) throw new Error('Expected half-float image data.');
+    expect(halfToFloat(gammaImage.data[0]!)).toBeCloseTo((128 / 255) ** 2.2, 4);
+    expect(halfToFloat(gammaImage.data[3]!)).toBeCloseTo(127 / 255, 4);
+
+    const ap0 = [1, 0, 0, 0.37];
+    expect(transformColor(ap0, colorSpaceTransform('lin_ap0_scene')!)[3]).toBe(0.37);
+    expect(materialColorTextureFormat('lin_ap0_scene')).toBe('rgba16float');
+    expect(materialColorTextureFormat('srgb_texture')).toBe('rgba8unorm-srgb');
+    expect(materialColorTextureFormat('data')).toBe('rgba8unorm');
+  });
+
+  it('leaves linear and data images untouched and rejects undeclared spaces', () => {
+    const image = {
+      kind: 'pixels' as const, data: new Uint8Array([1, 2, 3, 4]), componentType: 'uint8' as const,
+      channels: 4 as const, width: 1, height: 1, colorSpace: 'lin_rec709',
+    };
+    expect(convertColorImageToLinearRec709(image, 'lin_rec709')).toBe(image);
+    expect(convertColorImageToLinearRec709(image, 'data')).toBe(image);
+    expect(() => materialColorTextureFormat('unknown')).toThrow(/Unsupported MaterialX image colorspace/);
+  });
+});

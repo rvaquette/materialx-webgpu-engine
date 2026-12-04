@@ -19,7 +19,7 @@ export function packPtTextureArrays(
       singles.push([texture]);
       continue;
     }
-    const key = JSON.stringify([texture.format, index ? UDIM_COLUMNS : image.width, index ? UDIM_ROWS : image.height, index]);
+    const key = JSON.stringify([texture.format, texture.colorSpace ?? '', index ? UDIM_COLUMNS : image.width, index ? UDIM_ROWS : image.height, index]);
     let group = groups.get(key);
     if (!group || group.length === maxLayers) {
       group = [];

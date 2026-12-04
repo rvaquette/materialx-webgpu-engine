@@ -69,6 +69,15 @@ describe('createImageSampler (T057k)', () => {
     expect(sample(0.5, 0.5)[0]).toBeCloseTo((0.2158605 + 1) / 2, 6);
   });
 
+  it('converts other declared colorspaces per texel before interpolation', () => {
+    const sample = createImageSampler({
+      kind: 'pixels', componentType: 'uint8', channels: 4, width: 2, height: 1, colorSpace: 'g22_rec709',
+      data: new Uint8Array([128, 128, 128, 64, 255, 255, 255, 192]),
+    });
+    expect(sample(0.5, 0.5)[0]).toBeCloseTo(((128 / 255) ** 2.2 + 1) / 2, 6);
+    expect(sample(0.5, 0.5)[3]).toBeCloseTo((64 / 255 + 192 / 255) / 2, 6);
+  });
+
   it('returns exact texels at their half-texel centers', () => {
     const s = createImageSampler(checker());
     expect(s(0.25, 0.25)).toEqual([1, 0, 0, 1]);

@@ -91,6 +91,52 @@ describe('transmission dispersion lowering', () => {
   });
 });
 
+describe('OpenPBR thin-walled lowering', () => {
+  it('keeps straight-through transmission, front reflection, subsurface color/radius and anisotropy', () => {
+    const closure = lower('open_pbr_surface', [
+      input('geometry_thin_walled', 'boolean', 'true'),
+      input('base_weight', 'float', '0.8'),
+      input('transmission_weight', 'float', '0.3'),
+      input('specular_roughness_anisotropy', 'float', '0.45'),
+      input('subsurface_weight', 'float', '0.4'),
+      input('subsurface_color', 'color3', '0.7,0.3,0.2'),
+      input('subsurface_radius', 'float', '0.2'),
+      input('subsurface_radius_scale', 'color3', '1,0.5,0.25'),
+      input('subsurface_scatter_anisotropy', 'float', '0.3'),
+    ]);
+    expect(lobe(closure, 'dielectric_transmission')).toMatchObject({
+      weight: 0.3, thinWalled: true,
+    });
+    expect(lobe(closure, 'dielectric_reflection')).toMatchObject({
+      weight: 1, anisotropy: 0.45,
+    });
+    expect(lobe(closure, 'burley_diffuse')?.weight).toBeCloseTo(0.56);
+    const subsurface = lobe(closure, 'subsurface');
+    expect(subsurface?.weight).toBeCloseTo(0.28);
+    expect(subsurface).toMatchObject({
+      color: [0.7, 0.3, 0.2], subsurfaceRadius: [0.2, 0.1, 0.05], anisotropy: 0.3,
+    });
+  });
+});
+
+describe('standard_surface thin-walled lowering', () => {
+  it('uses straight-through transmission and translucent subsurface scattering', () => {
+    const closure = lower('standard_surface', [
+      input('thin_walled', 'boolean', 'true'),
+      input('transmission', 'float', '0.3'),
+      input('subsurface', 'float', '0.4'),
+      input('subsurface_color', 'color3', '0.7,0.3,0.2'),
+    ]);
+    expect(lobe(closure, 'dielectric_transmission')).toMatchObject({
+      weight: 0.3, thinWalled: true,
+    });
+    expect(lobe(closure, 'subsurface')).toBeUndefined();
+    const translucent = lobe(closure, 'translucent');
+    expect(translucent?.weight).toBeCloseTo(0.28);
+    expect(translucent).toMatchObject({ color: [0.7, 0.3, 0.2], thinWalled: true });
+  });
+});
+
 const GEOM: ShadingGeometry = { normal: [0, 0, 1], view: [0, 0, 1] };
 
 function shade(closure: LayeredClosure, lighting: ReferenceLighting = defaultLighting()) {

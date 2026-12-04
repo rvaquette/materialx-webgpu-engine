@@ -196,13 +196,15 @@ officielle. `different` conserve les deux valeurs et `error` le diagnostic.
 Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
 évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
 Chrome, les empreintes des principales sources et leur état `complete`.
-Les relevés actuels sont complets pour les 547 variantes éligibles dans chacun
-des deux backends : raster et path tracing rapportent chacun 547 correspondances,
-aucune différence et aucune erreur. La matrice conserve 184 statuts inconnus
-en raster, 184 en PT, 596 en Disney et un en CPU/baking. Ces chiffres ne valent
-que pour ces scènes synthétiques, les variantes éligibles et les conditions
-décrites ; ils ne démontrent ni l'équivalence à l'implémentation officielle ni
-la fidélité de graphes ou combinaisons non sondés.
+Le relevé raster versionné est complet pour les 547 variantes éligibles. Le
+relevé path tracing est actuellement incomplet : seules 50 variantes sont
+enregistrées et son empreinte de sources est périmée depuis les changements de
+compilation ; il doit être régénéré avant de comparer les backends. La matrice
+conserve 184 statuts inconnus en raster, 184 en PT, 596 en Disney et un en
+CPU/baking. Ces chiffres ne valent que pour ces scènes synthétiques, les
+variantes éligibles et les conditions décrites ; ils ne démontrent ni
+l'équivalence à l'implémentation officielle ni la fidélité de graphes ou
+combinaisons non sondés.
 
 Les commandes suivantes utilisent chacune un serveur local isolé et écrivent
 leurs résultats par lots ; une interruption peut être reprise si les sources,
@@ -249,7 +251,7 @@ une erreur ou un résultat non fini est enregistré comme tel, jamais comme succ
 | `vector2`, `vector4`, `color4`, matrices | P | P | ? | P | Types et opérations IR existent ; les sorties d'aperçu CPU prises en charge sont plus limitées. |
 | `string`, `filename`, types tableau | P | P | P | N | Utilisés pour la résolution et certains paramètres ; pas des valeurs numériques arbitraires à cuire. |
 | Unités `unit`, `unittype` | ? | ? | ? | ? | Métadonnées conservées dans le graphe et l'export ; leur conservation ne démontre pas une conversion générale des unités. |
-| Espaces colorimétriques et conversions | P | P | A | P | Conversions explicites et ensemble fini de transformations ; les textures, le décodage et le tonemapping doivent être vérifiés séparément. Pas de garantie OCIO générale. |
+| Espaces colorimétriques et conversions | P | P | A | P | Conversion vers `lin_rec709` pour les espaces reconnus ; `data` est identité. Textures GPU converties avant filtrage, sauf sRGB natif ; pas de garantie OCIO générale. |
 | Shaders `environment_shader`, `image_shader`, `lens_shader`, AOV, filtre et scatter | E | E | E/? | N | Définitions et sémantiques moteur ; la disponibilité dépend de la fonction et du backend, pas d'un shader de surface MaterialX standard. |
 | Préréglages `water`, `lava`, `fire`, etc. | E/P | E/P | ? | P | NodeDefs moteur ; certains s'exportent développés en nœuds standard. Le rendu et les capacités de l'hôte restent à vérifier. |
 
@@ -264,10 +266,11 @@ indépendamment certifiés par cette matrice.
 | --- | --- | --- |
 | Géométrie | Pour une géométrie utilisée sous `transformpoint`, `transformvector` ou `transformnormal`, `object`/`model` et `world` utilisent les matrices d'instance ; autre espace ou espace dynamique : avertissement et repli. La tangente et la bitangente ne prennent en compte que l'index 0 dans ce chemin. | [surface-ir.ts](../src/compiler/surface-ir.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
 | Transformations | `model` est assimilé à `object` ; espaces identiques ou vides : identité. Espace dynamique ou non pris en charge : avertissement et identité. | [surface-ir.ts](../src/compiler/surface-ir.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
+| Paroi mince | `standard_surface.thin_walled` convertit la transmission en passage direct et le sous-surfacique en translucide ; OpenPBR conserve son partage réflexion/transmission propre. Vérifié par lowering CPU et structure WGSL raster/PT, pas par un benchmark visuel général. | [surface-lower.ts](../src/compiler/surface-lower.ts), [surface-wgsl.ts](../src/compiler/surface-wgsl.ts), [surface-lower.test.ts](../tests/compiler/surface-lower.test.ts), [surface-wgsl.test.ts](../tests/compiler/surface-wgsl.test.ts) |
 | Propriétés | `geompropvalue` accepte `st` et `UV0` en `vector2` et les champs scalaires nommés dans le contexte volume ; autre cas : avertissement et valeur par défaut. | [surface-ir.ts](../src/compiler/surface-ir.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
 | Unités | `unit` et `unittype` sont conservés dans le graphe et l'export ; aucune conversion générale n'est établie. Normaliser explicitement les valeurs pour l'application cible. | [graph.ts](../src/materialx/graph.ts), [graph-export.ts](../src/materialx/graph-export.ts) |
-| Couleurs | Les conversions explicites de [color-transforms.ts](../src/compiler/color-transforms.ts) couvrent notamment sRGB, ACEScg, Adobe RGB et Display P3 vers lin_rec709 ; une étiquette quelconque ne prouve pas une conversion OCIO. | [color-transforms.ts](../src/compiler/color-transforms.ts), [ir-eval.test.ts](../tests/compiler/ir-eval.test.ts) |
-| Textures | Résolution du fichier, décodage, adressage, filtrage, UDIM et espace couleur doivent être vérifiés ensemble. La cuisson refuse un fichier absent ou indécodable ; Disney limite la forme des graphes et approxime le filtrage. | [bake.ts](../src/materialx/bake.ts), [disney-texture-graphs.ts](../src/render/pathtracing/disney-texture-graphs.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
+| Couleurs | Les valeurs couleur reconnues héritent de l'espace actif des éléments ancêtres MaterialX, sauf surcharge locale, puis sont converties vers `lin_rec709`; liste finie décrite dans [SCRIPTING.md](SCRIPTING.md). Une étiquette inconnue est refusée : aucune transformation OCIO générique n'est impliquée. | [graph.ts](../src/materialx/graph.ts), [core-resolution.test.ts](../tests/materialx/core-resolution.test.ts), [color-transforms.ts](../src/compiler/color-transforms.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
+| Textures | sRGB utilise le format GPU sRGB ; les autres espaces transformés passent par des pixels `rgba16float` convertis avant filtrage, y compris les tuiles UDIM, avec alpha préservé. Les espaces identité/data gardent leur format d'origine ; un upload source haute précision sans conversion reste limité par les formats GPU actuellement acceptés. Disney limite les graphes et approxime le filtrage. | [color-management.ts](../src/assets/color-management.ts), [material-texture.ts](../src/gpu/material-texture.ts), [bake.ts](../src/materialx/bake.ts), [color-management.test.ts](../tests/assets/color-management.test.ts), [material-texture.test.ts](../tests/gpu/material-texture.test.ts) |
 | Valeurs et closures | Les aperçus CPU acceptent les sorties `float`, `integer`, `boolean`, `color3`, `vector3` lorsque le graphe est évaluable ; les closures ne sont pas des valeurs numériques à cuire. Les autres sorties peuvent avoir un aperçu raster sans être cuisibles en CPU. | [BAKING_EXPORT.md](BAKING_EXPORT.md), [ir-eval.ts](../src/compiler/ir-eval.ts) |
 
 Pour `standard_surface` dans Disney, `base` est multiplié dans `base_color`,

@@ -30,7 +30,7 @@ try {
     ...(await readdir('src/compiler')).filter(file => file.endsWith('.ts')).map(file => `src/compiler/${file}`),
     ...(await readdir('src/gpu')).filter(file => file.endsWith('.ts')).map(file => `src/gpu/${file}`),
     ...(await readdir('src/render/pathtracing')).filter(file => file.endsWith('.ts')).map(file => `src/render/pathtracing/${file}`),
-    'src/materialx/surface-graph.ts', 'scripts/materialx-compatibility-cpu.ts',
+    'src/materialx/graph.ts', 'src/materialx/surface-graph.ts', 'scripts/materialx-compatibility-cpu.ts',
     'scripts/materialx-compatibility-pathtracing.mjs', 'tests/fixtures/materialx-compatibility-pathtracing.ts',
     'docs/generated/materialx-nodedefs.json',
   ].sort();

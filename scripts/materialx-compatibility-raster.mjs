@@ -29,7 +29,7 @@ try {
   const sources = [
     ...(await readdir('src/compiler')).filter(file => file.endsWith('.ts')).map(file => `src/compiler/${file}`),
     ...(await readdir('src/gpu')).filter(file => file.endsWith('.ts')).map(file => `src/gpu/${file}`),
-    'src/render/raster/ir-forward.ts', 'src/materialx/surface-graph.ts',
+    'src/render/raster/ir-forward.ts', 'src/materialx/graph.ts', 'src/materialx/surface-graph.ts',
     'scripts/materialx-compatibility-cpu.ts', 'scripts/materialx-compatibility-raster.mjs',
     'tests/fixtures/materialx-compatibility-raster.ts', 'docs/generated/materialx-nodedefs.json',
   ].sort();

@@ -4172,8 +4172,8 @@ export class InteractiveViewer {
       for (const tex of bindings.textures) {
         const image = bindings.images[tex.imageIndex];
         const gpuTex = track(tex.arrayImages
-          ? uploadMaterialImageArray(device, tex.arrayImages.map(index => bindings.images[index]), tex.format, tex.textureKind === 'index-array')
-          : uploadMaterialImage(device, image, tex.format, tex.textureKind));
+          ? uploadMaterialImageArray(device, tex.arrayImages.map(index => bindings.images[index]), tex.format, tex.textureKind === 'index-array', tex.colorSpace)
+          : uploadMaterialImage(device, image, tex.format, tex.textureKind, tex.colorSpace));
         textureViews.set(tex.binding, gpuTex.createView(tex.arrayImages || tex.textureKind === 'udim' ? { dimension: '2d-array' } : {}));
       }
       const group1 =

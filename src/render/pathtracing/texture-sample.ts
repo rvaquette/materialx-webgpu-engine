@@ -9,6 +9,7 @@ import type { DecodedPixelImage } from '../../assets/images.ts';
 import { imageSamplerDescriptor } from '../../assets/samplers.ts';
 import type { SamplerResource } from '../../compiler/ir.ts';
 import { udimTileAt } from '../../assets/udim.ts';
+import { linearRec709Color } from '../../assets/color-management.ts';
 
 /** Bilinear RGBA sampler at normalized uv; returns four components in [0,1]. */
 export type ImageSampler = (u: number, v: number) => number[];
@@ -35,10 +36,11 @@ export function createImageSampler(
   image: DecodedPixelImage,
   sampler: Pick<SamplerResource, 'addressU' | 'addressV' | 'filter'> = {},
   border: readonly number[] = [0, 0, 0, 1],
+  colorSpace = image.colorSpace,
 ): ImageSampler {
   if (image.udim) {
     const tiles = new Map(image.udim.map(({ tile, image: pixels }) => [
-      tile, createImageSampler(pixels, { ...sampler, addressU: 'clamp', addressV: 'clamp' }, border),
+      tile, createImageSampler(pixels, { ...sampler, addressU: 'clamp', addressV: 'clamp' }, border, colorSpace),
     ]));
     return (u, v) => {
       const tile = udimTileAt(u, v);
@@ -61,9 +63,13 @@ export function createImageSampler(
     const out = [0, 0, 0, 1];
     for (let c = 0; c < channels && c < 4; c++) {
       const value = normalize(data[base + c]!, componentType);
-      out[c] = image.colorSpace === 'srgb_texture' && c < 3
-        ? value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
-        : value;
+      out[c] = value;
+    }
+    if (colorSpace && colorSpace !== 'data' && colorSpace !== 'raw' && colorSpace !== 'Raw' && colorSpace !== 'lin_rec709') {
+      const linear = linearRec709Color(out, colorSpace);
+      out[0] = linear[0]!;
+      out[1] = linear[1]!;
+      out[2] = linear[2]!;
     }
     return out;
   };

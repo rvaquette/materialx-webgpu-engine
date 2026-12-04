@@ -57,6 +57,36 @@ function emit(graph: ResolvedGraph, sink?: (d: Diagnostic) => void) {
 }
 
 describe('emitLayeredSurface (T055d)', () => {
+  it('emits OpenPBR thin-walled transmission for raster and path tracing', () => {
+    const graph = surfaceGraph('open_pbr_surface', [
+      value('geometry_thin_walled', 'boolean', 'true'),
+      value('transmission_weight', 'float', '0.5'),
+      value('specular_weight', 'float', '1'),
+    ]);
+    const surface = resolveSurface(graph)!;
+    expect(surface.inputs.get('geometry_thin_walled')?.source).toEqual({ kind: 'value', value: [1] });
+    const raster = emitLayeredSurface(graph, surface);
+    const compute = emitSurfaceVariant(graph, surface, 0);
+    expect(raster.code).toContain('((1.0 - mx_metal) * mx_specW)');
+    expect(raster.code).toMatch(/MxBsdfLobe\(MX_LOBE_DIELECTRIC_TRANSMISSION,[^\n]*,\s*1\.0,/);
+    expect(compute.fnCode).toContain('((1.0 - mx_metal) * mx_specW)');
+    const transmission = compute.fnCode.split('\n').find(line => line.includes('MX_LOBE_DIELECTRIC_TRANSMISSION,'));
+    expect(transmission).toMatch(/,\s*1\.0,/);
+  });
+
+  it('emits standard_surface thin-walled transmission for raster and path tracing', () => {
+    const graph = surfaceGraph('standard_surface', [
+      value('thin_walled', 'boolean', 'true'),
+      value('transmission', 'float', '0.5'),
+    ]);
+    const surface = resolveSurface(graph)!;
+    const raster = emitLayeredSurface(graph, surface);
+    const compute = emitSurfaceVariant(graph, surface, 0);
+    expect(raster.code).toMatch(/MxBsdfLobe\(MX_LOBE_DIELECTRIC_TRANSMISSION,[^\n]*,\s*1\.0,/);
+    const transmission = compute.fnCode.split('\n').find(line => line.includes('MX_LOBE_DIELECTRIC_TRANSMISSION,'));
+    expect(transmission).toMatch(/,\s*1\.0,/);
+  });
+
   it('emits connected sign and invert in raster and compute surfaces', () => {
     const graph = surfaceGraph('standard_surface', [conn('base_color', 'color3', 'inverse')], [
       upstream('inverse', 'invert', 'color3', [

@@ -3,6 +3,7 @@ import type { DecodedPixelImage } from '../assets/images.ts';
 import { UDIM_COLUMNS, UDIM_ROWS, udimLayerIndex } from '../assets/udim.ts';
 import type { WgslBinding } from '../compiler/wgsl.ts';
 import { isPlaceholderImage, placeholderPixels } from '../assets/streaming-images.ts';
+import { convertColorImageToLinearRec709 } from '../assets/color-management.ts';
 
 type MaterialTextureDevice = Pick<GPUDevice, 'createTexture'> & {
   limits: Pick<GPUSupportedLimits, 'maxTextureDimension2D' | 'maxTextureArrayLayers'>;
@@ -12,31 +13,40 @@ type MaterialTextureDevice = Pick<GPUDevice, 'createTexture'> & {
 /** Upload compatible views as separate layers, preserving their original pixels. */
 export function uploadMaterialImageArray(
   device: MaterialTextureDevice, images: readonly (DecodedPixelImage | undefined)[],
-  format: GPUTextureFormat, index = false,
+  format: GPUTextureFormat, index = false, colorSpace?: string,
 ): GPUTexture {
   const first = images[0];
   if (!first || images.some(image => !image)) throw new Error('Texture array requires decoded images.');
+  const uploadImages = !index && colorSpace && format === 'rgba16float'
+    ? images.map(image => isPlaceholderImage(image) ? float16PlaceholderImage(image!) : convertColorImageToLinearRec709(image!, colorSpace))
+    : images;
   const width = index ? UDIM_COLUMNS : first.width;
   const height = index ? UDIM_ROWS : first.height;
   if (width > device.limits.maxTextureDimension2D || height > device.limits.maxTextureDimension2D
-    || images.length > device.limits.maxTextureArrayLayers) {
-    throw new GpuLimitError(`Material texture array exceeds device limits: ${width} x ${height} x ${images.length}.`, images.length > device.limits.maxTextureArrayLayers ? 'maxTextureArrayLayers' : 'maxTextureDimension2D', images.length > device.limits.maxTextureArrayLayers ? images.length : Math.max(width, height), images.length > device.limits.maxTextureArrayLayers ? device.limits.maxTextureArrayLayers : device.limits.maxTextureDimension2D);
+    || uploadImages.length > device.limits.maxTextureArrayLayers) {
+    throw new GpuLimitError(`Material texture array exceeds device limits: ${width} x ${height} x ${uploadImages.length}.`, uploadImages.length > device.limits.maxTextureArrayLayers ? 'maxTextureArrayLayers' : 'maxTextureDimension2D', uploadImages.length > device.limits.maxTextureArrayLayers ? uploadImages.length : Math.max(width, height), uploadImages.length > device.limits.maxTextureArrayLayers ? device.limits.maxTextureArrayLayers : device.limits.maxTextureDimension2D);
   }
-  for (const image of images) {
+  for (const image of uploadImages) {
+    const float16 = format === 'rgba16float';
     if (index ? !image!.udim?.length
-      : image!.width !== width || image!.height !== height || image!.channels !== 4 || image!.componentType !== 'uint8') {
+      : image!.width !== width || image!.height !== height || image!.channels !== 4
+        || (float16
+          ? image!.componentType !== 'float16' || !(image!.data instanceof Uint16Array)
+          : image!.componentType !== 'uint8' || !(image!.data instanceof Uint8Array))) {
       throw new Error('Incompatible image in material texture array.');
     }
   }
   const texture = device.createTexture({
-    size: [width, height, images.length], format,
+    size: [width, height, uploadImages.length], format,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   });
   try {
-    images.forEach((image, layer) => {
-      device.queue.writeTexture({ texture, origin: [0, 0, layer] }, index ? udimLayerIndex(image!)
-        : isPlaceholderImage(image) ? placeholderPixels(image!, format) : image!.data,
-        { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1]);
+    uploadImages.forEach((image, layer) => {
+      const data = index ? udimLayerIndex(image!)
+        : isPlaceholderImage(image) && format === 'rgba16float' ? float16Placeholder(width * height)
+        : isPlaceholderImage(image) ? placeholderPixels(image!, format) : image!.data;
+      device.queue.writeTexture({ texture, origin: [0, 0, layer] }, data,
+        { bytesPerRow: width * (format === 'rgba16float' ? 8 : 4), rowsPerImage: height }, [width, height, 1]);
     });
     return texture;
   } catch (error) {
@@ -51,17 +61,26 @@ export function uploadMaterialImage(
   image: DecodedPixelImage | undefined,
   format: GPUTextureFormat,
   textureKind?: WgslBinding['textureKind'],
+  colorSpace?: string,
 ): GPUTexture {
   if (textureKind && !image?.udim?.length) throw new Error('UDIM texture requires decoded tiles.');
   const isIndex = textureKind === 'udim-index';
   const layers = textureKind === 'udim' ? image!.udim!.length : 1;
   const width = isIndex ? UDIM_COLUMNS : image?.width ?? 1;
   const height = isIndex ? UDIM_ROWS : image?.height ?? 1;
-  const images = textureKind === 'udim' ? image!.udim!.map(tile => tile.image) : [image];
+  const sourceImages = textureKind === 'udim' ? image!.udim!.map(tile => tile.image) : [image];
+  const images = !isIndex && colorSpace && format === 'rgba16float'
+    ? sourceImages.map(pixels => pixels
+      ? isPlaceholderImage(pixels) ? float16PlaceholderImage(pixels) : convertColorImageToLinearRec709(pixels, colorSpace)
+      : undefined)
+    : sourceImages;
   if (!isIndex && images.some(pixels => pixels !== undefined &&
-      (pixels.componentType !== 'uint8' || pixels.channels !== 4 || !(pixels.data instanceof Uint8Array) ||
-       pixels.width !== width || pixels.height !== height || pixels.data.length !== width * height * 4))) {
-    throw new Error('Material texture upload requires matching decoded RGBA8 pixels; higher precision is preserved in compiled scenes but not supported by this GPU upload path.');
+      (pixels.width !== width || pixels.height !== height || pixels.channels !== 4 ||
+       pixels.data.length !== width * height * 4 ||
+       (format === 'rgba16float'
+         ? pixels.componentType !== 'float16' || !(pixels.data instanceof Uint16Array)
+         : pixels.componentType !== 'uint8' || !(pixels.data instanceof Uint8Array))))) {
+    throw new Error('Material texture upload requires matching decoded RGBA pixels; higher precision is preserved in compiled scenes but unsupported by this GPU upload format.');
   }
   if (width > device.limits.maxTextureDimension2D || height > device.limits.maxTextureDimension2D ||
       layers > device.limits.maxTextureArrayLayers) {
@@ -77,9 +96,11 @@ export function uploadMaterialImage(
       device.queue.writeTexture({ texture }, udimLayerIndex(image!), { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1]);
     } else {
       images.forEach((pixels, layer) => {
-        if (pixels?.componentType === 'uint8' && pixels.channels === 4) {
-          device.queue.writeTexture({ texture, origin: [0, 0, layer] }, isPlaceholderImage(pixels) ? placeholderPixels(pixels, format) : pixels.data,
-            { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1]);
+        if (pixels?.channels === 4) {
+          const data = isPlaceholderImage(pixels) && format === 'rgba16float' ? float16Placeholder(width * height)
+            : isPlaceholderImage(pixels) ? placeholderPixels(pixels, format) : pixels.data;
+          device.queue.writeTexture({ texture, origin: [0, 0, layer] }, data,
+            { bytesPerRow: width * (format === 'rgba16float' ? 8 : 4), rowsPerImage: height }, [width, height, 1]);
         }
       });
     }
@@ -88,4 +109,22 @@ export function uploadMaterialImage(
     texture.destroy();
     throw error;
   }
+}
+
+function float16Placeholder(pixelCount: number): Uint16Array {
+  const pixels = new Uint16Array(pixelCount * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = 0x3800;
+    pixels[i + 1] = 0x3800;
+    pixels[i + 2] = 0x3800;
+    pixels[i + 3] = 0x3c00;
+  }
+  return pixels;
+}
+
+function float16PlaceholderImage(image: DecodedPixelImage): DecodedPixelImage {
+  return {
+    ...image, componentType: 'float16', channels: 4, data: float16Placeholder(image.width * image.height),
+    colorSpace: 'lin_rec709',
+  };
 }

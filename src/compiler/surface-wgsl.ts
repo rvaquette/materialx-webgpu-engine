@@ -371,6 +371,7 @@ function standardSurface(c: Ctx): FamilyWgsl {
   const specColor = c.col('specular_color', [1, 1, 1]);
   const transColor = c.col('transmission_color', [1, 1, 1]);
   const sssColor = c.col('subsurface_color', [1, 1, 1]);
+  const thinWalled = c.lit('thin_walled', 0) > 0.5;
   const locals = [
     `  let mx_base = ${c.s('base', 1)};`,
     `  let mx_metal = ${clampExpr(c.s('metalness', 0))};`,
@@ -379,15 +380,21 @@ function standardSurface(c: Ctx): FamilyWgsl {
     `  let mx_sss = ${clampExpr(c.s('subsurface', 0))};`,
     `  let mx_diel = (1.0 - mx_metal) * (1.0 - mx_trans);`,
   ];
+  const transmissionLobe: LobeWgsl = {
+    kind: 'dielectric_transmission', weight: '((1.0 - mx_metal) * mx_trans)', color: transColor, roughness: specRough, ior,
+    dispersion: `select(0.0, 20.0 / max(${c.s('transmission_dispersion', 0)}, 1e-6), ${c.s('transmission_dispersion', 0)} > 0.0)`,
+    active: mayWeigh(c, 'transmission', 0),
+  };
+  if (thinWalled) transmissionLobe.thin = '1.0';
   const lobes: LobeWgsl[] = [
     { kind: 'conductor', weight: 'mx_metal', color: baseColor, roughness: specRough, anisotropy: aniso, rotation: rot, active: mayWeigh(c, 'metalness', 0) },
-    { kind: 'dielectric_transmission', weight: '((1.0 - mx_metal) * mx_trans)', color: transColor, roughness: specRough, ior,
-      dispersion: `select(0.0, 20.0 / max(${c.s('transmission_dispersion', 0)}, 1e-6), ${c.s('transmission_dispersion', 0)} > 0.0)`,
-      active: mayWeigh(c, 'transmission', 0) },
+    transmissionLobe,
     { kind: 'dielectric_reflection', weight: '(mx_diel * mx_spec)', color: specColor, roughness: specRough, ior, anisotropy: aniso, rotation: rot, active: mayWeigh(c, 'specular', 1) },
     { kind: 'burley_diffuse', weight: '(mx_diel * mx_base)', color: baseColor, roughness: diffRough, active: mayWeigh(c, 'base', 1) },
-    { kind: 'subsurface', weight: '(mx_diel * mx_sss)', color: sssColor, active: mayWeigh(c, 'subsurface', 0),
-      ...diffusionProfile(`(${c.col('subsurface_radius', [1, 1, 1])} * ${c.s('subsurface_scale', 1)})`, c.s('subsurface_anisotropy', 0)) },
+    thinWalled
+      ? { kind: 'translucent', weight: '(mx_diel * mx_sss)', color: sssColor, roughness: '0.0', thin: '1.0', active: mayWeigh(c, 'subsurface', 0) }
+      : { kind: 'subsurface', weight: '(mx_diel * mx_sss)', color: sssColor, active: mayWeigh(c, 'subsurface', 0),
+        ...diffusionProfile(`(${c.col('subsurface_radius', [1, 1, 1])} * ${c.s('subsurface_scale', 1)})`, c.s('subsurface_anisotropy', 0)) },
   ];
   const out: FamilyWgsl = { locals, lobes, opacity: familyOpacity('standard_surface', c).expr,
     transmission: presentWeighted(c, 'transmission'), dispersion: presentWeighted(c, 'transmission_dispersion') };

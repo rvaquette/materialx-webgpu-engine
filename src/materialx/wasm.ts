@@ -16,6 +16,8 @@ export interface MxElement extends MxObject {
   getNamePath(): string;
   getAttribute?(name: string): string;
   getCategory?(): string;
+  getColorSpace?(): string;
+  getParent?(): MxElement | null;
   validate(): boolean;
 }
 

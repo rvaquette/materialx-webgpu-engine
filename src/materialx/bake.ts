@@ -65,7 +65,9 @@ async function textureSamplers(
       decoded.set(texture.fileRef, image);
     }
     const sampler = ir.samplers.find(candidate => candidate.name === expr.sampler);
-    result[`${expr.texture}:${expr.sampler}`] = createImageSampler(image, sampler);
+    result[`${expr.texture}:${expr.sampler}`] = createImageSampler(
+      image, sampler, [0, 0, 0, 1], texture.colorSpace ?? image.colorSpace,
+    );
   }
   return result;
 }

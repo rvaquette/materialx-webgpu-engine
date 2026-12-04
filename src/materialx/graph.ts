@@ -252,11 +252,21 @@ function classifyImplementation(el: MxInterfaceElement): ResolvedImplementation 
   };
 }
 
+function activeColorSpace(element: MxElement): string | undefined {
+  let current: MxElement | null = element;
+  while (current) {
+    const colorSpace = nonEmpty(current.getColorSpace?.());
+    if (colorSpace) return colorSpace;
+    current = current.getParent?.() ?? null;
+  }
+  return undefined;
+}
+
 function resolveInput(input: MxInput): { resolved: ResolvedInput; connected: MxNode | null } {
   const name = input.getName();
   const type = input.getType();
   const provenance = provenanceOf(input);
-  const colorSpace = nonEmpty(input.getColorSpace?.());
+  const colorSpace = activeColorSpace(input);
   const unit = nonEmpty(input.getUnit?.());
   const unitType = nonEmpty(input.getUnitType?.());
   const editable = nonEmpty(input.getAttribute?.('engine:editable')) ?? nonEmpty(input.getAttribute?.('engine_editable'));

@@ -25,7 +25,7 @@ describe('node coverage', () => {
 
   it.each([
     'g18_rec709_to_lin_rec709', 'g22_rec709_to_lin_rec709', 'rec709_display_to_lin_rec709',
-    'acescg_to_lin_rec709', 'g22_ap1_to_lin_rec709', 'srgb_texture_to_lin_rec709',
+    'acescg_to_lin_rec709', 'g22_ap1_to_lin_rec709', 'g18_ap1_to_lin_rec709', 'srgb_texture_to_lin_rec709',
     'lin_adobergb_to_lin_rec709', 'adobergb_to_lin_rec709',
     'srgb_displayp3_to_lin_rec709', 'lin_displayp3_to_lin_rec709',
     'lin_ap0_scene_to_lin_rec709', 'lin_rec2020_scene_to_lin_rec709',

@@ -8,6 +8,7 @@
 // No WebGPU here: device.createTexture/createBindGroup stay in the harness (m3).
 
 import type { DecodedPixelImage, TextureExportSource } from '../../assets/images.ts';
+import { materialColorTextureFormat, type MaterialColorTextureFormat } from '../../assets/color-management.ts';
 import type { Diagnostic, DiagnosticSink } from '../../core/diagnostics.ts';
 import type { PtMaterialDispatch } from './material-variant.ts';
 import { PT_OBJECT_VERTEX_FLOATS, PT_TRIANGLE_FLOATS, type PathTraceObjectGeometry, type PathTraceScene } from './scene-buffers.ts';
@@ -58,7 +59,8 @@ export interface PtTextureBinding {
   handle: string;
   /** Index into `images` (shared when materials reference the same file). */
   imageIndex: number;
-  format: 'rgba8unorm' | 'rgba8unorm-srgb' | 'r32uint';
+  format: MaterialColorTextureFormat | 'r32uint';
+  colorSpace?: string;
   textureKind?: WgslBinding['textureKind'];
   /** Image indices in array-layer order; absent for ordinary and UDIM bindings. */
   arrayImages?: number[];
@@ -236,7 +238,8 @@ export async function buildPtDeviceBindings(
     binding: t.binding,
     handle: t.handle,
     imageIndex: registry.textureImage[i]!,
-    format: t.textureKind === 'udim-index' || t.textureKind === 'index-array' ? 'r32uint' : t.colorSpace === 'srgb_texture' ? 'rgba8unorm-srgb' : 'rgba8unorm',
+    format: t.textureKind === 'udim-index' || t.textureKind === 'index-array' ? 'r32uint' : materialColorTextureFormat(t.colorSpace),
+    ...(t.colorSpace !== undefined ? { colorSpace: t.colorSpace } : {}),
     ...(t.textureKind !== undefined ? { textureKind: t.textureKind } : {}),
     ...(registry.textureArrayImages?.[i] ? { arrayImages: [...registry.textureArrayImages[i]!] } : {}),
   }));

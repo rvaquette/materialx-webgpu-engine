@@ -905,6 +905,7 @@ describe('evaluateShaderIr (T057i2)', () => {
     ['rec709_display_to_lin_rec709', rgb => rgb.map(gamma(2.4))],
     ['acescg_to_lin_rec709', ([r, g, b]) => aces(r!, g!, b!)],
     ['g22_ap1_to_lin_rec709', rgb => { const [r, g, b] = rgb.map(gamma(2.2)); return aces(r!, g!, b!); }],
+    ['g18_ap1_to_lin_rec709', rgb => { const [r, g, b] = rgb.map(gamma(1.8)); return aces(r!, g!, b!); }],
     ['srgb_texture_to_lin_rec709', rgb => rgb.map(srgb)],
     ['lin_adobergb_to_lin_rec709', ([r, g, b]) => adobe(r!, g!, b!)],
     ['adobergb_to_lin_rec709', rgb => { const [r, g, b] = rgb.map(gamma(563 / 256)); return adobe(r!, g!, b!); }],

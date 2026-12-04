@@ -9,6 +9,7 @@
 import type { SurfaceVariantModule } from '../../compiler/surface-wgsl.ts';
 import type { WgslBinding } from '../../compiler/wgsl.ts';
 import { imageSamplerDescriptor } from '../../assets/samplers.ts';
+import { materialColorTextureFormat } from '../../assets/color-management.ts';
 
 /** Deduplicated texture layout shared by all megakernel material variants. */
 export interface PtTextureRegistry {
@@ -38,8 +39,10 @@ export function buildTextureRegistry(variants: readonly SurfaceVariantModule[]):
   const bindingAliases = new Map<string, string>();
   const byTexture = new Map<string, WgslBinding>();
   for (const t of variants.flatMap((v) => v.textures)) {
+    const format = materialColorTextureFormat(t.colorSpace);
+    const colorTransform = format === 'rgba16float' ? t.colorSpace : format;
     const key = t.fileRef === undefined ? undefined
-      : JSON.stringify([t.fileRef, t.textureKind ?? '2d', t.textureKind !== 'udim-index' && t.colorSpace === 'srgb_texture']);
+      : JSON.stringify([t.fileRef, t.textureKind ?? '2d', colorTransform]);
     const shared = key === undefined ? undefined : byTexture.get(key);
     if (shared) {
       bindingAliases.set(t.handle, shared.handle);

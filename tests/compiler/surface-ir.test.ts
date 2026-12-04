@@ -1507,6 +1507,23 @@ describe('lowerSurfaceInputsToIr (T055c)', () => {
     expect(code).toContain('mat3x3f(');
   });
 
+  it('converts authored surface color values from their declared colorspace', () => {
+    const graph = surfaceGraph([
+      value('base_color', 'color3', '0.5, 0.25, 1', 'g22_rec709'),
+    ], []);
+    const diagnostics: Diagnostic[] = [];
+    const builder = new IrModuleBuilder();
+    const surface = resolveSurface(graph, { onDiagnostic: d => diagnostics.push(d) });
+    const lowered = lowerSurfaceInputsToIr(graph, surface!, builder, d => diagnostics.push(d));
+    builder.output({ name: 'result', type: COLOR3, ref: lowered.inputs.get('base_color')! });
+    const ir = builder.build();
+    expect(diagnostics).toEqual([]);
+    expect(evaluateShaderIr(ir).get('result')).toEqual([
+      0.5 ** 2.2, 0.25 ** 2.2, 1,
+    ]);
+    expect(emitWgsl(ir).code).toContain('pow(max(');
+  });
+
   it('uses the color4 NodeDef default when a transform input is unconnected', () => {
     const transform = upstream('transform', 'acescg_to_lin_rec709', 'color4', []);
     transform.nodeDef = {

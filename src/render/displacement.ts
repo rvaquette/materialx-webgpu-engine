@@ -566,7 +566,10 @@ export async function applySceneDisplacement(
       for (const texture of material.displacement.program.ir.textures) {
         if (!texture.fileRef) throw new Error(`Displacement texture '${texture.name}' has no file.`);
         const sampler = material.displacement.program.ir.samplers.find(candidate => candidate.name === texture.name);
-        samplers[texture.name] = createImageSampler(await decode(texture.fileRef), sampler);
+        const image = await decode(texture.fileRef);
+        samplers[texture.name] = createImageSampler(
+          image, sampler, [0, 0, 0, 1], texture.colorSpace ?? image.colorSpace,
+        );
       }
       programSamplers.set(key, samplers);
     } else {

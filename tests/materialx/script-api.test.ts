@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  fromResolvedGraph, fromXml, inlineIncludes, runScript, ScriptError, ScriptLibrary, SCRIPT_LIBRARY_FILES, toScript,
+  fromResolvedGraph, fromXml, inlineIncludes, MATERIALX_COLORSPACES, runScript, ScriptError, ScriptLibrary, SCRIPT_LIBRARY_FILES, toScript,
   toXml, transformScript, type ScriptHost,
 } from '../../src/materialx/script-api.ts';
 import { ENGINE_SHADER_LIBRARY_XML } from '../../src/materialx/engine-shaders.ts';
@@ -1177,8 +1177,10 @@ surface.base = second_split.outr;
   });
 
   it('sets the color space attribute from scripts and keeps it on nodes without file inputs', async () => {
-    const graph = await runScript('i = new Image(); i.colorspace = "srgb_texture"; m = new Mix(); m.colorspace = "acescg";', LIBRARY);
-    expect(graph.nodes.map(node => node.colorspace)).toEqual(['srgb_texture', 'acescg']);
+    const graph = await runScript('i = new Image(); i.colorspace = "srgb_texture"; m = new Mix(); m.colorspace = "acescg"; sceneImage = new Image(); sceneImage.colorspace = "lin_rec2020_scene"; raw = new Image(); raw.colorspace = "data";', LIBRARY);
+    expect(graph.nodes.map(node => node.colorspace)).toEqual(['srgb_texture', 'acescg', 'lin_rec2020_scene', 'data']);
+    expect(MATERIALX_COLORSPACES).toContain('lin_rec2020_scene');
+    expect(MATERIALX_COLORSPACES).toContain('data');
     const xml = toXml(graph, LIBRARY);
     expect(xml).toContain('<image name="i" type="color3" colorspace="srgb_texture" />');
     await expect(runScript('i = new Image(); i.colorspace = 1;', LIBRARY)).rejects.toThrow(/colorspace expects a color space name/);

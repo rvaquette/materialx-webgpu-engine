@@ -45,9 +45,8 @@ du fork effectivement utilisé.
    les fichiers amont modifiés et les API Core/Format utilisées par le moteur.
 2. **Ajouter les conversions couleur de la nouvelle CMLib** — fait :
    prendre en charge les opérateurs ACES2065-1, Rec.2020, CIE XYZ-D65 et sRGB
-   AP1, avec tests CPU/WGSL. Ne pas proposer encore les nouveaux noms
-   `colorspace` dans l'éditeur : le décodage des textures et leur conversion
-   n'est pas encore implémenté pour ces espaces.
+   AP1, avec tests CPU/WGSL. La prise en charge des noms `colorspace` et des
+   textures est suivie à l'étape 5.
 3. **Intégrer l'amont au fork MaterialX-rva** — fait localement : merge sur
    `mx-upstream-1.39.6` (`a3aabb27`), en conservant `viewer.js` du fork lors du
    conflit. Les builds natif (`MaterialXGenGlsl`) et JavaScript/WASM ont réussi.
@@ -57,16 +56,23 @@ du fork effectivement utilisé.
    backend ont été régénérés depuis `a3aabb27`; les 555 probes raster sont
    conformes. Le rapport path tracing est volontairement partiel (50/555) et
    doit être repris à l'étape 8.
-5. **Compléter la gestion des espaces couleur** — à faire : ajouter les espaces
-   scène normalisés et `data` seulement avec une conversion de textures
-   correcte et préserver l'alpha ; tester les matériaux `.mtlx` et les scripts.
-6. **Aligner les surfaces à paroi mince** — à faire : comparer OpenPBR 1.1.2 et
-   `standard_surface` avec les nodegraphs officiels, porter les changements
-   nécessaires dans les chemins raster et path tracing, puis ajouter des tests
-   de rendu qui isolent la couleur subsurface et l'anisotropie.
-7. **Vérifier UV et canaux d'image** — à faire : comparer des fixtures
-   asymétriques avec les conventions du dépôt amont ; modifier le chargement ou
-   l'échantillonnage seulement si la comparaison démontre un écart.
+5. **Compléter la gestion des espaces couleur** — fait : les espaces scène et
+   `data` sont exposés dans les scripts ; les valeurs colorées et les textures
+   reconnues, y compris les espaces hérités par portée, sont convertis vers
+   `lin_rec709`, l'alpha est conservé et les textures sont converties avant
+   filtrage. Tests CPU, upload GPU, UDIM, documents `.mtlx` et scripts ajoutés.
+   Les limites de précision et les espaces
+   non pris en charge sont documentés dans
+   [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
+6. **Aligner les surfaces à paroi mince** — fait : `standard_surface.thin_walled`
+   utilise la transmission directe et remplace le lobe subsurface par la
+   transmission translucide du nodegraph officiel ; OpenPBR conserve son
+   partage réflexion/transmission distinct. Les tests de lowering couvrent
+   aussi couleur/rayon subsurface et anisotropie, et les tests WGSL vérifient
+   les deux émetteurs raster/PT.
+7. **Vérifier UV et canaux d'image** — fait : les tests d'échantillonnage
+   asymétrique et de coordonnées UV/UDIM existants ont été revus ; aucun écart
+   n'a justifié de changer le chargement ou l'échantillonnage.
 8. **Valider et clôturer** — à faire : reprendre les probes path tracing,
    exécuter les tests ciblés et les rendus de référence concernés ; consigner
    les limites restantes dans

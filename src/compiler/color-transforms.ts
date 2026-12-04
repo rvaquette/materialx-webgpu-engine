@@ -38,6 +38,7 @@ const CIE_XYZ_D65 = [
 export const COLOR_TRANSFORMS: ReadonlyMap<string, ColorTransform> = new Map([
   ['g18_rec709_to_lin_rec709', { transfer: 1.8 }],
   ['g22_rec709_to_lin_rec709', { transfer: 2.2 }],
+  ['g18_ap1_to_lin_rec709', { transfer: 1.8, matrix: ACESCG }],
   ['rec709_display_to_lin_rec709', { transfer: 2.4 }],
   ['acescg_to_lin_rec709', { transfer: 'linear', matrix: ACESCG }],
   ['g22_ap1_to_lin_rec709', { transfer: 2.2, matrix: ACESCG }],
@@ -51,6 +52,60 @@ export const COLOR_TRANSFORMS: ReadonlyMap<string, ColorTransform> = new Map([
   ['lin_ciexyzd65_scene_to_lin_rec709', { transfer: 'linear', matrix: CIE_XYZ_D65 }],
   ['srgb_ap1_scene_to_lin_rec709', { transfer: 'srgb', matrix: ACESCG }],
 ]);
+
+/** MaterialX image colorspaces converted to the engine working space. */
+export const COLORSPACE_TO_LIN_REC709: ReadonlyMap<string, ColorTransform | null> = new Map([
+  ['data', null],
+  ['raw', null],
+  ['Raw', null],
+  ['lin_rec709', null],
+  ['lin_srgb', null],
+  ['srgb_texture', { transfer: 'srgb' }],
+  ['g18_rec709', { transfer: 1.8 }],
+  ['g22_rec709', { transfer: 2.2 }],
+  ['acescg', { transfer: 'linear', matrix: ACESCG }],
+  ['lin_ap1', { transfer: 'linear', matrix: ACESCG }],
+  ['g18_ap1', { transfer: 1.8, matrix: ACESCG }],
+  ['g22_ap1', { transfer: 2.2, matrix: ACESCG }],
+  ['adobergb', { transfer: 563 / 256, matrix: ADOBE_RGB }],
+  ['lin_adobergb', { transfer: 'linear', matrix: ADOBE_RGB }],
+  ['srgb_displayp3', { transfer: 'srgb', matrix: DISPLAY_P3 }],
+  ['lin_displayp3', { transfer: 'linear', matrix: DISPLAY_P3 }],
+  ['lin_ap0_scene', { transfer: 'linear', matrix: ACES2065_1 }],
+  ['lin_rec2020_scene', { transfer: 'linear', matrix: REC2020 }],
+  ['lin_ciexyzd65_scene', { transfer: 'linear', matrix: CIE_XYZ_D65 }],
+  ['srgb_ap1_scene', { transfer: 'srgb', matrix: ACESCG }],
+]);
+
+export const COLORSPACE_TO_TRANSFORM_NODE: ReadonlyMap<string, string | null> = new Map([
+  ['data', null],
+  ['raw', null],
+  ['Raw', null],
+  ['lin_rec709', null],
+  ['lin_srgb', null],
+  ['srgb_texture', 'srgb_texture_to_lin_rec709'],
+  ['g18_rec709', 'g18_rec709_to_lin_rec709'],
+  ['g22_rec709', 'g22_rec709_to_lin_rec709'],
+  ['acescg', 'acescg_to_lin_rec709'],
+  ['lin_ap1', 'acescg_to_lin_rec709'],
+  ['g18_ap1', 'g18_ap1_to_lin_rec709'],
+  ['g22_ap1', 'g22_ap1_to_lin_rec709'],
+  ['adobergb', 'adobergb_to_lin_rec709'],
+  ['lin_adobergb', 'lin_adobergb_to_lin_rec709'],
+  ['srgb_displayp3', 'srgb_displayp3_to_lin_rec709'],
+  ['lin_displayp3', 'lin_displayp3_to_lin_rec709'],
+  ['lin_ap0_scene', 'lin_ap0_scene_to_lin_rec709'],
+  ['lin_rec2020_scene', 'lin_rec2020_scene_to_lin_rec709'],
+  ['lin_ciexyzd65_scene', 'lin_ciexyzd65_scene_to_lin_rec709'],
+  ['srgb_ap1_scene', 'srgb_ap1_scene_to_lin_rec709'],
+]);
+
+export function colorSpaceTransform(colorSpace: string): ColorTransform | null {
+  if (!COLORSPACE_TO_LIN_REC709.has(colorSpace)) {
+    throw new Error(`Unsupported MaterialX image colorspace '${colorSpace}'.`);
+  }
+  return COLORSPACE_TO_LIN_REC709.get(colorSpace)!;
+}
 
 export function transformColor(color: readonly number[], transform: ColorTransform): number[] {
   const rgb = color.slice(0, 3).map(value => {

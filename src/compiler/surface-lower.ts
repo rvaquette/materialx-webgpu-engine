@@ -109,14 +109,21 @@ function lowerStandardSurface(m: Inputs): LayeredClosure {
   const transDepth = scalarOf(m, 'transmission_depth', 0);
   const sssRadius = scaleRgb(rgbOf(m, 'subsurface_radius', [1, 1, 1]), scalarOf(m, 'subsurface_scale', 1));
   const sssAniso = scalarOf(m, 'subsurface_anisotropy', 0);
+  const thinWalled = scalarOf(m, 'thin_walled', 0) > 0.5;
   const dielectricShare = (1 - metal) * (1 - trans);
   const extras = anisoExtras(aniso, rot);
   const lobes: LayeredBsdfLobe[] = [
     { kind: 'conductor', weight: metal, color: baseColor, roughness: specRough, ...extras },
-    { kind: 'dielectric_transmission', weight: (1 - metal) * trans, color: transColor, roughness: specRough, ior, ...(abbe > 0 ? { dispersion: 20 / abbe } : {}), ...(transDepth > 0 ? { attenuationColor: transColor, attenuationDistance: transDepth } : {}) },
+    {
+      kind: 'dielectric_transmission', weight: (1 - metal) * trans, color: transColor, roughness: specRough, ior,
+      ...(abbe > 0 ? { dispersion: 20 / abbe } : {}),
+      ...(thinWalled ? { thinWalled: true } : (transDepth > 0 ? { attenuationColor: transColor, attenuationDistance: transDepth } : {})),
+    },
     { kind: 'dielectric_reflection', weight: dielectricShare * spec, color: specColor, roughness: specRough, ior, ...extras },
     { kind: 'burley_diffuse', weight: dielectricShare * base, color: baseColor, roughness: diffRough },
-    { kind: 'subsurface', weight: dielectricShare * sss, color: sssColor, ...(sss > 0 ? { subsurfaceRadius: sssRadius, ...(sssAniso !== 0 ? { anisotropy: sssAniso } : {}) } : {}) },
+    thinWalled
+      ? { kind: 'translucent', weight: dielectricShare * sss, color: sssColor, roughness: 0, thinWalled: true }
+      : { kind: 'subsurface', weight: dielectricShare * sss, color: sssColor, ...(sss > 0 ? { subsurfaceRadius: sssRadius, ...(sssAniso !== 0 ? { anisotropy: sssAniso } : {}) } : {}) },
   ];
   const slots: Slots = {};
   const coatW = clamp01(scalarOf(m, 'coat', 0));

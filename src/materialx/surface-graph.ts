@@ -45,6 +45,7 @@ export interface NormalizedSurfaceInput {
   readonly name: string;
   readonly type: SurfaceInputType;
   readonly source: NormalizedSurfaceSource;
+  readonly colorSpace?: string;
   /** Optional live uniform name, assigned by the interactive material editor. */
   readonly parameter?: string;
 }
@@ -581,7 +582,10 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
       }
     }
 
-    inputs.set(def.name, { name: def.name, type: def.type, source });
+    inputs.set(def.name, {
+      name: def.name, type: def.type, source,
+      ...(input?.colorSpace !== undefined ? { colorSpace: input.colorSpace } : {}),
+    });
   }
 
   for (const input of node.inputs) {
