@@ -2,6 +2,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateCompiledScenes } from './compiled-scene-validation.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distRoot = join(projectRoot, 'dist');
@@ -65,43 +66,18 @@ function optimizeCoreWasm(wasmPath) {
   }
 }
 
-function validateCompiledScenes(directory) {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      validateCompiledScenes(path);
-      continue;
-    }
-    if (!entry.isFile() || entry.name !== 'scene.json') continue;
-    const manifest = JSON.parse(readFileSync(path, 'utf8'));
-    if (manifest.format !== 'materialx-compiled-scene' || manifest.version !== '2.0') continue;
-    if (!Array.isArray(manifest.files) || manifest.files.length !== 3) {
-      throw new Error(`Invalid grouped-scene manifest: ${path}`);
-    }
-    for (const file of manifest.files) {
-      if (!['buffers.bin.zst', 'metadata.json.zst', 'shaders.wgsl.zst'].includes(file.path) ||
-          !Number.isSafeInteger(file.byteLength) || file.byteLength < 0) {
-        throw new Error(`Invalid grouped-scene file descriptor in ${path}`);
-      }
-      const packed = join(directory, file.location ?? file.path);
-      const actual = statSync(packed).size;
-      if (file.location === undefined ? actual !== file.byteLength : actual < file.byteLength) {
-        throw new Error(`Compiled scene file is incomplete: ${packed} (${actual} bytes; expected ${file.byteLength}). ` +
-          'Check that Git LFS files were hydrated before packaging.');
-      }
-    }
-  }
-}
-
 requirePath(distRoot, 'Vite build output');
 const scenesRoot = join(distRoot, 'scenes');
 rmSync(scenesRoot, { recursive: true, force: true });
-for (const name of sceneNames) {
-  const source = join(projectRoot, 'scenes', name);
-  requirePath(source, `built-in scene ${name}`);
+const sceneAssetBaseUrl = process.env.VITE_SCENE_ASSET_BASE_URL?.trim();
+if (!sceneAssetBaseUrl) {
+  for (const name of sceneNames) {
+    const source = join(projectRoot, 'scenes', name);
+    requirePath(source, `built-in scene ${name}`);
+  }
+  cpSync(join(projectRoot, 'scenes'), scenesRoot, { recursive: true });
+  validateCompiledScenes(scenesRoot);
 }
-cpSync(join(projectRoot, 'scenes'), scenesRoot, { recursive: true });
-validateCompiledScenes(scenesRoot);
 
 const materialxRoot = join(distRoot, 'materialx');
 rmSync(materialxRoot, { recursive: true, force: true });
@@ -122,4 +98,21 @@ for (const file of ['index.js', 'emHdBindings.js', 'emHdBindings.wasm', 'openusd
   cpSync(join(openUsdRoot, file), join(openUsdOutput, file));
 }
 
-console.log(`Packaged static app: ${sceneNames.length} scenes + MaterialX Core and libraries into ${distRoot}`);
+if (sceneAssetBaseUrl) {
+  const maxBytes = 950 * 1024 ** 2;
+  let bytes = 0;
+  function measure(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) measure(path);
+      else if (entry.isFile()) bytes += statSync(path).size;
+    }
+  }
+  measure(distRoot);
+  if (bytes > maxBytes) {
+    throw new Error(`Static app is too large for GitHub Pages: ${bytes} bytes exceeds ${maxBytes} bytes.`);
+  }
+  console.log(`Packaged static app without scene packs: ${(bytes / 1024 ** 2).toFixed(1)} MiB in ${distRoot}`);
+} else {
+  console.log(`Packaged static app: ${sceneNames.length} scene groups + MaterialX Core and libraries into ${distRoot}`);
+}

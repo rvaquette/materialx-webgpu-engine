@@ -1,6 +1,7 @@
 import { InteractiveViewer } from './render/viewer.ts';
 import { SCENE_CATALOG, SOURCE_SCENE_CATALOG } from './scene/scene-catalog.ts';
 import { MATERIAL_CATALOG } from './scene/material-catalog.ts';
+import { resolveSceneAssetEntry, SCENE_ASSET_BASE_URL } from './scene/scene-asset-url.ts';
 import { setMaterialGraphPresenter, showMaterialGraph } from './material-graph-diagram.ts';
 import { bindMaterialLibrary } from './material-library.ts';
 import { sceneDeviceDescriptor } from './gpu/device.ts';
@@ -201,7 +202,9 @@ async function main(): Promise<void> {
     log: message => console.info(`[script] ${message}`),
   };
   const scriptLibrary = loadScriptLibrary(new URL(`${import.meta.env.BASE_URL}materialx/libraries`, document.baseURI).href);
-  const scriptFilePrefix = new URL('.', document.baseURI).href;
+  const scriptFilePrefix = SCENE_ASSET_BASE_URL
+    ? `${SCENE_ASSET_BASE_URL}/`
+    : new URL('.', document.baseURI).href;
   // Validation scripts of docs/SCRIPTING.md; the label is the first comment line.
   const validationScripts = Object.entries(import.meta.glob<string>('../examples/scripts/*.js', { query: '?raw', import: 'default', eager: true }))
     .sort(([a], [b]) => a.localeCompare(b))
@@ -564,8 +567,12 @@ async function main(): Promise<void> {
   const initialBackend = params.get('backend') ?? 'raster';
   const resolutionParam = params.get('res') ?? '128';
   const initialResolution = resolutionParam === '1024x768' ? resolutionParam : Number(resolutionParam);
-  const scenePath = initialEntry.replace(/^\.\//, '/');
-  if (!scenePath.startsWith('/scenes/') || scenePath.split('/').includes('..') ||
+  const initialSceneUrl = new URL(initialEntry, document.baseURI);
+  const scenePath = initialSceneUrl.pathname;
+  const isPackagedScene = SCENE_ASSET_BASE_URL &&
+    initialSceneUrl.href.startsWith(`${SCENE_ASSET_BASE_URL}/scenes/`);
+  const isLocalScene = initialSceneUrl.origin === location.origin && /(?:^|\/)scenes\//.test(scenePath);
+  if ((!isPackagedScene && !isLocalScene) || initialEntry.split('/').includes('..') ||
       !(/\.((usda?)|gltf|glb)$/i.test(scenePath) || /\/scene\.json$/i.test(scenePath))) {
     throw new Error('Invalid scene entry: expected USD, glTF, GLB or scene.json under /scenes/.');
   }
@@ -1779,8 +1786,9 @@ async function main(): Promise<void> {
   const projectHostBase: Pick<ScriptHost, 'loadScene' | 'loadStage' | 'objects' | 'renderSettings'> = {
     async loadScene(entry) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
-      if (!state.scenes.some(scene => scene.entry === entry)) state.scenes.push({ entry, label: entry });
-      if (!await loadEntry(entry)) throw new Error(state.error || `Échec du chargement de ${entry}.`);
+      const resolvedEntry = resolveSceneAssetEntry(entry);
+      if (!state.scenes.some(scene => scene.entry === resolvedEntry)) state.scenes.push({ entry: resolvedEntry, label: entry });
+      if (!await loadEntry(resolvedEntry)) throw new Error(state.error || `Échec du chargement de ${entry}.`);
     },
     async loadStage(stage) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');

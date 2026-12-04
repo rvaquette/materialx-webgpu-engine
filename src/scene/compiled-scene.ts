@@ -16,6 +16,7 @@ import { loadEnvironment, loadUsdScene } from '../render/usd-scene-assets.ts';
 import type { MaterialResource, SceneResources } from '../render/scene-resources.ts';
 import type { PtImageProvider } from '../render/pathtracing/device-bindings.ts';
 import { applySceneDisplacement } from '../render/displacement.ts';
+import { SCENE_ASSET_BASE_URL, sceneAssetUrl } from './scene-asset-url.ts';
 import {
   decodeCompiledScene, encodeCompiledScene, isRecord,
   type ByteRange, type CompiledScenePackage, type CompiledSceneEncodeOptions,
@@ -60,8 +61,13 @@ export function compiledRasterShaderKey(materialKey: string, quality: RasterQual
 
 export function compiledSceneAssetUrl(
   reference: string, manifestUrl: string, appBase: string, documentBase: string,
+  sceneAssetBase = SCENE_ASSET_BASE_URL,
 ): string {
   if (reference.startsWith('/')) {
+    if (sceneAssetBase && manifestUrl.startsWith(`${sceneAssetBase}/`) &&
+        (reference.startsWith('/scenes/') || reference.startsWith('/examples/scenes/'))) {
+      return sceneAssetUrl(reference, sceneAssetBase);
+    }
     return new URL(`${appBase}${reference.slice(1)}`, documentBase).href;
   }
   return new URL(reference, manifestUrl).href;

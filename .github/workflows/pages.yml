@@ -8,7 +8,6 @@ on:
 permissions:
   contents: read
   pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -21,7 +20,7 @@ jobs:
       - name: Checkout application
         uses: actions/checkout@v5
         with:
-          lfs: true
+          lfs: false
 
       - name: Checkout MaterialX
         uses: actions/checkout@v5
@@ -44,10 +43,67 @@ jobs:
       - name: Install application dependencies
         run: npm ci
 
+      - name: Identify scene pack version
+        id: scene-version
+        shell: bash
+        env:
+          SCENE_ASSET_BASE_URL: ${{ vars.SCENE_ASSET_BASE_URL }}
+        run: |
+          hash="$(node scripts/scene-pack-version.mjs)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "url=${SCENE_ASSET_BASE_URL%/}/versions/$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Validate scene pack configuration
+        shell: bash
+        env:
+          SCENE_ASSET_BASE_URL: ${{ vars.SCENE_ASSET_BASE_URL }}
+          PAGES_ORIGIN: ${{ vars.PAGES_ORIGIN }}
+        run: |
+          set -euo pipefail
+          for name in SCENE_ASSET_BASE_URL PAGES_ORIGIN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::GitHub Actions variable $name must be configured."
+              exit 1
+            fi
+          done
+          if [[ "$SCENE_ASSET_BASE_URL" != https://* || "$PAGES_ORIGIN" != https://* ]]; then
+            echo "::error::SCENE_ASSET_BASE_URL and PAGES_ORIGIN must use HTTPS."
+            exit 1
+          fi
+
+      - name: Verify manually published scene pack
+        shell: bash
+        env:
+          SCENE_ASSET_BASE_URL: ${{ vars.SCENE_ASSET_BASE_URL }}
+          PAGES_ORIGIN: ${{ vars.PAGES_ORIGIN }}
+          SCENE_PACK_VERSION: ${{ steps.scene-version.outputs.hash }}
+        run: |
+          set -euo pipefail
+          prefix="versions/$SCENE_PACK_VERSION"
+          pack_url="${SCENE_ASSET_BASE_URL%/}/$prefix"
+          marker_url="$pack_url/_complete"
+          body="$(curl --fail --silent --show-error --header "Origin: $PAGES_ORIGIN" "$marker_url")"
+          if [[ "$body" != "$SCENE_PACK_VERSION" ]]; then
+            echo "::error::The manually uploaded scene pack marker is missing or has the wrong version: $marker_url"
+            exit 1
+          fi
+          headers="$(curl --fail --silent --show-error --dump-header - --output /dev/null \
+            --header "Origin: $PAGES_ORIGIN" "$marker_url")"
+          allow_origin="$(awk -F': ' 'tolower($1) == "access-control-allow-origin" { gsub(/\r/, "", $2); print $2; exit }' <<< "$headers")"
+          if [[ "$allow_origin" != "$PAGES_ORIGIN" && "$allow_origin" != "*" ]]; then
+            echo "::error::Azure Blob Storage is not publicly readable with CORS for $PAGES_ORIGIN."
+            exit 1
+          fi
+          curl --fail --silent --show-error --head --output /dev/null \
+            --header "Origin: $PAGES_ORIGIN" \
+            "$pack_url/scenes/compiled/standard-shader-ball/standard-shader-ball.usda"
+          echo "Scene pack ready at $pack_url"
+
       - name: Build minimal MaterialX Core and static site
         run: npm run build
         env:
           MX_SOURCE_DIR: ${{ github.workspace }}/materialx
+          VITE_SCENE_ASSET_BASE_URL: ${{ steps.scene-version.outputs.url }}
 
       - name: Install Chromium for production smoke test
         run: npx playwright install --with-deps chromium
@@ -66,6 +122,9 @@ jobs:
           path: dist
 
   deploy:
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

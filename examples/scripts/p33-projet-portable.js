@@ -1,6 +1,6 @@
 // Enregistrer via Projet, puis ouvrir le .mxproject sur un autre appareil.
 texture = new Image();
-texture.file = "../scenes/mtlx-library/nodes/image/textures/grid.png";
+texture.file = "./scenes/mtlx-library/nodes/image/textures/grid.png";
 texture.colorspace = "srgb_texture";
 surface = new StandardSurface();
 surface.base_color = texture.out;

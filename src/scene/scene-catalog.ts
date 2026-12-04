@@ -1,4 +1,5 @@
 import { compiledWrapperPath } from './compiled-paths.ts';
+import { sceneAssetUrl } from './scene-asset-url.ts';
 
 // Selectable scenes are relative to the app so builds also work under /dist/.
 export interface SceneCatalogEntry {
@@ -99,12 +100,12 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
 
 /** Sources with compiled binaries, opened through their wrapper layer (see compiled-paths.ts). */
 export function compiledSceneCatalog(
-  sources: readonly SceneCatalogEntry[], wrappers: Iterable<string>,
+  sources: readonly SceneCatalogEntry[], wrappers: Iterable<string>, assetBaseUrl?: string,
 ): SceneCatalogEntry[] {
   const available = new Set([...wrappers].map(path => path.replace(/^\.?\//, '')));
   return sources.flatMap(source => {
     const wrapper = compiledWrapperPath(source.entry);
-    return available.has(wrapper) ? [{ label: source.label, entry: `./${wrapper}` }] : [];
+    return available.has(wrapper) ? [{ label: source.label, entry: sceneAssetUrl(wrapper, assetBaseUrl) }] : [];
   });
 }
 

@@ -247,6 +247,18 @@ describe('compiled scene binary codec', () => {
     )).toBe('https://example.test/scenes/pathtracer/HDR/sunset.hdr');
   });
 
+  it('resolves packed scene textures from the remote pack without changing other packages', () => {
+    const pack = 'https://storage.example/container/versions/abc';
+    const manifest = `${pack}/scenes/compiled/ajax/scene.json`;
+    const app = 'https://example.test/engine/';
+    expect(compiledSceneAssetUrl('/scenes/pathtracer/HDR/sunset.hdr', manifest, './', app, pack))
+      .toBe(`${pack}/scenes/pathtracer/HDR/sunset.hdr`);
+    expect(compiledSceneAssetUrl('/materialx/libraries/a.mtlx', manifest, './', app, pack))
+      .toBe(`${app}materialx/libraries/a.mtlx`);
+    expect(compiledSceneAssetUrl('/scenes/a.png', 'https://other.example/scene.json', './', app, pack))
+      .toBe(`${app}scenes/a.png`);
+  });
+
   it('loads a v1 package converted by the merge script without changing its data', async () => {
     const original = { data: new Float32Array([1, 2, 3]), other: new Uint32Array([4, 5]), code: 'fn preserved() {}' };
     const scene = await encodeCompiledScene(original, 'scene.usda', { compressionLevel: 3 });

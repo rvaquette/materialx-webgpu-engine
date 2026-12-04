@@ -1,4 +1,5 @@
 import { compiledMaterialDirectory } from './compiled-paths.ts';
+import { sceneAssetUrl } from './scene-asset-url.ts';
 
 export interface MaterialCatalogEntry {
   /** Source MaterialX document (identifies the material in the UI and object state). */
@@ -15,7 +16,9 @@ export interface MaterialCatalogEntry {
 }
 
 /** MaterialX library documents that have a precompiled package (`npm run compile:scenes`). */
-export function compiledMaterialCatalog(sources: Iterable<string>, packages: Iterable<string>): MaterialCatalogEntry[] {
+export function compiledMaterialCatalog(
+  sources: Iterable<string>, packages: Iterable<string>, assetBaseUrl?: string,
+): MaterialCatalogEntry[] {
   const available = new Set([...packages].map(path => path.replace(/^\.?\//, '')));
   return [...sources].sort().flatMap((path) => {
     const compiled = `${compiledMaterialDirectory(path)}/material.json`;
@@ -23,10 +26,10 @@ export function compiledMaterialCatalog(sources: Iterable<string>, packages: Ite
     const relative = path.slice(path.indexOf('/mtlx-library/') + '/mtlx-library/'.length);
     const parts = relative.split('/');
     return [{
-      path: `./${path.replace(/^\.?\//, '')}`,
+      path: sceneAssetUrl(path, assetBaseUrl),
       group: parts.slice(0, -2).join('/') || parts[0] || 'MaterialX',
       label: parts.at(-1)!.replace(/\.mtlx$/, '').replace(/_/g, ' '),
-      compiled: `./${compiled}`,
+      compiled: sceneAssetUrl(compiled, assetBaseUrl),
     }];
   });
 }
