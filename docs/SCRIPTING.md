@@ -419,6 +419,15 @@ await assign("/World/Floor", wood);
 await render(64);                                          // attend 64 échantillons
 ```
 
+Lorsque `VITE_SCENE_ASSET_BASE_URL` est défini à la compilation, les chemins
+`scenes/` et `examples/scenes/` des scripts sont résolus vers ce pack versionné :
+scènes, matériaux, textures, maillages importés et champs NanoVDB. Les URL
+externes restent inchangées. Sans configuration, les chemins restent locaux.
+Les anciennes URL `localhost` ou `127.0.0.1` visant ces répertoires sont elles
+aussi redirigées vers le pack configuré.
+Les scripts générés à partir d'un matériau utilisent des chemins relatifs pour
+les textures du pack, afin de suivre la configuration plutôt que de figer sa version.
+
 | Fonction | Effet |
 |---|---|
 | `await scene(chemin)` | Charge une scène (USD, glTF) |

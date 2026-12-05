@@ -748,7 +748,9 @@ export class MaterialXScriptEditor {
       }
       return text;
     };
-    return runScript(code, library, { fetchText, ...(this.#options.host ? { host: this.#options.host, dryRun: true } : {}) });
+    return runScript(code, library, { fetchText,
+      ...(this.#options.resolveAssetUrl ? { resolveAssetUrl: this.#options.resolveAssetUrl } : {}),
+      ...(this.#options.host ? { host: this.#options.host, dryRun: true } : {}) });
   }
 
   #updated(update: ViewUpdate): void {
@@ -860,6 +862,7 @@ export class MaterialXScriptEditor {
             },
           } : {}),
           ...(prefix ? { filePrefix: prefix } : {}),
+          ...(this.#options.resolveAssetUrl ? { resolveAssetUrl: this.#options.resolveAssetUrl } : {}),
           signal: run.controller.signal,
           hooks: { pausable: true, beforeLine: (line, variables) => this.#beforeLine(run, line, variables) },
         });
@@ -868,7 +871,10 @@ export class MaterialXScriptEditor {
         const output = !host && result.logs.length ? `\n${result.logs.join('\n')}` : '';
         if (!result.viewerCommands) {
           this.#parameterObject = this.#options.selectedObject?.();
-          await this.#options.onApply?.(toXml(result, library, prefix ? { filePrefix: prefix } : {}));
+          await this.#options.onApply?.(toXml(result, library, {
+            ...(prefix ? { filePrefix: prefix } : {}),
+            ...(this.#options.resolveAssetUrl ? { resolveAssetUrl: this.#options.resolveAssetUrl } : {}),
+          }));
         }
         this.#parameterRun = result;
         this.#showParameters();
@@ -1173,7 +1179,10 @@ export class MaterialXScriptEditor {
   /** Run the script without viewer side effects and return its MaterialX document. */
   async generateXml(options: { filePrefix?: string } = {}): Promise<string> {
     const library = this.#library ?? await this.#options.library;
-    return toXml(await this.#dryRun(library), library, options);
+    return toXml(await this.#dryRun(library), library, {
+      ...options,
+      ...(this.#options.resolveAssetUrl ? { resolveAssetUrl: this.#options.resolveAssetUrl } : {}),
+    });
   }
 
   async scriptToXml(): Promise<void> {
@@ -1186,7 +1195,7 @@ export class MaterialXScriptEditor {
     await this.#guard('Script généré depuis le document MaterialX.', async () => {
       const library = this.#library ?? await this.#options.library;
       const xml = await inlineIncludes(this.#xml.value, document.baseURI);
-      this.script = toScript(fromXml(xml, library), library);
+      this.script = toScript(fromXml(xml, library), library, this.#options.scriptAssetPath);
     });
   }
 
@@ -1196,7 +1205,7 @@ export class MaterialXScriptEditor {
       if (!current) throw new Error('Aucun matériau disponible pour l’objet sélectionné.');
       const library = this.#library ?? await this.#options.library;
       const graph = fromResolvedGraph(current.graph, library, current.name);
-      this.script = toScript(graph, library);
+      this.script = toScript(graph, library, this.#options.scriptAssetPath);
       this.#xml.value = toXml(graph, library);
     });
   }
@@ -1362,7 +1371,10 @@ export class MaterialXScriptEditor {
       await run.setParameter(id, value);
       updated = true;
       const library = this.#library ?? await this.#options.library;
-      const xml = toXml(run, library, this.#options.filePrefix ? { filePrefix: this.#options.filePrefix } : {});
+      const xml = toXml(run, library, {
+        ...(this.#options.filePrefix ? { filePrefix: this.#options.filePrefix } : {}),
+        ...(this.#options.resolveAssetUrl ? { resolveAssetUrl: this.#options.resolveAssetUrl } : {}),
+      });
       if (!run.viewerCommands) {
         if (this.#parameterObject && this.#options.host) {
           await this.#options.host.assignMaterial(this.#parameterObject, { xml });

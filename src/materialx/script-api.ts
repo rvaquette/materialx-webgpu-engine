@@ -925,6 +925,8 @@ export interface RunScriptOptions {
   baseUrl?: string;
   /** `fileprefix` of documents generated for `assign`. */
   filePrefix?: string;
+  /** Resolve packaged scene assets without changing unrelated URLs. */
+  resolveAssetUrl?: (url: string) => string;
   fetchText?: (url: string) => Promise<string>;
   /** Aborting stops the script before its next statement and rejects pending viewer operations. */
   signal?: AbortSignal;
@@ -1021,6 +1023,12 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     },
   });
   const baseUrl = options.baseUrl ?? (typeof document === 'undefined' ? 'http://localhost/' : document.baseURI);
+  const resolveAsset = (value: string): string => options.resolveAssetUrl?.(value) ?? value;
+  const resolveUrl = (value: string): string => new URL(resolveAsset(value), baseUrl).href;
+  const xmlOptions: ToXmlOptions = {
+    ...(options.filePrefix ? { filePrefix: options.filePrefix } : {}),
+    ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
+  };
   const fetchText = options.fetchText ?? fetchTextOrThrow;
   const handles = new WeakMap<object, ScriptNode>();
   const handlesByNode = new Map<ScriptNode, object>();
@@ -1637,14 +1645,14 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     }
   };
   const materialDocument = (material: unknown, allowVolume = false): { xml: string } | { url: string } => {
-    if (typeof material === 'string') return { url: new URL(material, baseUrl).href };
+    if (typeof material === 'string') return { url: resolveUrl(material) };
     const source = sourceOf(material);
     if (!source || !['surfaceshader', 'material', ...(allowVolume ? ['volumeshader'] : [])].includes(source.output.type)) {
       throw new ScriptError('assign(object, material) expects a surface shader, a material node or a .mtlx path.');
     }
     const nodes = upstream(source.node);
     for (const node of nodes) if (pending.has(node)) nameNode(node, node.def.category);
-    return { xml: toXml({ nodes }, library, options.filePrefix ? { filePrefix: options.filePrefix } : {}) };
+    return { xml: toXml({ nodes }, library, xmlOptions) };
   };
   const updateMaterialInput = async (
     target: ScriptHost, path: string, material: unknown, entry: ExposedEntry, value: ScriptValue,
@@ -1698,7 +1706,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           matches[0]!.inputs.set(name, { value: input.value });
         }
       }
-      await target.assignMaterial(path, { xml: toXml(graph, library, options.filePrefix ? { filePrefix: options.filePrefix } : {}) });
+      await target.assignMaterial(path, { xml: toXml(graph, library, xmlOptions) });
       return;
     }
     const matches = graph.nodes.filter(node => node.name === entry.node.name && node.def.name === entry.node.def.name);
@@ -1707,7 +1715,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const input = node.inputs.get(entry.port.name);
     if (input && 'node' in input) throw new ScriptError(`${entry.node.name}.${entry.port.name} is now connected on ${path}.`);
     node.inputs.set(entry.port.name, { value });
-    await target.assignMaterial(path, { xml: toXml(graph, library, options.filePrefix ? { filePrefix: options.filePrefix } : {}) });
+    await target.assignMaterial(path, { xml: toXml(graph, library, xmlOptions) });
   };
 
   // --- Scripted stage: primitives -----------------------------------------------
@@ -1886,7 +1894,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         nodes.push(materialNode);
       }
       const prim = primFor(source.node, materialNode.name);
-      documents.set(prim, { name: materialNode.name, xml: toXml({ nodes }, library, options.filePrefix ? { filePrefix: options.filePrefix } : {}) });
+      documents.set(prim, { name: materialNode.name, xml: toXml({ nodes }, library, xmlOptions) });
       return prim;
     };
     const activeObjects = liveObjects();
@@ -2157,7 +2165,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   };
   const checkMaterial = (value: unknown, label: string): unknown => {
     if (value === undefined || value === null) return undefined;
-    if (typeof value === 'string' && value) return new URL(value, baseUrl).href;
+    if (typeof value === 'string' && value) return resolveUrl(value);
     const node = nodeOf(value);
     if (node && node.def.outputs.length > 1) {
       const output = node.def.outputs.find(port => ['surfaceshader', 'volumeshader', 'material'].includes(port.type));
@@ -2570,11 +2578,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (options.dryRun) {
         grid = { name: gridName ?? '', valueType: 'vec3f', gridClass: 0, background: [0, 0, 0], sample: () => [0, 0, 0] };
       } else {
-        grid = await loadNanoVdbVector(new URL(url, baseUrl).href, gridName, signal);
+        grid = await loadNanoVdbVector(resolveUrl(url), gridName, signal);
       }
       signal?.throwIfAborted();
       const handle = Object.freeze({});
-      velocityFields.set(handle, { handle, grid, url });
+      velocityFields.set(handle, { handle, grid, url: resolveAsset(url) });
       return handle;
     },
     importMesh: async (url: unknown, primPath: unknown): Promise<object> => {
@@ -2591,7 +2599,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         const [{ importUsdStage }, { meshSourceFromScene }, { prepareMesh }] = await Promise.all([
           import('../usd/importer.ts'), import('../render/usd-scene-assets.ts'), import('../geometry/prepare.ts'),
         ]);
-        const entry = new URL(url, baseUrl).href;
+        const entry = resolveUrl(url);
         const failures: string[] = [];
         const scene = await importUsdStage(entry, {
           reader: { read: async uri => {
@@ -2720,7 +2728,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       sceneRequested = true;
       scriptedTime = undefined;
       await queue;
-      await host?.loadScene(entry);
+      await host?.loadScene(resolveAsset(entry));
       for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
     },
     objects: (): string[] => {
@@ -2742,7 +2750,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     },
     load: async (path: unknown): Promise<object> => {
       if (typeof path !== 'string' || !path) throw new ScriptError('load(path) expects a .mtlx path.');
-      const url = new URL(path, baseUrl).href;
+      const url = resolveUrl(path);
       const loaded = fromXml(await inlineIncludes(await fetchText(url), url, fetchText), library);
       for (const node of loaded.nodes) {
         for (const [name, input] of node.inputs) {
@@ -3297,6 +3305,8 @@ function withMaterial(graph: ScriptGraph, library: ScriptLibrary): ScriptNode[] 
 export interface ToXmlOptions {
   /** Prefix for relative texture paths (MaterialX `fileprefix`). */
   filePrefix?: string;
+  /** Map packaged filename inputs when producing a document for execution. */
+  resolveAssetUrl?: (url: string) => string;
 }
 
 function writeXml(graph: ScriptGraph, library: ScriptLibrary, options: ToXmlOptions = {}): string {
@@ -3317,7 +3327,8 @@ function writeXml(graph: ScriptGraph, library: ScriptLibrary, options: ToXmlOpti
       const type = inputDef(node, name).type;
       const source = 'node' in input
         ? `nodename="${escapeXml(input.node.name)}"${input.node.def.outputs.length > 1 ? ` output="${input.output}"` : ''}`
-        : `value="${escapeXml(formatXmlValue(input.value))}"${type === 'filename' ? colorspace : ''}`;
+        : `value="${escapeXml(formatXmlValue(type === 'filename' && typeof input.value === 'string' && input.value
+          ? options.resolveAssetUrl?.(input.value) ?? input.value : input.value))}"${type === 'filename' ? colorspace : ''}`;
       lines.push(`    <input name="${name}" type="${type}" ${source} />`);
     }
     lines.push(`  </${node.def.category}>`);
@@ -3653,7 +3664,7 @@ function formatScriptValue(value: ScriptValue): string {
 
 /** Generate the script that rebuilds `graph`, ordering nodes after their sources. */
 export function toScriptProgram(
-  graph: ScriptGraph, library: ScriptLibrary,
+  graph: ScriptGraph, library: ScriptLibrary, resolveAssetUrl?: (url: string) => string,
 ): { code: string; names: ReadonlyMap<ScriptNode, string> } {
   const names = new Map<ScriptNode, string>();
   const used = new Set<string>();
@@ -3684,7 +3695,11 @@ export function toScriptProgram(
     const lines = [`${name} = new ${node.def.className}(${variant === undefined ? '' : JSON.stringify(variant)});`];
     if (node.colorspace) lines.push(`${name}.colorspace = ${JSON.stringify(node.colorspace)};`);
     for (const [input, value] of node.inputs) {
-      lines.push(`${name}.${input} = ${'node' in value ? `${names.get(value.node)!}.${value.output}` : formatScriptValue(value.value)};`);
+      const source = 'node' in value
+        ? `${names.get(value.node)!}.${value.output}`
+        : formatScriptValue(inputDef(node, input).type === 'filename' && typeof value.value === 'string' && value.value
+          ? resolveAssetUrl?.(value.value) ?? value.value : value.value);
+      lines.push(`${name}.${input} = ${source};`);
     }
     return lines.join('\n');
   }).join('\n\n') + '\n';
@@ -3702,6 +3717,6 @@ export function toScriptProgram(
   return { code, names };
 }
 
-export function toScript(graph: ScriptGraph, library: ScriptLibrary): string {
-  return toScriptProgram(graph, library).code;
+export function toScript(graph: ScriptGraph, library: ScriptLibrary, resolveAssetUrl?: (url: string) => string): string {
+  return toScriptProgram(graph, library, resolveAssetUrl).code;
 }

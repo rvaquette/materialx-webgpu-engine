@@ -37,6 +37,10 @@ export interface ScriptEditorOptions {
   host?: ScriptHost;
   /** `fileprefix` used for relative texture paths in applied documents. */
   filePrefix?: string;
+  /** Resolve packaged scene resources using the viewer's asset configuration. */
+  resolveAssetUrl?: (url: string) => string;
+  /** Convert configured pack URLs to portable paths when generating scripts. */
+  scriptAssetPath?: (url: string) => string;
   /** Initial script; by default the saved draft, else DEFAULT_SCRIPT. */
   initialScript?: string;
   /** Ready-made scripts offered in the « Scripts » menu, e.g. examples/scripts/*.js. */

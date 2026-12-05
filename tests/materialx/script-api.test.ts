@@ -15,6 +15,7 @@ import { animateScene } from '../../src/render/scene-animation.ts';
 import { particleSystems } from '../../src/render/particle-animation.ts';
 import { evaluateSceneAt, sceneTimeline } from '../../src/scene/time.ts';
 import type { SceneResources } from '../../src/render/scene-resources.ts';
+import { resolveSceneAssetEntry, scriptSceneAssetPath } from '../../src/scene/scene-asset-url.ts';
 
 /** A host whose operations do nothing; tests override what they observe. */
 function idleHost(): ScriptHost {
@@ -229,6 +230,38 @@ describe('material script library', () => {
 });
 
 describe('runScript', () => {
+  it('resolves packaged scenes, material files and texture inputs through the configured asset base', async () => {
+    const app = 'https://app.example/viewer/';
+    const pack = 'https://storage.example/versions/v1';
+    const resolveAssetUrl = (url: string): string => resolveSceneAssetEntry(url, pack, app);
+    const calls: unknown[][] = [];
+    const host = {
+      ...idleHost(),
+      loadScene: async (url: string) => { calls.push(['scene', url]); },
+      assignMaterial: async (object: string, material: { url: string } | { xml: string }) => {
+        calls.push(['assign', object, material]);
+      },
+    };
+    const fetchText = async (url: string): Promise<string> => {
+      calls.push(['fetch', url]);
+      return `<materialx><standard_surface name="s" type="surfaceshader" />
+        <surfacematerial name="m" type="material"><input name="surfaceshader" type="surfaceshader" nodename="s" /></surfacematerial></materialx>`;
+    };
+    await runScript(`
+      await scene("./scenes/a.usda");
+      await assign("/World/A", "./scenes/material.mtlx");
+      await assign("/World/B", "https://other.example/scenes/material.mtlx");
+      tex = new Image(); tex.file = "http://127.0.0.1:5173/scenes/tex.png";
+      surface = new StandardSurface(); surface.base_color = tex.out;
+      await assign("/World/C", surface);
+      loaded = await load("./scenes/wood.mtlx");
+    `, LIBRARY, { host, baseUrl: app, resolveAssetUrl, fetchText, filePrefix: `${pack}/` });
+    expect(calls[0]).toEqual(['scene', `${pack}/scenes/a.usda`]);
+    expect(calls[1]).toEqual(['assign', '/World/A', { url: `${pack}/scenes/material.mtlx` }]);
+    expect(calls[2]).toEqual(['assign', '/World/B', { url: 'https://other.example/scenes/material.mtlx' }]);
+    expect((calls[3]![2] as { xml: string }).xml).toContain(`value="${pack}/scenes/tex.png"`);
+    expect(calls[4]).toEqual(['fetch', `${pack}/scenes/wood.mtlx`]);
+  });
   it('updates explicitly exposed surface and image inputs without running the script again', async () => {
     const materials: string[] = [];
     const exposures: number[] = [];
@@ -1584,6 +1617,15 @@ Wood.surfaceshader = s.out;
 `);
   });
 
+  it('uses the configured scene pack in scripts generated from a material graph', () => {
+    const graph = fromResolvedGraph(resolved, LIBRARY, 'Wood');
+    const img = graph.nodes.find(node => node.def.category === 'image')!;
+    img.inputs.set('file', { value: 'http://127.0.0.1:5173/scenes/wood.png' });
+    const portablePath = (url: string): string =>
+      scriptSceneAssetPath(url, 'https://storage.example/versions/v1', 'https://app.example/');
+    expect(toScript(graph, LIBRARY, portablePath)).toContain('img.file = "./scenes/wood.png";');
+  });
+
   it('rejects LamaSurface wrappers', async () => {
     expect(() => fromResolvedGraph({ ...resolved, lamaSurface: {} }, LIBRARY)).toThrow(/LamaSurface/);
   });
@@ -2024,6 +2066,38 @@ describe('scripted primitives', () => {
         .resolves.toBeDefined();
       await expect(runScript('f = await loadVelocityField("velocity.vdb");', P17_LIBRARY))
         .rejects.toThrow(/expects a .nvdb/);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('uses the configured pack for imported mesh and NanoVDB sources', async () => {
+    const pack = 'https://storage.example/versions/v1';
+    const resolveAssetUrl = (url: string): string => resolveSceneAssetEntry(url, pack, 'https://app.example/');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(readFileSync('tests/fixtures/nanovdb/velocity_vec3f.nvdb.gz')));
+    const urls: string[] = [];
+    try {
+      await runScript(`
+        field = await loadVelocityField("./scenes/velocity.nvdb.gz", "velocity");
+        mesh = await importMesh("./scenes/source.usda", "/Source/Quad");
+      `, P17_LIBRARY, {
+        baseUrl: 'https://app.example/', resolveAssetUrl,
+        fetchText: async url => {
+          urls.push(url);
+          return `#usda 1.0
+def Xform "Source" {
+  def Mesh "Quad" {
+    uniform token subdivisionScheme = "none"
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+  }
+}`;
+        },
+      });
+      expect(fetchMock.mock.calls[0]![0]).toBe(`${pack}/scenes/velocity.nvdb.gz`);
+      expect(urls).toEqual([`${pack}/scenes/source.usda`]);
     } finally {
       fetchMock.mockRestore();
     }

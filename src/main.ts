@@ -1,7 +1,7 @@
 import { InteractiveViewer } from './render/viewer.ts';
 import { SCENE_CATALOG, SOURCE_SCENE_CATALOG } from './scene/scene-catalog.ts';
 import { MATERIAL_CATALOG } from './scene/material-catalog.ts';
-import { resolveSceneAssetEntry, SCENE_ASSET_BASE_URL } from './scene/scene-asset-url.ts';
+import { resolveSceneAssetEntry, scriptSceneAssetPath, SCENE_ASSET_BASE_URL } from './scene/scene-asset-url.ts';
 import { setMaterialGraphPresenter, showMaterialGraph } from './material-graph-diagram.ts';
 import { bindMaterialLibrary } from './material-library.ts';
 import { sceneDeviceDescriptor } from './gpu/device.ts';
@@ -362,6 +362,8 @@ async function main(): Promise<void> {
     workbench,
     library: scriptLibrary,
     filePrefix: scriptFilePrefix,
+    resolveAssetUrl: resolveSceneAssetEntry,
+    scriptAssetPath: scriptSceneAssetPath,
     examples: validationScripts,
     runControl: scriptControl,
     tasks,
@@ -2518,7 +2520,8 @@ async function main(): Promise<void> {
       await initialScene;
       const library = await scriptLibrary;
       const run = await runScript(code, library, {
-        host: scriptHost, filePrefix: scriptFilePrefix, hooks: { pausable: true, beforeLine: () => scriptControl.wait() },
+        host: scriptHost, filePrefix: scriptFilePrefix, resolveAssetUrl: resolveSceneAssetEntry,
+        hooks: { pausable: true, beforeLine: () => scriptControl.wait() },
       });
       return { ok: true, nodes: run.nodes.length, viewerCommands: run.viewerCommands, logs: run.logs, xml: toXml(run, library) };
     } catch (error) {
@@ -2540,6 +2543,7 @@ async function main(): Promise<void> {
         saveImage: forbidden, saveText: forbidden, saveAov: forbidden, saveDiagnostics: forbidden,
       },
       filePrefix: scriptFilePrefix,
+      resolveAssetUrl: resolveSceneAssetEntry,
       hooks: { pausable: true, beforeLine: () => scriptControl.wait() },
     });
     if (state.animation?.playing || turntableController) throw new Error('Grille : les animations en cours ne sont pas prises en charge.');

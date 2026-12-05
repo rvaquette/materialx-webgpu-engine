@@ -42,3 +42,19 @@ Replace `<version>` with the value printed by the command. The marker must conta
 The Pages workflow computes the same version and only checks that the marker, CORS response, and a reference scene are publicly readable. It performs no Azure login or upload. If scene files changed, upload the new version before rerunning the Pages workflow; code-only deployments reuse the current pack. The packaging script omits `dist/scenes` and fails if the remaining Pages artifact exceeds 950 MiB.
 
 Old versioned packs are retained for cacheability and rollback. Remove obsolete `versions/<version>/` paths manually after confirming that no deployed app refers to them.
+
+## Local viewer with Azure scenes
+
+The local Vite server defaults to local scene files. To use the same Azure pack,
+set `VITE_SCENE_ASSET_BASE_URL` to the full versioned pack URL before starting
+Vite, or set it in an untracked `.env.local` file, then restart the server.
+The value is the container URL followed by `/versions/<version>` (not just the
+container URL). The Blob CORS rule must also allow the local viewer's exact
+origin, for example `http://127.0.0.1:5173`.
+
+For a PowerShell session, using a version already uploaded to Azure:
+
+```powershell
+$env:VITE_SCENE_ASSET_BASE_URL = 'https://<account>.blob.core.windows.net/<container>/versions/<version>'
+npm run dev -- --host 127.0.0.1
+```

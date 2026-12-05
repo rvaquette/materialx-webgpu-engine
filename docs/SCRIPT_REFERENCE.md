@@ -195,6 +195,12 @@ s'exécutent à la construction du graphe : une condition sur une sortie de nœu
 | `node("nom")` | nœud | Nœud du script par son nom (ex. un nœud issu de `load`). |
 | `await assign("/objet", m)` | — | Affecte `m` à l'objet : shader de surface ou `surfacematerial` du script (avec ses nœuds en amont), ou chemin `.mtlx`. |
 
+Avec `VITE_SCENE_ASSET_BASE_URL`, les ressources sous `scenes/` et
+`examples/scenes/` sont résolues dans le pack configuré pour ces commandes,
+les textures, `importMesh` et `loadVelocityField`. Les URL externes restent
+inchangées, sauf les anciennes URL localhost de ces répertoires qui sont
+redirigées ; sans configuration, les chemins restent locaux.
+
 ## Scène et objets
 
 | Fonction | Retour | Effet |

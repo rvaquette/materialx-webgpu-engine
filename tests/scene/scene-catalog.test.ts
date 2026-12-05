@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compiledSceneCatalog, SCENE_CATALOG, SOURCE_SCENE_CATALOG } from '../../src/scene/scene-catalog.ts';
 import { compiledMaterialCatalog } from '../../src/scene/material-catalog.ts';
-import { resolveSceneAssetEntry } from '../../src/scene/scene-asset-url.ts';
+import { resolveSceneAssetEntry, scriptSceneAssetPath } from '../../src/scene/scene-asset-url.ts';
 import { filterMaterials } from '../../src/material-library.ts';
 import {
   compiledMaterialDirectory, compiledSceneDirectory, compiledSharedBuffersDirectory, compiledWrapperLayer, compiledWrapperPath,
@@ -20,6 +20,17 @@ describe('scene selector catalog', () => {
       .toBe(`${pack}/examples/scenes/p16-extension-light.usda`);
     expect(resolveSceneAssetEntry(`${pack}/scenes/pathtracer/ajax.usda`, pack, app))
       .toBe(`${pack}/scenes/pathtracer/ajax.usda`);
+    expect(resolveSceneAssetEntry('http://127.0.0.1:5173/scenes/a.png?x=1#tile', pack, app))
+      .toBe(`${pack}/scenes/a.png?x=1#tile`);
+    expect(resolveSceneAssetEntry('https://other.example/scenes/a.png', pack, app))
+      .toBe('https://other.example/scenes/a.png');
+    expect(resolveSceneAssetEntry('https://app.example/other/scenes/a.png', pack, app))
+      .toBe('https://app.example/other/scenes/a.png');
+    expect(resolveSceneAssetEntry('./custom/a.png', pack, app)).toBe('./custom/a.png');
+    expect(resolveSceneAssetEntry('./scenes/a.png', '', app)).toBe('./scenes/a.png');
+    expect(scriptSceneAssetPath(`${pack}/scenes/a.png?x=1`, pack, app)).toBe('./scenes/a.png?x=1');
+    expect(scriptSceneAssetPath('http://127.0.0.1:5173/scenes/a.png', pack, app)).toBe('./scenes/a.png');
+    expect(scriptSceneAssetPath('https://other.example/scenes/a.png', pack, app)).toBe('https://other.example/scenes/a.png');
   });
 
   it('includes every Lama USDA across all subdirectories exactly once', () => {
