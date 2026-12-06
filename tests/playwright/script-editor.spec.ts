@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { clickScriptExecution, openRenderView, tapScriptView } from './mobile-navigation.ts';
+import { clickScriptExecution, tapScriptView } from './mobile-navigation.ts';
 
 // Run `npm run test:playwright:demo` to watch these tests in a slowed-down browser.
 
