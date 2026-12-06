@@ -9,6 +9,7 @@ import type { ViewerUiState, ViewerUiActions } from './viewer-ui.ts';
 import type { LocalGltfScene } from './scene/local-gltf.ts';
 import { downloadDisplayedAovPng, downloadPathTraceAovPfm, encodePathTraceAovPfm } from './render/aov-export.ts';
 import { attachScriptEditor, type ScriptEditorAttachment, type ScriptRunControl } from './materialx/script-editor.ts';
+import type { LoadedSceneGraphHost } from './materialx/loaded-scene-graph.ts';
 import { NODE_REFERENCE_EVENT, type NodeReferenceRequest } from './materialx/node-reference.ts';
 import { NodeReferencePanel } from './materialx/node-reference-panel.ts';
 import { nodePreviewScript } from './materialx/node-preview.ts';
@@ -114,6 +115,8 @@ async function main(): Promise<void> {
   let applyScriptMaterial: ((xml: string) => Promise<void>) | undefined;
   let selectedMaterial: (() => { graph: ResolvedGraph; name: string }) | undefined;
   let viewerHost: ScriptHost | undefined;
+  let loadedSceneGraphHost: LoadedSceneGraphHost | undefined;
+  let refreshLoadedSceneGraph = (): void => {};
   let namedCameraViews: CameraView[] = [];
   let cameraKeyframes: CameraKeyframe[] = [];
   let sceneRevision = 0;
@@ -220,18 +223,15 @@ async function main(): Promise<void> {
   const viewSettingsButton = required(viewContainer.querySelector<HTMLButtonElement>('#view-settings-button'));
   const viewSettingsDialog = required(document.querySelector<HTMLDialogElement>('#view-render-settings'));
   const viewSelectToggle = required(viewContainer.querySelector<HTMLButtonElement>('#view-select-toggle'));
+  const viewSceneGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-graph'));
   const viewSelectionLabel = required(viewContainer.querySelector<HTMLOutputElement>('#view-selection-label'));
   const viewMaterialGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-graph'));
   const viewMaterialScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-script'));
   let selectingObjects = false;
   setIconButton(viewSelectToggle, 'select', 'Select object');
+  setIconButton(viewSceneGraph, 'template', 'Scene graph');
   setIconButton(viewMaterialGraph, 'graph', 'Selected material graph');
   setIconButton(viewMaterialScript, 'code', 'Selected material script');
-  viewSelectToggle.addEventListener('click', () => {
-    selectingObjects = !selectingObjects;
-    viewSelectToggle.setAttribute('aria-pressed', String(selectingObjects));
-    viewSurface.toggleAttribute('data-selecting', selectingObjects);
-  });
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)');
   viewSizeToggle.addEventListener('click', () => {
     const actual = !viewSurface.hasAttribute('data-actual-size');
@@ -382,6 +382,16 @@ async function main(): Promise<void> {
     host: scriptHost,
   });
   document.getElementById('workflow-create')?.addEventListener('click', () => workbench.show('script'));
+  viewSceneGraph.addEventListener('click', () => {
+    void (async () => {
+      if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
+      const editor = await scriptEditor.editor;
+      workbench.show('script-graph');
+      if (loadedSceneGraphHost && state.entry !== scriptStageEntry()) editor.showLoadedSceneGraph(loadedSceneGraphHost);
+      else editor.showSceneGraph();
+      refreshLoadedSceneGraph = () => editor.refreshLoadedSceneGraph();
+    })().catch(error => setStatus(`Graphe de scène : ${error instanceof Error ? error.message : String(error)}`));
+  });
   document.getElementById('workflow-render')?.addEventListener('click', () => workbench.show('render'));
   required(renderPanel.querySelector<HTMLButtonElement>('#render-remote')).addEventListener('click', () => workbench.showCompact('script-remote'));
   mobileGraphButton.addEventListener('click', () => document.getElementById('open-material-graph')?.click());
@@ -1230,6 +1240,7 @@ async function main(): Promise<void> {
     if (localFolder) localFolder.disabled = busy;
     renderControls?.update(state.status, !!state.pathTracingStopped, busy || deviceLost);
     refreshViewSelection();
+    refreshLoadedSceneGraph();
     updateInteractiveTask();
     syncMobileScene();
   }
@@ -1240,8 +1251,9 @@ async function main(): Promise<void> {
     viewSelectionLabel.hidden = !object;
     viewSelectionLabel.textContent = object ? `${object.path.split('/').at(-1)} · ${object.material}` : '';
     viewSelectionLabel.title = object?.path ?? '';
-    viewMaterialGraph.hidden = viewMaterialScript.hidden = !hasGraph;
-    viewMaterialGraph.disabled = viewMaterialScript.disabled = operationBusy || deviceLost;
+    viewMaterialGraph.disabled = !object || operationBusy || deviceLost;
+    viewMaterialScript.hidden = !hasGraph;
+    viewMaterialScript.disabled = operationBusy || deviceLost;
     viewSelectToggle.disabled = operationBusy || deviceLost;
   }
 
@@ -1313,10 +1325,11 @@ async function main(): Promise<void> {
   function refreshObjects(): void {
     state.objects = viewer.objects;
     if (state.turntable) state.turntable.lights = viewer.lights.filter(light => light.type !== 'dome' && light.type !== 'unknown');
-    if (!state.objects.some(object => object.path === state.objectPath)) state.objectPath = state.objects[0]?.path ?? '';
+    if (!state.objects.some(object => object.path === state.objectPath)) state.objectPath = '';
     viewer.setSelectedObjectPath(state.objectPath || undefined);
     refreshCameraControls();
     refreshMaterialSelection();
+    refreshLoadedSceneGraph();
     syncMobileScene();
   }
 
@@ -1375,6 +1388,7 @@ async function main(): Promise<void> {
       sceneRevision++;
       state.entry = entry;
       state.pathTracingDepth = viewer.pathTracingDepth;
+      state.objectPath = '';
       refreshObjects();
       refreshAnimation();
       if (localScene && (imported || localScene.entry !== entry)) {
@@ -1664,6 +1678,12 @@ async function main(): Promise<void> {
       finally { refreshObjects(); refreshAnimation(); }
     }); },
   };
+  viewSelectToggle.addEventListener('click', () => {
+    selectingObjects = !selectingObjects;
+    viewSelectToggle.setAttribute('aria-pressed', String(selectingObjects));
+    viewSurface.toggleAttribute('data-selecting', selectingObjects);
+    if (!selectingObjects) actions.object('');
+  });
   const interactiveTask = tasks.create('Interactive render', 'Pausing preserves accumulation as long as the scene does not change. Restarting resets the samples.', true);
   let interactiveCompletionReady = false;
   let interactiveCompletionError = '';
@@ -1733,7 +1753,7 @@ async function main(): Promise<void> {
       sceneSelect.replaceChildren(...state.scenes.map(scene => new Option(scene.label, scene.entry)));
       sceneSelect.value = state.entry;
       sceneSelect.disabled = state.busy;
-      objectSelect.replaceChildren(...state.objects.map(object => new Option(object.path, object.path)));
+      objectSelect.replaceChildren(new Option('No object selected', ''), ...state.objects.map(object => new Option(object.path, object.path)));
       objectSelect.value = state.objectPath;
       objectSelect.disabled = state.busy || state.objects.length === 0;
       openMobileFiles.disabled = state.busy;
@@ -2439,6 +2459,56 @@ async function main(): Promise<void> {
       if (!graph) return undefined;
       const name = viewer.objects.find(candidate => candidate.path === object)?.material ?? 'material';
       return { graph, name: name.split('/').filter(Boolean).at(-1) ?? 'material' };
+    },
+  };
+  loadedSceneGraphHost = {
+    read() {
+      if (deviceLost || !viewer.snapshotState().scene) throw new Error('La scène chargée est indisponible.');
+      const objects = new Map(viewer.objects.map(object => [object.path, object]));
+      return {
+        revision: sceneRevision, entry: state.entry, busy: operationBusy,
+        render: projectHostBase.renderSettings(),
+        objects: viewer.objectStates.map(object => {
+          const material = objects.get(object.path);
+          if (!material) throw new Error(`Matériau introuvable : ${object.path}.`);
+          return { ...object, material: material.material, hasGraph: !!viewer.objectSurfaceGraph(object.path),
+            parameters: viewer.objectParameters(object.path) };
+        }),
+      };
+    },
+    async apply(edit, revision) {
+      if (operationBusy || deviceLost || turntableController || sceneRevision !== revision) {
+        throw new Error('La scène a changé ou une opération du viewer est en cours.');
+      }
+      if (edit.kind === 'parameter') {
+        await readyHost().setMaterialParameters(edit.path, new Map([[edit.parameter, edit.value]]));
+        return;
+      }
+      setBusy(true, 'Modification de la scène chargée...');
+      try {
+        if (edit.kind === 'render') await readyHost().setRenderSetting(edit.name, edit.value);
+        else if (edit.kind === 'transform') await readyHost().setTransform(edit.path, edit.matrix);
+        else if (edit.kind === 'visibility') await readyHost().setVisibility(edit.path, edit.visible);
+        else {
+          const source = edit.source === undefined ? undefined : materialSnapshot(edit.source);
+          await recordHistory('Affectation du matériau', () => viewer.projectMaterial(edit.path), async previous => {
+            if (previous) await viewer.restoreProjectMaterials([[edit.path, previous]]);
+            else await viewer.setObjectMaterial(edit.path);
+          }, async () => {
+            if (source) await viewer.restoreProjectMaterials([[edit.path, source]]);
+            else await viewer.setObjectMaterial(edit.path);
+          });
+        }
+      } finally {
+        refreshObjects();
+        refreshAnimation();
+        setBusy(false);
+      }
+    },
+    openMaterial(path, revision) {
+      if (operationBusy || deviceLost || sceneRevision !== revision) throw new Error('La scène a changé ou le viewer est occupé.');
+      actions.object(path);
+      graphButton?.click();
     },
   };
   exportProgress = bindExportAssistant({

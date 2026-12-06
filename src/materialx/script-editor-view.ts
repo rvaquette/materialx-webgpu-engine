@@ -37,6 +37,7 @@ import {
 import { loadDraft, saveDraft, ScriptStore } from './script-store.ts';
 import { validateStoredSceneGraph, type StoredSceneGraph } from './scene-graph-persistence.ts';
 import { SCRIPT_TEMPLATES } from './script-templates.ts';
+import { LoadedSceneGraphView, type LoadedSceneGraphHost } from './loaded-scene-graph.ts';
 import { requestNodeReference } from './node-reference.ts';
 import { downloadBlob } from '../assets/download.ts';
 import type { TaskHandle } from '../ui/tasks.ts';
@@ -257,6 +258,8 @@ export class MaterialXScriptEditor {
   readonly #sceneGraphTypes: HTMLSelectElement;
   readonly #sceneGraphName: HTMLInputElement;
   #sceneGraphView: NodeGraphView | undefined;
+  #loadedSceneGraphView: LoadedSceneGraphView | undefined;
+  readonly #loadedSceneGraphCanvas: HTMLElement;
   #sceneGraphModel: GeneralSceneGraph | undefined;
   #sceneGraphSource: string | undefined;
   #sceneGraphSelection: string | undefined;
@@ -418,6 +421,7 @@ export class MaterialXScriptEditor {
           <button type="button" data-action="scene-graph-later" title="Move the selected instruction later" aria-label="Move later">↓</button>
         </div>
         <div class="mx-scene-graph-canvas" data-testid="scene-graph"></div>
+        <div class="mx-scene-graph-canvas" data-testid="loaded-scene-graph" hidden></div>
         <p class="mx-graph-help" role="status" data-testid="scene-graph-summary"></p>
         <p class="mx-status error" role="alert" data-testid="scene-graph-error" hidden></p>
       </div>
@@ -442,6 +446,7 @@ export class MaterialXScriptEditor {
     this.#graph = $('script-graph');
     this.#graphSummary = $('script-graph-summary');
     this.#sceneGraphCanvas = $('scene-graph');
+    this.#loadedSceneGraphCanvas = $('loaded-scene-graph');
     this.#sceneGraphSummary = $('scene-graph-summary');
     this.#sceneGraphError = $('scene-graph-error');
     this.#sceneGraphTypes = $('scene-graph-type');
@@ -598,6 +603,44 @@ export class MaterialXScriptEditor {
 
   focus(): void {
     this.#view.focus();
+  }
+
+  showSceneGraph(): void {
+    this.#leaveLoadedSceneGraph();
+    this.#selectTab('scene-graph');
+  }
+
+  showLoadedSceneGraph(host: LoadedSceneGraphHost): void {
+    this.#loadedSceneGraphView?.dispose();
+    this.#loadedSceneGraphView = new LoadedSceneGraphView(this.#loadedSceneGraphCanvas, host, (message, error) => {
+      this.#sceneGraphSummary.textContent = error ? '' : message;
+      this.#sceneGraphError.textContent = error ? message : '';
+      this.#sceneGraphError.hidden = !error;
+    }, this.#options.onShowResult);
+    this.#sceneGraphCanvas.hidden = true;
+    this.#loadedSceneGraphCanvas.hidden = false;
+    const toolbar = this.graphPanel.querySelector<HTMLElement>('.mx-scene-graph-toolbar')!;
+    for (const child of toolbar.children) {
+      if (child instanceof HTMLElement) child.hidden = child.tagName !== 'P' && child.dataset['action'] !== 'script-to-scene-graph';
+    }
+    toolbar.querySelector('p')!.textContent = 'Loaded scene: edits apply immediately. Script \u2192 scene returns to the script graph.';
+    this.#selectTab('scene-graph');
+  }
+
+  refreshLoadedSceneGraph(): void {
+    this.#loadedSceneGraphView?.refresh();
+  }
+
+  #leaveLoadedSceneGraph(): void {
+    if (!this.#loadedSceneGraphView) return;
+    this.#loadedSceneGraphView.dispose();
+    this.#loadedSceneGraphView = undefined;
+    this.#sceneGraphCanvas.hidden = false;
+    this.#loadedSceneGraphCanvas.hidden = true;
+    const toolbar = this.graphPanel.querySelector<HTMLElement>('.mx-scene-graph-toolbar')!;
+    for (const child of toolbar.children) if (child instanceof HTMLElement) child.hidden = false;
+    toolbar.querySelector('p')!.textContent = 'Edit the scene without running it.';
+    this.#sceneGraphError.hidden = true;
   }
 
   /** Show a script opened from a share link; it is not run. */
@@ -1427,6 +1470,10 @@ export class MaterialXScriptEditor {
   }
 
   #showSceneGraph(): void {
+    if (this.#loadedSceneGraphView) {
+      this.#loadedSceneGraphView.refresh();
+      return;
+    }
     if (!this.#library) {
       this.#sceneGraphSummary.textContent = 'Chargement de la bibliothèque MaterialX…';
       return;
@@ -1977,7 +2024,10 @@ export class MaterialXScriptEditor {
       else if (action === 'export-js') this.#exportScript();
       else if (action === 'delete') void this.#deleteStored();
       else if (action === 'run-example') void this.runExample();
-      else if (action === 'script-to-scene-graph') this.#scriptToSceneGraph();
+      else if (action === 'script-to-scene-graph') {
+        this.#leaveLoadedSceneGraph();
+        this.#scriptToSceneGraph();
+      }
       else if (action === 'scene-graph-to-script') this.#sceneGraphToScript();
       else if (action === 'scene-graph-add') {
         const type = this.#sceneGraphTypes.value;

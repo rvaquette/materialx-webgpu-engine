@@ -885,6 +885,27 @@ export class InteractiveViewer {
     return this.#objects;
   }
 
+  get objectStates(): ReadonlyArray<{ path: string; transform: Mat4; visible: boolean }> {
+    const loaded = this.#loaded;
+    if (!loaded) return [];
+    const animated = loaded.animation
+      ? animateScene(loaded.animation.source, this.#time, loaded.resources)
+      : undefined;
+    const instances = new Map(loaded.resources.instances.map(instance => [instance.primPath, instance]));
+    return [...new Set(this.#objects.map(object => object.path))].map(path => {
+      const instance = instances.get(path);
+      if (!instance) throw new Error(`Instance introuvable : ${path}.`);
+      const particles = this.#particleTime === this.#time ? this.#particleState : undefined;
+      const transform = this.#transformOverrides.get(path) ?? this.#transformOverrides.get(instance.id)
+        ?? particles?.transforms.get(instance.id) ?? animated?.transforms.get(instance.id)
+        ?? this.#baseTransforms.get(instance.id) ?? instance.transform;
+      const visible = !particles?.hidden.has(instance.id)
+        && (this.#visibilityOverrides.get(path) ?? this.#visibilityOverrides.get(instance.id)
+          ?? !(animated ? animated.hidden.has(instance.id) : isInvisible(loaded.scene, path)));
+      return { path, transform: [...transform], visible };
+    });
+  }
+
   /** Image-relative coordinates, excluding any letterboxing around the rendered image. */
   pickObject(x: number, y: number): string | undefined {
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {

@@ -18,7 +18,7 @@ for (const mobile of [false, true]) {
       await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
       const result = await page.evaluate(async () => {
         const run = (window as typeof window & { __mxRunScript(code: string): Promise<{ ok: boolean; message?: string }> }).__mxRunScript;
-        return run(`red = new StandardSurface();
+        const code = `red = new StandardSurface();
 red.base_color = [0.8, 0.05, 0.02];
 blue = new StandardSurface();
 blue.base_color = [0.02, 0.1, 0.8];
@@ -29,13 +29,25 @@ right.translate = [0.9, 0, 0];
 render.backend = "raster";
 render.resolution = 128;
 setCamera({ eye: [0, 0, 5], target: [0, 0, 0], fov: 45, projection: "perspective" });
-await render(1);`);
+await render(1);`;
+        Object.assign(window, { __selectionTestScript: code });
+        return run(code);
       });
       expect(result.ok, result.message).toBe(true);
       await openRenderView(page);
       const view = page.locator('#view');
       const select = page.locator('#view-select-toggle');
       const label = page.locator('#view-selection-label');
+      const materialGraph = page.locator('#view-material-graph');
+      const sceneGraph = page.locator('#view-scene-graph');
+      await expect(label).toBeHidden();
+      await expect(materialGraph).toBeVisible();
+      await expect(materialGraph).toBeDisabled();
+      await expect(sceneGraph).toBeEnabled();
+      await sceneGraph.click();
+      await expect(page.getByTestId('script-tab-scene-graph')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('scene-graph')).toBeVisible();
+      await openRenderView(page);
       await select.click();
       await expect(select).toHaveAttribute('aria-pressed', 'true');
       const point = async (x: number, y: number) => {
@@ -52,6 +64,7 @@ await render(1);`);
       const beforeSelection: Uint8Array = await view.screenshot();
       await pick(0.72, 0.5);
       await expect(label).toContainText('right');
+      await expect(materialGraph).toBeEnabled();
       await expect.poll(async () => {
         const afterSelection: Uint8Array = await view.screenshot();
         return beforeSelection.length !== afterSelection.length
@@ -70,9 +83,9 @@ await render(1);`);
       await expect(label).toContainText('left');
       await pick(0.05, 0.9);
       await expect(label).toBeHidden();
-      await expect(page.locator('#view-material-graph')).toBeHidden();
+      await expect(materialGraph).toBeDisabled();
       await pick(0.72, 0.5);
-      await page.locator('#view-material-graph').click();
+      await materialGraph.click();
       const graph = page.locator('#material-graph');
       await expect(graph).toBeVisible();
       await expect(graph.locator('.mx-node-graph')).toBeVisible();
@@ -111,6 +124,22 @@ await render(1);`);
       await openRenderView(page);
       await select.click();
       await expect(select).toHaveAttribute('aria-pressed', 'false');
+      await expect(label).toBeHidden();
+      await expect(materialGraph).toBeDisabled();
+      await expect(sceneGraph).toBeEnabled();
+      await select.click();
+      await pick(0.72, 0.5);
+      await expect(label).toContainText('right');
+      const reload = await page.evaluate(async () => {
+        const testWindow = window as typeof window & {
+          __mxRunScript(code: string): Promise<{ ok: boolean; message?: string }>;
+          __selectionTestScript: string;
+        };
+        return testWindow.__mxRunScript(testWindow.__selectionTestScript);
+      });
+      expect(reload.ok, reload.message).toBe(true);
+      await expect(label).toBeHidden();
+      await expect(materialGraph).toBeDisabled();
     } finally {
       await browser.close();
     }

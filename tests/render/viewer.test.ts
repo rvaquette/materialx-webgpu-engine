@@ -1264,6 +1264,18 @@ describe('interactive viewer resource lifecycle', () => {
     expect(viewer.snapshotState().scene?.transforms.get(path)).toEqual(translation4(1, 2, 3));
   });
 
+  it('reads effective object transforms and visibility for the loaded scene graph', async () => {
+    const { viewer, loaded } = await setup(false, true);
+    const path = '/World/Ball';
+    expect(viewer.objectStates).toEqual([{ path, transform: loaded.resources.instances[0]!.transform, visible: true }]);
+    viewer.setObjectTransform(path, translation4(1, 2, 3));
+    viewer.setObjectVisible(path, false);
+    expect(viewer.objectStates).toEqual([{ path, transform: translation4(1, 2, 3), visible: false }]);
+    viewer.setObjectTransform(path);
+    viewer.setObjectVisible(path);
+    expect(viewer.objectStates).toEqual([{ path, transform: loaded.resources.instances[0]!.transform, visible: true }]);
+  });
+
   it('restores visibility, light override fields, and scene-default exposure', async () => {
     const light: SceneLight = {
       path: '/Key', type: 'sphere', usdType: 'SphereLight', color: [1, 1, 1],

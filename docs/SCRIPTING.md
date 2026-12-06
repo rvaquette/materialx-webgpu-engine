@@ -20,8 +20,24 @@ Un clic hors de Tools ou la touche Échap le ferme.
 Dans **Script / Graphs**, **Selected material graph** ouvre le graphe du matériau de
 l'objet sélectionné, distinct des graphes du script. Les actions de matériau
 ne sont disponibles que lorsqu'un objet est sélectionné.
-La vue propose aussi un mode **Select object** et deux raccourcis vers le graphe
-ou le script de son matériau. Le graphe réserve la zone principale au diagramme :
+Au chargement d'une scène, aucun objet n'est sélectionné. La vue propose le mode
+**Select object** : le désactiver désélectionne l'objet courant. Le raccourci
+**Selected material graph** est actif pour l'objet sélectionné, et un autre ouvre
+son script lorsqu'il dispose d'un graphe MaterialX. **Scene graph** reste accessible
+sans sélection. Pour les primitives d'un script, il ouvre le graphe du script.
+Pour une scène importée (USD/glTF), il reconstruit **Render**, les objets et un
+nœud de matériau par objet, y compris les matériaux par défaut. Les modifications
+de visibilité, translation, matrice de transformation, paramètres de matériau et
+réglages de rendu s'appliquent immédiatement à la scène chargée, sans exécuter ni
+remplacer le script. La matrice est une transformation monde 4 × 4, en ordre
+colonne ; changer la translation conserve rotation et échelle. Un double-clic
+sur un matériau ouvre son graphe MaterialX lorsqu'il est disponible.
+Relier un autre matériau à un objet copie son état courant ; déconnecter rétablit
+le matériau importé. Le graphe se réactualise avec un matériau distinct par objet.
+Les objets restent liés à Render : ce mode ne crée ni ne supprime de géométrie.
+Les éditions sont conservées dans l'état du viewer et dans les exports/projets
+selon leurs possibilités habituelles. **Script → scene** retrouve le graphe du
+script courant. Le graphe réserve la zone principale au diagramme :
 une barre d'outils à icônes ouvre les options, informations, exports et aperçus
 en superposition, sans réduire la zone du graphe, sur PC comme sur mobile.
 Un clic extérieur ou Échap ferme ces commandes. La zone
