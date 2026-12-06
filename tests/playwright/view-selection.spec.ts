@@ -282,7 +282,7 @@ def Xform "World" {
     await expect(graph.getByLabel('exposure', { exact: true })).toBeEnabled();
     await expect(graph.getByLabel('exposure', { exact: true })).toHaveValue('1');
     await openRenderView(page);
-    await expect(page.locator('#view-script-controls').getByTestId('script-apply')).toBeVisible();
+    await expect(page.locator('#canvas-container').getByTestId('script-apply')).toHaveCount(0);
     await expect.poll(async () => {
       const after = await page.locator('#view').screenshot();
       return !before.equals(after);

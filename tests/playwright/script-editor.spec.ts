@@ -395,7 +395,7 @@ test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', asy
   await pause(page, info);
   await clickScriptExecution(page, 'stop');
   await expect(e.status).toHaveText('Script arrêté à la ligne 4.');
-  await openRenderView(page);
+  await page.locator('#workflow-create').click();
   await expect(page.getByTestId('script-apply')).toBeEnabled();
   await page.keyboard.press('F2');
   await expect(e.panel.locator('.cm-paused-line')).toHaveCount(0);

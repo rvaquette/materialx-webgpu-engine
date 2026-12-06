@@ -61,14 +61,14 @@ scripts enregistrés, **Material graph** et **Scene graph** pour les graphes,
 **Results** pour la console, les variables, paramètres et XML, et **Remote**
 pour le rendu distant et la grille. Ils partagent le même script.
 Les commandes **Run**, **Debug**, **Pause / Resume**, **Step** et **Stop**
-sont regroupées uniquement dans **View**, avec l'état d'exécution. Les autres
+sont regroupées dans le panneau **Script**, avec l'état d'exécution. Les autres
 panneaux conservent les actions d'édition et de navigation, sans dupliquer ces
-commandes. Choisir un exemple charge son code ; le lancer ensuite depuis **View**.
+commandes. Choisir un exemple charge son code ; le lancer ensuite depuis **Script**.
 Les graphes et résultats s'ouvrent depuis **Script / Graphs** ;
 le rendu distant et la grille depuis **Render**.
 
-Sur téléphone, **Script / Graphs** ouvre l'éditeur avec les commandes d'édition
-et Save ; **+ Tools** ouvre les options et **- Tools** les
+Sur téléphone, **Script / Graphs** ouvre l'éditeur avec les commandes d'exécution
+et Save ; **+ Tools** ouvre les options d'édition et **- Tools** les
 replie. Ces options donnent accès au nom,
 aux scripts enregistrés, aux exemples et aux autres actions. Sur ordinateur
 comme sur téléphone, les raccourcis
@@ -85,7 +85,7 @@ Le graphe de scène propose **Add object** (primitives du moteur), **Import OBJ*
 un objet ou une lumière sélectionné ; un matériau ou Render ne l'active pas.
 Les OBJ sont importés comme géométrie indépendante, avec un matériau éditable
 du moteur, sans leurs matériaux MTL. Les scènes scriptées sont modifiées sans
-exécution automatique ; lancer ensuite depuis **View**. Pour une scène USD/glTF
+exécution automatique ; lancer ensuite depuis **Script**. Pour une scène USD/glTF
 source chargée, ces actions modifient immédiatement les vrais prims, en conservant
 les transformations, la visibilité et les graphes de matériau existants.
 Les modifications restent dans l'état du viewer, y compris sa restauration GPU ;

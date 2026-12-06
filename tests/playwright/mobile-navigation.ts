@@ -18,11 +18,10 @@ export async function clickScriptExecution(page: Page, command: 'apply' | 'debug
     const tab = document.querySelector('#script-results-panel [role="tab"][aria-selected="true"]')?.getAttribute('data-tab');
     return { id, tab };
   });
-  await openRenderView(page);
+  if (!await page.locator('#script-editor-panel').isVisible()) await tapMobileNavigation(page, '[data-panel="script"]');
   await page.getByTestId(`script-${command}`).click();
-  if (!await page.locator('#view-script-controls').isVisible()) return;
-  if (previous.id === 'script-editor-panel') await tapMobileNavigation(page, '[data-panel="script"]');
-  else if (previous.id === 'script-results-panel') {
+  if (!await page.locator('#script-editor-panel').isVisible()) return;
+  if (previous.id === 'script-results-panel') {
     await tapScriptView(page, 'console');
     if (previous.tab) await page.locator(`#script-results-panel [data-tab="${previous.tab}"]`).click();
   } else if (previous.id === 'script-graph-panel' || previous.id === 'scene-graph-panel') {

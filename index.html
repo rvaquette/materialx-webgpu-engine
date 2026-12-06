@@ -84,9 +84,6 @@
       #render-controls button { cursor: pointer; }
       #render-controls output { flex: 1 1 100%; }
       #render-controls small { flex: 1 1 100%; }
-      #view-script-controls { flex: 1 1 100%; }
-      #view-script-controls .mx-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
-      #view-script-controls .mx-status:empty { display: none; }
       #canvas-container:has(#view-timeline:not([hidden])) #render-controls { bottom: 58px; }
       #messages { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1; max-height: calc(100% - 16px); overflow: auto; pointer-events: none; }
       #messages > :not([hidden]) { display: block; margin: 0 0 6px; padding: 8px; background: #17171fed; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: auto; }
@@ -196,7 +193,7 @@
         #script-editor-panel { gap: 4px; padding: 4px; }
         #script-editor-panel .mx-toolbar { flex-wrap: wrap; flex-shrink: 0; }
         #script-editor-panel .mx-toolbar button { min-width: 44px; min-height: 44px; }
-        #script-editor-panel:not([data-mobile-tools="open"]) .mx-toolbar button:not([data-action="apply"]):not([data-action="pause"]):not([data-action="stop"]):not([data-action="save"]):not([data-action="mobile-more"]),
+        #script-editor-panel:not([data-mobile-tools="open"]) .mx-toolbar button:not([data-action="apply"]):not([data-action="debug"]):not([data-action="pause"]):not([data-action="step"]):not([data-action="stop"]):not([data-action="save"]):not([data-action="mobile-more"]),
         #script-editor-panel:not([data-mobile-tools="open"]) .mx-toolbar .mx-separator { display: none; }
         #script-editor-panel .mx-mobile-more { display: inline-flex; align-items: center; padding: 6px; color: #eee; background: #333; border: 1px solid #555; border-radius: 8px; }
         #script-editor-panel .mx-script-options { display: none; }
@@ -436,7 +433,6 @@
         <button id="view-size-toggle" class="mx-icon-button" type="button" aria-label="Actual size (1:1)" aria-pressed="false" title="Actual size (1:1)">Actual size</button>
         <div id="render-controls" role="group" aria-label="Interactive render">
           <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
-          <div id="view-script-controls"></div>
           <button id="view-settings-button" class="mx-icon-button" type="button" aria-haspopup="dialog" aria-controls="view-render-settings" disabled>Settings</button>
           <button id="render-pause" class="mx-icon-button" type="button" title="Pause interactive accumulation" disabled>Pause</button>
           <button id="render-stop" class="mx-icon-button" type="button" title="Stop interactive accumulation; restarting begins from zero" disabled>Stop</button>

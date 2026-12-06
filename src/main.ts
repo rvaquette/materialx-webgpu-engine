@@ -372,7 +372,6 @@ async function main(): Promise<void> {
     tasks,
     onShowResult: () => workbench.showCompact('view'),
     materialGraphButton: mobileGraphButton,
-    executionControls: required(viewContainer.querySelector<HTMLElement>('#view-script-controls')),
     remoteView: viewContainer,
     selectedObject: () => viewerHost ? state.objectPath : '',
     onApply: (xml) => {
