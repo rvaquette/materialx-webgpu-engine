@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { openRenderView, tapMobileNavigation, tapRenderAction, tapSceneProject, tapScriptView } from './mobile-navigation.ts';
+import { clickScriptExecution, openRenderView, tapMobileNavigation, tapRenderAction, tapSceneProject, tapScriptView } from './mobile-navigation.ts';
 
 test('script mobile : saisie, paramètres, graphes, résultat et brouillon', async ({ baseURL }) => {
   test.setTimeout(300_000);
@@ -18,7 +18,7 @@ test('script mobile : saisie, paramètres, graphes, résultat et brouillon', asy
     const panel = page.locator('#script-editor-panel');
     await expect(panel).toBeVisible();
     const status = panel.getByTestId('script-status');
-    const graphs = page.locator('#script-graph-panel');
+    const graphs = page.locator('#script-graph-panel, #scene-graph-panel');
     const results = page.locator('#script-results-panel');
     const getEditor = async () => {
       const element = await panel.elementHandle();
@@ -54,7 +54,7 @@ await render(1);`;
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(500);
     await page.setViewportSize({ width: 390, height: 844 });
 
-    await panel.getByTestId('script-apply').tap();
+    await clickScriptExecution(page, 'apply');
     await expect(status).toHaveText('Script exécuté.', { timeout: 120_000 });
     await tapRenderAction(page, 'tasks');
     await expect(page.locator('.task-card').filter({ hasText: 'Script local' }).first()).toContainText('Finished');
@@ -109,13 +109,11 @@ await render(1);`;
     await expect(graphs.getByTestId('scene-graph-summary')).toContainText('Difference.base is missing');
     await nodeChooser.selectOption('');
     const withoutSelection = await script();
-    await graphs.getByRole('button', { name: 'Move earlier' }).tap();
-    await expect(graphs.getByTestId('scene-graph-error')).toContainText('Sélectionner une instruction');
+    await expect(graphs.getByRole('button', { name: 'Move earlier' })).toBeDisabled();
     expect(await script()).toBe(withoutSelection);
     await nodeChooser.selectOption(added!);
     const beforeMove = await script();
-    await graphs.getByRole('button', { name: 'Move earlier' }).tap();
-    await expect(graphs.getByTestId('scene-graph-error')).toBeVisible();
+    await expect(graphs.getByRole('button', { name: 'Move earlier' })).toBeDisabled();
     expect(await script()).toBe(beforeMove);
     for (const [input, object] of [['base', 'ball'], ['tool', 'box']] as const) {
       const chooser = scene.getByLabel(`Connecter ${input}`);
@@ -130,7 +128,7 @@ await render(1);`;
     expect(withBoolean).toContain('cut.tool = box;');
     expect(withBoolean.indexOf('new Difference')).toBeLessThan(withBoolean.indexOf('await render'));
     await expect(graphs.getByTestId('scene-graph-summary')).not.toContainText('Difference.base is missing');
-    await graphs.getByRole('button', { name: 'Apply / run (Ctrl+Enter)' }).tap();
+    await clickScriptExecution(page, 'apply');
     await expect(graphs.locator('[data-shared-status]')).toHaveText('Script exécuté.', { timeout: 120_000 });
     page.once('dialog', dialog => dialog.accept());
     await scene.getByRole('button', { name: 'Supprimer ce nœud' }).tap();
@@ -210,7 +208,7 @@ await render(1);`;
     await graphs.getByTestId('script-tab-scene-graph').tap();
     await expect.poll(() => nodeChooser.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
       .toEqual(savedNodeIds);
-    await graphs.getByRole('button', { name: 'Apply / run (Ctrl+Enter)' }).tap();
+    await clickScriptExecution(page, 'apply');
     await expect(graphs.locator('[data-shared-status]')).toHaveText('Script exécuté.', { timeout: 120_000 });
     await tapSceneProject(page);
     await expect(page.locator('#project-dialog')).toBeVisible();
@@ -251,13 +249,15 @@ await render(1);`;
     await setCode('a = 1;\nb = a + 1;\nlog(b);');
     await expect(status).toContainText('Script valide');
     await panel.locator('.cm-breakpoint-gutter .cm-gutterElement').nth(2).tap();
-    await panel.getByTestId('script-debug').tap();
+    await clickScriptExecution(page, 'debug');
     await expect(status).toContainText('Pause ligne 2');
-    await panel.getByTestId('script-pause').tap();
+    await clickScriptExecution(page, 'pause');
     await expect(results.locator('[data-shared-status]')).toHaveClass(/error/);
     await tapMobileNavigation(page, '[data-panel="script"]');
-    await expect(panel.getByTestId('script-apply')).toBeEnabled();
-    await panel.getByTestId('script-debug').tap();
+    await openRenderView(page);
+    await expect(page.getByTestId('script-apply')).toBeEnabled();
+    await tapMobileNavigation(page, '[data-panel="script"]');
+    await clickScriptExecution(page, 'debug');
     await expect(status).toContainText('Pause ligne 2');
     await tapRenderAction(page, 'tasks');
     const debugTask = page.locator('.task-card').filter({ hasText: 'Débogage local' }).first();
@@ -271,7 +271,7 @@ await render(1);`;
     await tapMobileNavigation(page, '[data-panel="script"]');
     await setCode('surface = new StandardSurface();\nsurface.bogus = 1;');
     await expect(status).toContainText('bogus');
-    await panel.getByTestId('script-apply').tap();
+    await clickScriptExecution(page, 'apply');
     const console = results.getByTestId('script-console');
     await expect(console.getByRole('button', { name: 'ligne 2' }).last()).toBeVisible();
     await console.getByRole('button', { name: 'ligne 2' }).last().tap();

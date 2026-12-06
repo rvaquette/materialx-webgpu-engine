@@ -63,8 +63,9 @@ const materialxAssets = {
       }
       const rel = decodeURIComponent(path.slice('/materialx/'.length));
       const underLibraries = rel.startsWith('libraries/');
-      const root = underLibraries ? MATERIALX_LIB_ROOT : MATERIALX_CORE_DIR;
-      const sub = underLibraries ? rel.slice('libraries/'.length) : rel;
+      const underResources = rel.startsWith('resources/Lights/');
+      const root = underLibraries ? MATERIALX_LIB_ROOT : underResources ? join(MATERIALX_LIB_ROOT, '..', 'resources', 'Lights') : MATERIALX_CORE_DIR;
+      const sub = underLibraries ? rel.slice('libraries/'.length) : underResources ? rel.slice('resources/Lights/'.length) : rel;
       const file = normalize(join(root, sub));
       // Guard against path traversal outside the served roots.
       if (!file.startsWith(normalize(root)) || !existsSync(file)) {

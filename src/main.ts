@@ -300,6 +300,9 @@ async function main(): Promise<void> {
   const closeMaterialGraph = required(materialGraph.querySelector<HTMLButtonElement>('header button'));
   closeMaterialGraph.classList.add('mx-icon-button');
   setIconButton(closeMaterialGraph, 'close', 'Close material graph');
+  const materialSceneGraph = required(materialGraph.querySelector<HTMLButtonElement>('#material-scene-graph'));
+  setIconButton(materialSceneGraph, 'template', 'Scene graph');
+  materialSceneGraph.addEventListener('click', () => viewSceneGraph.click());
   for (const [target, name] of [
     ['material-options-popover', 'sliders'], ['material-node-popover', 'info'],
     ['material-export-popover', 'download'], ['material-preview-popover', 'eye'],
@@ -369,8 +372,9 @@ async function main(): Promise<void> {
     tasks,
     onShowResult: () => workbench.showCompact('view'),
     materialGraphButton: mobileGraphButton,
+    executionControls: required(viewContainer.querySelector<HTMLElement>('#view-script-controls')),
     remoteView: viewContainer,
-    selectedObject: () => state.objectPath,
+    selectedObject: () => viewerHost ? state.objectPath : '',
     onApply: (xml) => {
       if (!applyScriptMaterial) throw new Error('Le viewer WebGPU n’est pas prêt.');
       return applyScriptMaterial(xml);
@@ -386,7 +390,6 @@ async function main(): Promise<void> {
     void (async () => {
       if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
       const editor = await scriptEditor.editor;
-      workbench.show('script-graph');
       if (loadedSceneGraphHost && state.entry !== scriptStageEntry()) editor.showLoadedSceneGraph(loadedSceneGraphHost);
       else editor.showSceneGraph();
       refreshLoadedSceneGraph = () => editor.refreshLoadedSceneGraph();
@@ -551,7 +554,7 @@ async function main(): Promise<void> {
     }
     const buttons = mobileNav.querySelectorAll<HTMLButtonElement>('button[data-panel]');
     const markActive = (id: string): void => {
-      if (id === 'script-graph' || id === 'script-results' || id === 'graph') id = 'script';
+      if (id === 'script-graph' || id === 'scene-graph' || id === 'script-results' || id === 'graph') id = 'script';
       else if (id === 'script-remote') id = 'render';
       else if (id === 'nodes') id = 'mobile-scene';
       for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.panel === id));
@@ -1255,6 +1258,7 @@ async function main(): Promise<void> {
     viewMaterialScript.hidden = !hasGraph;
     viewMaterialScript.disabled = operationBusy || deviceLost;
     viewSelectToggle.disabled = operationBusy || deviceLost;
+    scriptEditor?.refreshSelection();
   }
 
   function refreshMaterialSelection(): void {
@@ -1851,6 +1855,9 @@ async function main(): Promise<void> {
             const snapshot = viewer.snapshotState();
             const scene = snapshot.scene;
             if (!scene) throw new Error('Aucune scène chargée.');
+            if (scene.options.structuralEdits) {
+              throw new Error('Les modifications structurelles des scènes importées ne sont pas encore prises en charge dans les projets. Recharger la scène source avant de sauvegarder un projet.');
+            }
             if (scene.compiledOverrides.size || scene.options.variantSelections?.size) {
               throw new Error('Les matériaux compilés et sélections de variantes USD ne sont pas pris en charge.');
             }
@@ -2467,6 +2474,7 @@ async function main(): Promise<void> {
       const objects = new Map(viewer.objects.map(object => [object.path, object]));
       return {
         revision: sceneRevision, entry: state.entry, busy: operationBusy,
+        structuralEditable: viewer.canEditSceneStructure, lights: viewer.sceneLights,
         render: projectHostBase.renderSettings(),
         objects: viewer.objectStates.map(object => {
           const material = objects.get(object.path);
@@ -2489,6 +2497,32 @@ async function main(): Promise<void> {
         if (edit.kind === 'render') await readyHost().setRenderSetting(edit.name, edit.value);
         else if (edit.kind === 'transform') await readyHost().setTransform(edit.path, edit.matrix);
         else if (edit.kind === 'visibility') await readyHost().setVisibility(edit.path, edit.visible);
+        else if (edit.kind === 'light') await readyHost().setLight(edit.path, edit.changes);
+        else if (edit.kind === 'structure') {
+          const capture = () => ({
+            snapshot: viewer.snapshotState(), materials: viewer.snapshotEditableMaterials(),
+            pose: activeCameraPose(),
+          });
+          // Mesh-source functions stay in these snapshots; History clones only their indices.
+          const states: ReturnType<typeof capture>[] = [];
+          let index = 0;
+          await recordHistory('Structure de la scène', () => {
+            states[index] ??= capture();
+            return index;
+          }, async index => {
+            const previous = states[index];
+            if (!previous) throw new Error('État de structure absent de l’historique.');
+            await viewer.restoreState(previous.snapshot);
+            await viewer.restoreEditableMaterials(previous.materials);
+            await restoreCameraPose(previous.pose);
+            sceneRevision++;
+          }, async () => {
+            await viewer.editSceneStructure(edit.edit);
+            sceneRevision++;
+            index++;
+            if (edit.edit.kind === 'remove' && state.objectPath === edit.edit.path) state.objectPath = '';
+          });
+        }
         else {
           const source = edit.source === undefined ? undefined : materialSnapshot(edit.source);
           await recordHistory('Affectation du matériau', () => viewer.projectMaterial(edit.path), async previous => {

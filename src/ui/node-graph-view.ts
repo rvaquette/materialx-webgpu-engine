@@ -523,6 +523,7 @@ export class NodeGraphView {
     }));
     if (node.activationLabel && this.#handlers.onActivate) {
       const activate = Object.assign(document.createElement('button'), { type: 'button', textContent: node.activationLabel });
+      activate.disabled = !(this.#handlers.canActivate?.(node.id) ?? true);
       activate.addEventListener('click', () => this.#handlers.onActivate?.(node.id));
       this.#mobileForm.append(activate);
     }
@@ -766,7 +767,16 @@ export class NodeGraphView {
   }
 
   /** Selects a node; `center` also scrolls it into view (e.g. when chosen from a list). */
-  select(id: string, center = false): void {
+  select(id: string | undefined, center = false): void {
+    if (!id) {
+      const selected = this.#selected;
+      this.#selected = undefined;
+      this.#view.deselectAll();
+      if (selected) this.#handlers.onSelect?.(undefined);
+      this.#renderMobileForm();
+      this.#view.setDirty(true, true);
+      return;
+    }
     const node = this.#nodes.get(id);
     if (!node) return;
     this.#view.selectNode(node);

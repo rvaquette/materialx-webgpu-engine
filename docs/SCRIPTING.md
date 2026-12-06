@@ -32,6 +32,11 @@ réglages de rendu s'appliquent immédiatement à la scène chargée, sans exéc
 remplacer le script. La matrice est une transformation monde 4 × 4, en ordre
 colonne ; changer la translation conserve rotation et échelle. Un double-clic
 sur un matériau ouvre son graphe MaterialX lorsqu'il est disponible.
+Les graphes de scène et de matériau sont deux panneaux indépendants, sans
+onglets. **Scene graph** rejoint le panneau de scène depuis le matériau.
+Dans le panneau de scène, le bouton **Material graph** reste désactivé tant qu'aucun
+matériau disposant d'un graphe n'est sélectionné ; sélectionner un objet ou
+**Render** ne l'active pas. Il ouvre le graphe du matériau sélectionné.
 Relier un autre matériau à un objet copie son état courant ; déconnecter rétablit
 le matériau importé. Le graphe se réactualise avec un matériau distinct par objet.
 Les objets restent liés à Render : ce mode ne crée ni ne supprime de géométrie.
@@ -51,15 +56,19 @@ Fermer la bibliothèque arrête les calculs. Les images fournies par les sources
 externes restent affichées sans calcul.
 Le panneau **Camera** contient les réglages de caméra et les vues enregistrées.
 
-L'atelier comprend quatre écrans : **Script** pour le code et les
-scripts enregistrés, **Graphs** pour les graphes de matériau et de scène,
+L'atelier comprend les écrans **Script** pour le code et les
+scripts enregistrés, **Material graph** et **Scene graph** pour les graphes,
 **Results** pour la console, les variables, paramètres et XML, et **Remote**
-pour le rendu distant et la grille. Ils partagent le même script et les mêmes
-commandes d'exécution. Les graphes et résultats s'ouvrent depuis **Script / Graphs** ;
+pour le rendu distant et la grille. Ils partagent le même script.
+Les commandes **Run**, **Debug**, **Pause / Resume**, **Step** et **Stop**
+sont regroupées uniquement dans **View**, avec l'état d'exécution. Les autres
+panneaux conservent les actions d'édition et de navigation, sans dupliquer ces
+commandes. Choisir un exemple charge son code ; le lancer ensuite depuis **View**.
+Les graphes et résultats s'ouvrent depuis **Script / Graphs** ;
 le rendu distant et la grille depuis **Render**.
 
-Sur téléphone, **Script / Graphs** ouvre l'éditeur avec les commandes Run,
-Pause / Resume, Stop et Save ; **+ Tools** ouvre les options et **- Tools** les
+Sur téléphone, **Script / Graphs** ouvre l'éditeur avec les commandes d'édition
+et Save ; **+ Tools** ouvre les options et **- Tools** les
 replie. Ces options donnent accès au nom,
 aux scripts enregistrés, aux exemples et aux autres actions. Sur ordinateur
 comme sur téléphone, les raccourcis
@@ -69,8 +78,43 @@ du téléphone permet de saisir le code. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
 
-Dans **Graph**, choisir **Graph** pour les shaders ou **Scene** pour le
-graphe de scène. Sur petit écran, sélectionner un nœud dans la liste pour
+Les boutons **Scene graph** et **Material graph** permettent de naviguer entre
+les panneaux, en conservant leur sélection et leur disposition.
+Le graphe de scène propose **Add object** (primitives du moteur), **Import OBJ**,
+**Add light**, **Import light .mtlx** et **Delete**. La suppression nécessite
+un objet ou une lumière sélectionné ; un matériau ou Render ne l'active pas.
+Les OBJ sont importés comme géométrie indépendante, avec un matériau éditable
+du moteur, sans leurs matériaux MTL. Les scènes scriptées sont modifiées sans
+exécution automatique ; lancer ensuite depuis **View**. Pour une scène USD/glTF
+source chargée, ces actions modifient immédiatement les vrais prims, en conservant
+les transformations, la visibilité et les graphes de matériau existants.
+Les modifications restent dans l'état du viewer, y compris sa restauration GPU ;
+recharger explicitement le fichier source repart de ce fichier.
+La sauvegarde `.mxproject` est refusée après ces modifications d'une scène
+importée : le format ne les incorpore pas encore et ne doit pas les perdre
+silencieusement. La sauvegarde des scènes scriptées reste disponible.
+Les caches compilés nécessitent de charger la scène source pour changer sa structure.
+Une dépendance vers un prototype interdit sa suppression jusqu'au retrait de
+cette dépendance, plutôt que de casser les objets qui l'utilisent.
+
+Les lumières ponctuelles, directionnelles, spots, sphères, rectangles, disques,
+cylindres et environnements sont représentées par des nœuds reliés à Render.
+Les fichiers de référence MaterialX `libraries/lights` (`point_light`,
+`directional_light`, `spot_light`) et les exemples `resources/Lights` sont lus
+avec leurs entrées constantes ; les angles de spot de cette référence sont des
+cosinus, convertis en degrés USD. Les graphes de lumière arbitraires ne sont pas
+évalués et sont rejetés explicitement. Le graphe latlong de référence est reconnu
+avec son fichier, sa rotation et un multiplicateur constant.
+Les formes physiques sont les schémas UsdLux du moteur, pas de nouveaux nodedefs
+du standard MaterialX. Leur prise en charge reste celle du backend sélectionné
+(voir [lumières](LIGHT_SUPPORT.md)) ; créer un nœud n'étend pas le moteur de rendu.
+Un EnvironmentShader actif doit être désactivé avant d'ajouter un environnement
+à une scène importée ; un second dôme doit remplacer le premier.
+Les actions de déplacement d'instruction ne sont actives que pour une sélection
+déplaçable ; l'ajout nécessite un type choisi. Les informations de nœud et son
+recentrage sont désactivés sans sélection, mais les exports du matériau et le
+recentrage du graphe entier restent disponibles.
+Sur petit écran, sélectionner un nœud dans la liste pour
 modifier ses entrées ou ses connexions sans déplacer les nœuds ; **Afficher
 le graphe** retrouve le canevas. **Plein écran** agrandit le formulaire ou le
 canevas à la fenêtre du navigateur ; **Réduire** revient au panneau. Sur le
@@ -502,7 +546,7 @@ Rendu progressif, scènes dynamiques et exploitation :
 | `await converge(secondes)` | Attend l'arrêt du path tracer (`stopOnConvergence` ou `timeBudget` requis) |
 | `await capture("x.png", { samples, shutter: [ouverture, fermeture], steps })` | Rendu path tracing de `samples` échantillons enregistré ; avec `shutter`, flou de mouvement sur l'intervalle |
 | `await video("x.mp4", { start, end, fps, samples, shutter, steps })` | Vidéo MP4 ou WebM d'un intervalle ; `shutter` donne des décalages relatifs à chaque image en path tracing |
-| `await importMesh("x.usda", "/World/Mesh")` | Importe la géométrie locale d'un maillage USD pour lui affecter matériau et déformeurs ; voir les limites dans la [référence](SCRIPT_REFERENCE.md#animation-et-transformations) |
+| `await importMesh("x.usda", "/World/Mesh")` | Importe la géométrie locale d'un maillage USD ; accepte aussi un OBJ indépendant (géométrie seule) ; voir les limites dans la [référence](SCRIPT_REFERENCE.md#animation-et-transformations) |
 | `await loadVelocityField("x.nvdb", "vitesse")` | Charge une grille vectorielle NanoVDB pour un déformeur `Field` ; voir les limites dans la [référence](SCRIPT_REFERENCE.md#déformeurs-spatiaux-première-étape-p18) |
 | `timeline()`, `time()`, `await setTime(t)` | Intervalle `{ start, end, fps }` d'une scène animée ; instant courant ; évaluation à un instant |
 | `transform({ translate, rotate, scale })` | Matrice 4×4 (rotations X, Y puis Z en degrés) |

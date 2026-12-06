@@ -471,6 +471,17 @@ export function showMaterialGraph(
   const exportStatus = dialog.querySelector<HTMLElement>('#material-graph-export-status')!;
   const backend = dialog.querySelector<HTMLDetailsElement>('#material-graph-backend');
   const previewHost = dialog.querySelector<HTMLElement>('#material-preview');
+  const nodeInfoButton = dialog.querySelector<HTMLButtonElement>('[popovertarget="material-node-popover"]');
+  if (nodeInfoButton) nodeInfoButton.disabled = true;
+  for (const [target, available] of [
+    ['material-options-popover', !!graph?.nodes.size],
+    ['material-export-popover', !!graph?.nodes.size],
+    ['material-preview-popover', !!graph?.nodes.size && !!editing?.capturePreview],
+    ['material-variants-popover', !!graph?.nodes.size && !!editing?.variants],
+  ] as const) {
+    const button = dialog.querySelector<HTMLButtonElement>(`[popovertarget="${target}"]`);
+    if (button) button.disabled = !available;
+  }
   let preview = materialPreviews.get(dialog);
   if (previewHost && graph?.nodes.size && editing?.capturePreview) {
     if (!preview) {
@@ -668,6 +679,7 @@ export function showMaterialGraph(
   const nodeChooser = document.createElement('select');
   nodeChooser.setAttribute('aria-label', 'Nœud sélectionné');
   nodeChooser.setAttribute('aria-describedby', 'material-graph-help');
+  nodeChooser.add(new Option('Choisir un nœud…', ''));
   for (const node of nodes.values()) {
     const terminalsOfNode = terminalNames(node.id);
     nodeChooser.add(new Option(`${node.id} · ${node.category}${terminalsOfNode.length ? ` (sortie : ${terminalsOfNode.join(', ')})` : ''}`, node.id));
@@ -887,7 +899,7 @@ export function showMaterialGraph(
     graphView = new View(canvasHost, {
       initialView: 'graph',
       ...(editing?.onShowResult ? { onShowResult: editing.onShowResult } : {}),
-      onSelect: id => { if (id && id !== nodeChooser.value) select(id); },
+      onSelect: id => { if ((id ?? '') !== nodeChooser.value) select(id ?? ''); },
       onHelp: id => {
         const node = nodes.get(id);
         if (node) requestNodeReference(node.category, node.nodeDef?.name);
@@ -1025,7 +1037,16 @@ export function showMaterialGraph(
   function select(id: string, message = ''): void {
     if (applying) return;
     const node = nodes.get(id);
-    if (!node) return;
+    if (nodeInfoButton) nodeInfoButton.disabled = !node;
+    if (!node) {
+      nodeChooser.value = '';
+      graphView?.select(undefined);
+      nodePreviewController?.abort();
+      details.textContent = 'Sélectionner un nœud pour afficher ses informations.';
+      const popover = dialog.querySelector<HTMLElement>('#material-node-popover');
+      if (popover?.matches(':popover-open')) popover.hidePopover();
+      return;
+    }
     nodeChooser.value = id;
     graphView?.select(id);
     const heading = document.createElement('h3');

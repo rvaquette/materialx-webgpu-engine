@@ -228,6 +228,9 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `Sphere` | `radius` (0,5), `resolution` (48) |
 | `PointLight` | `color` (ambre), `intensity` (20), `exposure` (0), `radius` (0,1), `translate` |
 | `DistantLight` | `color` (blanc), `intensity` (1), `exposure` (0), `rotate` ; rayons parallèles suivant l'axe local −Z, position sans effet |
+| `SpotLight` | `intensity`, `exposure`, `color`, `decayRate`, `innerAngle`, `outerAngle` (demi-angles en degrés), `translate`, `rotate` |
+| `SphereLight`, `RectLight`, `DiskLight`, `CylinderLight` | Sources physiques UsdLux ; `intensity`, `exposure`, `color`, `translate`, `rotate`, dimensions `radius`, `width`, `height` ou `length` suivant la forme |
+| `DomeLight` | Environnement uniforme ou carte latlong `texture`, avec `color`, `intensity`, `exposure`, `rotate` |
 | `Cube` | `size` (1), `resolution` (1) |
 | `Cylinder`, `Cone` | `radius` (0,5), `height` (1), `axis` (`"Y"`), `resolution` (48) ; sommet du cône vers +`axis` |
 | `Capsule` | `radius` (0,25), `height` (0,5 : partie cylindrique), `axis`, `resolution` (48) |
@@ -713,6 +716,14 @@ transformations et matériaux USD d'origine ne sont pas importés et doivent
 géométrie source statique, sans trous ni GeomSubsets, avec
 `subdivisionScheme = "none"` et sans autres primvars. Ces cas non pris en
 charge sont signalés par une erreur.
+
+`await importMesh("objet.obj", "/World/Mesh")` charge un OBJ indépendant :
+le second argument conserve la forme de l'API USD mais ne sélectionne pas de
+sous-objet OBJ. Tous ses maillages triangulés sont regroupés, avec leurs normales
+et UV ; les matériaux MTL ne sont pas chargés. Le graphe de scène incorpore les
+fichiers locaux dans une URL `data:model/obj;base64,…`, conservée dans le script,
+et leur géométrie dans l'export USD. Les lignes/points OBJ sont ignorés avec un
+avertissement ; l'absence de triangles est une erreur.
 
 | Fonction | Retour | Effet |
 |---|---|---|

@@ -84,6 +84,9 @@
       #render-controls button { cursor: pointer; }
       #render-controls output { flex: 1 1 100%; }
       #render-controls small { flex: 1 1 100%; }
+      #view-script-controls { flex: 1 1 100%; }
+      #view-script-controls .mx-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+      #view-script-controls .mx-status:empty { display: none; }
       #canvas-container:has(#view-timeline:not([hidden])) #render-controls { bottom: 58px; }
       #messages { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1; max-height: calc(100% - 16px); overflow: auto; pointer-events: none; }
       #messages > :not([hidden]) { display: block; margin: 0 0 6px; padding: 8px; background: #17171fed; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: auto; }
@@ -217,18 +220,18 @@
         #script-editor-panel .mx-parameters input, #script-editor-panel .mx-parameters select { min-height: 44px; box-sizing: border-box; }
         #script-editor-panel input, #script-editor-panel select, .mx-graph-mobile input, .mx-graph-mobile select { font-size: 16px; }
         #script-editor-panel .mx-status { max-height: 3em; }
-        #script-graph-panel, #script-results-panel, #script-remote-panel { gap: 4px; padding: 4px; }
-        #script-graph-panel .mx-toolbar button, #script-results-panel .mx-toolbar button, #script-remote-panel .mx-toolbar button,
+        #script-graph-panel, #scene-graph-panel, #script-results-panel, #script-remote-panel { gap: 4px; padding: 4px; }
+        #script-graph-panel .mx-toolbar button, #scene-graph-panel .mx-toolbar button, #script-results-panel .mx-toolbar button, #script-remote-panel .mx-toolbar button,
         #script-graph-panel .mx-tabs button, #script-results-panel .mx-tabs button,
-        #script-graph-panel .mx-scene-graph-toolbar button { min-width: 44px; min-height: 44px; }
+        #scene-graph-panel .mx-scene-graph-toolbar button { min-width: 44px; min-height: 44px; }
         #script-graph-panel .mx-tabs, #script-results-panel .mx-tabs { overflow-x: auto; flex-shrink: 0; }
-        #script-graph-panel .mx-scene-graph-toolbar { flex-wrap: wrap; }
-        #script-graph-panel .mx-scene-graph-toolbar p { flex-basis: 100%; }
-        #script-graph-panel input, #script-graph-panel select, #script-results-panel input, #script-results-panel select,
+        #scene-graph-panel .mx-scene-graph-toolbar { flex-wrap: wrap; }
+        #scene-graph-panel .mx-scene-graph-toolbar p { flex-basis: 100%; }
+        #script-graph-panel input, #script-graph-panel select, #scene-graph-panel input, #scene-graph-panel select, #script-results-panel input, #script-results-panel select,
         #script-remote-panel input, #script-remote-panel select, #script-remote-panel textarea { font-size: 16px; }
-        #script-graph-panel input, #script-graph-panel select, #script-results-panel input, #script-results-panel select,
+        #script-graph-panel input, #script-graph-panel select, #scene-graph-panel input, #scene-graph-panel select, #script-results-panel input, #script-results-panel select,
         #script-remote-panel input { min-height: 44px; box-sizing: border-box; }
-        #script-graph-panel .mx-status, #script-results-panel .mx-status, #script-remote-panel .mx-status { max-height: 3em; }
+        #script-graph-panel .mx-status, #scene-graph-panel .mx-status, #script-results-panel .mx-status, #script-remote-panel .mx-status { max-height: 3em; }
       }
       @media (orientation: landscape) and (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
         #app { flex-direction: row; }
@@ -433,6 +436,7 @@
         <button id="view-size-toggle" class="mx-icon-button" type="button" aria-label="Actual size (1:1)" aria-pressed="false" title="Actual size (1:1)">Actual size</button>
         <div id="render-controls" role="group" aria-label="Interactive render">
           <output id="render-progress" aria-live="polite">Interactive render: initializing…</output>
+          <div id="view-script-controls"></div>
           <button id="view-settings-button" class="mx-icon-button" type="button" aria-haspopup="dialog" aria-controls="view-render-settings" disabled>Settings</button>
           <button id="render-pause" class="mx-icon-button" type="button" title="Pause interactive accumulation" disabled>Pause</button>
           <button id="render-stop" class="mx-icon-button" type="button" title="Stop interactive accumulation; restarting begins from zero" disabled>Stop</button>
@@ -462,6 +466,7 @@
         <header>
           <h2 id="material-graph-title">Material graph</h2>
           <form method="dialog"><button autofocus>Close</button></form>
+          <button id="material-scene-graph" class="mx-icon-button" type="button">Scene graph</button>
         </header>
         <div class="material-graph-tools" role="toolbar" aria-label="Material tools">
           <button type="button" class="mx-icon-button" popovertarget="material-options-popover" aria-label="Graph options">Graph options</button>

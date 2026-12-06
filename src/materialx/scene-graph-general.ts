@@ -41,7 +41,7 @@ import {
   type ScriptLibrary, type ScriptNodeDef, type ScriptPortDef,
 } from './script-api.ts';
 import {
-  OBJECT_PROPERTIES, SCRIPT_PRIMITIVES, SCRIPT_BOOLEAN_OPERATIONS, primitiveScriptDef, booleanScriptDef,
+  OBJECT_PROPERTIES, SCRIPT_PRIMITIVES, SCRIPT_BOOLEAN_OPERATIONS, isScriptLight, primitiveScriptDef, booleanScriptDef,
   sdfScriptDef, deformerScriptDef, particleSystemScriptDef, hairSystemScriptDef,
 } from './script-scene.ts';
 import { DEFORMER_DEFAULTS, deformerKeyframes, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
@@ -783,7 +783,9 @@ function validateCommandArguments(node: GeneralSceneNode): void {
       reject(`${command}.${name} requires an explicit nonempty resource/path.`);
     }
     if (command === 'importMesh') {
-      if (typeof values.url === 'string' && !/\.usda(?:[?#]|$)/i.test(values.url)) reject('importMesh requires a .usda resource.');
+      if (typeof values.url === 'string' && !(/\.(usda|obj)(?:[?#]|$)/i.test(values.url) || values.url.startsWith('data:model/obj;base64,'))) {
+        reject('importMesh requires a .usda or .obj resource.');
+      }
       if (typeof values.primPath !== 'string' || !values.primPath.startsWith('/') || values.primPath === '/') {
         reject('importMesh requires an absolute USD mesh prim path.');
       }
@@ -935,17 +937,18 @@ function runtimeDiagnostics(graph: GeneralSceneGraph): GeneralSceneDiagnostic[] 
         const primitive = SCRIPT_PRIMITIVES[className];
         try {
           if (primitive && Object.hasOwn(primitive.defaults, name)) {
-            if (['Volume', 'PointLight', 'DistantLight'].includes(primitive.usdType)) {
+            if (primitive.usdType === 'Volume' || isScriptLight(primitive)) {
               if (typeof literal !== 'number' || !Number.isFinite(literal) ||
-                  ((primitive.usdType === 'Volume' || name === 'radius') && literal <= 0) ||
-                  (name === 'intensity' && literal < 0)) reject(`${className}.${name} has an invalid dimension/light value.`);
+                  ((primitive.usdType === 'Volume' || ['radius', 'width', 'height', 'length'].includes(name)) && literal <= 0) ||
+                  (name !== 'exposure' && literal < 0) ||
+                  (['angle', 'innerAngle', 'outerAngle'].includes(name) && literal > 180)) reject(`${className}.${name} has an invalid dimension/light value.`);
             } else {
               const parameters = Object.fromEntries(Object.keys(primitive.defaults)
                 .filter(key => key in candidate).map(key => [key, candidate[key]]));
               checkPrimitiveShape({ kind: primitive.kind, ...primitive.defaults, ...parameters } as PrimitiveShape);
             }
           }
-          if (primitive && ['PointLight', 'DistantLight'].includes(primitive.usdType) &&
+          if (isScriptLight(primitive) &&
               name === 'color' && Array.isArray(literal) && literal.some(component => component < 0)) {
             reject(`${className}.color components must be non-negative.`);
           }
@@ -1187,7 +1190,7 @@ function checkGraph(graph: GeneralSceneGraph): GeneralSceneDiagnostic[] {
         if (handleOnly) {
           const primitive = SCRIPT_PRIMITIVES[upstream.type];
           const surface = upstream.type === 'command:importMesh' ||
-            primitive && !['Volume', 'PointLight', 'DistantLight'].includes(primitive.usdType);
+            primitive && primitive.usdType !== 'Volume' && !isScriptLight(primitive);
           if ((name === 'base' || name === 'tool') &&
               primitive && !surface) report(node, 'type', `${name} cannot reference a light or volume.`);
           if (name === 'emitter' && !surface) report(node, 'type', 'Hair emitter must be primitive surface geometry.');

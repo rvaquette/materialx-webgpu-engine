@@ -55,6 +55,7 @@ describe('loaded scene graph', () => {
     expect(loadedSceneValueEdit(snapshot, 'material:/World/Left', 'surface:base_color', [0, 1, 0])).toEqual({
       kind: 'parameter', path: '/World/Left', parameter: 'surface:base_color', value: [0, 1, 0],
     });
+
     expect(() => loadedSceneValueEdit(snapshot, 'material:/World/Left', 'surface:base_color', [1])).toThrow('3 nombres');
     expect(loadedSceneMaterialEdit(snapshot, 'object:/World/Right', 'material', 'material:/World/Left')).toEqual({
       kind: 'material', path: '/World/Right', source: '/World/Left',
@@ -64,5 +65,24 @@ describe('loaded scene graph', () => {
     });
     expect(() => loadedSceneMaterialEdit(snapshot, 'render', '/World/Left')).toThrow('restent liés au rendu');
     expect(() => loadedSceneMaterialEdit(snapshot, 'object:/World/Right', 'material', 'object:/World/Left')).toThrow('connexions de matériau');
+  });
+  it('connects editable light nodes to Render and routes dome edits through the authored environment', () => {
+    const scene: LoadedSceneSnapshot = { ...snapshot, structuralEditable: true, lights: [{
+      path: '/World/Sky', type: 'dome', usdType: 'DomeLight', intensity: 1, exposure: 0,
+      color: [1, 1, 1], normalize: false, transform: snapshot.objects[1]!.transform,
+    }] };
+    const graph = loadedSceneGraph(scene);
+    expect(graph.nodes.filter(node => node.id === 'light:/World/Sky')).toHaveLength(1);
+    const lightLink = { from: 'light:/World/Sky', output: 'out', to: 'render', input: '/World/Sky' };
+    expect(graph.links.filter(link => link.from === lightLink.from)).toEqual([lightLink]);
+    expect(graph.nodes.at(-1)?.inputs.filter(input => input.name === '/World/Sky')).toEqual([{ name: '/World/Sky', type: 'light' }]);
+    const lightsOnly = loadedSceneGraph({ ...scene, objects: [] });
+    expect(lightsOnly.nodes.map(node => node.id)).toEqual(['light:/World/Sky', 'render']);
+    expect(lightsOnly.links).toEqual([lightLink]);
+    expect(graph.nodes.find(node => node.id === 'light:/World/Sky')?.removable).toBe(true);
+    expect(loadedSceneValueEdit(scene, 'light:/World/Sky', 'intensity', 3)).toEqual({
+      kind: 'structure', edit: { kind: 'light', path: '/World/Sky', input: 'intensity', value: 3 },
+    });
+    expect(() => loadedSceneValueEdit(scene, 'light:/World/Sky', 'intensity', -1)).toThrow('invalide');
   });
 });

@@ -62,6 +62,34 @@ import { editableSceneMaterials, uniformSceneMaterials } from './material-parame
 import { evaluateSceneAt, sceneTimeline } from '../scene/time.ts';
 import type { CompiledSceneRuntime } from '../scene/compiled-scene.ts';
 import type { RuntimeAssetUrls } from '../assets/runtime.ts';
+import { inverse4, transformDirection, type Mat4 } from '../scene/transforms.ts';
+
+function orientEnvironment(image: HdrImage, transform: Mat4): HdrImage {
+  if ([0, 1, 2, 4, 5, 6, 8, 9, 10].every(index => Math.abs(transform[index]! - (index === 0 || index === 5 || index === 10 ? 1 : 0)) < 1e-8)) return image;
+  const inverse = inverse4(transform);
+  const data = new Float32Array(image.data.length);
+  for (let y = 0; y < image.height; y++) {
+    const theta = (y + 0.5) * Math.PI / image.height;
+    for (let x = 0; x < image.width; x++) {
+      const phi = ((x + 0.5) / image.width - 0.5) * 2 * Math.PI;
+      const direction = transformDirection(inverse, [Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)]);
+      const u = (Math.atan2(direction[2], direction[0]) / (2 * Math.PI) + 0.5) * image.width - 0.5;
+      const v = Math.acos(Math.max(-1, Math.min(1, direction[1] / Math.hypot(...direction)))) / Math.PI * image.height - 0.5;
+      const x0 = Math.floor(u), y0 = Math.floor(v);
+      for (let component = 0; component < 3; component++) {
+        let value = 0;
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+          const sx = ((x0 + dx) % image.width + image.width) % image.width;
+          const sy = Math.max(0, Math.min(image.height - 1, y0 + dy));
+          value += image.data[(sy * image.width + sx) * 3 + component]!
+            * (dx ? u - x0 : 1 - (u - x0)) * (dy ? v - y0 : 1 - (v - y0));
+        }
+        data[(y * image.width + x) * 3 + component] = value;
+      }
+    }
+  }
+  return { ...image, data };
+}
 
 /** App-relative paths also work when dist/ is served below the workspace root. */
 const MATERIALX_ROOT = `${import.meta.env.BASE_URL}materialx/`;
@@ -363,8 +391,13 @@ export async function loadEnvironment(
   fetchResource: typeof fetch = fetch,
   strict = false,
 ): Promise<LoadedEnvironment | undefined> {
-  const dome = lights.find((l) => l.type === 'dome' && l.textureFile);
-  if (!dome?.textureFile) return undefined;
+  const dome = lights.find((l) => l.type === 'dome' && l.textureFile) ?? lights.find(l => l.type === 'dome');
+  if (!dome) return undefined;
+  if (!dome.textureFile) {
+    const image: HdrImage = { width: 4, height: 2, data: new Float32Array(24).fill(1) };
+    return { image, sh: projectIrradianceSH(image), averageRadiance: [1, 1, 1],
+      tint: [...dome.color], intensity: dome.intensity * 2 ** dome.exposure };
+  }
   const sourceLayer = new URL(dome.textureSourceLayer ?? entry, document.baseURI).href;
   const fetchHdr = async (ref: string): Promise<HdrImage | undefined> => {
     const url = new URL(ref, sourceLayer).href;
@@ -409,11 +442,13 @@ export async function loadEnvironment(
       return undefined;
     }
   };
-  const [image, irradianceImage] = await Promise.all([
+  const [sourceImage, sourceIrradiance] = await Promise.all([
     fetchHdr(dome.textureFile),
     dome.irradianceFile ? fetchHdr(dome.irradianceFile) : undefined,
   ]);
-  if (!image) return undefined;
+  if (!sourceImage) return undefined;
+  const image = orientEnvironment(sourceImage, dome.transform);
+  const irradianceImage = sourceIrradiance ? orientEnvironment(sourceIrradiance, dome.transform) : undefined;
   const sh = projectIrradianceSH(irradianceImage ?? image);
   return {
     image,
@@ -433,6 +468,8 @@ export interface LoadedUsdScene {
   parameterResources?: SceneResources;
   entry: string;
   scene: SceneAsset;
+  /** Composed source before generated default/UsdPreviewSurface references are registered. */
+  sourceScene?: SceneAsset;
   resources: SceneResources;
   lights: readonly SceneLight[];
   cameras: readonly SceneCamera[];
@@ -485,6 +522,8 @@ export function applyObjectMaterialOverrides(
 
 export interface SceneLoadOptions {
   editableParameters?: boolean;
+  /** The in-memory source differs from the original project scene reference. */
+  structuralEdits?: boolean;
   runtimeAssets?: RuntimeAssetUrls;
   /** `uniform`: material literals live in a parameter buffer so value-only variants share one pipeline. */
   parameterMode?: 'literal' | 'uniform';
@@ -566,13 +605,14 @@ export async function loadUsdScene(
     throw new Error('USD composition failed. See scene diagnostics.');
   }
   const source = applyObjectMaterialOverrides(composed, overrides);
+  const sourceScene: SceneAsset = { ...source, materials: [...source.materials] };
   const timeline = sceneTimeline(source);
   const time = options.time ?? timeline.start;
   const evaluated = timeline.animated ? evaluateSceneAt(source, time) : source;
   const volumes = await loadSceneVolumes(evaluated, sink);
   const defaults = applyDefaultVolumeMaterials(evaluated, volumes);
   const gprimDefaults = applyDefaultGprimMaterials(defaults.scene);
-  const scene = gprimDefaults.scene;
+  const scene: SceneAsset = { ...gprimDefaults.scene, materials: [...gprimDefaults.scene.materials] };
   const defaultTexts = new Map([...defaults.texts, ...gprimDefaults.texts]);
   const composedAt = performance.now();
   performance.measure('usd:composition', { start: started, end: composedAt, detail: { entry, prims: scene.prims.size } });
@@ -598,7 +638,7 @@ export async function loadUsdScene(
   const progress = options.progress;
   // Partial scenes use the final material form, so their pipelines are reused by the complete scene.
   const partialScene = (built: SceneResources): LoadedUsdScene => ({
-    entry, scene, lights,
+    entry, scene, sourceScene, lights,
     resources: built.materials.size === 0 ? built : options.editableParameters ? editableSceneMaterials(built)
       : options.parameterMode === 'uniform' ? uniformSceneMaterials(built) : built, cameras, mtlx: mtlxReady ?? previewMtlxContext(), preview: true,
     ...(environmentReady ? { environment: environmentReady } : {}),
@@ -632,7 +672,7 @@ export async function loadUsdScene(
       lights: lights.length, cameras: cameras.length, environment: environment !== undefined,
     } });
     return {
-      entry, scene, resources, lights, cameras, mtlx, ...(parameterResources ? { parameterResources } : {}), ...(environment ? { environment } : {}),
+      entry, scene, sourceScene, resources, lights, cameras, mtlx, ...(parameterResources ? { parameterResources } : {}), ...(environment ? { environment } : {}),
       ...(timeline.animated ? { animation: { source, time } } : {}),
     };
   } catch (error) {

@@ -1010,6 +1010,29 @@ s.thin_walled = true;
     await expect(runScript('lamp = new PointLight(); lamp.color = [1, -1, 0];', P17_LIBRARY)).rejects.toThrow(/lamp.color/);
   });
 
+  it.each(['SpotLight', 'RectLight', 'DiskLight', 'DomeLight'])('exports and removes scripted %s nodes', async type => {
+    const stages: string[] = [];
+    await runScript(`anchor = new Sphere({ material: new StandardSurface() });
+      lamp = new ${type}(); lamp.intensity = 3; await render(); lamp.remove(); await render();`, P17_LIBRARY, {
+      host: { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } },
+    });
+    const scene = await importUsdStage('light.usda', { reader: { read: async () => stages[0]! } });
+    expect(importLights(scene)[0]).toMatchObject({ usdType: type, intensity: 3, color: [1, 1, 1] });
+    expect(stages.at(-1)).not.toContain(`def ${type} "lamp"`);
+  });
+
+  it('embeds an independent OBJ in the scripted USD stage without importing its materials', async () => {
+    const stages: string[] = [];
+    const data = btoa('o Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+    await runScript(`mesh = await importMesh("data:model/obj;base64,${data}", "/World/Mesh");
+      mesh.material = new StandardSurface(); await render();`, LIBRARY, {
+      host: { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } },
+    });
+    expect(stages).toHaveLength(1);
+    expect(stages[0]).toContain('def Mesh "mesh"');
+    expect(stages[0]).toContain('int[] faceVertexIndices = [0, 1, 2]');
+  });
+
   it('exports an oriented distant light without point-light attenuation or geometry', async () => {
     const stages: string[] = [];
     await runScript(`

@@ -1727,6 +1727,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     tool?: ScriptObject;
     parameters: Partial<Record<PrimitiveParameter, number | PrimitiveAxis>>;
     color?: number[];
+    texture?: string;
     translate: number[];
     rotate: number[];
     scale: number[];
@@ -1983,6 +1984,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return {
         name: object.name!, className: object.className, parameters: { ...object.parameters },
         ...(object.color ? { color: [...object.color] } : {}),
+        ...(object.texture ? { texture: object.texture } : {}),
         ...(object.className === 'Sdf' ? {
           sdf: true, sdfBounds: object.sdfBounds, sdfResolution: object.sdfResolution ?? DEFAULT_SDF_RESOLUTION,
         } : {}),
@@ -2229,7 +2231,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         }
         if (isSdf && key === 'resolution') return object.sdfResolution ?? DEFAULT_SDF_RESOLUTION;
         if (primitive && (parameters as string[]).includes(key)) return object.parameters[key as PrimitiveParameter] ?? primitive.defaults[key as PrimitiveParameter];
-        if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'DistantLight' ? [1, 1, 1] : [1, 0.72, 0.42]))];
+        if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1]))];
+        if (primitive?.usdType === 'DomeLight' && key === 'texture') return object.texture ?? '';
         if (key === 'translate' || key === 'rotate' || key === 'scale') return [...object[key]];
         if (key === 'visible') return object.visible;
         if (key === 'material') return object.material;
@@ -2292,8 +2295,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           }
           if (light) {
             if (typeof value !== 'number' || !Number.isFinite(value) ||
-                (parameter === 'radius' && value <= 0) ||
-                (parameter === 'intensity' && value < 0)) {
+                (['radius', 'width', 'height', 'length'].includes(parameter) && value <= 0) ||
+                (parameter !== 'exposure' && value < 0) ||
+                (['angle', 'innerAngle', 'outerAngle'].includes(parameter) && value > 180)) {
               const condition = parameter === 'radius' ? 'a positive finite number' :
                 parameter === 'intensity' ? 'a non-negative finite number' : 'a finite number';
               throw new ScriptError(`${label(key)} must be ${condition}.`);
@@ -2315,6 +2319,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           if (typeof value !== 'boolean') throw new ScriptError(`${label(key)} expects a boolean.`);
           object.visible = value;
           if (scatterVisibility.has(object)) scatterVisibility.set(object, value);
+        } else if (primitive?.usdType === 'DomeLight' && key === 'texture') {
+          if (typeof value !== 'string' || !value || /[@\r\n]/.test(value)) throw new ScriptError(`${label(key)} expects a texture path.`);
+          object.texture = resolveAsset(value);
         } else if (light && key === 'color') {
           const color = finiteNumbers(value, 3, label(key));
           if (color.some(component => component < 0)) throw new ScriptError(`${label(key)} components must be non-negative.`);
@@ -2586,8 +2593,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return handle;
     },
     importMesh: async (url: unknown, primPath: unknown): Promise<object> => {
-      if (typeof url !== 'string' || !url || !/\.usda(?:[?#]|$)/i.test(url)) {
-        throw new ScriptError('importMesh(url, primPath) expects a .usda URL.');
+      if (typeof url !== 'string' || !url || !(/\.((usda)|(obj))(?:[?#]|$)/i.test(url) || url.startsWith('data:model/obj;base64,'))) {
+        throw new ScriptError('importMesh(url, primPath) expects a .usda or .obj URL.');
       }
       if (typeof primPath !== 'string' || !primPath.startsWith('/') || primPath === '/') {
         throw new ScriptError('importMesh(url, primPath) expects an absolute USD mesh prim path.');
@@ -2595,6 +2602,19 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       let mesh: RawMesh;
       if (options.dryRun) {
         mesh = { points: [0, 0, 0, 1, 0, 0, 0, 1, 0], faceVertexCounts: [3], faceVertexIndices: [0, 1, 2] };
+      } else if (/\.obj(?:[?#]|$)/i.test(url) || url.startsWith('data:model/obj;base64,')) {
+        const { loadExternalMesh } = await import('../geometry/external-mesh.ts');
+        const entry = url.startsWith('data:') ? url : resolveUrl(url);
+        mesh = await loadExternalMesh(url.startsWith('data:') ? 'inline.obj' : entry, undefined,
+          diagnostic => {
+            graph.logs.push(diagnostic.message);
+            if (options.host?.log) options.host.log(diagnostic.message);
+            else console.warn(diagnostic.message);
+          }, async uri => {
+            const response = await fetch(url.startsWith('data:') ? entry : uri, { ...(signal ? { signal } : {}) });
+            if (!response.ok) throw new ScriptError(`HTTP ${response.status}: ${uri}`);
+            return response.arrayBuffer();
+          });
       } else {
         const [{ importUsdStage }, { meshSourceFromScene }, { prepareMesh }] = await Promise.all([
           import('../usd/importer.ts'), import('../render/usd-scene-assets.ts'), import('../geometry/prepare.ts'),

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { loadMaterialXCore } from '../../src/materialx/wasm.ts';
 import { loadSharedMaterialXLibraries, MaterialXLibraries } from '../../src/materialx/libraries.ts';
 import { loadMaterialXDocuments } from '../../src/materialx/document-source.ts';
-import { loadMtlxSceneContext } from '../../src/render/usd-scene-assets.ts';
+import { loadEnvironment, loadMtlxSceneContext } from '../../src/render/usd-scene-assets.ts';
 import { lowerPreviewSurfaceMaterials } from '../../src/usd/preview-surface.ts';
 
 vi.mock('../../src/materialx/wasm.ts', () => ({ loadMaterialXCore: vi.fn() }));
@@ -13,6 +13,36 @@ vi.mock('../../src/usd/preview-surface.ts', { spy: true });
 afterEach(() => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('loads a uniform physical dome without fetching a texture', async () => {
+  const fetchResource = vi.fn();
+  const environment = await loadEnvironment([{
+    path: '/Sky', type: 'dome', usdType: 'DomeLight', color: [0.2, 0.3, 0.4], intensity: 2, exposure: 1,
+    normalize: false, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  }], 'scene.usda', vi.fn(), fetchResource);
+  expect(fetchResource).not.toHaveBeenCalled();
+  expect(environment).toMatchObject({ tint: [0.2, 0.3, 0.4], intensity: 4, averageRadiance: [1, 1, 1] });
+});
+
+it('orients a dome texture without mutating its cached HDR pixels', async () => {
+  vi.stubGlobal('document', { baseURI: 'https://example.org/' });
+  const header = new TextEncoder().encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
+  const bytes = new Uint8Array(header.length + 8);
+  bytes.set(header);
+  bytes.set([128, 0, 0, 129, 0, 0, 128, 129], header.length);
+  const fetchResource = vi.fn(async () => new Response(bytes));
+  const light = {
+    path: '/Sky', type: 'dome' as const, usdType: 'DomeLight', color: [1, 1, 1] as const,
+    intensity: 1, exposure: 0, normalize: false, textureFile: 'test-orient.hdr',
+    transform: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1],
+  };
+  const rotated = await loadEnvironment([light], 'https://example.org/scene.usda', vi.fn(), fetchResource, true);
+  const original = await loadEnvironment([{ ...light, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }],
+    'https://example.org/scene.usda', vi.fn(), fetchResource, true);
+  Array.from(rotated!.image.data).forEach((value, index) => expect(value).toBeCloseTo([0, 0, 1, 1, 0, 0][index]!));
+  expect(Array.from(original!.image.data)).toEqual([1, 0, 0, 0, 0, 1]);
+  expect(fetchResource).toHaveBeenCalledOnce();
 });
 
 it('loads the MaterialX module and WASM from the core directory and uses the separate library directory', async () => {

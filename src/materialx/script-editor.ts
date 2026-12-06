@@ -14,6 +14,7 @@ import { sharedScriptOf } from './script-store.ts';
 import { activityButton, panelVisible, rememberPanel } from '../ui/layout.ts';
 import type { Workbench } from '../ui/workbench.ts';
 import type { TaskCenter } from '../ui/tasks.ts';
+import { iconButton } from '../ui/icons.ts';
 
 /**
  * Pause and resume of running scripts shared with the viewer: pausing also stops the path
@@ -53,6 +54,8 @@ export interface ScriptEditorOptions {
   /** Show the rendered image from the compact script workspace. */
   onShowResult?: () => void;
   materialGraphButton?: HTMLButtonElement;
+  /** Execution buttons live in the render view, independently of the editor panels. */
+  executionControls?: HTMLElement;
   /** Layout element the panel is docked in (as its last child); without it the panel floats over the page. */
   dock?: HTMLElement | null;
   /** Dockable workbench hosting the editor as its « script » panel (instead of `dock`). */
@@ -414,6 +417,7 @@ export interface ScriptEditorAttachment {
   /** The editor, created (and its CodeMirror code loaded) on first use. */
   readonly editor: Promise<MaterialXScriptEditor>;
   toggle(visible?: boolean): Promise<void>;
+  refreshSelection(): void;
 }
 
 /**
@@ -423,6 +427,7 @@ export interface ScriptEditorAttachment {
  */
 export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptEditorOptions): ScriptEditorAttachment {
   let editor: Promise<MaterialXScriptEditor> | undefined;
+  let createdEditor: MaterialXScriptEditor | undefined;
   const button = activityButton(document.createElement('button'), 'code', 'MaterialX script editor (F2)', 'Script');
   button.type = 'button';
   button.id = 'open-script-editor';
@@ -432,6 +437,7 @@ export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptE
     get editor() {
       editor ??= import('./script-editor-view.ts').then(({ MaterialXScriptEditor: Editor }) => {
         const created = new Editor(options);
+        createdEditor = created;
         created.element.addEventListener('script-editor-close', () => void attachment.toggle(false));
         if (!workbench) {
           created.element.hidden = true;
@@ -441,6 +447,7 @@ export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptE
       });
       return editor;
     },
+    refreshSelection() { createdEditor?.refreshSelectionActions(); },
     async toggle(visible) {
       if (workbench) {
         const show = visible ?? !workbench.isVisible('script');
@@ -457,13 +464,24 @@ export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptE
       if (!panel.hidden) (await attachment.editor).focus();
     },
   };
+  if (options.executionControls) {
+    options.executionControls.innerHTML = iconButton('play', 'Apply / run (Ctrl+Enter)', {
+      class: 'primary', 'data-testid': 'script-apply',
+    }, 'Run');
+    options.executionControls.querySelector('button')!.addEventListener('click', () => {
+      void attachment.editor.then(created => created.apply()).catch(error => {
+        options.executionControls!.textContent = `Exécution indisponible : ${error instanceof Error ? error.message : String(error)}`;
+      });
+    });
+  }
   if (workbench) {
     workbench.register({
       id: 'script', title: 'Script', create: async () => (await attachment.editor).element,
       placement: { direction: 'right', size: 560 },
     });
     for (const [id, title, field, name, caption] of [
-      ['script-graph', 'Script graphs', 'graphPanel', 'graph', 'Graphs'],
+      ['script-graph', 'Material graph', 'graphPanel', 'graph', 'Material graph'],
+      ['scene-graph', 'Scene graph', 'sceneGraphPanel', 'template', 'Scene graph'],
       ['script-results', 'Script results', 'resultsPanel', 'pulse', 'Results'],
       ['script-remote', 'Remote render', 'remotePanel', 'cloud', 'Remote'],
     ] as const) {

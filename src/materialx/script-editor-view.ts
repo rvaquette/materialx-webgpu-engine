@@ -28,7 +28,7 @@ import { layoutScriptGraph } from './script-graph-layout.ts';
 import {
   addGeneralSceneCommand, addGeneralSceneNode, compactGeneralSceneGraphView, compileGeneralSceneGraph, exportGeneralSceneIdentityManifest, generalSceneCommandTemplate,
   generalSceneGraphInputSource, generalSceneGraphTypes, generalSceneGraphView, generalSceneResultOutput, generalSceneResultSchema,
-  generalSceneShaderTarget,
+  generalSceneShaderTarget, GeneralSceneGraphError,
   importGeneralSceneGraph, isGeneralSceneCommandName, isGeneralSceneShaderNode, restoreGeneralSceneIdentityManifest,
   moveGeneralSceneInstruction, removeGeneralSceneGraphLink, removeGeneralSceneNode, setGeneralSceneGraphLink,
   setGeneralSceneGraphValue, validateGeneralSceneGraph, type GeneralSceneCommandField, type GeneralSceneGraph,
@@ -38,6 +38,9 @@ import { loadDraft, saveDraft, ScriptStore } from './script-store.ts';
 import { validateStoredSceneGraph, type StoredSceneGraph } from './scene-graph-persistence.ts';
 import { SCRIPT_TEMPLATES } from './script-templates.ts';
 import { LoadedSceneGraphView, type LoadedSceneGraphHost } from './loaded-scene-graph.ts';
+import { isScriptLight, SCRIPT_PRIMITIVES } from './script-scene.ts';
+import { importMaterialXLight, type ImportedLight } from './light-import.ts';
+import type { SceneStructureEdit } from '../scene/structural-edit.ts';
 import { requestNodeReference } from './node-reference.ts';
 import { downloadBlob } from '../assets/download.ts';
 import type { TaskHandle } from '../ui/tasks.ts';
@@ -92,6 +95,7 @@ const STYLE = `
 .mx-status { min-height: 18px; max-height: 6em; overflow: auto; flex-shrink: 0; color: #89d185; white-space: pre-wrap; }
 .mx-status.error { color: #f48771; }
 .mx-tabs { display: flex; gap: 2px; border-bottom: 1px solid #444; }
+.mx-script-panel[hidden] { display: none; }
 .mx-tabs button { background: none; color: #aaa; border: 0; border-bottom: 2px solid transparent; padding: 4px 10px; cursor: pointer; }
 .mx-tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #0e639c; }
 .mx-tab-panel { flex: 2; min-height: 100px; overflow: auto; border: 1px solid #444; border-radius: 8px; background: #1a1a1a; }
@@ -232,6 +236,7 @@ interface RemoteRun {
 export class MaterialXScriptEditor {
   readonly element: HTMLElement;
   readonly graphPanel: HTMLElement;
+  readonly sceneGraphPanel: HTMLElement;
   readonly resultsPanel: HTMLElement;
   readonly remotePanel: HTMLElement;
   readonly #roots: readonly HTMLElement[];
@@ -305,12 +310,7 @@ export class MaterialXScriptEditor {
     this.element.dataset['mobileView'] = 'code';
     this.element.setAttribute('aria-label', 'MaterialX script editor');
     const separator = '<span class="mx-separator" aria-hidden="true"></span>';
-    const sharedControls = `<div class="mx-toolbar" role="toolbar" aria-label="Script execution">
-      ${iconButton('play', 'Apply / run (Ctrl+Enter)', { class: 'primary', 'data-action': 'apply' }, 'Run')}
-      ${iconButton('pause', 'Pause the script and render (F6)', { 'data-action': 'pause', disabled: '' }, 'Pause')}
-      ${iconButton('stepOver', 'Step to the next instruction (F10)', { 'data-action': 'step', disabled: '' }, 'Step')}
-      ${iconButton('stop', 'Stop the script (Shift+F5)', { 'data-action': 'stop', disabled: '' }, 'Stop')}
-    </div><div class="mx-status" role="status" data-shared-status></div>`;
+    const sharedControls = '<div class="mx-status" role="status" data-shared-status></div>';
     this.element.innerHTML = `
       <div class="mx-toolbar" role="toolbar" aria-label="Script MaterialX">
         ${iconButton('play', 'Apply / run (Ctrl+Enter)', { class: 'primary', 'data-action': 'apply', 'data-testid': 'script-apply' }, 'Run')}
@@ -341,7 +341,7 @@ export class MaterialXScriptEditor {
       </div>
       <div class="mx-bar" data-testid="script-examples-bar" hidden>
         <select aria-label="Validation scripts" data-testid="script-examples"><option value="">Validation scripts…</option></select>
-        ${iconButton('play', 'Load the selected script and run it in the viewer', { 'data-action': 'run-example', 'data-testid': 'script-run-example' }, 'Run')}
+        ${iconButton('file', 'Load the selected script', { 'data-action': 'load-example', 'data-testid': 'script-run-example' }, 'Load')}
       </div>
       <section id="script-remote-panel" class="mx-script-panel" aria-label="Remote render">
       ${sharedControls}
@@ -397,18 +397,23 @@ export class MaterialXScriptEditor {
           placeholder="MaterialX document: use “Script → XML” to generate one, or paste a document and use “XML → Script”."></textarea>
       </div>
       </section>
-      <section id="script-graph-panel" class="mx-script-panel" aria-label="Script graphs">
+      <section id="script-graph-panel" class="mx-script-panel" aria-label="Material graph">
       ${sharedControls}
-      <div class="mx-tabs" role="tablist" aria-label="Script graphs">
-        <button type="button" role="tab" data-tab="graph" aria-selected="true" data-testid="script-tab-graph">Graph</button>
-        <button type="button" role="tab" data-tab="scene-graph" aria-selected="false" data-testid="script-tab-scene-graph">Scene</button>
+      <div class="mx-toolbar" role="group" aria-label="Graph navigation">
+        ${iconButton('template', 'Scene graph', { 'data-action': 'show-scene-graph', 'data-testid': 'script-tab-scene-graph' }, 'Scene graph')}
       </div>
-      <div class="mx-tab-panel mx-graph" role="tabpanel" data-panel="graph">
+      <div class="mx-tab-panel mx-graph" data-panel="graph">
         <p class="mx-graph-help">Drag from an output to an input to connect, edit values in nodes, and double-click to find the script line. Right-click to add an input.</p>
         <div class="mx-graph-canvas" data-testid="script-graph"></div>
         <p class="mx-sr-only" role="status" data-testid="script-graph-summary"></p>
       </div>
-      <div class="mx-tab-panel mx-scene-graph" role="tabpanel" data-panel="scene-graph" hidden>
+      </section>
+      <section id="scene-graph-panel" class="mx-script-panel" aria-label="Scene graph">
+      ${sharedControls}
+      <div class="mx-toolbar" role="group" aria-label="Graph navigation">
+        ${iconButton('graph', 'Selected material graph', { 'data-action': 'show-scene-material', 'data-testid': 'script-tab-graph', disabled: '' }, 'Material graph')}
+      </div>
+      <div class="mx-tab-panel mx-scene-graph" data-panel="scene-graph">
         <div class="mx-scene-graph-toolbar">
           <p>Edit the scene without running it.</p>
           ${iconButton('graph', 'Convert the current script to a scene graph without running it', { 'data-action': 'script-to-scene-graph', 'data-testid': 'script-to-scene-graph' }, 'Script → scene')}
@@ -419,6 +424,24 @@ export class MaterialXScriptEditor {
           ${iconButton('graph', 'Add the selected node', { 'data-action': 'scene-graph-add', 'data-testid': 'scene-graph-add' }, 'Add')}
           <button type="button" data-action="scene-graph-earlier" title="Move the selected instruction earlier" aria-label="Move earlier">↑</button>
           <button type="button" data-action="scene-graph-later" title="Move the selected instruction later" aria-label="Move later">↓</button>
+          <div data-structural-controls style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            <input aria-label="New object or light name" placeholder="Name (optional)" data-testid="scene-new-name">
+            <select aria-label="Engine object" data-testid="scene-object-type">
+              ${Object.entries(SCRIPT_PRIMITIVES).filter(([, definition]) => !isScriptLight(definition))
+                .map(([name]) => `<option value="${name}">${name}</option>`).join('')}
+            </select>
+            ${iconButton('graph', 'Add an engine object', { 'data-action': 'scene-object-add', 'data-testid': 'scene-object-add' }, 'Add object')}
+            ${iconButton('file', 'Import an independent OBJ mesh (geometry only)', { 'data-action': 'scene-obj-import', 'data-testid': 'scene-obj-import' }, 'Import OBJ')}
+            <select aria-label="Light type" data-testid="scene-light-type">
+              ${Object.entries(SCRIPT_PRIMITIVES).filter(([, definition]) => isScriptLight(definition))
+                .map(([name]) => `<option value="${name}">${name}</option>`).join('')}
+            </select>
+            ${iconButton('graph', 'Add a light', { 'data-action': 'scene-light-add', 'data-testid': 'scene-light-add' }, 'Add light')}
+            ${iconButton('file', 'Create a light from MaterialX', { 'data-action': 'scene-light-import', 'data-testid': 'scene-light-import' }, 'Import light .mtlx')}
+            ${iconButton('trash', 'Delete the selected object or light', { 'data-action': 'scene-node-delete', 'data-testid': 'scene-node-delete', disabled: '' }, 'Delete')}
+            <input type="file" accept=".obj" data-testid="scene-obj-file" hidden>
+            <input type="file" accept=".mtlx,application/xml,text/xml" data-testid="scene-light-file" hidden>
+          </div>
         </div>
         <div class="mx-scene-graph-canvas" data-testid="scene-graph"></div>
         <div class="mx-scene-graph-canvas" data-testid="loaded-scene-graph" hidden></div>
@@ -432,9 +455,27 @@ export class MaterialXScriptEditor {
       views.insertBefore(options.materialGraphButton, views.querySelector('[data-action="show-result"]'));
     }
     this.graphPanel = this.element.querySelector<HTMLElement>('#script-graph-panel')!;
+    this.sceneGraphPanel = this.element.querySelector<HTMLElement>('#scene-graph-panel')!;
     this.resultsPanel = this.element.querySelector<HTMLElement>('#script-results-panel')!;
     this.remotePanel = this.element.querySelector<HTMLElement>('#script-remote-panel')!;
-    this.#roots = [this.element, this.graphPanel, this.resultsPanel, this.remotePanel];
+    if (options.executionControls) {
+      const buttons = this.element.querySelectorAll<HTMLButtonElement>(
+        '.mx-toolbar > button[data-action="apply"], .mx-toolbar > button[data-action="debug"], ' +
+        '.mx-toolbar > button[data-action="pause"], .mx-toolbar > button[data-action="step"], .mx-toolbar > button[data-action="stop"]',
+      );
+      this.element.querySelector('.mx-toolbar .mx-separator')?.remove();
+      const toolbar = document.createElement('div');
+      toolbar.className = 'mx-toolbar';
+      toolbar.setAttribute('role', 'toolbar');
+      toolbar.setAttribute('aria-label', 'Script execution');
+      toolbar.append(...buttons);
+      const status = Object.assign(document.createElement('div'), { className: 'mx-status' });
+      status.setAttribute('role', 'status');
+      status.setAttribute('data-shared-status', '');
+      options.executionControls.replaceChildren(toolbar, status);
+    }
+    this.#roots = [this.element, this.graphPanel, this.sceneGraphPanel, this.resultsPanel, this.remotePanel,
+      ...(options.executionControls ? [options.executionControls] : [])];
     const $ = <T extends Element>(testId: string): T => this.element.querySelector<T>(`[data-testid="${testId}"]`)!;
     this.#helper = $('script-value-helper');
     this.#status = $('script-status');
@@ -455,6 +496,7 @@ export class MaterialXScriptEditor {
       const name = this.#sceneGraphTypes.value.replace(/^command:/, '');
       this.#sceneGraphName.disabled = this.#sceneGraphTypes.value.startsWith('command:')
         && (!isGeneralSceneCommandName(name) || !generalSceneCommandTemplate(name).outputs.length);
+      this.#refreshSceneGraphTab();
     });
     this.#examples = $('script-examples');
     this.#library_ = $('script-library');
@@ -486,6 +528,9 @@ export class MaterialXScriptEditor {
     this.#importFile = $('script-import-file');
     this.#buttons = {};
     for (const button of this.element.querySelectorAll<HTMLButtonElement>('button[data-action]')) {
+      (this.#buttons[button.dataset['action']!] ??= []).push(button);
+    }
+    for (const button of options.executionControls?.querySelectorAll<HTMLButtonElement>('button[data-action]') ?? []) {
       (this.#buttons[button.dataset['action']!] ??= []).push(button);
     }
     for (const [index, example] of (options.examples ?? []).entries()) {
@@ -527,9 +572,10 @@ export class MaterialXScriptEditor {
     Object.defineProperty(this.element, 'script', { get: () => this.script, set: (code: string) => { this.script = code; } });
     if (options.workbench) {
       this.graphPanel.remove();
+      this.sceneGraphPanel.remove();
       this.resultsPanel.remove();
       this.remotePanel.remove();
-    }
+    } else this.sceneGraphPanel.hidden = true;
     this.#bind();
     window.addEventListener('pagehide', () => this.#saveDraft());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.#saveDraft(); });
@@ -553,7 +599,8 @@ export class MaterialXScriptEditor {
       }
       this.#view.dispatch({ effects: this.#tokens.reconfigure(this.#tokenExtension()) });
       forceLinting(this.#view);
-      if (this.graphPanel.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
+      if (this.#options.workbench?.isVisible('scene-graph') || (!this.#options.workbench && !this.sceneGraphPanel.hidden)) this.#showSceneGraph();
+      this.#refreshSceneGraphTab();
     }, (error: unknown) => this.#setStatus(`Bibliothèque MaterialX indisponible : ${error instanceof Error ? error.message : String(error)}`, true));
   }
 
@@ -598,7 +645,7 @@ export class MaterialXScriptEditor {
     this.#pendingSceneGraph = state ? { source: code, state } : undefined;
     this.#restoredScenePositions = undefined;
     this.#sceneGraphView?.resetPositions();
-    if (this.graphPanel.querySelector('[data-tab="scene-graph"][aria-selected="true"]')) this.#showSceneGraph();
+    if (this.#options.workbench?.isVisible('scene-graph') || (!this.#options.workbench && !this.sceneGraphPanel.hidden)) this.#showSceneGraph();
   }
 
   focus(): void {
@@ -611,17 +658,22 @@ export class MaterialXScriptEditor {
   }
 
   showLoadedSceneGraph(host: LoadedSceneGraphHost): void {
+    if (this.#loadedSceneGraphView?.host === host) {
+      this.#selectTab('scene-graph');
+      return;
+    }
     this.#loadedSceneGraphView?.dispose();
     this.#loadedSceneGraphView = new LoadedSceneGraphView(this.#loadedSceneGraphCanvas, host, (message, error) => {
       this.#sceneGraphSummary.textContent = error ? '' : message;
       this.#sceneGraphError.textContent = error ? message : '';
       this.#sceneGraphError.hidden = !error;
-    }, this.#options.onShowResult);
+    }, this.#options.onShowResult, () => this.#refreshSceneGraphTab());
     this.#sceneGraphCanvas.hidden = true;
     this.#loadedSceneGraphCanvas.hidden = false;
-    const toolbar = this.graphPanel.querySelector<HTMLElement>('.mx-scene-graph-toolbar')!;
+    const toolbar = this.sceneGraphPanel.querySelector<HTMLElement>('.mx-scene-graph-toolbar')!;
     for (const child of toolbar.children) {
-      if (child instanceof HTMLElement) child.hidden = child.tagName !== 'P' && child.dataset['action'] !== 'script-to-scene-graph';
+      if (child instanceof HTMLElement) child.hidden = child.tagName !== 'P' && child.dataset['action'] !== 'script-to-scene-graph'
+        && !child.hasAttribute('data-structural-controls');
     }
     toolbar.querySelector('p')!.textContent = 'Loaded scene: edits apply immediately. Script \u2192 scene returns to the script graph.';
     this.#selectTab('scene-graph');
@@ -631,13 +683,17 @@ export class MaterialXScriptEditor {
     this.#loadedSceneGraphView?.refresh();
   }
 
+  refreshSelectionActions(): void {
+    this.#refreshButtons();
+  }
+
   #leaveLoadedSceneGraph(): void {
     if (!this.#loadedSceneGraphView) return;
     this.#loadedSceneGraphView.dispose();
     this.#loadedSceneGraphView = undefined;
     this.#sceneGraphCanvas.hidden = false;
     this.#loadedSceneGraphCanvas.hidden = true;
-    const toolbar = this.graphPanel.querySelector<HTMLElement>('.mx-scene-graph-toolbar')!;
+    const toolbar = this.sceneGraphPanel.querySelector<HTMLElement>('.mx-scene-graph-toolbar')!;
     for (const child of toolbar.children) if (child instanceof HTMLElement) child.hidden = false;
     toolbar.querySelector('p')!.textContent = 'Edit the scene without running it.';
     this.#sceneGraphError.hidden = true;
@@ -839,9 +895,14 @@ export class MaterialXScriptEditor {
     const state = this.#state();
     const running = state !== 'idle';
     const busy = running || this.#parameterBusy;
-    for (const action of ['apply', 'debug', 'run-example', 'remote', 'from-material', 'from-xml']) {
+    for (const action of ['apply', 'debug', 'load-example', 'remote', 'from-material', 'from-xml']) {
       for (const button of this.#buttons[action] ?? []) button.disabled = busy;
     }
+    for (const button of this.#buttons['from-material'] ?? []) {
+      button.disabled = busy || !this.#options.currentMaterial
+        || Boolean(this.#options.selectedObject && !this.#options.selectedObject());
+    }
+    this.#refreshSceneGraphTab();
     const paused = state === 'paused';
     for (const pause of this.#buttons['pause'] ?? []) {
       pause.disabled = !running || (this.#remote !== undefined && this.#remote.stage !== 'running' && this.#remote.stage !== 'paused');
@@ -1445,12 +1506,147 @@ export class MaterialXScriptEditor {
         button.setAttribute('aria-pressed', String(button.dataset['mobileView'] === mobileView));
       }
     }
-    const root = mobileView === 'graph' ? this.graphPanel : this.resultsPanel;
+    if (tab === 'graph' || tab === 'scene-graph') {
+      if (this.#options.workbench) this.#options.workbench.show(tab === 'graph' ? 'script-graph' : 'scene-graph');
+      else {
+        this.graphPanel.hidden = tab !== 'graph';
+        this.sceneGraphPanel.hidden = tab !== 'scene-graph';
+      }
+      if (tab === 'scene-graph') this.#showSceneGraph();
+      this.#refreshSceneGraphTab();
+      return;
+    }
+    const root = this.resultsPanel;
     for (const button of root.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
       button.setAttribute('aria-selected', String(button.dataset['tab'] === tab));
     }
     for (const panel of root.querySelectorAll<HTMLElement>('[role="tabpanel"]')) panel.hidden = panel.dataset['panel'] !== tab;
-    if (tab === 'scene-graph') this.#showSceneGraph();
+    this.#refreshSceneGraphTab();
+  }
+
+  #refreshSceneGraphTab(): void {
+    const materialSelected = this.#loadedSceneGraphView ? this.#loadedSceneGraphView.canOpenMaterial
+      : Boolean(this.#sceneGraphModel && this.#sceneGraphSelection
+        && generalSceneShaderTarget(this.#sceneGraphModel, this.#sceneGraphSelection));
+    this.sceneGraphPanel.querySelector<HTMLButtonElement>('[data-action="show-scene-material"]')!.disabled = !materialSelected;
+    const graph = this.#sceneGraphModel;
+    const idle = this.#state() === 'idle';
+    const current = !this.#loadedSceneGraphView && graph !== undefined && this.#sceneGraphSource === this.script;
+    const selected = graph?.nodes.findIndex(node => node.id === this.#sceneGraphSelection) ?? -1;
+    const render = current && graph ? compactGeneralSceneGraphView(graph).render : undefined;
+    const movable = current && graph?.editable && idle && selected >= 0
+      && !isGeneralSceneShaderNode(graph, graph.nodes[selected]!.id)
+      && !(render && render.id === this.#sceneGraphSelection && render.instructions.length > 1);
+    const canMove = (direction: -1 | 1): boolean => {
+      if (!movable || !graph || selected + direction < 0 || selected + direction >= graph.nodes.length) return false;
+      const before = direction < 0 ? graph.nodes[selected - 1]!.id : graph.nodes[selected + 2]?.id;
+      try { moveGeneralSceneInstruction(graph, graph.nodes[selected]!.id, before); return true; }
+      catch (error) {
+        if (error instanceof GeneralSceneGraphError) return false;
+        throw error;
+      }
+    };
+    const button = (action: string): HTMLButtonElement => this.sceneGraphPanel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
+    button('scene-graph-earlier').disabled = !canMove(-1);
+    button('scene-graph-later').disabled = !canMove(1);
+    button('scene-graph-add').disabled = !current || !graph?.editable || !idle || !this.#sceneGraphTypes.value;
+    button('scene-graph-to-script').disabled = !current || !idle;
+    button('script-to-scene-graph').disabled = !this.#library || !idle;
+    button('scene-graph-reset').disabled = !this.#library || !idle;
+    const structural = this.#loadedSceneGraphView ? this.#loadedSceneGraphView.canEditStructure : current && !!graph?.editable && idle;
+    for (const action of ['scene-object-add', 'scene-obj-import', 'scene-light-add', 'scene-light-import']) button(action).disabled = !structural;
+    const selectedNode = graph?.nodes.find(node => node.id === this.#sceneGraphSelection);
+    const removable = selectedNode && (selectedNode.kind === 'create'
+      && graph?.types.some(type => type.id === selectedNode.type && type.kind === 'object')
+      || selectedNode.type === 'command:importMesh');
+    button('scene-node-delete').disabled = this.#loadedSceneGraphView ? !this.#loadedSceneGraphView.canRemoveSelected : !structural || !removable;
+  }
+
+  #openSelectedSceneMaterial(): void {
+    if (this.sceneGraphPanel.querySelector<HTMLButtonElement>('[data-action="show-scene-material"]')!.disabled) return;
+    if (this.#loadedSceneGraphView) this.#loadedSceneGraphView.openSelectedMaterial();
+    else if (this.#sceneGraphSelection) void this.#openSceneShader(this.#sceneGraphSelection);
+  }
+
+  #removeSceneObject(id: string): void {
+    if (!confirm(`Supprimer « ${id} » et ses affectations ? Les dépendances doivent être retirées d’abord.`)) return;
+    this.#updateSceneGraph(() => {
+      let graph = this.#sceneGraphModel!;
+      for (const assignment of graph.nodes.filter(node => node.kind === 'property' && node.target === id).reverse()) {
+        graph = removeGeneralSceneNode(graph, assignment.id);
+      }
+      return removeGeneralSceneNode(graph, id);
+    });
+  }
+
+  async #addSceneObject(type: string, light?: ImportedLight, obj?: File): Promise<void> {
+    try {
+      const source = this.script;
+      const nameInput = this.sceneGraphPanel.querySelector<HTMLInputElement>('[data-testid="scene-new-name"]')!;
+      let name = nameInput.value.trim() || (light?.name ?? obj?.name.replace(/\.obj$/i, '') ?? type).replace(/[^A-Za-z0-9_]/g, '_');
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) name = `node_${name}`;
+      const loaded = this.#loadedSceneGraphView;
+      if (loaded) {
+        if (!nameInput.value.trim()) {
+          const snapshot = loaded.host.read();
+          const paths = new Set([...snapshot.objects, ...snapshot.lights ?? []].map(node => node.path));
+          const base = name;
+          let index = 1;
+          while (paths.has(`/World/${name}`)) name = `${base}_${index++}`;
+        }
+        const edit: Extract<SceneStructureEdit, { kind: 'add' }> = {
+          kind: 'add', type: obj ? 'ImportedMesh' : type, name,
+          ...(light ? { properties: light.properties } : {}),
+        };
+        if (obj) {
+          const { loadExternalMesh } = await import('../geometry/external-mesh.ts');
+          edit.mesh = await loadExternalMesh('inline.obj', undefined, diagnostic => {
+            this.#log(diagnostic.level === 'error' ? 'error' : 'info', diagnostic.message);
+          }, async () => obj.arrayBuffer());
+        }
+        if (loaded !== this.#loadedSceneGraphView) throw new Error('Le graphe a changé pendant le chargement.');
+        if (!await loaded.add(edit)) return;
+      } else {
+        let url: string | undefined;
+        if (obj) {
+          const { loadExternalMesh } = await import('../geometry/external-mesh.ts');
+          await loadExternalMesh('inline.obj', undefined, diagnostic => this.#log('info', diagnostic.message), async () => obj.arrayBuffer());
+          const bytes = new Uint8Array(await obj.arrayBuffer());
+          let binary = '';
+          for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          url = `data:model/obj;base64,${btoa(binary)}`;
+        }
+        if (source !== this.script || this.#loadedSceneGraphView) throw new Error('Le script ou le graphe a changé pendant le chargement.');
+        if (!this.#updateSceneGraph(() => {
+          let graph = this.#sceneGraphModel!;
+          const unique = (base: string): string => {
+            let result = base, index = 1;
+            while (graph.nodes.some(node => node.id === result)) result = `${base}_${index++}`;
+            return result;
+          };
+          name = unique(name);
+          const before = graph.nodes.find(node => node.kind === 'command' && /^command:(render|capture|save|video|export)/i.test(node.type))?.id;
+          graph = url ? addGeneralSceneCommand(graph, 'importMesh', { url: this.#sceneGraphJson(url), primPath: this.#sceneGraphJson('/World/Mesh') }, { id: name, ...(before ? { before } : {}) })
+            : addGeneralSceneNode(graph, { id: name, type, ...(before ? { before } : {}) });
+          if (light) {
+            for (const [key, value] of Object.entries(light.properties.parameters ?? {})) graph = setGeneralSceneGraphValue(graph, name, key, this.#sceneGraphJson(value));
+            for (const key of ['color', 'translate', 'rotate', 'texture'] as const) {
+              const value = light.properties[key];
+              if (value !== undefined) graph = setGeneralSceneGraphValue(graph, name, key, this.#sceneGraphJson(value));
+            }
+          } else if (!isScriptLight(SCRIPT_PRIMITIVES[type])) {
+            const shaderType = type === 'Volume' ? 'Clouds' : 'StandardSurface';
+            const surface = graph.types.find(candidate => candidate.kind === 'shader' && candidate.definition.className === shaderType);
+            if (!surface) throw new Error(`${shaderType} n’est pas disponible.`);
+            const material = unique(`${name}_material`);
+            graph = addGeneralSceneNode(graph, { id: material, type: surface.id, before: name });
+            graph = setGeneralSceneGraphLink(graph, { from: material, output: 'out', to: name, input: 'material' });
+          }
+          return graph;
+        })) return;
+      }
+      nameInput.value = '';
+    } catch (error) { this.#reportSceneGraphError(error); }
   }
 
   #ensureSceneGraph(): void {
@@ -1483,7 +1679,10 @@ export class MaterialXScriptEditor {
     if (!this.#sceneGraphView) {
       this.#sceneGraphView = new NodeGraphView(this.#sceneGraphCanvas, {
         ...(this.#options.onShowResult ? { onShowResult: this.#options.onShowResult } : {}),
-        onSelect: id => { this.#sceneGraphSelection = id; },
+        onSelect: id => {
+          this.#sceneGraphSelection = id;
+          this.#refreshSceneGraphTab();
+        },
         canActivate: id => Boolean(this.#sceneGraphModel && generalSceneShaderTarget(this.#sceneGraphModel, id)),
         onActivate: id => { void this.#openSceneShader(id); },
         onMove: () => {
@@ -1531,14 +1730,7 @@ export class MaterialXScriptEditor {
           }
         },
         onRemove: id => {
-          if (confirm(`Supprimer « ${id} » et ses affectations ? Les autres dépendances doivent être retirées d’abord.`)) {
-            this.#updateSceneGraph(() => {
-              let graph = this.#sceneGraphModel!;
-              const assignments = graph.nodes.filter(node => node.kind === 'property' && node.target === id).reverse();
-              for (const assignment of assignments) graph = removeGeneralSceneNode(graph, assignment.id);
-              return removeGeneralSceneNode(graph, id);
-            });
-          }
+          this.#removeSceneObject(id);
         },
         onAddInput: (id, input) => this.#updateSceneGraph(() => {
           const model = this.#sceneGraphModel!;
@@ -1571,6 +1763,7 @@ export class MaterialXScriptEditor {
       ? `Graphe éditable : ${graph.nodes.length} nœuds, ${graph.links.length} liens ; ` +
         `${graph.effectOrder.length} instructions conservées.${detail ? ` ${detail}` : ''}`
       : `Graphe en lecture seule : ${detail || 'instructions non représentables.'}`;
+    this.#refreshSceneGraphTab();
   }
 
   #sceneGraphLiteral(value: GraphValue): GeneralSceneValue {
@@ -1995,7 +2188,7 @@ export class MaterialXScriptEditor {
   #setStatus(text: string, error = false): void {
     this.#status.textContent = text;
     this.#status.classList.toggle('error', error);
-    for (const root of [this.graphPanel, this.resultsPanel, this.remotePanel]) {
+    for (const root of this.#roots.slice(1)) {
       const status = root.querySelector<HTMLElement>('[data-shared-status]')!;
       status.textContent = text;
       status.classList.toggle('error', error);
@@ -2023,7 +2216,9 @@ export class MaterialXScriptEditor {
       else if (action === 'import') this.#importFile.click();
       else if (action === 'export-js') this.#exportScript();
       else if (action === 'delete') void this.#deleteStored();
-      else if (action === 'run-example') void this.runExample();
+      else if (action === 'load-example') this.loadExample();
+      else if (action === 'show-scene-graph') this.#selectTab('scene-graph');
+      else if (action === 'show-scene-material') this.#openSelectedSceneMaterial();
       else if (action === 'script-to-scene-graph') {
         this.#leaveLoadedSceneGraph();
         this.#scriptToSceneGraph();
@@ -2071,6 +2266,14 @@ export class MaterialXScriptEditor {
       }
       else if (action === 'scene-graph-earlier') this.#moveSceneGraphSelection(-1);
       else if (action === 'scene-graph-later') this.#moveSceneGraphSelection(1);
+      else if (action === 'scene-object-add') void this.#addSceneObject(this.sceneGraphPanel.querySelector<HTMLSelectElement>('[data-testid="scene-object-type"]')!.value);
+      else if (action === 'scene-light-add') void this.#addSceneObject(this.sceneGraphPanel.querySelector<HTMLSelectElement>('[data-testid="scene-light-type"]')!.value);
+      else if (action === 'scene-obj-import') this.sceneGraphPanel.querySelector<HTMLInputElement>('[data-testid="scene-obj-file"]')!.click();
+      else if (action === 'scene-light-import') this.sceneGraphPanel.querySelector<HTMLInputElement>('[data-testid="scene-light-file"]')!.click();
+      else if (action === 'scene-node-delete') {
+        if (this.#loadedSceneGraphView) this.#loadedSceneGraphView.removeSelected();
+        else if (this.#sceneGraphSelection) this.#removeSceneObject(this.#sceneGraphSelection);
+      }
       else if (action === 'scene-graph-reset') {
         if (this.#state() !== 'idle') this.#reportSceneGraphError(new Error('Modification impossible pendant une exécution.'));
         else if (this.script.trim() && !confirm('Remplacer le script courant par une scène vide ?')) return;
@@ -2096,12 +2299,31 @@ export class MaterialXScriptEditor {
       }
       else if (action === 'close') this.element.dispatchEvent(new CustomEvent('script-editor-close', { bubbles: true }));
     };
-    for (const root of this.#options.workbench ? this.#roots : [this.element]) root.addEventListener('click', onClick);
+    const eventRoots = this.#options.workbench ? this.#roots
+      : [this.element, ...(this.#options.executionControls ? [this.#options.executionControls] : [])];
+    for (const root of eventRoots) root.addEventListener('click', onClick);
     // Keep viewer shortcuts from reacting to typing in the editor.
-    for (const root of this.#options.workbench ? this.#roots : [this.element]) {
+    for (const root of eventRoots) {
       root.addEventListener('keydown', event => event.stopPropagation());
     }
     this.#examples.addEventListener('change', () => this.loadExample());
+    this.sceneGraphPanel.querySelector<HTMLInputElement>('[data-testid="scene-obj-file"]')!.addEventListener('change', event => {
+      const input = event.currentTarget as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = '';
+      if (file) void this.#addSceneObject('ImportedMesh', undefined, file);
+    });
+    this.sceneGraphPanel.querySelector<HTMLInputElement>('[data-testid="scene-light-file"]')!.addEventListener('change', async event => {
+      const input = event.currentTarget as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      try {
+        const preferred = this.sceneGraphPanel.querySelector<HTMLSelectElement>('[data-testid="scene-light-type"]')!.value;
+        const light = importMaterialXLight(await file.text(), preferred, new URL('./materialx/', document.baseURI).href);
+        await this.#addSceneObject(light.type, light);
+      } catch (error) { this.#reportSceneGraphError(error); }
+    });
     this.#library_.addEventListener('change', () => { if (this.#library_.value) void this.#openStored(this.#library_.value); });
     this.#importFile.addEventListener('change', () => {
       const file = this.#importFile.files?.[0];

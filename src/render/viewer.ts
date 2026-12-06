@@ -39,7 +39,9 @@ import { buildPtDeviceBindings, type PtBufferRole } from './pathtracing/device-b
 import { maxRecordLobes, PT_MAX_LOBES } from './pathtracing/material-record.ts';
 import type { DecodedPixelImage } from '../assets/images.ts';
 import { tonemapIndex, type Tonemap } from './output.ts';
-import { loadUsdScene, meshSourceFromScene, uploadMaterialTextures, type LoadedUsdScene, type ObjectMaterialOverride, type SceneLoadOptions } from './usd-scene-assets.ts';
+import { importUsdaLayer, loadUsdScene, meshSourceFromScene, uploadMaterialTextures, type LoadedUsdScene, type ObjectMaterialOverride, type SceneLoadOptions } from './usd-scene-assets.ts';
+import { loadExternalMeshSource } from '../geometry/external-mesh.ts';
+import { changeSceneLight, mergeSceneAddition, removeScenePrim, sceneAdditionUsda, type SceneStructureEdit } from '../scene/structural-edit.ts';
 import { assertSceneStorageSize, assertSceneTextureBindings, assertStorageBufferCount, GpuLimitError, withGpuValidation } from '../gpu/device.ts';
 import { isMobileGpu } from '../gpu/capabilities.ts';
 import { GpuMemoryTracker, type GpuMemoryUsage } from '../gpu/memory.ts';
@@ -1514,7 +1516,7 @@ export class InteractiveViewer {
     const current = this.#current;
     if (!current) throw new Error('No scene loaded.');
     const exposure = candidate.cameras[0]?.exposure ?? 0;
-    const environment = this.#planFrame(loaded, exposure).environment;
+    const environment = this.#planFrame(candidate, exposure).environment;
     const frame = buildSceneFrame(candidate.resources, {
       lights: candidate.lights, surfaceFor: candidate.mtlx.surfaceFor,
       environment,
@@ -2387,6 +2389,88 @@ export class InteractiveViewer {
 
   get lights(): ReadonlyArray<{ path: string; type: string }> {
     return (this.#loaded?.lights ?? []).map(light => ({ path: light.path, type: light.type }));
+  }
+
+  get canEditSceneStructure(): boolean {
+    return !!this.#loaded && !this.#loaded.precompiled;
+  }
+
+  get sceneLights(): LoadedUsdScene['lights'] {
+    const loaded = this.#loaded;
+    if (!loaded) return [];
+    const animated = loaded.animation ? animateScene(loaded.animation.source, this.#time, loaded.resources).lights : undefined;
+    return (animated ?? loaded.lights).map(light => ({ ...light, ...this.#lightOverrides.get(light.path) }));
+  }
+
+  /** Rebuild an in-memory source stage, preserving existing editable shading and placement. */
+  async editSceneStructure(edit: SceneStructureEdit): Promise<void> {
+    const loaded = this.#loaded;
+    if (!loaded || !this.#current || !this.#sceneEntry) throw new Error('Une scène chargée est requise.');
+    if (!this.canEditSceneStructure) throw new Error('Charger la scène USD/glTF source pour modifier sa structure, pas son cache compilé.');
+    const sink = this.#diagnosticSink();
+    const source = loaded.sourceScene ?? this.#loadOptions.imported?.scene ?? loaded.animation?.source ?? loaded.scene;
+    let scene = source;
+    if (edit.kind === 'add') {
+      const addition = await importUsdaLayer(this.#sceneEntry, sceneAdditionUsda(edit), new Map(), sink);
+      if ([...addition.scene.prims.values()].some(prim => prim.typeName === 'DomeLight')) {
+        if (loaded.lights.some(light => light.type === 'dome')) throw new Error('Un environnement existe déjà ; supprimer son nœud avant de le remplacer.');
+        if (this.#environmentShader) throw new Error('Désactiver l’EnvironmentShader existant avant d’ajouter un environnement de scène.');
+      }
+      scene = mergeSceneAddition(source, addition.scene);
+    } else if (edit.kind === 'remove') scene = removeScenePrim(source, edit.path);
+    else scene = changeSceneLight(source, edit);
+    const originalMeshes = this.#loadOptions.imported?.meshSource
+      ?? await loadExternalMeshSource(source, meshSourceFromScene(source, loaded.resources.volumes), sink);
+    const addedMeshes = meshSourceFromScene(scene, loaded.resources.volumes);
+    const imported: NonNullable<SceneLoadOptions['imported']> = {
+      scene, materialTexts: this.#loadOptions.imported?.materialTexts ?? new Map(),
+      meshSource: {
+        meshFor: path => addedMeshes.meshFor(path) ?? originalMeshes.meshFor(path),
+        loadMesh: async path => addedMeshes.meshFor(path) ?? (originalMeshes.loadMesh
+          ? await originalMeshes.loadMesh(path) : originalMeshes.meshFor(path)),
+      },
+    };
+    const options = { ...this.#loadOptions, imported, structuralEdits: true, editableParameters: true, time: this.#time, strictTextures: true };
+    const candidate = await loadUsdScene(this.#sceneEntry, sink, undefined, this.#materialOverrides, options, this.#device);
+    const previousObjects = this.#objects;
+    const previousTransforms = this.#baseTransforms;
+    try {
+      const oldSource = loaded.parameterResources ?? loaded.resources;
+      const nextSource = candidate.parameterResources ?? candidate.resources;
+      const oldInstances = new Map(oldSource.instances.map(instance => [instance.id, instance]));
+      const materials = new Map(nextSource.materials);
+      const instances = nextSource.instances.map(instance => {
+        const previous = oldInstances.get(instance.id);
+        const material = previous?.materialKey ? oldSource.materials.get(previous.materialKey) : undefined;
+        if (!previous?.materialKey || !material) return instance;
+        materials.set(previous.materialKey, material);
+        return { ...instance, materialKey: previous.materialKey,
+          ...(previous.materialPath ? { materialPath: previous.materialPath } : {}) };
+      });
+      candidate.parameterResources = { ...nextSource, instances, materials };
+      candidate.resources = await applySceneDisplacement(candidate.parameterResources, candidate.mtlx.imageProvider, this.#device);
+      await this.#replaceLoaded(loaded, candidate, 'La scène a changé pendant la modification de sa structure.', () => {
+        this.#objects = describeObjects(candidate, new Map([...this.#materialOverrides].map(([path, override]) => [path, override.assetPath])));
+        this.#baseTransforms = new Map(candidate.resources.instances.map(instance => [instance.id, instance.transform]));
+      });
+    } catch (error) {
+      if (this.#loaded !== candidate) {
+        this.#objects = previousObjects;
+        this.#baseTransforms = previousTransforms;
+        candidate.mtlx.documents?.delete();
+      }
+      throw error;
+    }
+    this.#loadOptions = options;
+    if (edit.kind === 'remove') {
+      this.#transformOverrides.delete(edit.path);
+      this.#visibilityOverrides.delete(edit.path);
+      this.#lightOverrides.delete(edit.path);
+      this.#materialOverrides.delete(edit.path);
+    }
+    loaded.mtlx.documents?.delete();
+    this.#applyDynamicState(false);
+    this.#emitStatus();
   }
 
   /** Temporary turntable transform, preserving any existing script overrides. */

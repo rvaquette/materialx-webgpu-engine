@@ -89,6 +89,9 @@ for (const file of ['JsMaterialXCore.js', 'JsMaterialXCore.wasm']) {
 }
 optimizeCoreWasm(join(materialxRoot, 'JsMaterialXCore.wasm'));
 cpSync(libraryRoot, join(materialxRoot, 'libraries'), { recursive: true });
+const lightResources = join(dirname(libraryRoot), 'resources', 'Lights');
+requirePath(lightResources, 'MaterialX light resources');
+cpSync(lightResources, join(materialxRoot, 'resources', 'Lights'), { recursive: true });
 
 const openUsdRoot = join(projectRoot, 'node_modules', '@needle-tools', 'usd', 'src', 'bindings');
 const openUsdOutput = join(distRoot, 'openusd');

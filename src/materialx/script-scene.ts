@@ -14,12 +14,14 @@ import { DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, type Sd
 
 export type PrimitiveParameter =
   | 'radius' | 'minorRadius' | 'size' | 'height' | 'width' | 'length' | 'axis' | 'resolution'
-  | 'maxEdgeLength' | 'maxScreenEdgeLength' | 'vertexBudget' | 'intensity' | 'exposure';
+  | 'maxEdgeLength' | 'maxScreenEdgeLength' | 'vertexBudget' | 'intensity' | 'exposure'
+  | 'angle' | 'decayRate' | 'innerAngle' | 'outerAngle';
 
 export interface ScriptPrimitive {
   kind: PrimitiveKind;
   /** USD schema written for it; `Mesh` stores the tessellation itself. */
-  usdType: 'Sphere' | 'Cube' | 'Cylinder' | 'Cone' | 'Capsule' | 'Plane' | 'Mesh' | 'Volume' | 'PointLight' | 'DistantLight';
+  usdType: 'Sphere' | 'Cube' | 'Cylinder' | 'Cone' | 'Capsule' | 'Plane' | 'Mesh' | 'Volume'
+    | 'PointLight' | 'DistantLight' | 'SpotLight' | 'SphereLight' | 'RectLight' | 'DiskLight' | 'CylinderLight' | 'DomeLight';
   doc: string;
   /** Shape parameters and their defaults (lengths in scene units). */
   defaults: Readonly<Partial<Record<PrimitiveParameter, number | PrimitiveAxis>>>;
@@ -47,16 +49,42 @@ export const SCRIPT_PRIMITIVES: Readonly<Record<string, ScriptPrimitive>> = {
   },
   PointLight: {
     kind: 'sphere', usdType: 'PointLight', doc: 'Lumière ponctuelle avec couleur, intensité, exposition et rayon',
-    defaults: { radius: 0.1, intensity: 20, exposure: 0 },
+    defaults: { radius: 0.1, intensity: 20, exposure: 0, decayRate: 2 },
   },
   DistantLight: {
     kind: 'sphere', usdType: 'DistantLight', doc: 'Lumière directionnelle à rayons parallèles, orientée par rotate',
+    defaults: { intensity: 1, exposure: 0, angle: 0 },
+  },
+  SpotLight: {
+    kind: 'sphere', usdType: 'SpotLight', doc: 'Spot orienté selon -Z, angles de cône en degrés',
+    defaults: { intensity: 20, exposure: 0, decayRate: 2, innerAngle: 20, outerAngle: 35 },
+  },
+  SphereLight: {
+    kind: 'sphere', usdType: 'SphereLight', doc: 'Source physique sphérique',
+    defaults: { radius: 0.1, intensity: 20, exposure: 0 },
+  },
+  RectLight: {
+    kind: 'plane', usdType: 'RectLight', doc: 'Source physique rectangulaire orientée selon -Z',
+    defaults: { width: 1, height: 1, intensity: 20, exposure: 0 },
+  },
+  DiskLight: {
+    kind: 'disk', usdType: 'DiskLight', doc: 'Source physique en disque orientée selon -Z',
+    defaults: { radius: 0.5, intensity: 20, exposure: 0 },
+  },
+  CylinderLight: {
+    kind: 'cylinder', usdType: 'CylinderLight', doc: 'Source physique cylindrique',
+    defaults: { radius: 0.1, length: 1, intensity: 20, exposure: 0 },
+  },
+  DomeLight: {
+    kind: 'sphere', usdType: 'DomeLight', doc: 'Environnement à radiance uniforme',
     defaults: { intensity: 1, exposure: 0 },
   },
 };
 
-export function isScriptLight(primitive: ScriptPrimitive | undefined): primitive is ScriptPrimitive & { usdType: 'PointLight' | 'DistantLight' } {
-  return primitive?.usdType === 'PointLight' || primitive?.usdType === 'DistantLight';
+export function isScriptLight(primitive: ScriptPrimitive | undefined): primitive is ScriptPrimitive & {
+  usdType: 'PointLight' | 'DistantLight' | 'SpotLight' | 'SphereLight' | 'RectLight' | 'DiskLight' | 'CylinderLight' | 'DomeLight';
+} {
+  return primitive !== undefined && primitive.usdType.endsWith('Light');
 }
 
 export type BooleanOperation = 'union' | 'difference' | 'intersection';
@@ -75,6 +103,10 @@ const PARAMETER_DOCS: Readonly<Record<PrimitiveParameter, string>> = {
   vertexBudget: 'Budget maximal de sommets pour la subdivision adaptative',
   intensity: 'Intensité photométrique de la lumière',
   exposure: 'Exposition en stops',
+  angle: 'Diamètre angulaire en degrés',
+  decayRate: 'Exposant de décroissance',
+  innerAngle: 'Demi-angle intérieur en degrés',
+  outerAngle: 'Demi-angle extérieur en degrés',
 };
 
 /** Properties shared by every primitive. */
@@ -111,7 +143,8 @@ export function primitiveScriptDef(className: string): ScriptNodeDef | undefined
   });
   const properties = isScriptLight(primitive)
     ? [...OBJECT_PROPERTIES.filter(property => ['translate', 'rotate', 'visible'].includes(property.name)),
-      { name: 'color', type: 'color3', default: primitive.usdType === 'DistantLight' ? [1, 1, 1] : [1, 0.72, 0.42], doc: 'Couleur émise' }]
+      { name: 'color', type: 'color3', default: primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1], doc: 'Couleur émise' },
+      ...(primitive.usdType === 'DomeLight' ? [{ name: 'texture', type: 'filename', doc: 'Carte HDR latlong' }] : [])]
     : primitive.usdType === 'Volume' ? BOOLEAN_OBJECT_PROPERTIES : OBJECT_PROPERTIES;
   return { name: `primitive ${className}`, category: className, className, doc: primitive.doc, inputs: [...parameters, ...properties], outputs: [] };
 }
@@ -227,6 +260,7 @@ export interface StageObject {
   className: string;
   parameters: Readonly<Partial<Record<PrimitiveParameter, number | PrimitiveAxis>>>;
   color?: readonly number[];
+  texture?: string;
   translate: readonly number[];
   rotate: readonly number[];
   scale: readonly number[];
@@ -378,12 +412,14 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
     } else {
       if (light) {
         body.push(
-          `color3f inputs:color = ${tuple(object.color ?? (primitive.usdType === 'DistantLight' ? [1, 1, 1] : [1, 0.72, 0.42]))}`,
+          `color3f inputs:color = ${tuple(object.color ?? (primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1]))}`,
           `float inputs:intensity = ${number(Number(object.parameters.intensity ?? primitive.defaults.intensity))}`,
           `float inputs:exposure = ${number(Number(object.parameters.exposure ?? primitive.defaults.exposure))}`,
-          ...(primitive.usdType === 'PointLight'
-            ? [`float inputs:radius = ${number(Number(object.parameters.radius ?? primitive.defaults.radius))}`]
-            : ['float inputs:angle = 0']),
+          ...(object.texture ? [`asset inputs:texture:file = @${object.texture}@`] : []),
+          ...Object.entries({ ...primitive.defaults, ...object.parameters })
+            .filter(([name]) => !['intensity', 'exposure'].includes(name))
+            .map(([name, value]) => `float inputs:${name === 'innerAngle' || name === 'outerAngle'
+              ? `shaping:cone:${name}` : name} = ${number(Number(value))}`),
         );
       } else {
         for (const [name, value] of Object.entries(shape ?? {})) {

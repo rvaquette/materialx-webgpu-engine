@@ -804,7 +804,7 @@ await save("paint.mtlx", paint);
     'const mesh = importMesh("mesh.usda", "/Mesh");',
     'const grid = loadVelocityField("grid.nvdb");',
     'const paint = load("paint.mtlx");',
-    'await importMesh("mesh.obj", "/Mesh");',
+    'await importMesh("mesh.stl", "/Mesh");',
     'await importMesh("mesh.usda", "/");',
     'await loadVelocityField("grid.vdb");',
     'await loadVelocityField("grid.nvdb", "");',

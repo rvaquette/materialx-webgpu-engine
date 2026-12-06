@@ -1,5 +1,8 @@
 import { RENDER_SETTINGS } from './script-api.ts';
 import { NodeGraphView, type GraphInput, type GraphLink, type GraphNode, type GraphValue } from '../ui/node-graph-view.ts';
+import type { SceneLight } from '../usd/lights.ts';
+import { LIGHT_ATTRIBUTES, type SceneStructureEdit } from '../scene/structural-edit.ts';
+import type { ScriptLightChanges } from './script-api.ts';
 
 export interface LoadedSceneObject {
   path: string;
@@ -16,6 +19,8 @@ export interface LoadedSceneSnapshot {
   busy?: boolean;
   objects: readonly LoadedSceneObject[];
   render: Readonly<Record<string, unknown>>;
+  lights?: readonly SceneLight[];
+  structuralEditable?: boolean;
 }
 
 export type LoadedSceneEdit =
@@ -23,7 +28,9 @@ export type LoadedSceneEdit =
   | { kind: 'transform'; path: string; matrix: readonly number[] }
   | { kind: 'visibility'; path: string; visible: boolean }
   | { kind: 'parameter'; path: string; parameter: string; value: readonly number[] }
-  | { kind: 'material'; path: string; source: string | undefined };
+  | { kind: 'material'; path: string; source: string | undefined }
+  | { kind: 'light'; path: string; changes: ScriptLightChanges }
+  | { kind: 'structure'; edit: SceneStructureEdit };
 
 export interface LoadedSceneGraphHost {
   read(): LoadedSceneSnapshot;
@@ -69,7 +76,7 @@ export function loadedSceneGraph(snapshot: LoadedSceneSnapshot, busy = false): {
       })),
       outputs: [{ name: 'out', type: 'material' }],
     }, {
-      id, title: object.path, subtitle: 'Scene object', editable: !busy, removable: false,
+      id, title: object.path, subtitle: 'Scene object', editable: !busy, removable: snapshot.structuralEditable === true,
       inputs: [
         { name: 'material', type: 'material' },
         { name: 'visible', type: 'boolean', value: object.visible, widget: { kind: 'toggle' } },
@@ -84,6 +91,25 @@ export function loadedSceneGraph(snapshot: LoadedSceneSnapshot, busy = false): {
     layout.set(material, [0, index * 260]);
     layout.set(id, [380, index * 260]);
   });
+  for (const [index, light] of (snapshot.lights ?? []).entries()) {
+    const id = `light:${light.path}`;
+    const inputs: GraphInput[] = [
+      { name: 'color', type: 'color3', value: light.color, widget: { kind: 'text' } },
+      { name: 'intensity', type: 'float', value: light.intensity, widget: { kind: 'number', min: 0 } },
+      { name: 'exposure', type: 'float', value: light.exposure, widget: { kind: 'number' } },
+      { name: 'transform', type: 'matrix44', value: light.transform, widget: { kind: 'text' } },
+    ];
+    for (const name of ['radius', 'width', 'height', 'length', 'angle', 'decayRate', 'innerAngle', 'outerAngle'] as const) {
+      const value = light[name];
+      if (value !== undefined) inputs.push({ name, type: 'float', value, widget: { kind: 'number', min: 0 } });
+    }
+    if (light.type === 'dome') inputs.push({ name: 'textureFile', type: 'string', value: light.textureFile ?? '', widget: { kind: 'text' } });
+    nodes.push({ id, title: light.path, subtitle: `Light · ${light.type}`, editable: !busy && snapshot.structuralEditable === true,
+      removable: snapshot.structuralEditable === true, inputs, outputs: [{ name: 'out', type: 'light' }] });
+    links.push({ from: id, output: 'out', to: 'render', input: light.path });
+    renderInputs.push({ name: light.path, type: 'light' });
+    layout.set(id, [380, (snapshot.objects.length + index) * 260]);
+  }
   nodes.push({
     id: 'render', title: 'Render', subtitle: snapshot.entry, editable: !busy, removable: false,
     inputs: renderInputs, outputs: [],
@@ -93,6 +119,28 @@ export function loadedSceneGraph(snapshot: LoadedSceneSnapshot, busy = false): {
 }
 
 export function loadedSceneValueEdit(snapshot: LoadedSceneSnapshot, id: string, input: string, value: GraphValue): LoadedSceneEdit {
+  if (id.startsWith('light:')) {
+    const light = snapshot.lights?.find(candidate => `light:${candidate.path}` === id);
+    if (!light) throw new Error('Lumière inconnue.');
+    if (light.type === 'dome' && (input === 'color' || input === 'transform')) {
+      return { kind: 'structure', edit: { kind: 'light', path: light.path, input, value: numbers(value, input === 'color' ? 3 : 16) } };
+    }
+    if (input === 'color') {
+      const color = numbers(value, 3);
+      if (color.some(component => component < 0)) throw new Error('Couleur de lumière négative.');
+      return { kind: 'light', path: light.path, changes: { color } };
+    }
+    if (input === 'transform') return { kind: 'light', path: light.path, changes: { transform: numbers(value, 16) } };
+    if (input === 'intensity' || input === 'exposure') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || (input === 'intensity' && value < 0)) throw new Error('Valeur de lumière invalide.');
+      if (light.type === 'dome') return { kind: 'structure', edit: { kind: 'light', path: light.path, input, value } };
+      return { kind: 'light', path: light.path, changes: { [input]: value } };
+    }
+    if (LIGHT_ATTRIBUTES[input] && (typeof value === 'number' || typeof value === 'string')) {
+      return { kind: 'structure', edit: { kind: 'light', path: light.path, input, value } };
+    }
+    throw new Error('Entrée de lumière non modifiable.');
+  }
   if (id === 'render') {
     const setting = RENDER_SETTINGS[input];
     if (!setting || snapshot.render[input] === undefined) throw new Error(`Réglage de rendu inconnu : ${input}.`);
@@ -147,16 +195,22 @@ export class LoadedSceneGraphView {
   readonly #view: NodeGraphView;
   #snapshot: LoadedSceneSnapshot | undefined;
   #busy = false;
+  #selected: string | undefined;
 
   constructor(canvas: HTMLElement, readonly host: LoadedSceneGraphHost, readonly report: (message: string, error: boolean) => void,
-    onShowResult?: () => void) {
+    onShowResult?: () => void, readonly selectionChanged?: () => void) {
     this.#view = new NodeGraphView(canvas, {
       ...(onShowResult ? { onShowResult } : {}),
-      canActivate: id => Boolean(this.#snapshot?.objects.some(object => materialId(object.path) === id && object.hasGraph)),
+      onSelect: id => {
+        this.#selected = id;
+        this.selectionChanged?.();
+      },
+      canActivate: id => !this.#busy && !this.#snapshot?.busy
+        && Boolean(this.#snapshot?.objects.some(object => materialId(object.path) === id && object.hasGraph)),
       onActivate: id => {
         try {
           const snapshot = this.host.read();
-          if (snapshot.revision !== this.#snapshot.revision) throw new Error('La scène a changé ; réessayez sur le graphe actualisé.');
+          if (snapshot.revision !== this.#snapshot?.revision) throw new Error('La scène a changé ; réessayez sur le graphe actualisé.');
           if (snapshot.busy) throw new Error('Une opération du viewer est en cours.');
           const object = snapshot?.objects.find(candidate => materialId(candidate.path) === id);
           if (!snapshot || !object?.hasGraph) throw new Error('Graphe de matériau indisponible.');
@@ -169,40 +223,99 @@ export class LoadedSceneGraphView {
         return loadedSceneMaterialEdit(snapshot, link.to, link.input, link.from);
       }); },
       onUnlink: (id, input) => { void this.#edit(snapshot => loadedSceneMaterialEdit(snapshot, id, input)); },
+      onRemove: id => {
+        if (confirm(`Supprimer ${id.replace(/^(object|light):/, '')} de la scène ?`)) {
+          void this.#edit(snapshot => this.#removeEdit(snapshot, id));
+        }
+      },
     });
     this.refresh();
+  }
+
+  get canOpenMaterial(): boolean {
+    return !this.#busy && !this.#snapshot?.busy
+      && Boolean(this.#snapshot?.objects.some(object => materialId(object.path) === this.#selected && object.hasGraph));
+  }
+
+  get canEditStructure(): boolean {
+    return !this.#busy && !this.#snapshot?.busy && this.#snapshot?.structuralEditable === true;
+  }
+
+  get canRemoveSelected(): boolean {
+    return this.canEditStructure && Boolean(this.#snapshot?.objects.some(object => objectId(object.path) === this.#selected)
+      || this.#snapshot?.lights?.some(light => `light:${light.path}` === this.#selected));
+  }
+
+  add(edit: Extract<SceneStructureEdit, { kind: 'add' }>): Promise<boolean> {
+    return this.#edit(() => {
+      if (!this.canEditStructure) throw new Error('La structure de cette scène n’est pas modifiable.');
+      return { kind: 'structure', edit };
+    });
+  }
+
+  removeSelected(): void {
+    if (this.#selected && confirm('Supprimer le nœud sélectionné de la scène ?')) {
+      void this.#edit(snapshot => this.#removeEdit(snapshot, this.#selected!));
+    }
+  }
+
+  #removeEdit(snapshot: LoadedSceneSnapshot, id: string): LoadedSceneEdit {
+    const path = snapshot.objects.find(object => objectId(object.path) === id)?.path
+      ?? snapshot.lights?.find(light => `light:${light.path}` === id)?.path;
+    if (!path || !snapshot.structuralEditable) throw new Error('Sélectionner un objet ou une lumière supprimable.');
+    return { kind: 'structure', edit: { kind: 'remove', path } };
+  }
+
+  openSelectedMaterial(): void {
+    try {
+      const snapshot = this.host.read();
+      if (!this.canOpenMaterial || snapshot.revision !== this.#snapshot?.revision || snapshot.busy) {
+        throw new Error('Sélectionner un matériau disponible dans la scène actuelle.');
+      }
+      const object = snapshot.objects.find(candidate => materialId(candidate.path) === this.#selected);
+      if (!object?.hasGraph) throw new Error('Graphe de matériau indisponible.');
+      this.host.openMaterial(object.path, snapshot.revision);
+    } catch (error) { this.report(error instanceof Error ? error.message : String(error), true); }
   }
 
   refresh(): void {
     try {
       this.#snapshot = this.host.read();
       this.#draw();
-      this.report(`Scène chargée : ${this.#snapshot.objects.length} objets, ${this.#snapshot.objects.length} matériaux et Render.`, false);
+      this.report(`Scène chargée : ${this.#snapshot.objects.length} objets, ${this.#snapshot.objects.length} matériaux, ${this.#snapshot.lights?.length ?? 0} lumières et Render.`
+        + (this.#snapshot.structuralEditable === false ? ' Charger la source USD/glTF pour modifier la structure.' : ''), false);
     } catch (error) {
       this.#snapshot = undefined;
       this.#view.set([], []);
       this.report(error instanceof Error ? error.message : String(error), true);
     }
+    this.selectionChanged?.();
   }
 
   #draw(): void {
     if (!this.#snapshot) return;
     const graph = loadedSceneGraph(this.#snapshot, this.#busy || this.#snapshot.busy);
     this.#view.set(graph.nodes, graph.links, graph.layout);
+    this.selectionChanged?.();
   }
 
-  async #edit(edit: (snapshot: LoadedSceneSnapshot) => LoadedSceneEdit): Promise<void> {
+  async #edit(edit: (snapshot: LoadedSceneSnapshot) => LoadedSceneEdit): Promise<boolean> {
     try {
       if (this.#busy || !this.#snapshot) throw new Error('Une modification est déjà en cours ou la scène est indisponible.');
-      const snapshot = this.#snapshot;
+      const snapshot = this.host.read();
+      if (snapshot.revision !== this.#snapshot.revision) throw new Error('La scène a changé ; réessayez sur le graphe actualisé.');
+      if (snapshot.busy) throw new Error('Une opération du viewer est en cours.');
       const change = edit(snapshot);
       this.#busy = true;
       this.#draw();
       await this.host.apply(change, snapshot.revision);
       this.refresh();
+      return true;
     } catch (error) {
+      console.error('Scene graph modification failed:', error);
       this.refresh();
       this.report(error instanceof Error ? error.message : String(error), true);
+      return false;
     } finally {
       this.#busy = false;
       this.#draw();

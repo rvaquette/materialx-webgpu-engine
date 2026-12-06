@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { clickScriptExecution, openRenderView, tapScriptView } from './mobile-navigation.ts';
 
 // Run `npm run test:playwright:demo` to watch these tests in a slowed-down browser.
 
@@ -303,8 +304,7 @@ async function openEditor(page: Page, url = '/'): Promise<Editor> {
 }
 
 async function openGraphs(page: Page): Promise<void> {
-  const button = page.getByRole('button', { name: 'Script graphs', exact: true });
-  if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  await tapScriptView(page, 'graph');
   await expect(page.locator('#script-graph-panel')).toBeVisible();
 }
 
@@ -380,7 +380,7 @@ test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', asy
   await setScript(e, 'a = 1;\nb = a + 1;\nfor (let i = 0; i < 3; i++) {\n  c = i * 2;\n}\nlog("fin " + c);');
   await expect(e.status).toContainText('Script valide');
   await e.panel.locator('.cm-breakpoint-gutter .cm-gutterElement').nth(4).click();
-  await e.panel.getByTestId('script-debug').click();
+  await clickScriptExecution(page, 'debug');
   await expect(e.status).toContainText('Pause ligne 4');
   await expect(e.panel.locator('.cm-paused-line')).toHaveCount(1);
   await openResults(page);
@@ -388,14 +388,16 @@ test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', asy
   const cells = variables.locator('td');
   await expect(cells).toHaveText(['a', '1', 'b', '2']);
   await pause(page, info, 2500);
-  await e.panel.getByTestId('script-step').click();
+  await clickScriptExecution(page, 'step');
   await expect(cells).toHaveText(['a', '1', 'b', '2', 'c', '0']);
-  await e.panel.getByTestId('script-pause').click();
+  await clickScriptExecution(page, 'pause');
   await expect(cells).toHaveText(['a', '1', 'b', '2', 'c', '2']);
   await pause(page, info);
-  await e.panel.getByTestId('script-stop').click();
+  await clickScriptExecution(page, 'stop');
   await expect(e.status).toHaveText('Script arrêté à la ligne 4.');
-  await expect(e.panel.getByTestId('script-apply')).toBeEnabled();
+  await openRenderView(page);
+  await expect(page.getByTestId('script-apply')).toBeEnabled();
+  await page.keyboard.press('F2');
   await expect(e.panel.locator('.cm-paused-line')).toHaveCount(0);
 });
 
@@ -405,7 +407,6 @@ test('documente au survol, enregistre, ouvre un ancien lien et insère des modè
   await e.panel.locator('.tok-input', { hasText: 'octaves' }).hover();
   await expect(page.getByTestId('script-hover')).toContainText('noise.octaves : entrée integer');
   await openGraphs(page);
-  await page.getByTestId('script-tab-graph').click();
   await expect(page.getByTestId('script-graph-summary')).toHaveText('Graphe : 3 nœuds, 2 liens.');
   // Editing in the litegraph canvas rewrites the script: the octaves widget's right arrow adds 1.
   const graph = page.locator('#script-graph-panel .mx-node-graph');
@@ -467,7 +468,6 @@ test('affiche les shaders d’extension P16 dans le graphe', async ({ page }) =>
   `);
   await expect(e.status).toContainText('Script valide');
   await openGraphs(page);
-  await page.getByTestId('script-tab-graph').click();
   await expect(page.getByTestId('script-graph-summary')).toHaveText('Graphe : 6 nœuds, 2 liens.');
 
   const graph = page.locator('#script-graph-panel .mx-node-graph');
@@ -497,7 +497,6 @@ test('sépare le graphe MaterialX du graphe scène et génère sans exécuter', 
   await expect(e.status).toContainText('il n’a pas été exécuté');
 
   await openGraphs(page);
-  await page.getByTestId('script-tab-graph').click();
   await expect(page.getByTestId('script-graph-summary')).toContainText('Graphe');
   await openGraphs(page);
   await page.getByTestId('script-tab-scene-graph').click();
@@ -575,7 +574,7 @@ setCamera({ eye: [0, 0, 4], target: [0, 0, 0], fov: 38 });
 log("exécution unique");
 await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-      await e.panel.getByTestId('script-apply').click();
+      await clickScriptExecution(page, 'apply');
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
       await openResults(page);
       await page.getByTestId('script-tab-parameters').click();
@@ -641,7 +640,7 @@ setCamera({ eye: [3, 4, 5], target: [0, 0, 0], fov: 38 });
 setTransform(anchor.path, transform({ translate: [2, 0.5, 0] }));
 log("dispersion unique"); await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-      await e.panel.getByTestId('script-apply').click();
+      await clickScriptExecution(page, 'apply');
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
       await openResults(page);
       await page.getByTestId('script-tab-parameters').click();
@@ -704,7 +703,7 @@ render.resolution = 256; render.backend = "raster";
 setCamera({ eye: [3, 2, 5], target: [0, 0, 0], fov: 38 });
 await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-      await e.panel.getByTestId('script-apply').click();
+      await clickScriptExecution(page, 'apply');
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
       await openResults(page);
       await page.getByTestId('script-tab-parameters').click();
@@ -763,7 +762,7 @@ expose(filter, "lightPath", "Lumière"); expose(filter, "scale", "Échelle");
 await lightFilter(filter.out);
 log("filtre unique"); await render(1);`);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-      await e.panel.getByTestId('script-apply').click();
+      await clickScriptExecution(page, 'apply');
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
       await openResults(page);
       await page.getByTestId('script-tab-parameters').click();
@@ -810,7 +809,7 @@ render.resolution = 256; render.backend = "raster";
 setCamera({ eye: [2, 2, 5], target: [0, 0, 0], fov: 38 });
 await render(1); await setTime(0);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-    await e.panel.getByTestId('script-apply').click();
+    await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
     await expect(page.locator('#view-timeline')).toBeVisible();
     const gpuUpdates = await page.evaluate(() => performance.getEntriesByName('deformer:compute').length);
@@ -821,7 +820,7 @@ await render(1); await setTime(0);`);
     const before = await canvas.screenshot();
     await setScript(e, 'await setTime(24); await render(1);');
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-    await e.panel.getByTestId('script-apply').click();
+    await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
     expect(await page.evaluate(() => performance.getEntriesByName('deformer:compute').length)).toBeGreaterThan(gpuUpdates);
     await page.waitForTimeout(1000);
@@ -848,7 +847,7 @@ test('affiche et commande la barre de temps pour un matériau animé', async ({ 
     const apply = async (script: string) => {
       await setScript(e, script);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-      await e.panel.getByTestId('script-apply').click();
+      await clickScriptExecution(page, 'apply');
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
     };
     const scene = 'new Sphere({ material: surface }); render.resolution = 256; render.backend = "raster"; await render(1);';
@@ -908,14 +907,14 @@ render.resolution = 256; render.backend = "raster";
 setCamera({ eye: [3, 2, 5], target: [0, 0, 0], fov: 36 });
 await render(1); await setTime(0);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-    await e.panel.getByTestId('script-apply').click();
+    await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
     const canvas = page.locator('#view');
     await page.waitForTimeout(1000);
     const before = await canvas.screenshot();
     await setScript(e, 'await setTime(24); await render(1);');
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-    await e.panel.getByTestId('script-apply').click();
+    await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
     await page.waitForTimeout(1000);
     expect((await imageDifference(page, before, await canvas.screenshot())).mean).toBeGreaterThan(0.1);
@@ -982,7 +981,7 @@ await capture("deformation-still.png", { samples: 32 });
 await capture("deformation-blur.png", { samples: 32, shutter: [0, 24], steps: 8 });
 await video("deformation-blur.webm", { start: 0, end: 24, fps: 2, samples: 4, shutter: [0, 2], steps: 2 });`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-    await e.panel.getByTestId('script-apply').click();
+    await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 360_000 });
     await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(3);
     const still = downloads.find(download => download.suggestedFilename() === 'deformation-still.png')!;
@@ -1026,7 +1025,7 @@ await render(1); await setTime(12);
 await video("animation.mp4", { start: 0, end: 24, fps: 8 });`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
     const downloadPromise = page.waitForEvent('download', { timeout: 180_000 });
-    await e.panel.getByTestId('script-apply').click();
+    await clickScriptExecution(page, 'apply');
     const download = await downloadPromise;
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
     expect(download.suggestedFilename()).toBe('animation.mp4');
@@ -1218,7 +1217,7 @@ test('convertit le matériau courant (avec nodegraph) en script sans changer le 
   await expect(e.xml).toHaveValue(/<surfacematerial name="M_BrickPattern" type="material">/);
   await pause(page, info, 3000);
 
-  await e.panel.getByTestId('script-apply').click();
+  await clickScriptExecution(page, 'apply');
   await expect(e.status).toHaveText('Matériau appliqué.', { timeout: 180_000 });
   await page.getByRole('button', { name: 'Close Script', exact: true }).click();
   await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
@@ -1266,7 +1265,7 @@ await assign(objects()[0], surface);
 await render(4);`);
   await expect(e.status).toContainText('5 commandes viewer', { timeout: 30_000 });
   await pause(page, info);
-  await e.panel.getByTestId('script-apply').click();
+  await clickScriptExecution(page, 'apply');
   await expect(e.status).toHaveText('Script exécuté.', { timeout: 240_000 });
   await expect(e.xml).toHaveValue(/<ifgreater name="ifgreater" type="color3">/);
   await expect(e.xml).toHaveValue(/<absval name="absval" type="float">/);
@@ -1289,7 +1288,7 @@ test('applique le matériau scripté à l’objet sélectionné', async ({ page 
   await caretOn(e, 'blend.fg');
   await e.helper.getByTestId('helper-color').fill('#20c040');
   await pause(page, info);
-  await e.panel.getByTestId('script-apply').click();
+  await clickScriptExecution(page, 'apply');
   await expect(e.status).toHaveText('Matériau appliqué.', { timeout: 180_000 });
   await expect(page.locator('#status')).toBeHidden();
   await page.getByRole('button', { name: 'Close Script', exact: true }).click();
