@@ -1,6 +1,7 @@
 import { chromium, expect, test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { openRenderView, tapMobileNavigation, tapSceneProject } from './mobile-navigation.ts';
+import type { NodeGraphView } from '../../src/ui/node-graph-view.ts';
 
 for (const mobile of [false, true]) {
   test(`view selection and responsive material navigation (${mobile ? 'mobile' : 'desktop'})`, async ({ baseURL }, testInfo) => {
@@ -45,12 +46,15 @@ await render(1);`;
       await expect(materialGraph).toBeVisible();
       await expect(materialGraph).toBeDisabled();
       await expect(sceneGraph).toBeEnabled();
+      await expect(sceneGraph.locator('.mx-icon-caption')).toHaveText('Scene graph');
+      await expect(sceneGraph.locator('.mx-icon-caption')).toBeVisible();
       await sceneGraph.click();
       await expect(page.locator('#scene-graph-panel')).toBeVisible();
       await expect(page.locator('#scene-graph-panel [role="tab"]')).toHaveCount(0);
       await expect(page.locator('#scene-graph-panel [data-action="apply"], #scene-graph-panel [data-action="pause"]')).toHaveCount(0);
       await expect(page.getByTestId('scene-graph')).toBeVisible();
-      await openRenderView(page);
+      await page.getByRole('button', { name: 'Back to previous panel' }).click();
+      await expect(view).toBeVisible();
       await select.click();
       await expect(select).toHaveAttribute('aria-pressed', 'true');
       const point = async (x: number, y: number) => {
@@ -91,12 +95,42 @@ await render(1);`;
       await materialGraph.click();
       const graph = page.locator('#material-graph');
       await expect(graph).toBeVisible();
+      const closeBounds = await graph.getByRole('button', { name: 'Close material graph', exact: true }).boundingBox();
+      const headerBounds = await graph.locator('header').boundingBox();
+      expect(closeBounds!.x + closeBounds!.width).toBeCloseTo(headerBounds!.x + headerBounds!.width, 0);
+      await expect(graph.getByRole('button', { name: 'Scene graph', exact: true })).toHaveCount(0);
       await expect(graph.locator('.mx-node-graph')).toBeVisible();
       await expect(graph.getByText('Aperçu de la sortie', { exact: true })).toHaveCount(0);
       await expect(graph.locator('.material-node-preview')).toHaveCount(0);
       const tools = graph.getByRole('toolbar', { name: 'Material tools' });
       await expect(tools.getByRole('button', { name: 'Layout and export' })).toBeVisible();
-      await expect(tools.locator('button svg')).toHaveCount(6);
+      await expect(tools.locator('button svg')).toHaveCount(3);
+      await expect(tools.getByRole('button', { name: 'Graph help', exact: true })).toHaveCount(0);
+      await expect(tools.getByRole('button', { name: 'Material preview', exact: true })).toHaveCount(0);
+      await expect(tools.getByRole('button', { name: 'Variants A/B', exact: true })).toHaveCount(0);
+      const graphState = await graph.locator('.mx-node-graph').evaluate(element => {
+        const view = (element as HTMLElement & { mxGraph: NodeGraphView }).mxGraph;
+        const selected = element.querySelector('select')!.value;
+        const viewport = view.viewport;
+        view.select(undefined);
+        return { selected, viewport };
+      });
+      await expect(tools.getByRole('button', { name: 'Selected node information' })).toBeDisabled();
+      await graph.locator('.mx-node-graph').evaluate((element, id) => {
+        (element as HTMLElement & { mxGraph: NodeGraphView }).mxGraph.select(id);
+      }, graphState.selected);
+      await tools.getByRole('button', { name: 'Selected node information' }).click();
+      const reference = page.getByRole('region', { name: 'Référence des nœuds MaterialX', exact: true });
+      await expect(reference).toBeVisible();
+      await expect(reference.locator('h2')).toContainText('standard_surface');
+      await page.getByRole('button', { name: 'Back to previous panel' }).click();
+      await expect(graph.locator('.mx-node-graph')).toBeVisible();
+      await tools.getByRole('button', { name: 'Selected node information' }).click();
+      await expect(reference).toBeVisible();
+      await reference.getByRole('button', { name: 'Retour au graphe du matériau' }).click();
+      await expect(graph.locator('.mx-node-graph')).toBeVisible();
+      expect(await graph.locator('.mx-node-graph').evaluate(element =>
+        (element as HTMLElement & { mxGraph: NodeGraphView }).mxGraph.viewport)).toEqual(graphState.viewport);
       await expect(graph.locator('#export-material-graph')).toBeHidden();
       const diagram = await graph.locator('#material-graph-diagram').boundingBox();
       const graphBounds = await graph.boundingBox();
@@ -115,6 +149,15 @@ await render(1);`;
       await expect(graph).toBeVisible();
       expect(await graph.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('material-graph.png') });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await graph.getByRole('button', { name: 'Close material graph', exact: true }).click();
+        await expect(graph).toBeHidden();
+        await openRenderView(page);
+        await expect(materialGraph).toBeEnabled();
+        await materialGraph.click();
+        await expect(graph).toBeVisible();
+        await expect(graph.locator('.mx-node-graph')).toBeVisible();
+      }
       await openRenderView(page);
       await page.locator('#view-material-script').click();
       const editor = page.locator('#script-editor-panel');
@@ -307,7 +350,8 @@ def Xform "World" {
     await shaderTab.tap();
     await expect(page.locator('#material-graph .mx-node-graph')).toBeVisible();
     expect(await editor.evaluate(element => (element as HTMLElement & { script: string }).script)).toBe(source);
-    await page.locator('#material-scene-graph').tap();
+    await openRenderView(page);
+    await page.locator('#view-scene-graph').tap();
     await expect(page.locator('#scene-graph-panel')).toBeVisible();
     await expect(chooser).toHaveValue('material:/World/Right');
     const remove = page.getByTestId('scene-node-delete');

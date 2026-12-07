@@ -153,6 +153,11 @@ export class Workbench {
   readonly #panels = new Map<string, WorkbenchPanel>();
   readonly #contents = new Map<string, Promise<HTMLElement>>();
   readonly #listeners = new Set<(id: string, visible: boolean) => void>();
+  readonly #navigationListeners = new Set<() => void>();
+  readonly #backHistory: string[] = [];
+  #activePanel: string | undefined;
+  #trackingNavigation = false;
+  #goingBack = false;
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #restoring = false;
   #rebuilding = false;
@@ -173,10 +178,49 @@ export class Workbench {
     this.api.onDidAddPanel(panel => this.#notify(panel.id, true));
     this.api.onDidRemovePanel(panel => this.#notify(panel.id, false));
     this.api.onDidLayoutChange(() => this.#save());
+    this.api.onDidActivePanelChange(panel => {
+      if (!this.#rebuilding && !this.#restoring) this.#recordNavigation(panel?.id);
+    });
     if (!this.#restore()) {
       this.#defaultLayout = true;
       for (const panel of panels) if (panel.visible) this.show(panel.id, false);
     }
+    this.#activePanel = this.api.activePanel?.id;
+    this.#trackingNavigation = true;
+  }
+
+  get canGoBack(): boolean {
+    return this.#backHistory.length > 0;
+  }
+
+  goBack(): void {
+    const id = this.#backHistory.pop();
+    if (!id) return;
+    this.#goingBack = true;
+    try {
+      this.show(id);
+    } finally {
+      this.#goingBack = false;
+      this.#notifyNavigation();
+    }
+  }
+
+  onNavigationChange(listener: () => void): void {
+    this.#navigationListeners.add(listener);
+  }
+
+  #recordNavigation(id: string | undefined): void {
+    if (!this.#trackingNavigation || !id || id === this.#activePanel) return;
+    if (!this.#goingBack && this.#activePanel) {
+      this.#backHistory.push(this.#activePanel);
+      if (this.#backHistory.length > 100) this.#backHistory.shift();
+    }
+    this.#activePanel = id;
+    this.#notifyNavigation();
+  }
+
+  #notifyNavigation(): void {
+    for (const listener of this.#navigationListeners) listener();
   }
 
   /** Adds a panel spec after creation (e.g. a lazily attached editor). */
@@ -347,6 +391,7 @@ export class Workbench {
     const after = new Set(this.api.panels.map(panel => panel.id));
     for (const id of before) if (!after.has(id)) this.#notify(id, false);
     for (const id of after) if (!before.has(id)) this.#notify(id, true);
+    this.#recordNavigation(this.api.activePanel?.id);
   }
 
   onVisibilityChange(listener: (id: string, visible: boolean) => void): void {

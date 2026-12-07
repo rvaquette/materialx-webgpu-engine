@@ -39,6 +39,7 @@ const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = { raster: 'raster'
 
 interface GraphParameterEditing {
   onShowResult?(): void;
+  onShowReference?(category: string, nodeDef?: string): void;
   tasks?: TaskCenter;
   parameters(nodeId: string): readonly MaterialParameter[];
   nodeDefinitions(): readonly ResolvedNodeDefRef[];
@@ -471,8 +472,11 @@ export function showMaterialGraph(
   const exportStatus = dialog.querySelector<HTMLElement>('#material-graph-export-status')!;
   const backend = dialog.querySelector<HTMLDetailsElement>('#material-graph-backend');
   const previewHost = dialog.querySelector<HTMLElement>('#material-preview');
-  const nodeInfoButton = dialog.querySelector<HTMLButtonElement>('[popovertarget="material-node-popover"]');
-  if (nodeInfoButton) nodeInfoButton.disabled = true;
+  const nodeInfoButton = dialog.querySelector<HTMLButtonElement>('#material-node-reference');
+  if (nodeInfoButton) {
+    nodeInfoButton.disabled = true;
+    nodeInfoButton.onclick = null;
+  }
   for (const [target, available] of [
     ['material-options-popover', !!graph?.nodes.size],
     ['material-export-popover', !!graph?.nodes.size],
@@ -895,7 +899,8 @@ export function showMaterialGraph(
     );
   }
   void loadNodeGraphView().then(({ NodeGraphView: View }) => {
-    if (!surface.isConnected) return;
+    // Reopened dock panels are attached asynchronously; only discard a superseded graph.
+    if (!diagram.contains(surface)) return;
     graphView = new View(canvasHost, {
       initialView: 'graph',
       ...(editing?.onShowResult ? { onShowResult: editing.onShowResult } : {}),
@@ -1037,7 +1042,13 @@ export function showMaterialGraph(
   function select(id: string, message = ''): void {
     if (applying) return;
     const node = nodes.get(id);
-    if (nodeInfoButton) nodeInfoButton.disabled = !node;
+    if (nodeInfoButton) {
+      nodeInfoButton.disabled = !node;
+      nodeInfoButton.onclick = node ? () => {
+        if (editing?.onShowReference) editing.onShowReference(node.category, node.nodeDef?.name);
+        else requestNodeReference(node.category, node.nodeDef?.name);
+      } : null;
+    }
     if (!node) {
       nodeChooser.value = '';
       graphView?.select(undefined);

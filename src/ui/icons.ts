@@ -2,6 +2,7 @@
 // remote render view. Each button keeps a text label in `title` and `aria-label`.
 
 const PATHS = {
+  back: '<path d="m12 5-7 7 7 7M5 12h15"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',

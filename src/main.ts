@@ -229,7 +229,7 @@ async function main(): Promise<void> {
   const viewMaterialScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-script'));
   let selectingObjects = false;
   setIconButton(viewSelectToggle, 'select', 'Select object');
-  setIconButton(viewSceneGraph, 'template', 'Scene graph');
+  setIconButton(viewSceneGraph, 'template', 'Scene graph', 'Scene graph');
   setIconButton(viewMaterialGraph, 'graph', 'Selected material graph');
   setIconButton(viewMaterialScript, 'code', 'Selected material script');
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)');
@@ -295,18 +295,19 @@ async function main(): Promise<void> {
     { id: 'nodes', title: 'Node reference', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
     { id: 'mobile-scene', title: 'Scene', create: () => scenePanel, placement: { direction: 'within' } },
   ]);
+  const navigationBack = required(document.querySelector<HTMLButtonElement>('#navigation-back'));
+  navigationBack.innerHTML = icon('back');
+  navigationBack.addEventListener('click', () => workbench.goBack());
+  workbench.onNavigationChange(() => { navigationBack.disabled = !workbench.canGoBack; });
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
-  const closeMaterialGraph = required(materialGraph.querySelector<HTMLButtonElement>('header button'));
+  const closeMaterialGraph = required(materialGraph.querySelector<HTMLButtonElement>('header form[method="dialog"] button'));
   closeMaterialGraph.classList.add('mx-icon-button');
   setIconButton(closeMaterialGraph, 'close', 'Close material graph');
-  const materialSceneGraph = required(materialGraph.querySelector<HTMLButtonElement>('#material-scene-graph'));
-  setIconButton(materialSceneGraph, 'template', 'Scene graph');
-  materialSceneGraph.addEventListener('click', () => viewSceneGraph.click());
+  setIconButton(required(materialGraph.querySelector<HTMLButtonElement>('#material-node-reference')), 'info', 'Selected node information');
   for (const [target, name] of [
-    ['material-options-popover', 'sliders'], ['material-node-popover', 'info'],
-    ['material-export-popover', 'download'], ['material-preview-popover', 'eye'],
-    ['material-variants-popover', 'template'], ['material-help-popover', 'help'],
+    ['material-options-popover', 'sliders'],
+    ['material-export-popover', 'download'],
   ] as const) {
     const button = required(materialGraph.querySelector<HTMLButtonElement>(`[popovertarget="${target}"]`));
     setIconButton(button, name, button.textContent!);
@@ -1174,6 +1175,11 @@ async function main(): Promise<void> {
       showMaterialGraph(graphDialog, target.objectSurfaceGraph(path), material, {
         tasks,
         onShowResult: () => workbench.showCompact('view'),
+        onShowReference(category, nodeDef) {
+          nodeReference.setGraphReturn(() => workbench.show('graph'));
+          nodeReference.open(category, nodeDef);
+          workbench.show('nodes');
+        },
         parameters: nodeId => target.objectParameters(path, nodeId),
         nodeDefinitions: () => target.objectNodeDefinitions(path),
         outputs: (nodeId, input) => target.objectGraphOutputs(path, nodeId, input),

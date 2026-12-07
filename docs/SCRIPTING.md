@@ -43,11 +43,13 @@ Les objets restent liés à Render : ce mode ne crée ni ne supprime de géomét
 Les éditions sont conservées dans l'état du viewer et dans les exports/projets
 selon leurs possibilités habituelles. **Script → scene** retrouve le graphe du
 script courant. Le graphe réserve la zone principale au diagramme :
-une barre d'outils à icônes ouvre les options, informations, exports et aperçus
+une barre d'outils à icônes ouvre les options et exports
 en superposition, sans réduire la zone du graphe, sur PC comme sur mobile.
 Un clic extérieur ou Échap ferme ces commandes. La zone
 « Aperçu de la sortie » du nœud sélectionné n'est plus affichée.
-L'aperçu du matériau ne se calcule que lorsque son panneau superposé est ouvert.
+Le bouton d'information ouvre la **Référence des nœuds** sur le nœud sélectionné ;
+**Retour au graphe du matériau** retrouve le graphe et sa disposition.
+Les boutons d'aperçu du matériau et de variantes A/B ne sont plus proposés.
 Dans la bibliothèque, les vignettes calculées ne démarrent pas automatiquement :
 les icônes lecture, pause et arrêt pilotent leur rendu path tracing en
 64 × 64 pixels (16 échantillons). La pause interrompt la vignette en cours,
@@ -60,6 +62,10 @@ L'atelier comprend les écrans **Script** pour le code et les
 scripts enregistrés, **Material graph** et **Scene graph** pour les graphes,
 **Results** pour la console, les variables, paramètres et XML, et **Remote**
 pour le rendu distant et la grille. Ils partagent le même script.
+Le bouton **Retour** (flèche vers la gauche) de la barre supérieure retrouve
+le panneau précédemment consulté, sur ordinateur et mobile. Il suit l'historique
+des panneaux de la session, sans annuler les éditions, et se désactive lorsqu'il
+n'y a plus de panneau précédent.
 Les commandes **Run**, **Debug**, **Pause / Resume**, **Step** et **Stop**
 sont regroupées dans le panneau **Script**, avec l'état d'exécution. Les autres
 panneaux conservent les actions d'édition et de navigation, sans dupliquer ces
@@ -78,8 +84,14 @@ du téléphone permet de saisir le code. Le
 brouillon est enregistré automatiquement dans ce navigateur ; en cas d'échec,
 un message invite à exporter le script.
 
-Les boutons **Scene graph** et **Material graph** permettent de naviguer entre
-les panneaux, en conservant leur sélection et leur disposition.
+Dans **View**, les boutons **Scene graph** et **Material graph** ouvrent les
+panneaux correspondants, en conservant leur sélection et leur disposition.
+Le panneau du graphe du matériau ne duplique pas le bouton **Scene graph**.
+Après fermeture du graphe du matériau par la croix, le bouton **Material graph**
+de **View** permet de le rouvrir pour l'objet sélectionné.
+L'affichage tient compte de la densité de pixels de l'écran pour conserver le
+quadrillage et les liaisons sur toute la zone du graphe, y compris après rotation
+du mobile ou passage en plein écran.
 Le graphe de scène propose **Add object** (primitives du moteur), **Import OBJ**,
 **Add light**, **Import light .mtlx** et **Delete**. La suppression nécessite
 un objet ou une lumière sélectionné ; un matériau ou Render ne l'active pas.
@@ -317,7 +329,7 @@ Dans l'éditeur de script, Ctrl+Z et Ctrl+Shift+Z annulent et rétablissent les
 modifications du texte. Les réglages de scène et de rendu n'ont pas de commande
 Undo/Redo dans l'interface.
 
-## Éclairage et comparaison A/B
+## Éclairage
 
 Dans **Interactive render**, le menu Lighting permet de désactiver l'environnement,
 de choisir l'Envmap de la scène ou des environnements HDR procéduraux studio,
@@ -326,12 +338,6 @@ environnement procédural personnalisé créé par script reste identifiable et
 peut être réactivé après désactivation. Le choix d'un préréglage active l'environnement et remplace l'environnement
 procédural précédemment activé par script ; les lumières de la scène restent
 actives.
-
-Dans le graphe du matériau d'un objet, enregistrer A et B puis ouvrir
-« Comparer les rendus A/B » produit deux instantanés à la résolution de rendu.
-Le curseur sépare A et B sur la même vue ; relancer la comparaison après une
-modification de scène ou de caméra. Le path tracing accepte de 1 à 64
-échantillons par pixel.
 
 ## Turntable et capture
 

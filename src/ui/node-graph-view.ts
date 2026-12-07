@@ -191,6 +191,7 @@ export function parseGraphVector(text: string, size: number): number[] | undefin
 export class NodeGraphView {
   readonly element: HTMLElement;
   readonly #canvas: HTMLCanvasElement;
+  readonly #canvasViewport: [number, number, number, number] = [0, 0, 1, 1];
   readonly #graph = new LGraph();
   readonly #view: LGraphCanvas;
   readonly #handlers: NodeGraphHandlers;
@@ -382,7 +383,7 @@ export class NodeGraphView {
     }
     keepContextMenusVisible();
     LiteGraph.release_link_on_empty_shows_menu = false;
-    this.#view = new LGraphCanvas(this.#canvas, this.#graph);
+    this.#view = new LGraphCanvas(this.#canvas, this.#graph, { viewport: this.#canvasViewport });
     this.#view.onDrawForeground = () => this.#drawOverview();
     this.#view.allow_searchbox = false;
     this.#view.render_canvas_border = false;
@@ -881,8 +882,16 @@ export class NodeGraphView {
   #fitCanvas(): void {
     const width = Math.max(1, this.element.clientWidth);
     const height = Math.max(1, this.element.clientHeight);
-    // litegraph scales by devicePixelRatio itself when the canvas is resized through it.
-    this.#view.resize(width, height);
+    const ratio = window.devicePixelRatio || 1;
+    this.#canvasViewport[2] = width;
+    this.#canvasViewport[3] = height;
+    // Litegraph's resize uses physical pixels, but its viewport and pointer coordinates use CSS pixels.
+    this.#view.resize(Math.round(width * ratio), Math.round(height * ratio));
+    this.#view.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const background = this.#view.bgctx ?? this.#view.bgcanvas.getContext('2d');
+    if (!background) throw new Error('Contexte du fond du graphe indisponible.');
+    this.#view.bgctx = background;
+    background.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (!this.#fitted && this.#nodes.size && this.element.clientWidth) {
       this.#fitted = true;
       this.fit();

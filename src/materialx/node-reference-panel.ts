@@ -14,6 +14,8 @@ const STYLE = `
   background:#14141b; color:#ddd; font:13px/1.45 system-ui,sans-serif; }
 .mx-node-reference * { box-sizing:border-box; }
 .mx-node-reference-list { display:flex; flex-direction:column; min-height:0; border-right:1px solid #30303b; }
+.mx-node-reference-return { flex:none; margin:10px; padding:8px; min-height:44px; color:#eee;
+  background:#263852; border:1px solid #466186; border-radius:5px; cursor:pointer; }
 .mx-node-reference-search { flex:none; margin:10px; padding:7px 9px; color:#eee; background:#20212b; border:1px solid #4a4b56; border-radius:6px; }
 .mx-node-reference-items { overflow:auto; margin:0; padding:0 6px 10px; list-style:none; }
 .mx-node-reference-items button { width:100%; display:flex; flex-direction:column; align-items:flex-start; padding:6px 8px; color:#ddd;
@@ -54,6 +56,7 @@ export class NodeReferencePanel {
   readonly #search: HTMLInputElement;
   readonly #list: HTMLUListElement;
   readonly #page: HTMLElement;
+  readonly #graphReturn: HTMLButtonElement;
   readonly #entries: NodeReferenceEntry[] = [];
   readonly #previews = new Map<string, RgbaCapture>();
   #library: ScriptLibrary | undefined;
@@ -73,6 +76,9 @@ export class NodeReferencePanel {
     this.element.setAttribute('aria-label', 'Référence des nœuds MaterialX');
     const navigation = document.createElement('div');
     navigation.className = 'mx-node-reference-list';
+    this.#graphReturn = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'mx-node-reference-return', textContent: 'Retour au graphe du matériau', hidden: true,
+    });
     this.#search = document.createElement('input');
     this.#search.className = 'mx-node-reference-search';
     this.#search.type = 'search';
@@ -82,7 +88,7 @@ export class NodeReferencePanel {
     this.#list.className = 'mx-node-reference-items';
     this.#page = document.createElement('article');
     this.#page.className = 'mx-node-reference-page';
-    navigation.append(this.#search, this.#list);
+    navigation.append(this.#graphReturn, this.#search, this.#list);
     this.element.append(navigation, this.#page);
     this.#search.addEventListener('input', () => this.#renderList());
     this.#search.addEventListener('keydown', event => {
@@ -112,6 +118,11 @@ export class NodeReferencePanel {
     if (button) button.disabled = !renderPreview;
     if (!renderPreview) this.#previewController?.abort();
     else if (this.#visible && this.#selected) void this.#renderPreview(this.#selected);
+  }
+
+  setGraphReturn(action: () => void): void {
+    this.#graphReturn.onclick = action;
+    this.#graphReturn.hidden = false;
   }
 
   setVisible(visible: boolean): void {

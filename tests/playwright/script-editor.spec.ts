@@ -174,6 +174,61 @@ test('dispositions du workbench : panneaux enregistrés tardivement et dispositi
   });
 });
 
+for (const compact of [false, true]) {
+  test(`navigation arrière des panneaux (${compact ? 'compact' : 'desktop'})`, async ({ page }) => {
+    await page.route('**/__workbench_test__', route => route.fulfill({
+      contentType: 'text/html', body: '<html><body><div id="host" style="width:1200px;height:800px"></div></body></html>',
+    }));
+    await page.goto('/__workbench_test__');
+    const result = await page.evaluate(async compact => {
+      const { Workbench } = await (new Function('return import("/src/ui/workbench.ts")')() as Promise<typeof import('../../src/ui/workbench.ts')>);
+      localStorage.clear();
+      const workbench = new Workbench(document.getElementById('host')!, ['view', 'script', 'graph', 'nodes'].map(id => ({
+        id, title: id, visible: id === 'view', placement: { direction: 'right' },
+        create: () => Object.assign(document.createElement('div'), { textContent: id }),
+      })));
+      if (compact) workbench.setCompactMode(true);
+      const initial = workbench.canGoBack;
+      const visits: string[] = [];
+      const active = () => workbench.api.activePanel?.id ?? '';
+      workbench.show('script');
+      workbench.show('script');
+      workbench.show('graph');
+      workbench.goBack();
+      visits.push(active());
+      workbench.goBack();
+      visits.push(active());
+      const exhausted = workbench.canGoBack;
+      workbench.goBack();
+      visits.push(active());
+      workbench.show('graph');
+      workbench.show('nodes');
+      workbench.goBack();
+      workbench.show('script');
+      workbench.goBack();
+      visits.push(active());
+      workbench.goBack();
+      visits.push(active());
+      const branched = workbench.canGoBack;
+      workbench.show('script');
+      workbench.show('graph');
+      if (!compact) workbench.hide('script');
+      workbench.goBack();
+      visits.push(active());
+      if (!compact) {
+        workbench.api.getPanel('view')!.api.setActive();
+        workbench.goBack();
+        visits.push(active());
+      }
+      return { initial, exhausted, branched, visits };
+    }, compact);
+    expect(result.initial).toBe(false);
+    expect(result.exhausted).toBe(false);
+    expect(result.branched).toBe(false);
+    expect(result.visits).toEqual(['script', 'view', 'view', 'graph', 'view', 'script', ...(!compact ? ['script'] : [])]);
+  });
+}
+
 test('mode compact : un panneau, enregistrement tardif et restauration du bureau flottant', async ({ page }) => {
   await page.route('**/__workbench_test__', route => route.fulfill({
     contentType: 'text/html', body: '<html><body><div id="host" style="width:1200px;height:800px"></div></body></html>',

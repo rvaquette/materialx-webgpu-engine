@@ -96,6 +96,7 @@
       #material-library { width: min(94vw, 760px); }
       #material-graph::backdrop, #material-library::backdrop { background: #000a; }
       #material-graph header, #material-library header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+      #material-graph header > form { margin-left: auto; flex-shrink: 0; }
       #material-graph h2, #material-library h2 { margin: 0; font-size: 1.2rem; }
       #material-library-target { overflow-wrap: anywhere; }
       #material-library-target { padding: 8px; border: 1px dashed #596278; border-radius: 6px; }
@@ -163,7 +164,8 @@
       #workbench { z-index: 0; }
       #workbench .dv-tabs-and-actions-container { display: none; }
       #mobile-toolbar { position: relative; z-index: 20; display: flex; order: -1; flex: none; min-width: 0; padding-top: env(safe-area-inset-top); background: #18181f; }
-      #mobile-nav-toggle { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
+      #mobile-nav-toggle, #navigation-back { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
+      #navigation-back:disabled { opacity: .4; cursor: default; }
       #mobile-nav-toggle[aria-expanded="true"] { background: #2a2a36; }
       #quick-view { position: fixed; top: env(safe-area-inset-top); right: env(safe-area-inset-right); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
       #quick-view[aria-expanded="true"] { background: #2a2a36; }
@@ -271,6 +273,7 @@
       <div id="workbench"></div>
       <div id="mobile-toolbar">
       <button type="button" id="mobile-nav-toggle" aria-label="Navigation menu" aria-controls="mobile-nav" aria-expanded="false">Menu</button>
+      <button type="button" id="navigation-back" aria-label="Back to previous panel" title="Back to previous panel" disabled>Back</button>
       <button type="button" id="quick-tools" aria-label="Tools" title="Tools" aria-haspopup="dialog" aria-controls="mobile-tools-dialog" aria-expanded="false">Tools</button>
       <button type="button" id="quick-view" aria-label="Render preview" aria-controls="quick-preview" aria-expanded="false">View</button>
       <div id="quick-preview" hidden>
@@ -462,15 +465,11 @@
         <header>
           <h2 id="material-graph-title">Material graph</h2>
           <form method="dialog"><button autofocus>Close</button></form>
-          <button id="material-scene-graph" class="mx-icon-button" type="button">Scene graph</button>
         </header>
         <div class="material-graph-tools" role="toolbar" aria-label="Material tools">
           <button type="button" class="mx-icon-button" popovertarget="material-options-popover" aria-label="Graph options">Graph options</button>
-          <button type="button" class="mx-icon-button" popovertarget="material-node-popover" aria-label="Selected node information">Selected node information</button>
+          <button id="material-node-reference" type="button" class="mx-icon-button" aria-label="Selected node information" disabled>Selected node information</button>
           <button type="button" class="mx-icon-button" popovertarget="material-export-popover" aria-label="Layout and export">Layout and export</button>
-          <button type="button" class="mx-icon-button" popovertarget="material-preview-popover" aria-label="Material preview">Material preview</button>
-          <button type="button" class="mx-icon-button" popovertarget="material-variants-popover" aria-label="Variants A/B">Variants A/B</button>
-          <button type="button" class="mx-icon-button" popovertarget="material-help-popover" aria-label="Graph help">Graph help</button>
         </div>
         <div class="material-graph-layout">
           <div id="material-graph-diagram" role="region" aria-label="Node diagram"></div>
@@ -485,10 +484,7 @@
             <ul class="material-graph-warning"></ul>
           </details>
         </div>
-        <div id="material-help-popover" class="material-graph-popover" popover aria-label="Graph help">
-          <h3>Help</h3>
-          <p id="material-graph-help">Click a node (or choose it from the list); drag to move it and use the wheel to zoom. Edit values in nodes and drag from an output to an input to connect them. Drop a link on empty space (or right-click an input) to create a node at its other end.</p>
-        </div>
+        <p id="material-graph-help" class="sr-only">Click a node (or choose it from the list); drag to move it and use the wheel to zoom. Edit values in nodes and drag from an output to an input to connect them. Drop a link on empty space (or right-click an input) to create a node at its other end.</p>
         <div id="material-export-popover" class="material-graph-popover" popover aria-label="Layout and export">
           <h3>Layout and export</h3>
           <div class="material-graph-toolbar">
