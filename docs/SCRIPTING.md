@@ -682,6 +682,57 @@ systèmes de particules GPU et exportent des vidéos raster et path tracing avec
 obturateur. Voir les propriétés et limites dans la
 [référence](SCRIPT_REFERENCE.md#systèmes-de-particules).
 
+## Décor égyptien entièrement procédural
+
+[egypte-stele.js](../examples/scripts/egypte-stele.js) construit une stèle de
+calcaire brun clair aux bords arrondis et érodés, dans un décor de sable,
+colonnes, obélisques et pyramides. Le matériau utilise uniquement des nœuds
+MaterialX standard : bruits multi-échelles, rugosité, microrelief et déplacement
+négatif pour les gravures. Aucun fichier image ni aucune police ne sont chargés.
+L'inscription **MEMORIA**, le disque solaire ailé, l'ankh et l'encadrement sont
+des distances analytiques ; les motifs sont décoratifs, pas une traduction
+hiéroglyphique.
+
+```bash
+npm run script -- examples/scripts/egypte-stele.js --out renders/egypte --timeout 1800000
+```
+
+Le script exporte `stele-calcaire.mtlx`, `egypte.usda` et ses matériaux, une vue
+raster `egypte.png` (également `egypte-raster.png`) et un gros plan raster
+`stele-detail.png`. Il est aussi accessible dans la liste des scripts du viewer.
+Les gravures utilisent les **UV** de la face avant du `Cube` : U de gauche à
+droite et V de bas en haut, entre 0 et 1. La stèle mesure 2,10 de large,
+3 de haut et 0,48 d'épaisseur ; la face gravée regarde +Z, un masque de normale
+exclut les autres faces. Les bruits de pierre sont en espace monde.
+Pour réutiliser le matériau, conserver cette orientation et ces UV.
+Activer le déplacement et subdiviser suffisamment le support pour
+résoudre les traits (résolution 256 par face dans l'exemple sur ordinateur).
+Les coins réellement usés sont construits par `deform` dans le script :
+le matériau seul ne remplace pas cette géométrie.
+
+### Variante centrée sur la stèle
+
+[egypte-stele-gros-plan.js](../examples/scripts/egypte-stele-gros-plan.js)
+construit une **autre scène indépendante**, cadrée sur la stèle et son socle.
+La pierre beige, mate et poreuse combine des variations minérales, de petites
+cavités cellulaires et une érosion multi-échelle. Les creux et l'irrégularité
+de surface sont de vrais déplacements du maillage, pas seulement des couleurs.
+La photographie de référence n'est ni chargée ni incorporée au matériau.
+
+```bash
+npm run script -- examples/scripts/egypte-stele-gros-plan.js --out renders/egypte-gros-plan --timeout 1800000
+```
+
+Cette variante exporte `stele-gros-plan.usda`, ses matériaux,
+`stele-calcaire-grave.mtlx` et `stele-gros-plan.png` (raster).
+Les paramètres `engravingDepth` et `strokeRadius` du script contrôlent les
+gravures : profondeur de 0,045 unité, contre 0,012 dans la vue d'ensemble,
+et largeur maximale de 0,064 unité, contre 0,036. Les épaules sont inclinées,
+les fonds plus larges et les lèvres légèrement ébréchées. Le `Cube` est
+subdivisé à 320 par face sur ordinateur (192 sur mobile).
+Les UV et l'orientation +Z suivent les mêmes conventions que la vue d'ensemble ;
+l'épaisseur locale de cette stèle est de 0,54 unité.
+
 ## Scripts de validation des priorités
 
 [examples/scripts](../examples/scripts) contient un script par priorité de
