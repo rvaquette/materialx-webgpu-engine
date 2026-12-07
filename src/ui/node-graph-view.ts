@@ -188,6 +188,32 @@ export function parseGraphVector(text: string, size: number): number[] | undefin
   return values.length === size && values.every(Number.isFinite) ? values : undefined;
 }
 
+class GraphCanvas extends LGraphCanvas {
+  override processMouseDown(event: PointerEvent): void {
+    this.#withClientViewport(() => super.processMouseDown(event));
+  }
+
+  override processMouseWheel(event: WheelEvent): void {
+    this.#withClientViewport(() => super.processMouseWheel(event));
+  }
+
+  #withClientViewport(handle: () => void): void {
+    const viewport = this.viewport;
+    if (!viewport) { handle(); return; }
+    // Litegraph tests client coordinates against the canvas-local drawing viewport.
+    const [x, y] = viewport;
+    if (x === undefined || y === undefined) throw new Error('Zone du graphe invalide.');
+    const bounds = this.canvas.getBoundingClientRect();
+    viewport[0] = x + bounds.left;
+    viewport[1] = y + bounds.top;
+    try { handle(); }
+    finally {
+      viewport[0] = x;
+      viewport[1] = y;
+    }
+  }
+}
+
 export class NodeGraphView {
   readonly element: HTMLElement;
   readonly #canvas: HTMLCanvasElement;
@@ -207,6 +233,7 @@ export class NodeGraphView {
   readonly #nodes = new Map<string, LGraphNode>();
   readonly #ids = new Map<LGraphNode, string>();
   readonly #positions = new Map<string, [number, number]>();
+  readonly #previewImages = new Map<string, HTMLCanvasElement>();
   #model: { nodes: readonly GraphNode[]; links: readonly GraphLink[] } = { nodes: [], links: [] };
   /** Changes made by `set()` are not reported as user edits. */
   #updating = false;
@@ -214,6 +241,8 @@ export class NodeGraphView {
   #fitted = false;
   #forgetCurrentPositions = false;
   #selected: string | undefined;
+  #selectionPending = false;
+  #disposed = false;
 
   constructor(container: HTMLElement, handlers: NodeGraphHandlers = {}) {
     this.#handlers = handlers;
@@ -314,6 +343,7 @@ export class NodeGraphView {
       if (this.element.classList.contains('mx-graph-show-canvas')) this.fit();
     });
     dialog.addEventListener('close', () => {
+      if (this.#disposed) return;
       container.insertBefore(this.element, dialog);
       dialog.remove();
       fullscreen.textContent = 'Plein écran';
@@ -347,13 +377,7 @@ export class NodeGraphView {
     this.#mobileNodes = document.createElement('select');
     this.#mobileNodes.setAttribute('aria-label', 'Choisir un nœud du graphe');
     this.#mobileNodes.addEventListener('change', () => {
-      this.#selected = this.#mobileNodes.value || undefined;
-      if (this.#selected) this.select(this.#selected, true);
-      else {
-        this.#view.deselectAll();
-        this.#handlers.onSelect?.(undefined);
-      }
-      this.#renderMobileForm();
+      this.select(this.#mobileNodes.value || undefined, true);
     });
     label.append(this.#mobileNodes);
     this.#mobileForm = Object.assign(document.createElement('div'), { className: 'mx-graph-form' });
@@ -383,23 +407,20 @@ export class NodeGraphView {
     }
     keepContextMenusVisible();
     LiteGraph.release_link_on_empty_shows_menu = false;
-    this.#view = new LGraphCanvas(this.#canvas, this.#graph, { viewport: this.#canvasViewport });
+    this.#view = new GraphCanvas(this.#canvas, this.#graph, { viewport: this.#canvasViewport, skip_render: true });
     this.#view.onDrawForeground = () => this.#drawOverview();
     this.#view.allow_searchbox = false;
     this.#view.render_canvas_border = false;
     this.#view.show_info = false;
     // litegraph drops all text below 0.6: keep labels readable down to the minimum fit zoom.
     this.#view.low_quality_zoom_threshold = 0.3;
-    this.#view.onNodeSelected = node => {
-      this.#selected = node ? this.#ids.get(node) : undefined;
-      this.#handlers.onSelect?.(this.#selected);
-      this.#renderMobileForm();
-    };
-    this.#view.onNodeDeselected = node => {
-      if (this.#updating || this.#ids.get(node) !== this.#selected) return;
-      this.#selected = this.#selectedId();
-      this.#handlers.onSelect?.(this.#selected);
-      this.#renderMobileForm();
+    this.#view.onSelectionChange = () => {
+      if (this.#updating || this.#selectionPending || this.#disposed) return;
+      this.#selectionPending = true;
+      queueMicrotask(() => {
+        this.#selectionPending = false;
+        if (!this.#disposed) this.#syncSelection();
+      });
     };
     this.#view.onNodeDblClicked = (node) => {
       const id = this.#ids.get(node);
@@ -452,6 +473,7 @@ export class NodeGraphView {
       this.#graph.clear();
       this.#nodes.clear();
       this.#ids.clear();
+      this.#previewImages.clear();
       const laidOut: LGraphNode[] = [];
       for (const model of nodes) {
         const node = this.#createNode(model);
@@ -491,7 +513,10 @@ export class NodeGraphView {
         if (output >= 0 && input >= 0) from.connect(output, to, input);
       }
       for (const [id, node] of this.#nodes) this.#positions.set(id, [node.pos[0], node.pos[1]]);
-      if (selected && this.#nodes.has(selected)) this.#view.selectNode(this.#nodes.get(selected)!);
+      if (selected && this.#nodes.has(selected)) {
+        this.#view.selectNode(this.#nodes.get(selected)!);
+        this.#selected = selected;
+      }
       else if (selected) {
         this.#selected = undefined;
         this.#handlers.onSelect?.(undefined);
@@ -780,7 +805,10 @@ export class NodeGraphView {
     }
     const node = this.#nodes.get(id);
     if (!node) return;
-    this.#view.selectNode(node);
+    if (this.#view.selectedItems.size !== 1 || !this.#view.selectedItems.has(node)) {
+      this.#view.selectNode(node);
+      this.#syncSelection();
+    }
     if (center) this.#view.centerOnNode(node);
     this.#view.setDirty(true, true);
   }
@@ -866,9 +894,27 @@ export class NodeGraphView {
   }
 
   dispose(): void {
+    if (this.#disposed) return;
+    this.#disposed = true;
     this.#resize.disconnect();
+    this.#view.pause_rendering = true;
+    this.#view.stopRendering();
+    // Litegraph binds keyup in capture phase but unbindEvents omits the capture flag.
+    if (this.#view._key_callback) this.#canvas.ownerDocument.removeEventListener('keyup', this.#view._key_callback, true);
+    this.#view.unbindEvents();
+    this.#graph.detachCanvas(this.#view);
     this.#graph.clear();
+    if (this.#fullscreenDialog.open) this.#fullscreenDialog.close();
+    this.#fullscreenDialog.remove();
     this.element.remove();
+  }
+
+  #syncSelection(): void {
+    const selected = this.#selectedId();
+    if (selected === this.#selected) return;
+    this.#selected = selected;
+    this.#handlers.onSelect?.(selected);
+    this.#renderMobileForm();
   }
 
   #selectedId(): string | undefined {
@@ -880,6 +926,12 @@ export class NodeGraphView {
   }
 
   #fitCanvas(): void {
+    if (this.#disposed) return;
+    if (!this.element.clientWidth || !this.element.clientHeight) {
+      this.#view.pause_rendering = true;
+      this.#view.stopRendering();
+      return;
+    }
     const width = Math.max(1, this.element.clientWidth);
     const height = Math.max(1, this.element.clientHeight);
     const ratio = window.devicePixelRatio || 1;
@@ -897,6 +949,8 @@ export class NodeGraphView {
       this.fit();
     }
     this.#view.setDirty(true, true);
+    this.#view.pause_rendering = false;
+    this.#view.startRendering();
   }
 
   #createNode(model: GraphNode): LGraphNode {
@@ -940,15 +994,10 @@ export class NodeGraphView {
     node.size = [Math.max(size[0], 180), size[1]];
     if (model.previewArea) {
       node.size[1] += 84;
-      const image = model.preview && model.preview.rgba.length === model.preview.width * model.preview.height * 4
-        ? document.createElement('canvas') : undefined;
-      if (image && model.preview) {
-        image.width = model.preview.width;
-        image.height = model.preview.height;
-        image.getContext('2d')?.putImageData(
-          new ImageData(new Uint8ClampedArray(model.preview.rgba), image.width, image.height), 0, 0,
-        );
-      }
+      const image = document.createElement('canvas');
+      image.width = image.height = 0;
+      this.#previewImages.set(model.id, image);
+      if (model.preview) this.updatePreview(model.id, model.preview);
       node.onDrawForeground = (context: CanvasRenderingContext2D) => {
         const x = 8;
         const y = node.size[1] - 78;
@@ -956,7 +1005,7 @@ export class NodeGraphView {
         context.save();
         context.fillStyle = '#101018';
         context.fillRect(x, y, width, 68);
-        if (image) {
+        if (image.width && image.height) {
           const fitted = fitGraphPreviewImage(image.width, image.height, width, 68);
           context.drawImage(image, x + fitted.x, y + fitted.y, fitted.width, fitted.height);
         }
@@ -964,6 +1013,22 @@ export class NodeGraphView {
       };
     }
     return node;
+  }
+
+  /** Refreshes a thumbnail without rebuilding nodes or interrupting an active drag. */
+  updatePreview(id: string, preview: NonNullable<GraphNode['preview']>): void {
+    const image = this.#previewImages.get(id);
+    if (!image || this.#disposed) return;
+    if (!Number.isInteger(preview.width) || preview.width <= 0 || !Number.isInteger(preview.height)
+      || preview.height <= 0 || preview.rgba.length !== preview.width * preview.height * 4) {
+      throw new Error('Dimensions de l’aperçu du nœud invalides.');
+    }
+    image.width = preview.width;
+    image.height = preview.height;
+    const context = image.getContext('2d');
+    if (!context) throw new Error('Contexte de l’aperçu du nœud indisponible.');
+    context.putImageData(new ImageData(new Uint8ClampedArray(preview.rgba), image.width, image.height), 0, 0);
+    this.#view.setDirty(true, false);
   }
 
   /** Adds the value widget of `input`; returns its name. */

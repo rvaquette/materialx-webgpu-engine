@@ -1708,20 +1708,32 @@ async function main(): Promise<void> {
     renderControls.update(state.status, !!state.pathTracingStopped, operationBusy || deviceLost);
   }
   const sceneSelect = scenePanel.querySelector('#mobile-scene-select');
+  const reloadScene = scenePanel.querySelector('#mobile-scene-reload');
   const objectSelect = scenePanel.querySelector('#mobile-object-select');
   const openMobileFiles = scenePanel.querySelector('#mobile-open-files');
   if (typeof HTMLSelectElement !== 'undefined' && sceneSelect instanceof HTMLSelectElement
-    && objectSelect instanceof HTMLSelectElement && openMobileFiles instanceof HTMLButtonElement) {
+    && objectSelect instanceof HTMLSelectElement && openMobileFiles instanceof HTMLButtonElement && reloadScene instanceof HTMLButtonElement) {
     syncMobileScene = () => {
       sceneSelect.replaceChildren(...state.scenes.map(scene => new Option(scene.label, scene.entry)));
       sceneSelect.value = state.entry;
       sceneSelect.disabled = state.busy;
+      reloadScene.disabled = state.busy || deviceLost || !hasLoadedScene;
       objectSelect.replaceChildren(new Option('No object selected', ''), ...state.objects.map(object => new Option(object.path, object.path)));
       objectSelect.value = state.objectPath;
       objectSelect.disabled = state.busy || state.objects.length === 0;
       openMobileFiles.disabled = state.busy;
     };
     sceneSelect.addEventListener('change', () => actions.scene(sceneSelect.value));
+    reloadScene.addEventListener('click', async () => {
+      if (state.busy || deviceLost || !hasLoadedScene) return;
+      if (!confirm('Recharger entièrement la scène source ? Les modifications locales de la scène seront perdues.')) return;
+      if (await loadEntry(state.entry)) {
+        namedCameraViews = [];
+        cameraKeyframes = [];
+        viewer.restartPathTracing();
+        refreshCameraControls();
+      }
+    });
     objectSelect.addEventListener('change', () => actions.object(objectSelect.value));
     openMobileFiles.addEventListener('click', () => actions.openFiles(false));
     syncMobileScene();

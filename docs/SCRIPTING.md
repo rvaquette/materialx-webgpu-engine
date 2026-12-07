@@ -13,6 +13,10 @@ le dernier onglet consulté est conservé pendant la session.
 **F3** ouvre le panneau de rendu complet.
 **Scene / Project** réunit le choix et l'import d'une scène ainsi que
 **Open or save a project**, pour ouvrir ou enregistrer un projet.
+**Reload scene from source** recharge entièrement la scène sélectionnée après
+confirmation : les modifications locales des objets, matériaux et lumières sont
+abandonnées, la caméra est réinitialisée et aucun objet n'est sélectionné.
+Une scène scriptée repart du dernier stage généré, sans réexécuter le script.
 L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
 128 × 128 pixels ; **Open render view** rejoint la vue complète.
 L'icône **Tools**, à côté de l'œil et accessible depuis tous les écrans, donne
@@ -104,6 +108,8 @@ de le retrouver pour l'objet sélectionné.
 L'affichage tient compte de la densité de pixels de l'écran pour conserver le
 quadrillage et les liaisons sur toute la zone du graphe, y compris après rotation
 du mobile ou passage en plein écran.
+Les vignettes se mettent à jour sans reconstruire les nœuds ni interrompre leur
+déplacement. Le dessin des graphes masqués est suspendu jusqu'à leur réouverture.
 Le graphe de scène propose **Add object** (primitives du moteur), **Import OBJ**,
 **Add light**, **Import light .mtlx** et **Delete**. La suppression nécessite
 un objet ou une lumière sélectionné ; un matériau ou Render ne l'active pas.

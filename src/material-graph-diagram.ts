@@ -35,6 +35,7 @@ export function setMaterialGraphPresenter(presenter: (dialog: HTMLDialogElement)
 }
 /** Pan and zoom of the last graph shown in a dialog, kept while editing the same material. */
 const viewports = new WeakMap<HTMLDialogElement, { material: string; viewport: GraphViewport }>();
+const graphDisposers = new WeakMap<HTMLDialogElement, () => void>();
 const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = { raster: 'raster', pathtracing: 'path tracing MaterialX', disney: 'Disney' };
 
 interface GraphParameterEditing {
@@ -503,6 +504,8 @@ export function showMaterialGraph(
     ? variantRenderComparison(dialog, editing.captureVariants) : undefined;
   comparisonHost?.replaceChildren(...(comparison ? [comparison.section] : []));
   title.textContent = `Graphe du matériau${material ? ` : ${material}` : ''}`;
+  graphDisposers.get(dialog)?.();
+  graphDisposers.delete(dialog);
   diagram.replaceChildren();
   details.replaceChildren();
   dialog.querySelector('#material-graph-options')!.replaceChildren();
@@ -700,6 +703,16 @@ export function showMaterialGraph(
   dialog.querySelector('#material-graph-options')!.replaceChildren(graphBar);
   diagram.append(canvasHost);
   let graphView: NodeGraphView | undefined;
+  let disposed = false;
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    dialog.removeEventListener('close', onClose);
+    nodePreviewController?.abort();
+    rememberViewport();
+    graphView?.dispose();
+  };
+  graphDisposers.set(dialog, dispose);
   const surface = canvasHost;
   reset.onclick = () => {
     overrides.clear();
@@ -900,7 +913,7 @@ export function showMaterialGraph(
   }
   void loadNodeGraphView().then(({ NodeGraphView: View }) => {
     // Reopened dock panels are attached asynchronously; only discard a superseded graph.
-    if (!diagram.contains(surface)) return;
+    if (disposed || !diagram.contains(surface)) return;
     graphView = new View(canvasHost, {
       initialView: 'graph',
       ...(editing?.onShowResult ? { onShowResult: editing.onShowResult } : {}),
@@ -947,10 +960,11 @@ export function showMaterialGraph(
     if (kept?.material === material) graphView.viewport = kept.viewport;
     graphView.select(nodeChooser.value, kept?.material !== material);
   });
-  dialog.addEventListener('close', () => {
+  function onClose(): void {
     nodePreviewController?.abort();
     rememberViewport();
-  }, { once: true });
+  }
+  dialog.addEventListener('close', onClose);
 
   // A/B variants: saved, shown and exported from the bar above the graph.
   const variants = editing?.variants();
@@ -1027,7 +1041,8 @@ export function showMaterialGraph(
           const image = await capture(snapshot, task.id, task.output, controller.signal);
           if (controller.signal.aborted || currentGraph !== snapshot) return;
           nodePreviews.set(key, image);
-          showGraphView(false);
+          const output = nodes.get(task.id)?.nodeDef?.outputs?.[0]?.name ?? 'out';
+          if (task.output === output) graphView?.updatePreview(task.id, image);
         } catch (error) {
           if (controller.signal.aborted) return;
           const message = error instanceof Error ? error.message : String(error);
