@@ -17,10 +17,15 @@ L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
 L'icône **Tools**, à côté de l'œil et accessible depuis tous les écrans, donne
 accès à **Nodes Library** et **Materials Library**.
 Un clic hors de Tools ou la touche Échap le ferme.
+Les deux bibliothèques s'ouvrent en popup au-dessus du panneau courant, sans
+le remplacer. Fermer la popup ou appuyer sur Échap retrouve ce panneau ;
+la recherche, la documentation et les exemples des nœuds restent disponibles.
 Le panneau **Script** conserve les raccourcis **Code**, **Parameters** et
 **Console**, sans boutons **Graph**, **Selected material graph** ni **Result**.
 Le graphe du matériau de l'objet sélectionné s'ouvre depuis **View**.
-Les actions de matériau ne sont disponibles que lorsqu'un objet est sélectionné.
+**Tools / Materials Library** reste accessible sans sélection pour parcourir
+les matériaux et calculer leurs vignettes. L'application d'un matériau et
+**Restore original material** sont désactivés tant qu'aucun objet n'est sélectionné.
 Au chargement d'une scène, aucun objet n'est sélectionné. La vue propose le mode
 **Select object** : le désactiver désélectionne l'objet courant. Le raccourci
 **Selected material graph** est actif pour l'objet sélectionné, et un autre ouvre
@@ -51,12 +56,15 @@ Un clic extérieur ou Échap ferme ces commandes. La zone
 Le bouton d'information ouvre la **Référence des nœuds** sur le nœud sélectionné ;
 **Retour au graphe du matériau** retrouve le graphe et sa disposition.
 Les boutons d'aperçu du matériau et de variantes A/B ne sont plus proposés.
-Dans la bibliothèque, les vignettes calculées ne démarrent pas automatiquement :
-les icônes lecture, pause et arrêt pilotent leur rendu path tracing en
-64 × 64 pixels (16 échantillons). La pause interrompt la vignette en cours,
-qui est recalculée à la reprise ; l'arrêt conserve les vignettes terminées.
-Fermer la bibliothèque arrête les calculs. Les images fournies par les sources
-externes restent affichées sans calcul.
+Dans la bibliothèque, chaque matériau dispose d'un bouton de lancement à droite
+de son image : il calcule uniquement sa vignette, sans lancer les autres.
+Les boutons pause et arrêt ne sont pas proposés.
+Le rendu est toujours **raster**, en 64 × 64 pixels, et ne démarre pas
+automatiquement. Les demandes sont traitées successivement. Les images déjà
+calculées restent affichées pendant un nouveau calcul. Fermer la bibliothèque
+arrête tous les calculs.
+Les images des sources externes restent affichées jusqu'au calcul demandé
+explicitement sur leur matériau.
 Le panneau **Camera** contient les réglages de caméra et les vues enregistrées.
 
 L'atelier comprend les écrans **Script** pour le code et les

@@ -36,7 +36,7 @@ const PRESETS: Record<WorkbenchPreset, readonly { id: string; placement?: PanelP
     { id: 'view' }, { id: 'render' }, { id: 'script' },
   ],
   materials: [
-    { id: 'view' }, { id: 'render' }, { id: 'graph' }, { id: 'nodes' },
+    { id: 'view' }, { id: 'render' }, { id: 'graph' },
   ],
   animation: [
     { id: 'view' },
@@ -185,6 +185,9 @@ export class Workbench {
       this.#defaultLayout = true;
       for (const panel of panels) if (panel.visible) this.show(panel.id, false);
     }
+    // Node documentation now lives in a popup, not a restored dock panel.
+    const legacyNodes = !this.#panels.has('nodes') && this.api.getPanel('nodes');
+    if (legacyNodes) this.api.removePanel(legacyNodes);
     if (!this.api.activePanel) this.api.panels[0]?.api.setActive();
     this.#activePanel = this.api.activePanel?.id;
     this.#trackingNavigation = true;

@@ -1,0 +1,313 @@
+{
+  "format": "materialx-compiled-scene",
+  "version": "2.0",
+  "engineAbi": 1,
+  "compression": "zstd",
+  "byteOrder": "little-endian",
+  "generatedFrom": "scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda",
+  "state": "metadata/bd777ca077c0ba25cefe193832abaee673c9f8c45cf72149ff0308333df0b477.json.zst",
+  "resources": [
+    {
+      "path": "buffers/69a7b23da3b92a8663daab3c44fbfcb15871f9243356819a0129007731b36bd1.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 0,
+      "byteLength": 525636,
+      "compressedByteLength": 360491,
+      "sha256": "69a7b23da3b92a8663daab3c44fbfcb15871f9243356819a0129007731b36bd1"
+    },
+    {
+      "path": "buffers/1230a7d114233d4a55ef6406ebc802ba5386230839b8a7e33afbf0c94104fefd.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 360491,
+      "byteLength": 525636,
+      "compressedByteLength": 391898,
+      "sha256": "1230a7d114233d4a55ef6406ebc802ba5386230839b8a7e33afbf0c94104fefd"
+    },
+    {
+      "path": "buffers/dfe5c7b0c2e2f506909e5942014f6dac0cc32190219e366236f836d17b9ddc9d.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 752389,
+      "byteLength": 350424,
+      "compressedByteLength": 137002,
+      "sha256": "dfe5c7b0c2e2f506909e5942014f6dac0cc32190219e366236f836d17b9ddc9d"
+    },
+    {
+      "path": "buffers/5a35a7726d201cfdb7ea6b5d40da11d4ad218b2f9804fc1f043a818a066bc9f5.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 889391,
+      "byteLength": 700848,
+      "compressedByteLength": 471502,
+      "sha256": "5a35a7726d201cfdb7ea6b5d40da11d4ad218b2f9804fc1f043a818a066bc9f5"
+    },
+    {
+      "path": "buffers/00da3af7f2a98830330f0c3a728db0e77326155640a34d4958f1b8fa72887497.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 1360893,
+      "byteLength": 849696,
+      "compressedByteLength": 310274,
+      "sha256": "00da3af7f2a98830330f0c3a728db0e77326155640a34d4958f1b8fa72887497"
+    },
+    {
+      "path": "buffers/b62e6b3d3c3c3c32511bb5e8842d0f13143ea945d8db5ff170ec70177bfd0367.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 1671167,
+      "byteLength": 3464880,
+      "compressedByteLength": 718888,
+      "sha256": "b62e6b3d3c3c3c32511bb5e8842d0f13143ea945d8db5ff170ec70177bfd0367"
+    },
+    {
+      "path": "buffers/64b508ffd19e6f841bd39e2ac86f3be0d790717fe070080629f815696ef4da8d.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2390055,
+      "byteLength": 283232,
+      "compressedByteLength": 176710,
+      "sha256": "64b508ffd19e6f841bd39e2ac86f3be0d790717fe070080629f815696ef4da8d"
+    },
+    {
+      "path": "buffers/78e809d754d6637be9f2c5138ca3220c057946a4af0d3fcddec5f62e3eabb58b.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2566765,
+      "byteLength": 175212,
+      "compressedByteLength": 106522,
+      "sha256": "78e809d754d6637be9f2c5138ca3220c057946a4af0d3fcddec5f62e3eabb58b"
+    },
+    {
+      "path": "buffers/e46f8101c159a4df21611ddb41274822d89b9a3f4f62454b5970711747e6519a.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2673287,
+      "byteLength": 122520,
+      "compressedByteLength": 70120,
+      "sha256": "e46f8101c159a4df21611ddb41274822d89b9a3f4f62454b5970711747e6519a"
+    },
+    {
+      "path": "buffers/2e4ab4b0be6c21a8c3b0b7b039e21fc093cd0bd6c7b97ee77b5a7bdfc9656d58.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2743407,
+      "byteLength": 122520,
+      "compressedByteLength": 84405,
+      "sha256": "2e4ab4b0be6c21a8c3b0b7b039e21fc093cd0bd6c7b97ee77b5a7bdfc9656d58"
+    },
+    {
+      "path": "buffers/b4f80ff71e744b1f00ef94c4817c7c1367e0aa33444d98a16620706c9c6a0620.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2827812,
+      "byteLength": 81680,
+      "compressedByteLength": 49323,
+      "sha256": "b4f80ff71e744b1f00ef94c4817c7c1367e0aa33444d98a16620706c9c6a0620"
+    },
+    {
+      "path": "buffers/d9e6ca051c428d014da6cfa12f8f036acf0e75e699610f1f1714d1473a516685.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2877135,
+      "byteLength": 163360,
+      "compressedByteLength": 110651,
+      "sha256": "d9e6ca051c428d014da6cfa12f8f036acf0e75e699610f1f1714d1473a516685"
+    },
+    {
+      "path": "buffers/ab8523ffcc954cb60c1e9ecf8e88492da826746faf01e80b89589f85275bbfa9.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 2987786,
+      "byteLength": 209472,
+      "compressedByteLength": 66471,
+      "sha256": "ab8523ffcc954cb60c1e9ecf8e88492da826746faf01e80b89589f85275bbfa9"
+    },
+    {
+      "path": "buffers/1e8b991b36a7e3af7ad2cc0946208a600dae23ae67629bc3619aa48f3b8771c5.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 3054257,
+      "byteLength": 826800,
+      "compressedByteLength": 165363,
+      "sha256": "1e8b991b36a7e3af7ad2cc0946208a600dae23ae67629bc3619aa48f3b8771c5"
+    },
+    {
+      "path": "buffers/fe0de674473b376c4e318da36c20ab2b4e52354fb817da006e568f2debc847f5.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 3219620,
+      "byteLength": 69824,
+      "compressedByteLength": 41700,
+      "sha256": "fe0de674473b376c4e318da36c20ab2b4e52354fb817da006e568f2debc847f5"
+    },
+    {
+      "path": "buffers/aefbd37cd8e51b7cb08da689551875665ad335e56111efd345ecab92fc11ecde.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 3261320,
+      "byteLength": 40840,
+      "compressedByteLength": 23649,
+      "sha256": "aefbd37cd8e51b7cb08da689551875665ad335e56111efd345ecab92fc11ecde"
+    },
+    {
+      "path": "shaders/7764f649268c2f2a2654ac792d3161d49642b642d5dc8e455b78769697924cc8.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 0,
+      "byteLength": 81853,
+      "compressedByteLength": 20484,
+      "sha256": "7764f649268c2f2a2654ac792d3161d49642b642d5dc8e455b78769697924cc8"
+    },
+    {
+      "path": "shaders/8f0915e2215e1fa7cf177d8c552f5786902adc6d662a9b1b56cf46a1b5e2b829.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 20484,
+      "byteLength": 67548,
+      "compressedByteLength": 16618,
+      "sha256": "8f0915e2215e1fa7cf177d8c552f5786902adc6d662a9b1b56cf46a1b5e2b829"
+    },
+    {
+      "path": "buffers/092feb75bf4a0130305f6fc22e4f73662d3735f3a37167835a2eea87711bc02a.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 3284969,
+      "byteLength": 80,
+      "compressedByteLength": 69,
+      "sha256": "092feb75bf4a0130305f6fc22e4f73662d3735f3a37167835a2eea87711bc02a"
+    },
+    {
+      "path": "buffers/01acecb507abfe1a354aa8064f4af5d3f1acd019e37db3c11c97523b71c76e9d.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 3285038,
+      "byteLength": 8,
+      "compressedByteLength": 17,
+      "sha256": "01acecb507abfe1a354aa8064f4af5d3f1acd019e37db3c11c97523b71c76e9d"
+    },
+    {
+      "path": "buffers/6d8fcee68598cd81a1918893482c71759e23ad49e1fa7ea2f990c2a0fe4472f2.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 3285055,
+      "byteLength": 2693328,
+      "compressedByteLength": 940501,
+      "sha256": "6d8fcee68598cd81a1918893482c71759e23ad49e1fa7ea2f990c2a0fe4472f2"
+    },
+    {
+      "path": "buffers/6c456a1744da5961c6c0fcd8a64270f7fe6374793250851d89edbb0c51065312.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 4225556,
+      "byteLength": 6708064,
+      "compressedByteLength": 1657236,
+      "sha256": "6c456a1744da5961c6c0fcd8a64270f7fe6374793250851d89edbb0c51065312"
+    },
+    {
+      "path": "buffers/957b44a648e0640bd5fa8931e3d008d7a5f560b739cf70d0a1580bdf458d0819.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 5882792,
+      "byteLength": 353056,
+      "compressedByteLength": 228383,
+      "sha256": "957b44a648e0640bd5fa8931e3d008d7a5f560b739cf70d0a1580bdf458d0819"
+    },
+    {
+      "path": "buffers/900c176bdd82ab939513701a4f2051f4d452d0e3cbf3b087279ce7fd3c2b2546.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 6111175,
+      "byteLength": 2184,
+      "compressedByteLength": 75,
+      "sha256": "900c176bdd82ab939513701a4f2051f4d452d0e3cbf3b087279ce7fd3c2b2546"
+    },
+    {
+      "path": "buffers/b3ee6a49dc30b042293d332b1b837f318b1967e5455813cb5d4f9f3188b35732.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 6111250,
+      "byteLength": 2118336,
+      "compressedByteLength": 481440,
+      "sha256": "b3ee6a49dc30b042293d332b1b837f318b1967e5455813cb5d4f9f3188b35732"
+    },
+    {
+      "path": "buffers/dfa7c434bbf6c2b117d24bc6579e6ce75c47ce0ccf4a8b29cc69564dc88894aa.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 6592690,
+      "byteLength": 4236672,
+      "compressedByteLength": 875275,
+      "sha256": "dfa7c434bbf6c2b117d24bc6579e6ce75c47ce0ccf4a8b29cc69564dc88894aa"
+    },
+    {
+      "path": "shaders/5bcdf256d9a1191f516f96548b2695469d82cae03041ca82a28e8f75f728f417.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 37102,
+      "byteLength": 83,
+      "compressedByteLength": 92,
+      "sha256": "5bcdf256d9a1191f516f96548b2695469d82cae03041ca82a28e8f75f728f417"
+    },
+    {
+      "path": "shaders/300d3d9d4effb2b4a29e05cad0a8a14bcc8f17eae0c01f33f075eb01057536cb.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 37194,
+      "byteLength": 829,
+      "compressedByteLength": 390,
+      "sha256": "300d3d9d4effb2b4a29e05cad0a8a14bcc8f17eae0c01f33f075eb01057536cb"
+    },
+    {
+      "path": "shaders/19d2a6d9f91bd093a6708159419e66b0d4312f358b8f613024d11b1e913c2436.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 37584,
+      "byteLength": 1533,
+      "compressedByteLength": 664,
+      "sha256": "19d2a6d9f91bd093a6708159419e66b0d4312f358b8f613024d11b1e913c2436"
+    },
+    {
+      "path": "shaders/90dce9fcbef9d1533241341e5e4d920c0471a2df2173c3773b3bbd9e8df847c9.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 38248,
+      "byteLength": 83,
+      "compressedByteLength": 92,
+      "sha256": "90dce9fcbef9d1533241341e5e4d920c0471a2df2173c3773b3bbd9e8df847c9"
+    },
+    {
+      "path": "shaders/f379f88a462bc6baf7023c72f3f5d7446108fad2b430ed4b98b92a1deb048fe3.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 38340,
+      "byteLength": 829,
+      "compressedByteLength": 390,
+      "sha256": "f379f88a462bc6baf7023c72f3f5d7446108fad2b430ed4b98b92a1deb048fe3"
+    },
+    {
+      "path": "shaders/1cce317997531a6efcd94da25d66c70a16a4e7e98c9b9fbca898faed836ce36c.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 38730,
+      "byteLength": 1910,
+      "compressedByteLength": 496,
+      "sha256": "1cce317997531a6efcd94da25d66c70a16a4e7e98c9b9fbca898faed836ce36c"
+    },
+    {
+      "path": "shaders/b78a2e6c3ffb5322b2440998f58a412cd5d102a6de240065537e6796d725e364.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 39226,
+      "byteLength": 432,
+      "compressedByteLength": 184,
+      "sha256": "b78a2e6c3ffb5322b2440998f58a412cd5d102a6de240065537e6796d725e364"
+    },
+    {
+      "path": "shaders/d27206ea7a2a2b6e6833556cb321e0ad81af51d8e4440dbfbf3c74c5260b0888.wgsl.zst",
+      "file": "shaders.wgsl.zst",
+      "offset": 39410,
+      "byteLength": 77803,
+      "compressedByteLength": 19574,
+      "sha256": "d27206ea7a2a2b6e6833556cb321e0ad81af51d8e4440dbfbf3c74c5260b0888"
+    },
+    {
+      "path": "buffers/e1bbb3e0231db069f5155f46575bcfb6f88a60c57d4acf11452d09816072656d.bin.zst",
+      "file": "buffers.bin.zst",
+      "offset": 7467965,
+      "byteLength": 108,
+      "compressedByteLength": 117,
+      "sha256": "e1bbb3e0231db069f5155f46575bcfb6f88a60c57d4acf11452d09816072656d"
+    },
+    {
+      "path": "metadata/bd777ca077c0ba25cefe193832abaee673c9f8c45cf72149ff0308333df0b477.json.zst",
+      "file": "metadata.json.zst",
+      "offset": 0,
+      "byteLength": 92690,
+      "compressedByteLength": 6814,
+      "sha256": "bd777ca077c0ba25cefe193832abaee673c9f8c45cf72149ff0308333df0b477"
+    }
+  ],
+  "files": [
+    {
+      "path": "buffers.bin.zst",
+      "byteLength": 7468082
+    },
+    {
+      "path": "shaders.wgsl.zst",
+      "byteLength": 58984
+    },
+    {
+      "path": "metadata.json.zst",
+      "byteLength": 6814
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{"type":"receive","time":1796654026593.259,"opcode":1,"data":"{\"type\":\"connected\"}"}
+{"type":"receive","time":1796654026850.4,"opcode":1,"data":"{\"type\":\"full-reload\",\"path\":\"/test-results-libraries-final/.playwright-artifacts-0/traces/resources/37b3105419236ce7789a554050434250ed22c2f4.html\"}"}
+{"type":"send","time":1796654056595.612,"opcode":1,"data":"{\"type\":\"ping\"}"}
+{"type":"send","time":1796654086600.47,"opcode":1,"data":"{\"type\":\"ping\"}"}
+{"type":"send","time":1796654116594.316,"opcode":1,"data":"{\"type\":\"ping\"}"}
+{"type":"send","time":1796654146605.935,"opcode":1,"data":"{\"type\":\"ping\"}"}
+{"type":"receive","time":1796654156177.236,"opcode":1,"data":"{\"type\":\"full-reload\",\"path\":\"/test-results-tools-library-fix/.playwright-artifacts-0/traces/resources/37b3105419236ce7789a554050434250ed22c2f4.html\"}"}
+{"type":"receive","time":1796654162943.004,"opcode":1,"data":"{\"type\":\"full-reload\",\"triggeredBy\":\"D:\\\\WebGL2\\\\MaterialX\\\\materialx-webgpu-engine\\\\src\\\\material-library.ts\",\"path\":\"*\"}"}
+{"type":"receive","time":1796654162944.171,"opcode":1,"data":"{\"type\":\"full-reload\",\"triggeredBy\":\"D:\\\\WebGL2\\\\MaterialX\\\\materialx-webgpu-engine\\\\index.html\",\"path\":\"/index.html\"}"}

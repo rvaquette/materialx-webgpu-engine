@@ -31,6 +31,25 @@ for (const mobile of [false, true]) {
       await expect(page.getByTestId('script-console')).toBeVisible();
       await tapScriptView(page, 'parameters');
       await expect(page.getByTestId('script-parameters')).toBeVisible();
+      await page.locator('#quick-tools').click();
+      await page.locator('#mobile-material-library').click();
+      const materials = page.getByRole('dialog', { name: 'Material library', exact: true });
+      await expect(materials).toBeVisible();
+      await expect(materials.locator('#material-library-target')).toContainText('No object selected.');
+      await expect(materials.locator('#material-library-restore')).toBeDisabled();
+      await expect(materials.locator('button[data-material-path]').first()).toBeDisabled();
+      await expect(materials.getByRole('button', { name: /^Render raster preview:/ }).first()).toBeEnabled();
+      await materials.locator('header button').click();
+      await expect(page.getByTestId('script-parameters')).toBeVisible();
+      await page.locator('#quick-tools').click();
+      await page.locator('#mobile-node-reference').click();
+      const nodes = page.getByRole('dialog', { name: 'Nodes Library', exact: true });
+      await expect(nodes).toBeVisible();
+      expect(await nodes.evaluate(element => element.matches(':modal'))).toBe(true);
+      await nodes.getByRole('button', { name: 'Ouvrir dans l’éditeur', exact: true }).click();
+      await expect(nodes).toBeHidden();
+      await expect(editor).toBeVisible();
+      await expect(editor.getByTestId('script-status')).toContainText('Script valide');
     } finally {
       await browser.close();
     }

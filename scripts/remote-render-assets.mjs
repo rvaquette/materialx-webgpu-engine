@@ -25,7 +25,7 @@ export async function renderAssetBaseUrl(dist, configured) {
   let manifest;
   try { manifest = JSON.parse(await readFile(join(dist, 'scene-assets.json'), 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (manifest && (manifest.version !== 1 || manifest.baseUrl !== null && typeof manifest.baseUrl !== 'string')) {
+  if (manifest !== undefined && (!manifest || manifest.version !== 1 || manifest.baseUrl !== null && typeof manifest.baseUrl !== 'string')) {
     throw new Error('Invalid scene-assets.json in the render build.');
   }
   const built = manifest?.baseUrl ? normalizeAssetBaseUrl(manifest.baseUrl) : undefined;

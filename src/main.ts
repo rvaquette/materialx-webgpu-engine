@@ -276,24 +276,36 @@ async function main(): Promise<void> {
     return element;
   };
   let scriptEditor: ScriptEditorAttachment | undefined;
+  const nodeLibrary = required(document.querySelector<HTMLDialogElement>('#node-library'));
   const nodeReference = new NodeReferencePanel({
     library: scriptLibrary,
     async openExample(code) {
       if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
+      nodeLibrary.close();
       await scriptEditor.toggle(true);
       const editor = await scriptEditor.editor;
       editor.script = code;
       editor.focus();
     },
   });
+  required(nodeLibrary.querySelector<HTMLElement>('#node-library-content')).append(nodeReference.element);
+  nodeLibrary.addEventListener('close', () => nodeReference.setVisible(false));
   const workbench = new Workbench(document.getElementById('workbench')!, [
     { id: 'view', title: 'View', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
     { id: 'camera', title: 'Camera', create: () => cameraPanel, placement: { direction: 'right', size: 380 } },
     { id: 'render', title: 'Interactive render', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
     { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
-    { id: 'nodes', title: 'Node reference', create: () => nodeReference.element, placement: { direction: 'right', size: 420 } },
     { id: 'mobile-scene', title: 'Scene', create: () => scenePanel, placement: { direction: 'within' } },
   ]);
+  function showNodeLibrary(category?: string, nodeDef?: string, fromGraph = false): void {
+    nodeReference.setGraphReturn(fromGraph ? () => {
+      nodeLibrary.close();
+      workbench.show('graph');
+    } : undefined);
+    if (category) nodeReference.open(category, nodeDef);
+    if (!nodeLibrary.open) nodeLibrary.showModal();
+    nodeReference.setVisible(true);
+  }
   const navigationBack = required(document.querySelector<HTMLButtonElement>('#navigation-back'));
   navigationBack.innerHTML = icon('back');
   navigationBack.addEventListener('click', () => workbench.goBack());
@@ -318,14 +330,12 @@ async function main(): Promise<void> {
   });
   workbench.onVisibilityChange((id, visible) => {
     if (id === 'graph' && !visible && materialGraph.open) materialGraph.close();
-    if (id === 'nodes') nodeReference.setVisible(visible);
   });
   // Activity bar: panel toggles and material tools.
   for (const [id, panel, name, label, caption, shortcut] of [
     ['toggle-view-panel', 'view', 'monitor', 'Render view', 'View', undefined],
     ['toggle-camera-panel', 'camera', 'camera', 'Camera and views', 'Camera', undefined],
     ['toggle-render-panel', 'render', 'sliders', 'Interactive render: scene, rendering, materials (F3)', 'Render', 'F3'],
-    ['toggle-node-reference-panel', 'nodes', 'book', 'MaterialX node reference', 'Nodes', undefined],
   ] as const) {
     const button = document.getElementById(id);
     if (!(button instanceof HTMLButtonElement)) continue;
@@ -341,10 +351,12 @@ async function main(): Promise<void> {
       });
     }
   }
+  const nodeReferenceButton = required(document.querySelector<HTMLButtonElement>('#toggle-node-reference-panel'));
+  activityButton(nodeReferenceButton, 'book', 'MaterialX node reference', 'Nodes');
+  nodeReferenceButton.addEventListener('click', () => showNodeLibrary());
   document.addEventListener(NODE_REFERENCE_EVENT, event => {
     const request = (event as CustomEvent<NodeReferenceRequest>).detail;
-    nodeReference.open(request.category, request.nodeDef);
-    workbench.show('nodes');
+    showNodeLibrary(request.category, request.nodeDef);
   });
   for (const [id, name, label, caption] of [
     ['workflow-project', 'file', 'Project: open or save a project', 'Project'],
@@ -536,7 +548,7 @@ async function main(): Promise<void> {
     }
     document.getElementById('mobile-node-reference')?.addEventListener('click', () => {
       toolsDialog.close();
-      workbench.showCompact('nodes');
+      showNodeLibrary();
     });
     for (const [mobileId, desktopId] of [
       ['mobile-material-library', 'open-material-library'],
@@ -550,7 +562,6 @@ async function main(): Promise<void> {
     const markActive = (id: string): void => {
       if (id === 'script-graph' || id === 'scene-graph' || id === 'script-results' || id === 'graph') id = 'script';
       else if (id === 'script-remote') id = 'render';
-      else if (id === 'nodes') id = 'mobile-scene';
       for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.panel === id));
     };
     const viewport = window.visualViewport;
@@ -607,7 +618,6 @@ async function main(): Promise<void> {
   (globalThis as { __mxGpu?: unknown }).__mxGpu = gpu;
   async function captureScriptPreview(
     code: string, objectPath: string, signal: AbortSignal, material?: { path: string; compiled?: string },
-    backend: 'raster' | 'pathtracing' = 'raster',
   ) {
     const previewViewer = new InteractiveViewer({
       device: currentGpu.device, width: FAST_MATERIAL_PREVIEW_SIZE, height: FAST_MATERIAL_PREVIEW_SIZE, outputFormat: 'rgba8unorm',
@@ -638,9 +648,7 @@ async function main(): Promise<void> {
         await previewViewer.setObjectMaterial(objectPath, path, compiled);
       }
       return await previewViewer.captureObjectMaterialPreview(objectPath, {
-        target: 'object', ...(backend === 'pathtracing'
-          ? { backend, samples: 16, size: FAST_MATERIAL_PREVIEW_SIZE }
-          : { backend }),
+        target: 'object', backend: 'raster',
       }, signal);
     } catch (error) {
       runFailed = true;
@@ -1170,9 +1178,7 @@ async function main(): Promise<void> {
         tasks,
         onShowResult: () => workbench.showCompact('view'),
         onShowReference(category, nodeDef) {
-          nodeReference.setGraphReturn(() => workbench.show('graph'));
-          nodeReference.open(category, nodeDef);
-          workbench.show('nodes');
+          showNodeLibrary(category, nodeDef, true);
         },
         parameters: nodeId => target.objectParameters(path, nodeId),
         nodeDefinitions: () => target.objectNodeDefinitions(path),
@@ -1264,9 +1270,8 @@ async function main(): Promise<void> {
     const selected = viewer.objects.find(object => object.path === state.objectPath)?.assetPath;
     const material = MATERIAL_CATALOG.find(item => new URL(item.path, document.baseURI).href === selected);
     state.materialPath = material?.path ?? '';
-    for (const button of [graphButton, libraryButton, mobileLibraryButton]) {
-      if (button) button.hidden = !state.objectPath;
-    }
+    if (graphButton) graphButton.hidden = !state.objectPath;
+    for (const button of [libraryButton, mobileLibraryButton]) if (button) button.hidden = false;
     if (graphDialog?.open) graphDialog.close();
     if (libraryDialog?.open) libraryDialog.close();
     refreshViewSelection();
@@ -2686,11 +2691,11 @@ async function main(): Promise<void> {
     const openLibrary = bindMaterialLibrary(libraryDialog, MATERIAL_CATALOG, actions.material, {
       capturePreview: (entry, signal) => captureScriptPreview(
         'previewSphere = new Sphere();\npreviewSurface = new StandardSurface();\npreviewSphere.material = previewSurface;',
-        '/World/previewSphere', signal, { path: entry.path, ...(entry.compiled ? { compiled: entry.compiled } : {}) }, 'pathtracing',
+        '/World/previewSphere', signal, { path: entry.path, ...(entry.compiled ? { compiled: entry.compiled } : {}) },
       ),
     });
     libraryButton.onclick = () => {
-      if (!operationBusy && !deviceLost && state.objectPath) openLibrary(state.objectPath, state.materialPath);
+      if (!operationBusy && !deviceLost) openLibrary(state.objectPath, state.materialPath);
     };
   }
   const applyRenderPreset = (preset: RenderPreset): void => {

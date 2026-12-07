@@ -48,13 +48,6 @@ export function bindMaterialLibrary(
     dialog.close();
     apply('');
   });
-  const previewStart = dialog.querySelector<HTMLButtonElement>('#material-library-preview-start')!;
-  const previewPause = dialog.querySelector<HTMLButtonElement>('#material-library-preview-pause')!;
-  const previewStop = dialog.querySelector<HTMLButtonElement>('#material-library-preview-stop')!;
-  const previewStateOutput = dialog.querySelector<HTMLOutputElement>('#material-library-preview-state')!;
-  previewStart.innerHTML = icon('play');
-  previewPause.innerHTML = icon('pause');
-  previewStop.innerHTML = icon('stop');
   const favorites = new Set<string>();
   const imported: MaterialCatalogEntry[] = [];
   const external = new Map<'ambientcg' | 'physicallybased', MaterialCatalogEntry[]>();
@@ -64,11 +57,13 @@ export function bindMaterialLibrary(
   let source: LibrarySource = 'local';
   let activeCatalog: readonly MaterialCatalogEntry[] = catalog;
   let visibleLimit = 100;
-  type PreviewRequest = { entry: MaterialCatalogEntry; canvas: HTMLCanvasElement; status: HTMLElement; queued: boolean; complete: boolean };
-  let previewState: 'stopped' | 'running' | 'paused' = 'stopped';
-  let previewObserver: IntersectionObserver | undefined;
+  type PreviewRequest = {
+    entry: MaterialCatalogEntry; canvas: HTMLCanvasElement; image: HTMLImageElement | undefined; status: HTMLElement;
+    start: HTMLButtonElement;
+    state: 'stopped' | 'queued' | 'running' | 'complete';
+  };
   let previewQueue: PreviewRequest[] = [];
-  const previewTargets = new Map<Element, PreviewRequest>();
+  const previewRequests = new Set<PreviewRequest>();
   let previewRunning = false;
   let activePreview: { request: PreviewRequest; controller: AbortController } | undefined;
   const applying = new Set<string>();
@@ -81,106 +76,81 @@ export function bindMaterialLibrary(
   }
 
   function cancelPreviews(): void {
-    previewObserver?.disconnect();
-    for (const request of previewQueue) request.queued = false;
     previewQueue = [];
-    if (activePreview) {
-      activePreview.request.status.textContent = '';
-      activePreview.controller.abort();
+    for (const request of previewRequests) {
+      request.state = 'stopped';
+      request.status.textContent = '';
+      updatePreviewControls(request);
     }
+    activePreview?.controller.abort();
   }
 
-  function updatePreviewControls(): void {
-    previewStart.disabled = !options.capturePreview || previewState === 'running';
-    previewPause.disabled = previewState !== 'running';
-    previewStop.disabled = previewState === 'stopped';
-    previewStateOutput.textContent = !options.capturePreview ? 'Previews unavailable.'
-      : previewState === 'running' ? 'Rendering previews.'
-        : previewState === 'paused' ? 'Previews paused.' : 'Previews stopped.';
+  function updatePreviewControls(request: PreviewRequest): void {
+    const pending = request.state === 'running' || request.state === 'queued';
+    request.start.disabled = !options.capturePreview || pending;
   }
 
   function queuePreview(request: PreviewRequest): void {
-    if (request.complete || request.queued) return;
-    request.queued = true;
+    if (!options.capturePreview || request.state === 'running' || request.state === 'queued') return;
+    request.state = 'queued';
+    request.status.textContent = 'Preview queued.';
     previewQueue.push(request);
-  }
-
-  function observePreviews(): void {
-    for (const [element, request] of previewTargets) {
-      if (request.complete || request.queued) continue;
-      if (previewObserver) previewObserver.observe(element);
-      else queuePreview(request);
-    }
+    updatePreviewControls(request);
     void drainPreviews();
   }
 
   async function drainPreviews(): Promise<void> {
-    if (previewRunning || previewState !== 'running' || !options.capturePreview) return;
+    if (previewRunning || !options.capturePreview) return;
     previewRunning = true;
     try {
-      while (previewState === 'running' && previewQueue.length) {
+      while (previewQueue.length) {
         const request = previewQueue.shift()!;
-        request.queued = false;
-        if (!request.canvas.isConnected) continue;
+        if (request.state !== 'queued' || !request.canvas.isConnected) continue;
         const controller = new AbortController();
         activePreview = { request, controller };
-        request.status.textContent = 'Rendering thumbnail…';
+        request.state = 'running';
+        request.status.textContent = 'Rendering raster thumbnail…';
+        updatePreviewControls(request);
         try {
+          if (request.entry.provider) request.entry = await resolveExternalMaterial(request.entry);
+          controller.signal.throwIfAborted();
           const image = await options.capturePreview(request.entry, controller.signal);
           if (!controller.signal.aborted && request.canvas.isConnected) {
             request.canvas.width = image.width;
             request.canvas.height = image.height;
-            request.canvas.getContext('2d')?.putImageData(
+            const context = request.canvas.getContext('2d');
+            if (!context) throw new Error('Canvas 2D context unavailable.');
+            context.putImageData(
               new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0,
             );
-            request.complete = true;
+            request.canvas.hidden = false;
+            if (request.image) request.image.hidden = true;
+            request.state = 'complete';
             request.status.textContent = '';
           }
         } catch (error) {
           if (!controller.signal.aborted) {
+            request.state = 'stopped';
             request.status.textContent = `Preview unavailable: ${error instanceof Error ? error.message : String(error)}`;
           }
         } finally {
           if (activePreview?.controller === controller) activePreview = undefined;
+          updatePreviewControls(request);
         }
       }
     } finally {
       previewRunning = false;
-      if (previewState === 'running' && previewQueue.length) void drainPreviews();
+      if (previewQueue.length) void drainPreviews();
     }
   }
 
-  previewStart.onclick = () => {
-    if (!options.capturePreview) return;
-    previewState = 'running';
-    updatePreviewControls();
-    observePreviews();
-  };
-  previewPause.onclick = () => {
-    if (previewState !== 'running') return;
-    previewState = 'paused';
-    if (activePreview && !activePreview.controller.signal.aborted) {
-      const { request, controller } = activePreview;
-      request.status.textContent = '';
-      request.queued = true;
-      previewQueue.unshift(request);
-      controller.abort();
-    }
-    updatePreviewControls();
-  };
-  previewStop.onclick = () => {
-    previewState = 'stopped';
-    cancelPreviews();
-    updatePreviewControls();
-  };
-  dialog.addEventListener('close', () => {
-    previewState = 'stopped';
-    cancelPreviews();
-    updatePreviewControls();
-  });
-  updatePreviewControls();
+  dialog.addEventListener('close', cancelPreviews);
 
   async function choose(material: MaterialCatalogEntry): Promise<void> {
+    if (!object) {
+      sourceStatus.textContent = 'Select an object in View before applying a material.';
+      return;
+    }
     if (applying.has(material.path)) return;
     applying.add(material.path);
     sourceStatus.textContent = material.provider ? `Importing ${material.label}…` : `Applying ${material.label}…`;
@@ -200,7 +170,7 @@ export function bindMaterialLibrary(
 
   function render(): void {
     cancelPreviews();
-    previewTargets.clear();
+    previewRequests.clear();
     const matches = filterMaterials(activeCatalog, search.value, onlyFavorites.checked ? favorites : undefined);
     count.textContent = matches.length
       ? `Showing ${Math.min(matches.length, visibleLimit)} of ${matches.length} material${matches.length === 1 ? '' : 's'}`
@@ -216,26 +186,42 @@ export function bindMaterialLibrary(
       });
       const preview = document.createElement('div');
       preview.className = 'material-library-preview';
+      let image: HTMLImageElement | undefined;
       if (material.preview) {
-        const image = document.createElement('img');
+        image = document.createElement('img');
         image.src = material.preview;
         image.alt = `Source preview: ${material.label}`;
         image.loading = 'lazy';
         preview.append(image);
-      } else {
-        const canvas = document.createElement('canvas');
-        canvas.width = FAST_MATERIAL_PREVIEW_SIZE;
-        canvas.height = FAST_MATERIAL_PREVIEW_SIZE;
-        canvas.setAttribute('aria-label', `Path-traced thumbnail of ${material.label}`);
-        const previewStatus = document.createElement('small');
-        preview.append(canvas, previewStatus);
-        previewTargets.set(preview, { entry: material, canvas, status: previewStatus, queued: false, complete: false });
       }
+      const canvas = document.createElement('canvas');
+      canvas.width = FAST_MATERIAL_PREVIEW_SIZE;
+      canvas.height = FAST_MATERIAL_PREVIEW_SIZE;
+      canvas.hidden = Boolean(image);
+      canvas.setAttribute('aria-label', `Raster thumbnail of ${material.label}`);
+      const previewStatus = document.createElement('small');
+      previewStatus.setAttribute('role', 'status');
+      if (!options.capturePreview) previewStatus.textContent = 'Preview unavailable.';
+      const controls = document.createElement('div');
+      controls.className = 'material-library-preview-controls';
+      controls.setAttribute('role', 'group');
+      controls.setAttribute('aria-label', `Preview rendering: ${material.label}`);
+      const start = document.createElement('button');
+      start.type = 'button';
+      start.innerHTML = icon('play');
+      start.setAttribute('aria-label', `Render raster preview: ${material.label}`);
+      start.title = `Render raster preview: ${material.label}`;
+      controls.append(start);
+      const request: PreviewRequest = { entry: material, canvas, image, status: previewStatus, start, state: 'stopped' };
+      previewRequests.add(request);
+      start.onclick = () => queuePreview(request);
+      updatePreviewControls(request);
+      preview.append(canvas, previewStatus, controls);
       const choice = document.createElement('button');
       choice.type = 'button';
       choice.textContent = material.label;
       choice.dataset.materialPath = material.path;
-      choice.disabled = material.path === selected || applying.has(material.path);
+      choice.disabled = !object || material.path === selected || applying.has(material.path);
       choice.onclick = () => { void choose(material); };
       const group = document.createElement('span');
       group.textContent = `${material.group}${material.source ? ` · ${material.source}` : ''}`;
@@ -265,21 +251,6 @@ export function bindMaterialLibrary(
       return row;
     });
     results.replaceChildren(...rows);
-    if (previewState !== 'stopped') observePreviews();
-  }
-
-  if (typeof window !== 'undefined' && 'IntersectionObserver' in window) {
-    previewObserver = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        previewObserver?.unobserve(entry.target);
-        const request = previewTargets.get(entry.target);
-        if (request && previewState !== 'stopped') {
-          queuePreview(request);
-          void drainPreviews();
-        }
-      }
-    }, { root: results, rootMargin: '120px' });
   }
 
   search.oninput = () => { visibleLimit = 100; render(); };
@@ -371,7 +342,9 @@ export function bindMaterialLibrary(
   return (selectedObject, selectedPath) => {
     object = selectedObject;
     selected = selectedPath;
-    target.textContent = `Selected object: ${object} — drop a material here to apply it`;
+    target.textContent = object ? `Selected object: ${object} — drop a material here to apply it`
+      : 'No object selected. Select an object in View to apply a material.';
+    restore.disabled = !object;
     if (!dialog.open) dialog.showModal();
     render();
     search.focus();

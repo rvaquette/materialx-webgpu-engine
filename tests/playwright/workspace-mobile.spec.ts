@@ -99,6 +99,8 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await toolsButton.tap();
     await page.locator('#mobile-node-reference').tap();
     await expect(page.locator('.mx-node-reference')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Nodes Library', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
 
     await page.setViewportSize({ width: 844, height: 390 });
     await toggle.tap();

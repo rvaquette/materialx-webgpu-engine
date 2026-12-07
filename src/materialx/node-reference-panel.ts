@@ -120,9 +120,9 @@ export class NodeReferencePanel {
     else if (this.#visible && this.#selected) void this.#renderPreview(this.#selected);
   }
 
-  setGraphReturn(action: () => void): void {
-    this.#graphReturn.onclick = action;
-    this.#graphReturn.hidden = false;
+  setGraphReturn(action?: () => void): void {
+    this.#graphReturn.onclick = action ?? null;
+    this.#graphReturn.hidden = !action;
   }
 
   setVisible(visible: boolean): void {

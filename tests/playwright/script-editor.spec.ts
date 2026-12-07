@@ -66,7 +66,7 @@ test('dispositions du workbench : panneaux, placement, contenu et réinitialisat
     await Promise.resolve();
     const materials = ids();
     const graphOpen = (document.getElementById('content-graph') as HTMLDialogElement).open;
-    const materialRects = { view: rect('view'), graph: rect('graph'), nodes: rect('nodes') };
+    const materialRects = { view: rect('view'), graph: rect('graph') };
     workbench.applyPreset('animation');
     await Promise.resolve();
     const animation = ids();
@@ -85,10 +85,9 @@ test('dispositions du workbench : panneaux, placement, contenu et réinitialisat
   expect(result.creation).toEqual(['render', 'script', 'view']);
   expect(result.creationEvents).toEqual(expect.arrayContaining(['custom:false', 'script:true']));
   expect(result.creationEvents).not.toContain('view:false');
-  expect(result.materials).toEqual(['graph', 'nodes', 'render', 'view']);
+  expect(result.materials).toEqual(['graph', 'render', 'view']);
   expect(result.graphOpen).toBe(true);
   expect(result.materialRects.graph.y).toBeGreaterThan(result.materialRects.view.y);
-  expect(result.materialRects.nodes.x).toBeGreaterThan(result.materialRects.view.x);
   expect(result.animation).toEqual(['render', 'script', 'view']);
   expect(result.animationRects.render.x).toBeGreaterThan(result.animationRects.view.x);
   expect(result.animationRects.script.y).toBeGreaterThan(result.animationRects.view.y);
@@ -134,6 +133,7 @@ test('dispositions du workbench : panneaux enregistrés tardivement et dispositi
     first.register(panel('nodes'));
     const explicitlyHidden = first.isVisible('nodes');
     first.applyPreset('creation');
+    first.show('nodes');
     await new Promise(resolve => setTimeout(resolve, 350));
     const layout = localStorage.getItem('materialx-webgpu-engine.workbench.v1')!;
     first.api.dispose();
@@ -143,6 +143,8 @@ test('dispositions du workbench : panneaux enregistrés tardivement et dispositi
       { ...panel('view', true), title: 'View' }, { ...panel('render', true), title: 'Render' },
     ]);
     const restoredScript = restored.isVisible('script');
+    const restoredNodes = restored.isVisible('nodes');
+    const restoredHistory = restored.canGoBack;
     restored.register({ ...panel('script'), title: 'Script editor' });
     const restoredTitles = ['view', 'render', 'script'].map(id => restored.api.getPanel(id)?.title);
     restored.setCompactMode(true);
@@ -163,12 +165,12 @@ test('dispositions du workbench : panneaux enregistrés tardivement et dispositi
     const lateViewRect = delayedView.api.getPanel('view')!.group.element.getBoundingClientRect();
     const lateRenderRect = delayedView.api.getPanel('render')!.group.element.getBoundingClientRect();
     const lateScriptRect = delayedView.api.getPanel('script')!.group.element.getBoundingClientRect();
-    return { lateScript, scriptBelow, stalePending, lateDefault, explicitlyHidden, restoredScript, restoredContent, restoredTitles, desktopTitles,
+    return { lateScript, scriptBelow, stalePending, lateDefault, explicitlyHidden, restoredScript, restoredNodes, restoredHistory, restoredContent, restoredTitles, desktopTitles,
       beforeView, lateViewOrder, lateRenderRight: lateRenderRect.x > lateViewRect.x, lateScriptBelow: lateScriptRect.y > lateViewRect.y };
   });
   expect(result).toEqual({
     lateScript: true, scriptBelow: true, stalePending: false, lateDefault: true,
-    explicitlyHidden: false, restoredScript: true, restoredContent: true, beforeView: 0,
+    explicitlyHidden: false, restoredScript: true, restoredNodes: false, restoredHistory: false, restoredContent: true, beforeView: 0,
     restoredTitles: ['View', 'Render', 'Script editor'], desktopTitles: ['View', 'Render', 'Script editor'],
     lateViewOrder: ['render', 'script', 'view'], lateRenderRight: true, lateScriptBelow: true,
   });

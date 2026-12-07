@@ -90,13 +90,16 @@
       #messages #status, #messages #shader-diagnostics { background: #331818ed; }
       #messages summary { cursor: pointer; font-weight: bold; }
       #messages pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-      #material-graph, #material-library { box-sizing: border-box; width: min(94vw, 1100px); max-height: 90dvh; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
+      #material-graph, #material-library, #node-library { box-sizing: border-box; width: min(94vw, 1100px); max-height: 90dvh; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
       /* Anchored at the top: a centered dialog would move the graph whenever its content height changes. */
       #material-graph { margin: 3dvh auto auto; max-height: 94dvh; }
       #material-library { width: min(94vw, 760px); }
-      #material-graph::backdrop, #material-library::backdrop { background: #000a; }
-      #material-graph header, #material-library header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
-      #material-graph h2, #material-library h2 { margin: 0; font-size: 1.2rem; }
+      #material-graph::backdrop, #material-library::backdrop, #node-library::backdrop { background: #000a; }
+      #material-graph header, #material-library header, #node-library > header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+      #material-graph h2, #material-library h2, #node-library-title { margin: 0; font-size: 1.2rem; }
+      #node-library { height: min(84dvh, 800px); overflow: hidden; }
+      #node-library[open] { display: flex; flex-direction: column; gap: 12px; }
+      #node-library-content { flex: 1; min-height: 0; }
       #material-library-target { overflow-wrap: anywhere; }
       #material-library-target { padding: 8px; border: 1px dashed #596278; border-radius: 6px; }
       #material-library-target.material-library-drop-target { border-color: #4fc1ff; background: #04395e66; }
@@ -104,15 +107,18 @@
       #material-library-filters select { max-width: 100%; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 6px; padding: 4px; }
       #material-library-source-status:not(:empty) { color: #b6d7f0; }
       #material-library-results { max-height: 53dvh; overflow: auto; margin: 0; padding: 0; list-style: none; }
-      #material-library-results li { display: flex; align-items: center; gap: 8px; padding: 6px; border-bottom: 1px solid #444d61; }
+      #material-library-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px; border-bottom: 1px solid #444d61; }
+      #material-library-results button[data-material-path] { max-width: 100%; overflow-wrap: anywhere; }
       #material-library-more[hidden] { display: none; }
       #material-library-results li span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.9em; }
-      .material-library-preview { position: relative; flex: none; width: 96px; min-height: 60px; display: grid; align-content: center; justify-items: center; color: #a8a8b8; font-size: 0.7em; }
-      .material-library-preview canvas, .material-library-preview img { display: block; width: 96px; height: 60px; object-fit: cover; background: #101018; }
-      .material-library-preview small { position: absolute; inset: auto 2px 2px; padding: 2px; background: #101018d9; overflow-wrap: anywhere; }
-      #material-library-preview-controls { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
-      #material-library-preview-controls button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: #eee; background: #333; border: 1px solid #555; border-radius: 8px; cursor: pointer; }
-      #material-library-preview-controls button:disabled { opacity: 0.4; cursor: default; }
+      .material-library-preview { flex: none; width: 144px; min-height: 60px; display: grid; grid-template-columns: 96px 44px; column-gap: 4px; align-items: center; color: #a8a8b8; font-size: 0.7em; }
+      .material-library-preview canvas, .material-library-preview img { grid-area: 1 / 1; display: block; width: 96px; height: 60px; object-fit: cover; background: #101018; }
+      .material-library-preview [hidden] { display: none; }
+      .material-library-preview small { grid-area: 2 / 1 / auto / -1; max-width: 100%; padding: 2px; background: #101018d9; overflow-wrap: anywhere; }
+      .material-library-preview small:empty { display: none; }
+      .material-library-preview-controls { grid-area: 1 / 2; display: flex; align-items: center; }
+      .material-library-preview-controls button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: #eee; background: #333; border: 1px solid #555; border-radius: 8px; cursor: pointer; }
+      .material-library-preview-controls button:disabled { opacity: 0.4; cursor: default; }
       #material-library-external { font-size: 0.9em; }
       #material-library-storage:not(:empty) { color: #ffce91; }
       .material-graph-layout { display: flex; flex-direction: column; min-height: 0; }
@@ -253,7 +259,7 @@
           <button id="toggle-view-panel" type="button" aria-pressed="true">View</button>
           <button id="toggle-camera-panel" type="button" aria-pressed="false">Camera</button>
           <button id="toggle-render-panel" type="button" aria-controls="render-settings-panel" aria-pressed="true">Interactive render</button>
-          <button id="toggle-node-reference-panel" type="button" aria-pressed="false">Node reference</button>
+          <button id="toggle-node-reference-panel" type="button" aria-haspopup="dialog">Node reference</button>
         </div>
         <span class="activity-separator" aria-hidden="true"></span>
         <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Material library</button>
@@ -334,6 +340,13 @@
         <div class="export-actions"><button id="export-submit" type="submit">Start export</button><button id="export-cancel" type="button" hidden>Cancel video</button><button id="export-tasks" type="button">View tasks</button><button id="export-close" type="button">Close</button></div>
       </form>
     </dialog>
+    <dialog id="node-library" aria-labelledby="node-library-title">
+      <header>
+        <h2 id="node-library-title">Nodes Library</h2>
+        <form method="dialog"><button aria-label="Close Nodes Library">Close</button></form>
+      </header>
+      <div id="node-library-content"></div>
+    </dialog>
     <dialog id="material-library" aria-labelledby="material-library-title">
       <header>
         <h2 id="material-library-title">Material library</h2>
@@ -358,12 +371,6 @@
       <p id="material-library-count" role="status"></p>
       <p id="material-library-source-status" role="status"></p>
       <p id="material-library-storage" role="status"></p>
-      <div id="material-library-preview-controls" role="group" aria-label="Material preview rendering">
-        <button id="material-library-preview-start" type="button" aria-label="Start or resume material previews" title="Start or resume material previews"></button>
-        <button id="material-library-preview-pause" type="button" aria-label="Pause material previews" title="Pause material previews" disabled></button>
-        <button id="material-library-preview-stop" type="button" aria-label="Stop material previews" title="Stop material previews" disabled></button>
-        <output id="material-library-preview-state" role="status" aria-live="polite"></output>
-      </div>
       <ul id="material-library-results" aria-label="Materials"></ul>
       <button id="material-library-more" type="button" hidden>Show more</button>
       <input id="material-library-files" type="file" multiple accept=".mtlx,.zip,.png,.jpg,.jpeg,.tif,.tiff,.exr,.webp" hidden />
