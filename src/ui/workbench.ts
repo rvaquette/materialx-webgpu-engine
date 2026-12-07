@@ -185,9 +185,11 @@ export class Workbench {
       this.#defaultLayout = true;
       for (const panel of panels) if (panel.visible) this.show(panel.id, false);
     }
-    // Node documentation now lives in a popup, not a restored dock panel.
-    const legacyNodes = !this.#panels.has('nodes') && this.api.getPanel('nodes');
-    if (legacyNodes) this.api.removePanel(legacyNodes);
+    // Documentation and camera settings no longer live in restored dock panels.
+    for (const id of ['nodes', 'camera']) {
+      const legacy = !this.#panels.has(id) && this.api.getPanel(id);
+      if (legacy) this.api.removePanel(legacy);
+    }
     if (!this.api.activePanel) this.api.panels[0]?.api.setActive();
     this.#activePanel = this.api.activePanel?.id;
     this.#trackingNavigation = true;

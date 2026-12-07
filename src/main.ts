@@ -87,6 +87,9 @@ function setStatus(text: string, error = true): void {
 
 async function main(): Promise<void> {
   const renderPanel = createRenderSettingsPanel();
+  const remoteSettingsContainer = document.createElement('section');
+  remoteSettingsContainer.className = 'mx-script-panel';
+  remoteSettingsContainer.setAttribute('aria-label', 'Remote render settings');
   const renderTasks = renderPanel.querySelector<HTMLButtonElement>('#render-tasks')!;
   const renderExport = renderPanel.querySelector<HTMLButtonElement>('#render-export')!;
   const tasks = new TaskCenter(
@@ -292,7 +295,6 @@ async function main(): Promise<void> {
   nodeLibrary.addEventListener('close', () => nodeReference.setVisible(false));
   const workbench = new Workbench(document.getElementById('workbench')!, [
     { id: 'view', title: 'View', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
-    { id: 'camera', title: 'Camera', create: () => cameraPanel, placement: { direction: 'right', size: 380 } },
     { id: 'render', title: 'Interactive render', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
     { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
     { id: 'mobile-scene', title: 'Scene', create: () => scenePanel, placement: { direction: 'within' } },
@@ -334,7 +336,6 @@ async function main(): Promise<void> {
   // Activity bar: panel toggles and material tools.
   for (const [id, panel, name, label, caption, shortcut] of [
     ['toggle-view-panel', 'view', 'monitor', 'Render view', 'View', undefined],
-    ['toggle-camera-panel', 'camera', 'camera', 'Camera and views', 'Camera', undefined],
     ['toggle-render-panel', 'render', 'sliders', 'Interactive render: scene, rendering, materials (F3)', 'Render', 'F3'],
   ] as const) {
     const button = document.getElementById(id);
@@ -381,6 +382,8 @@ async function main(): Promise<void> {
     tasks,
     onShowResult: () => workbench.showCompact('view'),
     remoteView: viewContainer,
+    remoteSettingsContainer,
+    onRemoteSettings: () => viewSettingsButton.click(),
     selectedObject: () => viewerHost ? state.objectPath : '',
     onApply: (xml) => {
       if (!applyScriptMaterial) throw new Error('Le viewer WebGPU n’est pas prêt.');
@@ -419,18 +422,17 @@ async function main(): Promise<void> {
   closeOnOutsideClick(toolsDialog);
   closeOnOutsideClick(viewSettingsDialog);
   let captureCurrentRender: (() => Promise<RgbaCapture>) | undefined;
-  const mobileNav = document.getElementById('mobile-nav');
-  if (mobileNav) {
+  const sceneProjectButton = document.querySelector<HTMLButtonElement>('#scene-project-button');
+  if (sceneProjectButton) {
     const quickView = document.querySelector<HTMLButtonElement>('#quick-view');
     const quickTools = required(document.querySelector<HTMLButtonElement>('#quick-tools'));
-    const navToggle = document.querySelector<HTMLButtonElement>('#mobile-nav-toggle');
-    const setNavOpen = (open: boolean): void => {
-      mobileNav.hidden = !open;
-      navToggle?.setAttribute('aria-expanded', String(open));
-    };
+    setIconButton(sceneProjectButton, 'template', 'Scene and project');
+    sceneProjectButton.addEventListener('click', () => workbench.showCompact('mobile-scene'));
+    workbench.onVisibilityChange(() => {
+      sceneProjectButton.setAttribute('aria-pressed', String(workbench.isVisible('mobile-scene')));
+    });
     quickTools.innerHTML = icon('wand');
     quickTools.addEventListener('click', () => {
-      setNavOpen(false);
       showTools();
       quickTools.setAttribute('aria-expanded', 'true');
     });
@@ -488,7 +490,6 @@ async function main(): Promise<void> {
         if (version === generation) timer = setTimeout(() => void updatePreview(version), 1000);
       };
       quickView.addEventListener('click', () => {
-        setNavOpen(false);
         if (!preview.hidden) { closePreview(); return; }
         preview.hidden = false;
         quickView.setAttribute('aria-expanded', 'true');
@@ -509,36 +510,6 @@ async function main(): Promise<void> {
         }
       });
     }
-    if (navToggle) {
-      navToggle.innerHTML = icon('menu');
-      navToggle.addEventListener('click', () => setNavOpen(mobileNav.hidden));
-      mobileNav.addEventListener('click', event => {
-        if (event.target instanceof Element && event.target.closest('button')) {
-          const restoreFocus = mobileNav.contains(document.activeElement);
-          setNavOpen(false);
-          if (restoreFocus) navToggle.focus();
-        }
-      });
-      document.addEventListener('pointerdown', event => {
-        if (!mobileNav.hidden && event.target instanceof Node && !navToggle.parentElement?.contains(event.target)) setNavOpen(false);
-      });
-      document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !mobileNav.hidden) {
-          setNavOpen(false);
-          navToggle.focus();
-          event.preventDefault();
-        }
-      });
-    }
-    for (const [selector, name, label, caption] of [
-      ['[data-panel="mobile-scene"]', 'template', 'Scene and project', 'Scene / Project'],
-      ['[data-panel="script"]', 'code', 'Script editor and graphs', 'Script / Graphs'],
-      ['[data-panel="camera"]', 'camera', 'Camera and views', 'Camera'],
-      ['[data-panel="render"]', 'sliders', 'Interactive render settings', 'Render'],
-    ] as const) {
-      const button = mobileNav.querySelector<HTMLButtonElement>(selector);
-      if (button) activityButton(button, name, label, caption);
-    }
     for (const [id, name, label, caption] of [
       ['mobile-node-reference', 'book', 'Nodes Library', 'Nodes Library'],
       ['mobile-material-library', 'book', 'Materials Library', 'Materials Library'],
@@ -558,29 +529,13 @@ async function main(): Promise<void> {
         document.getElementById(desktopId)?.click();
       });
     }
-    const buttons = mobileNav.querySelectorAll<HTMLButtonElement>('button[data-panel]');
-    const markActive = (id: string): void => {
-      if (id === 'script-graph' || id === 'scene-graph' || id === 'script-results' || id === 'graph') id = 'script';
-      else if (id === 'script-remote') id = 'render';
-      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.panel === id));
-    };
     const viewport = window.visualViewport;
     const resizeForKeyboard = (): void => {
       document.getElementById('app')?.style.setProperty('--script-viewport-height', `${viewport?.height ?? window.innerHeight}px`);
     };
     viewport?.addEventListener('resize', resizeForKeyboard);
     resizeForKeyboard();
-    for (const button of buttons) button.addEventListener('click', () => {
-      const id = button.dataset.panel;
-      if (!id) return;
-      workbench.showCompact(id);
-      markActive(id);
-    });
-    workbench.onVisibilityChange((id, visible) => {
-      if (visible) markActive(id);
-    });
     workbench.showCompact('view');
-    markActive('view');
   }
   const params = new URLSearchParams(location.search);
   const initialEntry = params.get('entry') ?? (SCENE_CATALOG[0] ?? SOURCE_SCENE_CATALOG[0]!).entry;
@@ -2715,12 +2670,25 @@ async function main(): Promise<void> {
   };
   const turntableControls = { target: 'object' as const, path: '', angle: 0, frames: 12, samples: 16 };
   const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, applyRenderPreset, turntableControls);
-  const popupPanel = createRenderSettingsPanel(false, 'view-render');
+  const popupPanel = createRenderSettingsPanel(true, 'view-render');
   const popupSettings = new RenderSettingsPanel(popupPanel, state, actions, applyRenderPreset, turntableControls);
+  popupPanel.append(cameraPanel, remoteSettingsContainer);
+  const popupExport = required(popupPanel.querySelector<HTMLButtonElement>('#view-render-export'));
+  for (const action of ['remote', 'tasks', 'export'] as const) {
+    required(popupPanel.querySelector<HTMLButtonElement>(`#view-render-${action}`)).addEventListener('click', () => {
+      viewSettingsDialog.close();
+      required(renderPanel.querySelector<HTMLButtonElement>(`#render-${action}`)).click();
+    });
+  }
   viewSettingsButton.addEventListener('click', () => {
-    viewSettingsDialog.append(popupPanel);
-    popupSettings.update();
-    viewSettingsDialog.showModal();
+    void (async () => {
+      if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
+      await scriptEditor.editor;
+      viewSettingsDialog.append(popupPanel);
+      popupSettings.update();
+      popupExport.disabled = renderExport.disabled;
+      if (!viewSettingsDialog.open) viewSettingsDialog.showModal();
+    })().catch(error => setStatus(`Settings : ${error instanceof Error ? error.message : String(error)}`));
   });
   viewSettingsDialog.addEventListener('close', () => {
     popupPanel.remove();
@@ -2736,7 +2704,10 @@ async function main(): Promise<void> {
         state.lightingSource = identifyLightingSource(shader);
       }
       renderSettings.update();
-      if (viewSettingsDialog.open) popupSettings.update();
+      if (viewSettingsDialog.open) {
+        popupSettings.update();
+        popupExport.disabled = renderExport.disabled;
+      }
       settingsFrame = requestAnimationFrame(syncSettings);
     } catch (error) {
       console.error('Render settings synchronization failed:', error);

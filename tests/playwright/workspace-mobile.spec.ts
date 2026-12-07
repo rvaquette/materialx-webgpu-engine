@@ -15,42 +15,28 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     const nav = page.locator('#mobile-nav');
     const tools = page.locator('#mobile-tools-dialog');
     const toolsButton = page.locator('#quick-tools');
-    const toggle = page.locator('#mobile-nav-toggle');
-    await expect(nav).toBeHidden();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const toggle = page.locator('#scene-project-button');
+    await expect(nav).toHaveCount(0);
+    await expect(page.locator('#mobile-nav-toggle')).toHaveCount(0);
     await expect(toggle.locator('svg')).toHaveCount(1);
+    await expect(toggle.locator('span')).toHaveCount(0);
     await expect(page.locator('#workbench .dv-tabs-and-actions-container').first()).toBeHidden();
     await toggle.tap();
-    await expect(nav).toBeVisible();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await toggle.tap();
-    await expect(nav).toBeHidden();
-    await toggle.tap();
-    await page.keyboard.press('Escape');
-    await expect(nav).toBeHidden();
-    await toggle.tap();
+    await expect(page.locator('#mobile-scene')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#activity-bar')).toBeHidden();
-    await expect(nav.locator('button')).toHaveCount(4);
-    await expect(nav.locator('button svg')).toHaveCount(4);
-    await expect(nav.locator('button .activity-caption')).toHaveText([
-      'Scene / Project', 'Script / Graphs', 'Camera', 'Render',
-    ]);
-    await expect(nav.locator('[data-panel="render"]')).toHaveCSS('flex-direction', 'row');
-    await expect(nav).toHaveCSS('flex-direction', 'column');
-    const portraitNav = await nav.boundingBox();
     const portraitToolbar = await page.locator('#mobile-toolbar').boundingBox();
     expect(portraitToolbar!.y).toBe(0);
-    expect(portraitNav!.y).toBeGreaterThanOrEqual(portraitToolbar!.y + portraitToolbar!.height);
     await toolsButton.tap();
     await expect(tools).toBeVisible();
     await expect(nav).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(tools).toBeHidden();
-    await expect(page.locator('#view')).toBeVisible();
+    await expect(page.locator('#mobile-scene')).toBeVisible();
 
     await tapMobileNavigation(page, '[data-panel="script"]');
     await expect(nav).toBeHidden();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     const previewButton = page.locator('#quick-view');
     await expect(previewButton.locator('svg')).toHaveCount(1);
     await expect(previewButton.locator('span')).toHaveCount(0);
@@ -103,14 +89,12 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await page.keyboard.press('Escape');
 
     await page.setViewportSize({ width: 844, height: 390 });
-    await toggle.tap();
-    await expect(nav).toHaveCSS('flex-direction', 'column');
-    const landscapeNav = await nav.boundingBox();
+    await expect(toggle).toBeVisible();
     const landscapeToolbar = await page.locator('#mobile-toolbar').boundingBox();
     expect(landscapeToolbar!.x).toBe(0);
-    expect(landscapeNav!.x).toBeGreaterThanOrEqual(landscapeToolbar!.x + landscapeToolbar!.width);
     await tapMobileNavigation(page, '[data-panel="camera"]');
     await expect(page.locator('#camera-fov')).toBeVisible();
+    await page.keyboard.press('Escape');
 
     await toolsButton.tap();
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -121,7 +105,7 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await expect(page.locator('#workbench .dv-tabs-and-actions-container').first()).toBeHidden();
     await page.touchscreen.tap(1, 1);
     await expect(tools).toBeHidden();
-    await expect(page.locator('#camera-fov')).toBeVisible();
+    await expect(page.locator('#view')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(toggle).toBeVisible();
     await expect(nav).toBeHidden();
@@ -143,8 +127,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await page.goto(`${baseURL}/?backend=pathtracing&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    const nav = page.locator('#mobile-nav');
-    await expect(page.locator('#mobile-nav-toggle')).toBeVisible();
+    await expect(page.locator('#scene-project-button')).toBeVisible();
     await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
     await expect(page.locator('#mobile-scene-select')).toBeVisible();
     await tapMobileNavigation(page, '[data-panel="script"]');
@@ -164,7 +147,7 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     expect(await page.locator('#canvas-container #camera-panel').count()).toBe(0);
     await tapMobileNavigation(page, '[data-panel="camera"]');
     await expect(page.locator('#camera-fov')).toBeVisible();
-    await expect(nav.locator('[data-panel="camera"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#view-render-settings')).toBeVisible();
     const near = page.locator('#camera-near');
     const originalNear = await near.inputValue();
     await near.fill(String(Number(await page.locator('#camera-far').inputValue()) + 1));

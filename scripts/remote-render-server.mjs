@@ -15,6 +15,7 @@ import { corsHeaders, createAuthenticator } from './remote-render-auth.mjs';
 import { root } from './export-browser-session.mjs';
 import { GRID_PROTOCOL, hashRenderBuild, validateGridRequest } from './render-grid-protocol.mjs';
 import { createRemoteAssetCache, renderAssetBaseUrl, routeRenderRequest } from './remote-render-assets.mjs';
+import { probeRenderGpu } from './render-gpu-probe.mjs';
 
 const HELP = `Usage: npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io ...] [--dist dist]
   [--timeout 1800] [--max-pause 1800] [--frame-interval 1000] [--max-queue 4] [--gpu high-performance|low-power|default] [--headed] [--grid-worker]
@@ -22,6 +23,7 @@ const HELP = `Usage: npm run render:remote -- [--port 8787] [--origin https://rv
 
 --timeout counts rendering time only; a job paused longer than --max-pause seconds is cancelled.
 --grid-worker enables HDR sample batches; --adapter-luid high,low selects a Windows DXGI adapter.
+--require-hardware-gpu verifies real GPU compute/readback at startup and refuses software adapters.
 Azure scene assets use dist/scene-assets.json or --asset-base-url (MX_REMOTE_ASSET_BASE_URL).
 
 Authentication (at least one; both are checked when set):
@@ -229,6 +231,7 @@ async function main() {
     gpu: { type: 'string', default: 'high-performance' }, headed: { type: 'boolean' }, 'grid-worker': { type: 'boolean' },
     'adapter-luid': { type: 'string' },
     'asset-base-url': { type: 'string' }, 'asset-cache': { type: 'string', default: '.cache/remote-assets' },
+    'require-hardware-gpu': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) { console.log(HELP); return; }
@@ -283,7 +286,8 @@ async function main() {
   });
   let browser = await launch();
   let gridCapability;
-  if (values['grid-worker']) {
+  let verifiedGpu;
+  if (values['grid-worker'] || values['require-hardware-gpu']) {
     try {
       log('checking GPU and hashing the render build for grid compatibility');
       const probe = await browser.newPage();
@@ -291,17 +295,12 @@ async function main() {
       let gpu;
       try {
         await probe.goto(app.origin);
-        gpu = await probe.evaluate(async preference => {
-          const adapter = await navigator.gpu?.requestAdapter({ powerPreference: preference });
-          if (!adapter) throw new Error('No WebGPU adapter available.');
-          const device = await adapter.requestDevice();
-          await device.queue.onSubmittedWorkDone();
-          const info = adapter.info;
-          device.destroy();
-          return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description };
-        }, values.gpu === 'low-power' ? 'low-power' : 'high-performance');
+        gpu = await probeRenderGpu(probe, values.gpu === 'low-power' ? 'low-power' : 'high-performance', !!values['require-hardware-gpu']);
       } finally { await probe.close(); }
-      gridCapability = { protocol: GRID_PROTOCOL, buildHash: await hashRenderBuild(resolve(root, values.dist), assetBaseUrl), gpu, maxDimension: 2048 };
+      verifiedGpu = gpu;
+      if (values['grid-worker']) {
+        gridCapability = { protocol: GRID_PROTOCOL, buildHash: await hashRenderBuild(resolve(root, values.dist), assetBaseUrl), gpu, maxDimension: 2048 };
+      }
     } catch (error) {
       await browser.close();
       await app.close();
@@ -336,7 +335,9 @@ async function main() {
     }
     if (request.method === 'GET' && path === '/status') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ busy: Boolean(running), queued, maxQueue, ...(gridCapability ? { grid: gridCapability, pid: process.pid } : {}) }));
+        .end(JSON.stringify({ busy: Boolean(running), queued, maxQueue, pid: process.pid,
+          ...(verifiedGpu ? { gpu: verifiedGpu } : {}), ...(env.MX_REMOTE_SERVICE_ID ? { service: env.MX_REMOTE_SERVICE_ID } : {}),
+          ...(gridCapability ? { grid: gridCapability } : {}) }));
       return;
     }
     const control = /^\/jobs\/([0-9a-f-]{36})\/(pause|resume|cancel)$/.exec(path);
@@ -428,7 +429,10 @@ async function main() {
   }
   log(`listening on http://127.0.0.1:${port} for ${origins.join(', ')}; app ${app.origin}; GPU ${values.gpu}`);
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     log('stopping');
     server.close();
     server.closeAllConnections();

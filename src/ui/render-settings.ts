@@ -41,9 +41,9 @@ export function createRenderSettingsPanel(includeActions = true, prefix = 'rende
     </style>
     <h2>Render</h2>
     ${includeActions ? `<div class="mx-render-actions">
-      <button id="render-remote" type="button">Remote render and grid</button>
-      <button id="render-tasks" type="button" aria-haspopup="dialog">Tasks</button>
-      <button id="render-export" type="button" aria-haspopup="dialog" disabled>Export</button>
+      <button id="${prefix}-remote" type="button">Remote render and grid</button>
+      <button id="${prefix}-tasks" type="button" aria-haspopup="dialog">Tasks</button>
+      <button id="${prefix}-export" type="button" aria-haspopup="dialog" disabled>Export</button>
     </div>` : ''}
     <div data-render-gui></div>`;
   return root;

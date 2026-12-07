@@ -50,8 +50,7 @@ test('a project with an embedded texture transfers from desktop to Android', asy
       __mxRunScript: (code: string) => Promise<{ ok: boolean; message?: string }>;
     }).__mxRunScript(code), script);
     expect(result.ok, result.message).toBe(true);
-    await page.locator('#mobile-nav-toggle').click();
-    await page.locator('#mobile-nav [data-panel="mobile-scene"]').click();
+    await page.locator('#scene-project-button').click();
     await page.locator('#mobile-project').click();
     const download = page.waitForEvent('download', { timeout: 120_000 });
     await page.locator('#save-project').click();
@@ -68,9 +67,8 @@ test('a project with an embedded texture transfers from desktop to Android', asy
       { timeout: 180_000 }).toBe(true);
     await expect.poll(() => tab!.evaluate<string>("document.getElementById('view')?.getAttribute('aria-busy') ?? ''"),
       { timeout: 180_000 }).toBe('false');
-    await tab.evaluate(`document.getElementById('mobile-nav-toggle').click()`);
     const point = await tab.evaluate<{ x: number; y: number }>(`(() => {
-      const rect = document.querySelector('#mobile-nav [data-panel="mobile-scene"]').getBoundingClientRect();
+      const rect = document.querySelector('#scene-project-button').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await tab.tap(point.x, point.y);

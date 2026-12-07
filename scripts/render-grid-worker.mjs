@@ -13,16 +13,28 @@ async function main() {
   const settings = installationSettings(config);
   if (typeof config.token !== 'string' || config.token.length < 32 || typeof config.chrome !== 'string') throw new Error('Invalid worker configuration.');
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const child = spawn(process.execPath, [join(root, 'scripts', 'remote-render-server.mjs'), '--grid-worker',
+  const child = spawn(process.execPath, [join(root, 'scripts', 'remote-render-server.mjs'),
+    ...(config.gridWorker === false ? [] : ['--grid-worker']),
+    ...(config.requireHardwareGpu ? ['--require-hardware-gpu'] : []),
+    ...(config.timeout !== undefined ? ['--timeout', String(config.timeout)] : []),
+    ...(config.maxPause !== undefined ? ['--max-pause', String(config.maxPause)] : []),
+    ...(config.frameInterval !== undefined ? ['--frame-interval', String(config.frameInterval)] : []),
+    ...(config.maxQueue !== undefined ? ['--max-queue', String(config.maxQueue)] : []),
     '--port', String(settings.port), '--origin', settings.origin, '--dist', settings.dist, '--gpu', settings.gpu,
     ...(settings.assetBaseUrl ? ['--asset-base-url', settings.assetBaseUrl] : []),
     ...(settings.assetCache ? ['--asset-cache', settings.assetCache] : []),
     ...(settings.adapterLuid ? ['--adapter-luid', settings.adapterLuid] : [])], {
     cwd: root, stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
-    env: { ...process.env, MX_REMOTE_TOKEN: config.token, MX_CHROME: config.chrome },
+    env: { ...process.env, MX_REMOTE_TOKEN: config.token, MX_CHROME: config.chrome,
+      ...(config.serviceId ? { MX_REMOTE_SERVICE_ID: config.serviceId } : {}) },
   });
   const exited = new Promise((done, reject) => { child.once('error', reject); child.once('exit', (code, signal) => done({ code, signal })); });
-  const stop = () => { if (child.connected) child.send({ type: 'shutdown' }); };
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    if (child.connected) child.send({ type: 'shutdown' });
+  };
   const controller = new AbortController();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -37,8 +49,12 @@ async function main() {
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const status = await response.json();
-            if (status.pid !== child.pid || status.grid?.protocol !== 1 || !status.grid.gpu || !/^[a-f0-9]{64}$/.test(status.grid.buildHash)) throw new Error('Grid capabilities missing or port already occupied.');
-            console.log(`Grid ready: ${JSON.stringify(status.grid.gpu)}; build ${status.grid.buildHash}`);
+            if (status.pid !== child.pid) throw new Error('Unexpected render process; port may already be occupied.');
+            if (config.gridWorker !== false && (status.grid?.protocol !== 1 || !status.grid.gpu || !/^[a-f0-9]{64}$/.test(status.grid.buildHash))) {
+              throw new Error('Grid capabilities missing.');
+            }
+            if (config.requireHardwareGpu && !status.gpu?.hardware) throw new Error('Hardware GPU validation missing.');
+            console.log(`Renderer ready: ${JSON.stringify(status.gpu ?? status.grid?.gpu)}${status.grid ? `; build ${status.grid.buildHash}` : ''}`);
             return;
           } catch (error) { controller.signal.throwIfAborted(); lastError = error; }
         }

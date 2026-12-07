@@ -35,8 +35,7 @@ test('atelier et pause sur Android', async ({}, info) => {
       { timeout: 180_000 }).toBe(true);
     await expect.poll(() => tab.evaluate<string>("document.getElementById('render-progress')?.textContent ?? ''"),
       { timeout: 360_000 }).toContain('spp');
-    await tap('#mobile-nav-toggle');
-    await tap('#mobile-nav [data-panel="script"]');
+    await tab.evaluate(`document.getElementById('workflow-create').click()`);
     await expect.poll(() => tab.evaluate<boolean>("!!document.querySelector('#script-editor-panel')"),
       { timeout: 30_000 }).toBe(true);
     await tap('#quick-view');

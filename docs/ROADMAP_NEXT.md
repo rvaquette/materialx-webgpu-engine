@@ -19,6 +19,13 @@ continuer à optimiser le runtime livré au navigateur.
 
 ## Priorité 40 : serveur de rendu disponible comme service Windows
 
+Implémentation disponible via `npm run render:service` :
+[installation et exploitation](WINDOWS_RENDER_SERVICE.md).
+Le wrapper SCM, les configurations privées et le refus du rendu logiciel sont
+en place. La validation réelle en session 0 et après redémarrage reste à faire
+sur une machine administrable ; cette priorité n'est donc pas encore archivée
+parmi les priorités terminées.
+
 Le serveur de rendu distant doit pouvoir être installé et exploité comme un
 véritable service Windows, y compris en mode worker de la
 [grille de rendu](RENDER_GRID.md), sans terminal ni session utilisateur ouverte.

@@ -54,6 +54,85 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
 });
 
 for (const mobile of [false, true]) {
+  test(`rendu distant : paramètres dans Settings (${mobile ? 'mobile' : 'ordinateur'})`, async ({ baseURL }) => {
+    const browser = await chromium.launch({
+      channel: 'chrome',
+      args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+    });
+    const page = await browser.newPage({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 800 },
+      isMobile: mobile, hasTouch: true,
+    });
+    await page.addInitScript(() => {
+      const nativeFetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.href !== 'http://localhost:8787/jobs') return nativeFetch(input, init);
+        Object.assign(window, {
+          remoteSettingsRequest: { url: url.href, authorization: new Headers(init?.headers).get('Authorization') },
+        });
+        return new Response('event: job\ndata: {"id":"settings-test"}\n\nevent: done\ndata: {"ok":true}\n\n', {
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      };
+    });
+    try {
+      await page.goto(`${baseURL}/?backend=raster&res=128`);
+      test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+      await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+      await expect(page.locator('#mobile-nav, #mobile-nav-toggle')).toHaveCount(0);
+      const sceneProject = page.getByRole('button', { name: 'Scene and project', exact: true });
+      await expect(sceneProject.locator('svg')).toHaveCount(1);
+      await expect(sceneProject.locator('span')).toHaveCount(0);
+      await sceneProject.click();
+      await expect(page.locator('#mobile-scene')).toBeVisible();
+      await expect(sceneProject).toHaveAttribute('aria-pressed', 'true');
+      await openRenderView(page);
+      await page.locator('#view-settings-button').click();
+      const settings = page.locator('#view-render-settings');
+      const camera = settings.getByRole('group', { name: 'Camera and views' });
+      await expect(camera).toBeVisible();
+      await camera.getByLabel('Camera projection').selectOption('orthographic');
+      await expect(camera.getByLabel('Camera projection')).toHaveValue('orthographic');
+      const near = camera.getByLabel('Near clipping plane');
+      const originalNear = await near.inputValue();
+      await near.fill(String(Number(await camera.getByLabel('Far clipping plane').inputValue()) + 1));
+      await near.press('Tab');
+      await expect(settings.locator('#camera-status')).toContainText('Caméra invalide');
+      await expect(near).toHaveValue(originalNear);
+      await page.keyboard.press('Escape');
+      await page.locator('#view-settings-button').click();
+      await expect(camera.getByLabel('Camera projection')).toHaveValue('orthographic');
+      await expect(settings.getByLabel('Render server URL')).toBeVisible();
+      await settings.getByLabel('Render server URL').fill('http://localhost:8787/');
+      await settings.getByLabel('Render server token').fill('test-remote-settings-token');
+      await expect(settings.getByLabel('Render server token')).toHaveAttribute('type', 'password');
+      await settings.getByTestId('script-grid-mode').check();
+      await expect(settings.getByTestId('script-grid-workers')).toBeVisible();
+      await settings.getByTestId('script-grid-mode').uncheck();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#view')).toBeVisible();
+      await page.reload();
+      await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+      await openRenderView(page);
+      await page.locator('#view-settings-button').click();
+      await settings.locator('#view-render-remote').click();
+      const remote = page.locator('#script-remote-panel');
+      await expect(remote.getByTestId('script-remote-url')).toHaveCount(0);
+      await remote.getByTestId('script-remote-settings').click();
+      await expect(settings.getByLabel('Render server URL')).toHaveValue('http://localhost:8787/');
+      await expect(settings.getByLabel('Render server token')).toHaveValue('test-remote-settings-token');
+      await page.keyboard.press('Escape');
+      await remote.getByTestId('script-remote-run').click();
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'remoteSettingsRequest'))).toEqual({
+        url: 'http://localhost:8787/jobs', authorization: 'Bearer test-remote-settings-token',
+      });
+      await expect(remote.locator('[data-shared-status]')).toContainText('Rendu distant terminé.');
+    } finally {
+      await browser.close();
+    }
+  });
+
   test(`vue : réglages et taille réelle (${mobile ? 'mobile' : 'ordinateur'})`, async ({ baseURL }) => {
     test.setTimeout(300_000);
     const browser = await chromium.launch({

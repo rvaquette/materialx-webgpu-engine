@@ -1,4 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
+import { openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
 
 test('camera keyframes animate the exported video', async ({ baseURL }) => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -46,7 +47,11 @@ test('camera inspector edits projection and rejects invalid clipping planes', as
   const page = await browser.newPage();
   try {
     await page.goto(new URL('/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda', baseURL).href);
-    await page.locator('#toggle-camera-panel').click();
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
+    await page.locator('#mobile-object-select').selectOption({ index: 1 });
+    await openRenderView(page);
+    await page.locator('#view-settings-button').click();
     const projection = page.locator('#camera-projection');
     const focus = page.locator('#camera-focus-object');
     const targetX = page.locator('#camera-target-x');
@@ -59,9 +64,9 @@ test('camera inspector edits projection and rejects invalid clipping planes', as
 
     await projection.selectOption('orthographic');
     await expect(projection).toHaveValue('orthographic');
-    await page.locator('#toggle-camera-panel').click();
+    await page.keyboard.press('Escape');
     await expect(projection).toBeHidden();
-    await page.locator('#toggle-camera-panel').click();
+    await page.locator('#view-settings-button').click();
     await expect(projection).toHaveValue('orthographic');
     await focus.click();
     await targetX.fill('0.25');

@@ -19,6 +19,7 @@
     "api:engine": "node scripts/engine-api.mjs",
     "render:engine": "node scripts/render-engine.mjs",
     "render:remote": "node scripts/remote-render-server.mjs",
+    "render:service": "node scripts/windows-render-service.mjs",
     "grid:install": "node scripts/install-render-grid.mjs",
     "test:grid": "node scripts/validate-render-grid.mjs",
     "bench:engine": "node scripts/bench-engine.mjs",

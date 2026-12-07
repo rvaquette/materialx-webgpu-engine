@@ -345,12 +345,15 @@ export class MaterialXScriptEditor {
       </div>
       <section id="script-remote-panel" class="mx-script-panel" aria-label="Remote render">
       ${sharedControls}
+      <div class="mx-toolbar" data-testid="script-remote-actions" hidden>
+        ${iconButton('cloud', 'Remote render: run the script on the server and display progressive results', { 'data-action': 'remote', 'data-testid': 'script-remote-run' }, 'Remote')}
+        ${options.onRemoteSettings ? iconButton('sliders', 'Remote render settings', { 'data-action': 'remote-settings', 'data-testid': 'script-remote-settings' }, 'Settings') : ''}
+      </div>
       <details class="mx-remote" data-testid="script-remote" hidden open>
         <summary>Remote render</summary>
         <div>
-          <input type="url" placeholder="https://render-server.example/" aria-label="Render server URL" data-testid="script-remote-url">
-          <input type="password" placeholder="Token" autocomplete="off" aria-label="Render server token" data-testid="script-remote-token">
-          ${iconButton('cloud', 'Remote render: run the script on the server and display progressive results', { 'data-action': 'remote', 'data-testid': 'script-remote-run' }, 'Remote')}
+          <label>Server URL <input type="url" placeholder="https://render-server.example/" aria-label="Render server URL" data-testid="script-remote-url"></label>
+          <label>Token <input type="password" placeholder="Token" autocomplete="off" aria-label="Render server token" data-testid="script-remote-token"></label>
         </div>
         <label><input type="checkbox" data-testid="script-grid-mode"> Grille de rendu (path tracing statique)</label>
         <div>
@@ -469,6 +472,7 @@ export class MaterialXScriptEditor {
       options.executionControls.replaceChildren(toolbar, status);
     }
     this.#roots = [this.element, this.graphPanel, this.sceneGraphPanel, this.resultsPanel, this.remotePanel,
+      ...(options.remoteSettingsContainer ? [options.remoteSettingsContainer] : []),
       ...(options.executionControls ? [options.executionControls] : [])];
     const $ = <T extends Element>(testId: string): T => this.element.querySelector<T>(`[data-testid="${testId}"]`)!;
     this.#helper = $('script-value-helper');
@@ -539,6 +543,7 @@ export class MaterialXScriptEditor {
       if (template) this.insertTemplate(template.code);
     });
     $<HTMLElement>('script-remote').hidden = !options.remoteView;
+    $<HTMLElement>('script-remote-actions').hidden = !options.remoteView;
     if (options.remoteView) {
       const settings = loadRemoteSettings();
       this.#remoteUrl.value = settings.url;
@@ -547,6 +552,10 @@ export class MaterialXScriptEditor {
       const save = () => saveRemoteSettings(this.#remoteSettings());
       this.#remoteUrl.addEventListener('input', save);
       this.#remoteToken.addEventListener('input', save);
+    }
+    if (options.remoteSettingsContainer) {
+      options.remoteSettingsContainer.innerHTML = sharedControls;
+      options.remoteSettingsContainer.append($<HTMLElement>('script-remote'));
     }
 
     let draft: ReturnType<typeof loadDraft>;
@@ -2283,6 +2292,7 @@ export class MaterialXScriptEditor {
         }
       }
       else if (action === 'remote') void this.renderRemote();
+      else if (action === 'remote-settings') this.#options.onRemoteSettings?.();
       else if (action === 'clear-console') this.#console.replaceChildren();
       else if (action === 'mobile-more') {
         const open = this.element.dataset['mobileTools'] !== 'open';
@@ -2293,7 +2303,8 @@ export class MaterialXScriptEditor {
       else if (action === 'close') this.element.dispatchEvent(new CustomEvent('script-editor-close', { bubbles: true }));
     };
     const eventRoots = this.#options.workbench ? this.#roots
-      : [this.element, ...(this.#options.executionControls ? [this.#options.executionControls] : [])];
+      : [this.element, ...(this.#options.remoteSettingsContainer ? [this.#options.remoteSettingsContainer] : []),
+        ...(this.#options.executionControls ? [this.#options.executionControls] : [])];
     for (const root of eventRoots) root.addEventListener('click', onClick);
     // Keep viewer shortcuts from reacting to typing in the editor.
     for (const root of eventRoots) {

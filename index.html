@@ -169,9 +169,9 @@
       #workbench { z-index: 0; }
       #workbench .dv-tabs-and-actions-container { display: none; }
       #mobile-toolbar { position: relative; z-index: 20; display: flex; order: -1; flex: none; min-width: 0; padding-top: env(safe-area-inset-top); background: #18181f; }
-      #mobile-nav-toggle, #navigation-back { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
+      #scene-project-button, #navigation-back { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
       #navigation-back:disabled { opacity: .4; cursor: default; }
-      #mobile-nav-toggle[aria-expanded="true"] { background: #2a2a36; }
+      #scene-project-button[aria-pressed="true"] { background: #2a2a36; }
       #quick-view { position: fixed; top: env(safe-area-inset-top); right: env(safe-area-inset-right); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
       #quick-view[aria-expanded="true"] { background: #2a2a36; }
       #quick-tools { position: fixed; top: env(safe-area-inset-top); right: calc(48px + env(safe-area-inset-right)); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
@@ -181,13 +181,6 @@
       #quick-preview canvas { display: block; width: 128px; height: 128px; background: #101014; }
       #quick-preview button { width: 100%; min-height: 44px; margin-top: 6px; }
       #quick-preview output:not(:empty) { display: block; max-width: 128px; font-size: 11px; overflow-wrap: anywhere; }
-      #mobile-nav { position: absolute; top: 100%; left: 0; display: flex; flex-direction: column; width: 145px; max-height: calc(100dvh - 48px - env(safe-area-inset-top)); overflow-y: auto; background: #18181f; box-shadow: 0 4px 12px #0008; }
-      #mobile-nav[hidden] { display: none; }
-      #mobile-nav button { flex: 0 0 auto; min-width: 62px; min-height: 48px; color: inherit; background: none; border: 0; border-right: 2px solid transparent; }
-      #mobile-nav button.activity { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 10px; }
-      #mobile-nav .activity-caption { font: 12px/1.15 system-ui, sans-serif; white-space: nowrap; }
-      #mobile-nav button[aria-pressed="true"] { border-color: #4fc1ff; background: #2a2a36; }
-      #mobile-nav button[aria-expanded="true"] { background: #2a2a36; }
       #mobile-scene { padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
       #mobile-scene select, #mobile-scene button { min-height: 44px; max-width: 100%; }
       #script-editor-panel .mx-mobile-views { display: flex; gap: 4px; flex-shrink: 0; overflow-x: auto; }
@@ -196,7 +189,7 @@
       @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
         #view { width: auto; height: 100%; max-width: 100%; }
         #render-controls button, #camera-controls button, #camera-controls input, #camera-controls select { min-height: 44px; }
-        #app:has(#mobile-nav [data-panel="script"][aria-pressed="true"]) { height: var(--script-viewport-height, 100dvh); }
+        #app:has(#script-editor-panel:not([hidden])) { height: var(--script-viewport-height, 100dvh); }
         #script-editor-panel { gap: 4px; padding: 4px; }
         #script-editor-panel .mx-toolbar { flex-wrap: wrap; flex-shrink: 0; }
         #script-editor-panel .mx-toolbar button { min-width: 44px; min-height: 44px; }
@@ -232,16 +225,14 @@
         #scene-graph-panel .mx-scene-graph-toolbar { flex-wrap: wrap; }
         #scene-graph-panel .mx-scene-graph-toolbar p { flex-basis: 100%; }
         #script-graph-panel input, #script-graph-panel select, #scene-graph-panel input, #scene-graph-panel select, #script-results-panel input, #script-results-panel select,
-        #script-remote-panel input, #script-remote-panel select, #script-remote-panel textarea { font-size: 16px; }
+        #view-render-settings .mx-remote input, #view-render-settings .mx-remote select, #view-render-settings .mx-remote textarea { font-size: 16px; }
         #script-graph-panel input, #script-graph-panel select, #scene-graph-panel input, #scene-graph-panel select, #script-results-panel input, #script-results-panel select,
-        #script-remote-panel input { min-height: 44px; box-sizing: border-box; }
+        #view-render-settings .mx-remote input { min-height: 44px; box-sizing: border-box; }
         #script-graph-panel .mx-status, #scene-graph-panel .mx-status, #script-results-panel .mx-status, #script-remote-panel .mx-status { max-height: 3em; }
       }
       @media (orientation: landscape) and (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
         #app { flex-direction: row; }
         #mobile-toolbar { flex-direction: column; min-height: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
-        #mobile-nav { top: 0; left: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-        #mobile-nav-toggle { width: auto; min-width: 62px; }
       }
     </style>
   </head>
@@ -257,7 +248,6 @@
         </div>
         <div id="activity-panels">
           <button id="toggle-view-panel" type="button" aria-pressed="true">View</button>
-          <button id="toggle-camera-panel" type="button" aria-pressed="false">Camera</button>
           <button id="toggle-render-panel" type="button" aria-controls="render-settings-panel" aria-pressed="true">Interactive render</button>
           <button id="toggle-node-reference-panel" type="button" aria-haspopup="dialog">Node reference</button>
         </div>
@@ -276,7 +266,7 @@
       <!-- Dockable panels (src/ui/workbench.ts); their content waits in #panel-store until shown. -->
       <div id="workbench"></div>
       <div id="mobile-toolbar">
-      <button type="button" id="mobile-nav-toggle" aria-label="Navigation menu" aria-controls="mobile-nav" aria-expanded="false">Menu</button>
+      <button type="button" id="scene-project-button" data-panel="mobile-scene" aria-label="Scene and project" title="Scene / Project" aria-pressed="false">Scene / Project</button>
       <button type="button" id="navigation-back" aria-label="Back to previous panel" title="Back to previous panel" disabled>Back</button>
       <button type="button" id="quick-tools" aria-label="Tools" title="Tools" aria-haspopup="dialog" aria-controls="mobile-tools-dialog" aria-expanded="false">Tools</button>
       <button type="button" id="quick-view" aria-label="Render preview" aria-controls="quick-preview" aria-expanded="false">View</button>
@@ -285,12 +275,6 @@
         <output id="quick-preview-status" role="status"></output>
         <button type="button" id="quick-preview-open">Open render view</button>
       </div>
-      <nav id="mobile-nav" aria-label="Navigation" hidden>
-        <button type="button" data-panel="mobile-scene" aria-pressed="false">Scene / Project</button>
-        <button type="button" data-panel="script" aria-pressed="false">Script / Graphs</button>
-        <button type="button" data-panel="camera" aria-pressed="false">Camera</button>
-        <button type="button" data-panel="render" aria-pressed="false">Render</button>
-      </nav>
       </div>
     </div>
     <dialog id="mobile-tools-dialog" aria-labelledby="mobile-tools-title" aria-describedby="mobile-tools-help">

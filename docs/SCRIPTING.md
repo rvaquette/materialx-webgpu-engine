@@ -1,15 +1,13 @@
 # Scripts de matériaux MaterialX
 
 Le viewer permet de créer un matériau MaterialX avec un script JavaScript
-minimal. Ouvrir l'éditeur avec **Script / Graphs** dans le menu ou la touche **F2**.
-Sur ordinateur comme sur téléphone, le bouton à trois traits ouvre ou masque
-le menu de navigation. Il s'ouvre en haut sur ordinateur et en portrait, à gauche
-sur téléphone en paysage. Toujours vertical, il défile pour afficher tous les panneaux et actions
-et se referme après une sélection. Un seul panneau est visible à la fois, sans
-onglet d'ancrage ni bouton de fermeture.
-Le menu suit le parcours **Scene / Project**, **Script / Graphs**, **Camera**,
-puis **Render**. Les fonctions complémentaires se trouvent dans
-les écrans concernés.
+minimal. Ouvrir l'éditeur avec la touche **F2** ou depuis le graphe de scène.
+Sur ordinateur comme sur téléphone, une seule icône **Scene / Project** ouvre
+directement le panneau de scène, sans menu déroulant. Un seul panneau est
+visible à la fois, sans onglet d'ancrage ni bouton de fermeture.
+Les fonctions complémentaires se trouvent dans les écrans concernés ;
+**View → Settings** regroupe les réglages de rendu, la caméra et la connexion
+au serveur distant. **F3** ouvre le panneau de rendu complet.
 **Scene / Project** réunit le choix et l'import d'une scène ainsi que
 **Open or save a project**, pour ouvrir ou enregistrer un projet.
 L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
@@ -65,7 +63,8 @@ calculées restent affichées pendant un nouveau calcul. Fermer la bibliothèque
 arrête tous les calculs.
 Les images des sources externes restent affichées jusqu'au calcul demandé
 explicitement sur leur matériau.
-Le panneau **Camera** contient les réglages de caméra et les vues enregistrées.
+La section **Camera and views** de **View → Settings** contient les réglages
+de caméra, les vues enregistrées et les commandes de timeline caméra.
 
 L'atelier comprend les écrans **Script** pour le code et les
 scripts enregistrés, **Material graph** et **Scene graph** pour les graphes,
@@ -79,10 +78,10 @@ Les commandes **Run**, **Debug**, **Pause / Resume**, **Step** et **Stop**
 sont regroupées dans le panneau **Script**, avec l'état d'exécution. Les autres
 panneaux conservent les actions d'édition et de navigation, sans dupliquer ces
 commandes. Choisir un exemple charge son code ; le lancer ensuite depuis **Script**.
-Les graphes et résultats s'ouvrent depuis **Script / Graphs** ;
-le rendu distant et la grille depuis **Render**.
+Les graphes et résultats s'ouvrent depuis leurs écrans contextuels ;
+le rendu distant s'ouvre avec **Settings → Remote render and grid**.
 
-Sur téléphone, **Script / Graphs** ouvre l'éditeur avec les commandes d'exécution
+Sur téléphone, l'éditeur **Script** conserve les commandes d'exécution
 et Save ; **+ Tools** ouvre les options d'édition et **- Tools** les
 replie. Ces options donnent accès au nom,
 aux scripts enregistrés, aux exemples et aux autres actions. Sur ordinateur
@@ -153,7 +152,8 @@ expose la couleur et la rugosité d'une sphère.
 
 La barre **Interactive render** près de l'image indique le backend, l'état et
 les échantillons, ainsi que le temps et une estimation lorsqu'ils sont
-disponibles. **Settings** ouvre les réglages de rendu sans quitter la vue ;
+disponibles. **Settings** ouvre les réglages de rendu sans quitter la vue,
+dont **Remote render** pour l'URL du serveur, son jeton et la grille ;
 Échap ou un clic à l'extérieur ferme la fenêtre. Le bouton superposé en haut
 à droite alterne entre l'image ajustée à la vue et sa taille réelle (1 pixel
 de rendu par pixel CSS), en conservant ses proportions ; à taille réelle,
@@ -599,7 +599,9 @@ machine de mesure, le path tracing y est 4,5 à 8 fois plus rapide que sur l'iGP
 Un script qui n'utilise aucune de ces fonctions garde le comportement simple :
 **Appliquer** affecte son matériau à l'objet sélectionné.
 
-Le volet **Rendu distant** de l'éditeur exécute le script sur un serveur GPU et
+Les paramètres de connexion et de grille se trouvent dans **View → Settings →
+Remote render**. Le panneau **Remote** conserve le lancement et un raccourci
+**Settings** vers ces réglages. Il exécute le script sur un serveur GPU et
 affiche son rendu au fil de la progression : voir [REMOTE_RENDER.md](REMOTE_RENDER.md).
 Son mode **Grille de rendu** répartit les échantillons d'une scène statique entre
 plusieurs serveurs GPU, avec assemblage HDR et reprise des lots ; voir

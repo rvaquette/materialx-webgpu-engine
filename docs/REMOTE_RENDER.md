@@ -19,6 +19,14 @@ Viewer (https://rvaquette.github.io/...)  ── script, HTTPS ──▶  tunnel
 
 ## Serveur
 
+Sous Windows, le serveur peut aussi être installé comme un véritable
+[service SCM](WINDOWS_RENDER_SERVICE.md), en mode distant classique ou grille,
+avec vérification du GPU matériel en session 0.
+
+Pour la recette de bout en bout, suivre le
+[test manuel avec un serveur Windows et un client web](TEST_MANUEL_RENDU_DISTANT_WINDOWS.md),
+qui inclut une fiche de résultats à renseigner.
+
 ```bash
 npm run build          # dist/ : le viewer exécuté par le serveur
 npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io] [--timeout 1800] [--max-pause 1800]
@@ -107,8 +115,11 @@ arrêter les workers avant de supprimer ses fichiers devenus inutiles.
 
 ## Viewer
 
-Panneau **Remote** (barre latérale ou navigation mobile) : URL du serveur (HTTPS, ou HTTP sur
-`localhost`) et jeton, enregistrés dès la saisie, puis l'icône nuage. Les images du serveur remplacent
+Dans la vue, ouvrir **Settings → Remote render** : URL du serveur (HTTPS, ou HTTP sur
+`localhost`) et jeton, enregistrés dès la saisie, ainsi que les options de grille.
+Le panneau **Remote** (accessible depuis **Settings → Remote render and grid**) conserve
+l'icône nuage pour lancer le script et un bouton **Settings** vers ces mêmes réglages.
+Les images du serveur remplacent
 celles du viewer pendant le rendu, avec le nombre d'échantillons, le débit et le bruit. **Pause /
 Reprendre** (dans la vue ou la barre d'outils de l'éditeur, F6) gèle le script au début de sa
 prochaine instruction et l'accumulation du path tracer sur le serveur ; **Arrêter** annule le job ;

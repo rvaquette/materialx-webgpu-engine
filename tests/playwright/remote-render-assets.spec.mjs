@@ -4,6 +4,35 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRemoteAssetCache, routeRenderRequest } from '../../scripts/remote-render-assets.mjs';
 import { startStaticServer } from '../../scripts/remote-render-server.mjs';
+import { probeRenderGpu } from '../../scripts/render-gpu-probe.mjs';
+
+test('service GPU probe executes hardware compute and refuses a software adapter', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mx-service-gpu-'));
+  await writeFile(join(directory, 'index.html'), '<!doctype html><title>GPU probe</title>');
+  const app = await startStaticServer(directory);
+  const browser = await chromium.launch({
+    channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.goto(app.origin);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU unavailable.');
+    const gpu = await probeRenderGpu(page, 'high-performance', true);
+    expect(gpu.hardware).toBe(true);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'gpu', { value: {
+        async requestAdapter() {
+          return { info: { vendor: 'google', architecture: 'swiftshader', device: '', description: 'Software', isFallbackAdapter: true } };
+        },
+      } });
+    });
+    await expect(probeRenderGpu(page, 'high-performance', true)).rejects.toThrow(/software rendering is refused/);
+  } finally {
+    await browser.close();
+    await app.close();
+    await rm(directory, { recursive: true });
+  }
+});
 
 test('remote browser loads Azure meshes and textures through the disk cache without opening other network access', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mx-render-assets-browser-'));

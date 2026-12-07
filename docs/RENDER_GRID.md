@@ -9,6 +9,10 @@ indices aléatoires et un lot n'est jamais compté deux fois.
 
 ## Installer un serveur (Windows ou Linux)
 
+Pour démarrer automatiquement sous Windows sans session utilisateur, utiliser
+le [mode service Windows](WINDOWS_RENDER_SERVICE.md) après préparation du worker.
+Un service peut être installé par GPU/port ; le service du tunnel est indépendant.
+
 Prérequis : Node.js ≥ 20, npm, pilotes GPU compatibles WebGPU et une copie du
 dépôt. Copier sur chaque machine **le même dossier `dist` complet**, produit par
 `npm run build:static` sur la machine de préparation. Ne pas reconstruire
@@ -88,14 +92,14 @@ npm run render:remote -- --grid-worker
 ## Lancer depuis le viewer
 
 1. Ouvrir **Script → Scripts → Priorité 39** pour charger la scène d'exemple.
-2. Ouvrir le panneau **Remote** dans la barre latérale ou la navigation mobile,
-   puis cocher **Grille de rendu**.
+2. Ouvrir **View → Settings → Remote render**, puis cocher **Grille de rendu**.
 3. Importer les fichiers `connection.json` des machines, ou saisir la liste :
    `[{"url":"https://render-a.example/","token":"…"},{"url":"https://render-b.example/","token":"…"}]`.
    La liste est conservée dans le stockage local du navigateur, comme les
    connexions de rendu distant ; utiliser un profil de confiance.
 4. Choisir résolution (`512x512`), budget (`64` spp) et taille des lots (`16` spp),
-   puis lancer avec le bouton nuage. Un seul serveur est aussi accepté pour
+   puis ouvrir **Remote render and grid** et lancer avec le bouton nuage dans
+   le panneau Remote. Un seul serveur est aussi accepté pour
    comparaison ou dépannage ; les machines indisponibles sont signalées.
 
 Le panneau et la vue Tâches affichent l'état de chaque serveur et le nombre de

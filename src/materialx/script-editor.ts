@@ -48,6 +48,9 @@ export interface ScriptEditorOptions {
   examples?: readonly { label: string; code: string }[];
   /** Where frames of « Rendu distant » are shown (docs/REMOTE_RENDER.md); without it the section is hidden. */
   remoteView?: HTMLElement | null;
+  /** Settings owns the remote connection and grid controls instead of the Remote panel. */
+  remoteSettingsContainer?: HTMLElement;
+  onRemoteSettings?: () => void;
   /** Pause/resume shared with the viewer; without it, pausing only holds the script. */
   runControl?: ScriptRunControl;
   tasks?: TaskCenter;

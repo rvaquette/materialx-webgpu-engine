@@ -1,4 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
+import { tapMobileNavigation } from './mobile-navigation.ts';
 import { readFileSync } from 'node:fs';
 
 test('task history retains the interactive task and never revives completed jobs', async ({ page }) => {
@@ -70,14 +71,15 @@ test('remote task follows server events, controls, results and disconnection', a
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     const showRender = async () => {
-      await page.locator('#mobile-nav-toggle').click();
-      await page.locator('#mobile-nav [data-panel="render"]').click();
+      await tapMobileNavigation(page, '[data-panel="render"]');
     };
     const showRemote = async () => { await showRender(); await page.locator('#render-remote').click(); };
     const showTasks = async () => { await showRender(); await page.locator('#render-tasks').click(); };
     await showRemote();
     const remote = page.locator('#script-remote-panel');
-    await remote.getByTestId('script-remote-url').fill('http://localhost:8787/');
+    await remote.getByTestId('script-remote-settings').click();
+    await page.locator('#view-render-settings').getByTestId('script-remote-url').fill('http://localhost:8787/');
+    await page.keyboard.press('Escape');
     await remote.getByTestId('script-remote-run').click();
     await showTasks();
     const task = page.locator('.task-card').filter({ hasText: 'Script de rendu distant' }).first();

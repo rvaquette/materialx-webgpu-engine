@@ -91,7 +91,7 @@ test('Disney Principled Gold sur la shader ball en path tracing Android', async 
     await expect.poll(() => tab.evaluate<boolean>(`document.querySelector(${JSON.stringify(`[data-material-path="${material}"]`)})?.disabled === true`),
       { timeout: 30_000 }).toBe(true);
     await tab.evaluate(`document.getElementById('material-library').close()`);
-    await tab.evaluate(`document.getElementById('mobile-nav-toggle').click(); document.querySelector('#mobile-nav [data-panel="render"]').click()`);
+    await tab.evaluate(`document.getElementById('toggle-render-panel').click()`);
     await expect.poll(() => tab.evaluate<boolean>("!!document.getElementById('render-backend')")).toBe(true);
     await tab.evaluate(`(() => {
       const backend = document.getElementById('render-backend');

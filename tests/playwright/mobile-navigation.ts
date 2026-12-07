@@ -2,12 +2,32 @@ import type { Page } from '@playwright/test';
 import type { NodeGraphView } from '../../src/ui/node-graph-view.ts';
 
 export async function tapMobileNavigation(page: Page, selector: string): Promise<void> {
-  const nav = page.locator('#mobile-nav');
-  if (!await nav.isVisible()) await page.locator('#mobile-nav-toggle').tap();
-  await nav.locator(selector).tap();
+  if (await page.locator('#view-render-settings').isVisible()) await page.keyboard.press('Escape');
+  if (selector === '[data-panel="mobile-scene"]') {
+    await page.locator('#scene-project-button').tap();
+  } else if (selector === '[data-panel="script"]') {
+    if (!await page.locator('#script-editor-panel').isVisible()) {
+      await page.locator('#scene-project-button').focus();
+      await page.keyboard.press('F2');
+    }
+    await page.locator('#script-editor-panel').waitFor({ state: 'visible' });
+  } else if (selector === '[data-panel="render"]') {
+    if (!await page.locator('#render-settings-panel').isVisible()) {
+      await page.locator('#scene-project-button').focus();
+      await page.keyboard.press('F3');
+    }
+    await page.locator('#render-settings-panel').waitFor({ state: 'visible' });
+  } else if (selector === '[data-panel="camera"]') {
+    await openRenderView(page);
+    await page.locator('#view-settings-button').tap();
+    await page.locator('#camera-panel').scrollIntoViewIfNeeded();
+  } else {
+    throw new Error(`Unknown workspace destination: ${selector}`);
+  }
 }
 
 export async function openRenderView(page: Page): Promise<void> {
+  if (await page.locator('#view-render-settings').isVisible()) await page.keyboard.press('Escape');
   if (!await page.locator('#quick-preview').isVisible()) await page.locator('#quick-view').tap();
   await page.locator('#quick-preview-open').tap();
 }

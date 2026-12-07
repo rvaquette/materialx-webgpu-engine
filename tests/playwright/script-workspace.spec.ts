@@ -83,7 +83,6 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
     });
     await expect(editor.getByTestId('script-status')).toContainText('Script valide');
     await tapScriptView(page, 'graph');
-    await expect(page.locator('#mobile-nav [data-panel="script"]')).toHaveAttribute('aria-pressed', 'true');
     const graphs = page.locator('#script-graph-panel');
     await expect(graphs).toBeVisible();
     await expect(page.getByRole('button', { name: 'Script graphs', exact: true })).toBeHidden();
@@ -100,12 +99,14 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
     await expect(results.locator('[data-shared-status]')).toContainText('Matériau appliqué.', { timeout: 120_000 });
     await expect(results.getByTestId('script-console')).toContainText('workspace');
     await tapRenderAction(page, 'remote');
-    await expect(page.locator('#mobile-nav [data-panel="render"]')).toHaveAttribute('aria-pressed', 'true');
     const remote = page.locator('#script-remote-panel');
-    await expect(remote.getByTestId('script-remote-url')).toBeVisible();
-    await remote.getByTestId('script-grid-mode').check();
-    await expect(remote.getByTestId('script-grid-workers')).toBeVisible();
-    await remote.getByTestId('script-grid-workers').fill('invalid JSON');
+    await remote.getByTestId('script-remote-settings').tap();
+    const settings = page.locator('#view-render-settings');
+    await expect(settings.getByTestId('script-remote-url')).toBeVisible();
+    await settings.getByTestId('script-grid-mode').check();
+    await expect(settings.getByTestId('script-grid-workers')).toBeVisible();
+    await settings.getByTestId('script-grid-workers').fill('invalid JSON');
+    await page.keyboard.press('Escape');
     await remote.getByTestId('script-remote-run').tap();
     await expect(results.locator('[data-shared-status]')).toHaveClass(/error/);
     await tapMobileNavigation(page, '[data-panel="script"]');
@@ -126,16 +127,13 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    const nav = page.locator('#mobile-nav');
     const choose = async (selector: string): Promise<void> => {
-      await page.locator('#mobile-nav-toggle').click();
-      await nav.locator(selector).click();
+      await tapMobileNavigation(page, selector);
     };
     await expect(page.locator('#activity-bar')).toBeHidden();
     await expect(page.locator('#workbench .dv-tabs-and-actions-container').first()).toBeHidden();
-    await page.locator('#mobile-nav-toggle').click();
-    await expect(nav).toHaveCSS('flex-direction', 'column');
-    await nav.locator('[data-panel="script"]').click();
+    await expect(page.locator('#mobile-nav')).toHaveCount(0);
+    await choose('[data-panel="script"]');
     const editor = page.locator('#script-editor-panel');
     await expect(editor.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
     await editor.evaluate(element => {
