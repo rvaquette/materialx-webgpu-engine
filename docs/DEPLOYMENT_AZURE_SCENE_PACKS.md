@@ -43,6 +43,19 @@ The Pages workflow computes the same version and only checks that the marker, CO
 
 Old versioned packs are retained for cacheability and rollback. Remove obsolete `versions/<version>/` paths manually after confirming that no deployed app refers to them.
 
+## Remote rendering and grid workers
+
+The static package records the versioned URL in `dist/scene-assets.json`.
+Copy this file with the rest of `dist/` to render servers. The remote renderer
+automatically downloads textures, OBJ/MTL, GLB/glTF and other scene assets from
+that pack into a persistent local cache. No Azure write permissions or browser
+CORS rule for each worker are needed: the server performs public read-only
+downloads and supplies the bytes to the isolated browser.
+
+For older builds, explicitly configure `--asset-base-url` or
+`MX_REMOTE_ASSET_BASE_URL`. See [remote rendering](REMOTE_RENDER.md#ressources-azure-et-cache-local)
+for the allowed paths, cache limits and error reporting.
+
 ## Local viewer with Azure scenes
 
 The local Vite server defaults to local scene files. To use the same Azure pack,

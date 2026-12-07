@@ -14,12 +14,15 @@ import { chromium } from '@playwright/test';
 import { corsHeaders, createAuthenticator } from './remote-render-auth.mjs';
 import { root } from './export-browser-session.mjs';
 import { GRID_PROTOCOL, hashRenderBuild, validateGridRequest } from './render-grid-protocol.mjs';
+import { createRemoteAssetCache, renderAssetBaseUrl, routeRenderRequest } from './remote-render-assets.mjs';
 
 const HELP = `Usage: npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io ...] [--dist dist]
   [--timeout 1800] [--max-pause 1800] [--frame-interval 1000] [--max-queue 4] [--gpu high-performance|low-power|default] [--headed] [--grid-worker]
+  [--asset-base-url https://account.blob.core.windows.net/container/versions/version] [--asset-cache .cache/remote-assets]
 
 --timeout counts rendering time only; a job paused longer than --max-pause seconds is cancelled.
 --grid-worker enables HDR sample batches; --adapter-luid high,low selects a Windows DXGI adapter.
+Azure scene assets use dist/scene-assets.json or --asset-base-url (MX_REMOTE_ASSET_BASE_URL).
 
 Authentication (at least one; both are checked when set):
   MX_REMOTE_TOKEN            shared bearer token, 32+ characters, entered once in the viewer
@@ -103,7 +106,7 @@ async function readJson(request, limit) {
  * Runs one script in a fresh browser context restricted to the local static server. `job.control`
  * becomes available once the viewer runs: it pauses or resumes the script and its rendering.
  */
-async function runJob({ browser, appOrigin, script, grid, stream, signal, timeoutMs, maxPauseMs, frameIntervalMs, job }) {
+async function runJob({ browser, appOrigin, assets, script, grid, stream, signal, timeoutMs, maxPauseMs, frameIntervalMs, job }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: false });
   const abort = () => { void context.close().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
@@ -111,8 +114,12 @@ async function runJob({ browser, appOrigin, script, grid, stream, signal, timeou
   // The viewer reports errors while its page is torn down; they are not the script's.
   let forward = true;
   try {
-    // Scripts are JavaScript: the page may only reach the app's own files (no LAN, no exfiltration).
-    await context.route('**/*', route => (new URL(route.request().url()).origin === appOrigin ? route.continue() : route.abort('blockedbyclient')));
+    await context.route('**/*', route => routeRenderRequest(route, {
+      appOrigin, assets, onError: error => {
+        log(error.message);
+        stream.send('log', { level: 'error', message: error.message });
+      },
+    }));
     await context.routeWebSocket(/.*/, socket => socket.close());
     await context.addInitScript(() => {
       for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) {
@@ -221,6 +228,7 @@ async function main() {
     'frame-interval': { type: 'string', default: '1000' }, 'max-queue': { type: 'string', default: '4' },
     gpu: { type: 'string', default: 'high-performance' }, headed: { type: 'boolean' }, 'grid-worker': { type: 'boolean' },
     'adapter-luid': { type: 'string' },
+    'asset-base-url': { type: 'string' }, 'asset-cache': { type: 'string', default: '.cache/remote-assets' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) { console.log(HELP); return; }
@@ -255,6 +263,16 @@ async function main() {
     throw new Error('Set both MX_REMOTE_ACCESS_TEAM and MX_REMOTE_ACCESS_AUD.');
   }
 
+  const assetBaseUrl = await renderAssetBaseUrl(resolve(root, values.dist), values['asset-base-url'] ?? env.MX_REMOTE_ASSET_BASE_URL);
+  const assetCacheDirectory = resolve(root, values['asset-cache']);
+  const cacheInDist = relative(resolve(root, values.dist), assetCacheDirectory);
+  if (assetBaseUrl && (cacheInDist === '' || !cacheInDist.startsWith('..') && !isAbsolute(cacheInDist))) {
+    throw new Error('--asset-cache must be outside dist so grid build hashes remain stable.');
+  }
+  const assets = assetBaseUrl ? createRemoteAssetCache({
+    baseUrl: assetBaseUrl, directory: assetCacheDirectory,
+  }) : undefined;
+  if (assets) log(`Azure scene pack ${assetBaseUrl}; cache ${resolve(root, values['asset-cache'])}`);
   const app = await startStaticServer(resolve(root, values.dist));
   const launch = () => chromium.launch({
     headless: !values.headed, args: [...WEBGPU_ARGS, ...gpuArgs,
@@ -269,6 +287,7 @@ async function main() {
     try {
       log('checking GPU and hashing the render build for grid compatibility');
       const probe = await browser.newPage();
+      await probe.route('**/*', route => routeRenderRequest(route, { appOrigin: app.origin, assets, onError: error => log(error.message) }));
       let gpu;
       try {
         await probe.goto(app.origin);
@@ -282,7 +301,7 @@ async function main() {
           return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description };
         }, values.gpu === 'low-power' ? 'low-power' : 'high-performance');
       } finally { await probe.close(); }
-      gridCapability = { protocol: GRID_PROTOCOL, buildHash: await hashRenderBuild(resolve(root, values.dist)), gpu, maxDimension: 2048 };
+      gridCapability = { protocol: GRID_PROTOCOL, buildHash: await hashRenderBuild(resolve(root, values.dist), assetBaseUrl), gpu, maxDimension: 2048 };
     } catch (error) {
       await browser.close();
       await app.close();
@@ -385,7 +404,7 @@ async function main() {
       try {
         if (!browser.isConnected()) browser = await launch();
         const result = await runJob({
-          browser, appOrigin: app.origin, script: body.script, grid, stream, signal: controller.signal, timeoutMs, maxPauseMs, frameIntervalMs, job: entry,
+          browser, appOrigin: app.origin, assets, script: body.script, grid, stream, signal: controller.signal, timeoutMs, maxPauseMs, frameIntervalMs, job: entry,
         });
         stream.send('done', result);
         log(`job ${id} by ${user.email}: ${result.ok ? 'ok' : `failed (${result.message})`} in ${((performance.now() - started) / 1000).toFixed(1)} s`);

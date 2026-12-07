@@ -17,9 +17,10 @@ L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
 L'icône **Tools**, à côté de l'œil et accessible depuis tous les écrans, donne
 accès à **Nodes Library** et **Materials Library**.
 Un clic hors de Tools ou la touche Échap le ferme.
-Dans **Script / Graphs**, **Selected material graph** ouvre le graphe du matériau de
-l'objet sélectionné, distinct des graphes du script. Les actions de matériau
-ne sont disponibles que lorsqu'un objet est sélectionné.
+Le panneau **Script** conserve les raccourcis **Code**, **Parameters** et
+**Console**, sans boutons **Graph**, **Selected material graph** ni **Result**.
+Le graphe du matériau de l'objet sélectionné s'ouvre depuis **View**.
+Les actions de matériau ne sont disponibles que lorsqu'un objet est sélectionné.
 Au chargement d'une scène, aucun objet n'est sélectionné. La vue propose le mode
 **Select object** : le désactiver désélectionne l'objet courant. Le raccourci
 **Selected material graph** est actif pour l'objet sélectionné, et un autre ouvre
@@ -87,8 +88,9 @@ un message invite à exporter le script.
 Dans **View**, les boutons **Scene graph** et **Material graph** ouvrent les
 panneaux correspondants, en conservant leur sélection et leur disposition.
 Le panneau du graphe du matériau ne duplique pas le bouton **Scene graph**.
-Après fermeture du graphe du matériau par la croix, le bouton **Material graph**
-de **View** permet de le rouvrir pour l'objet sélectionné.
+Le graphe du matériau n'a pas de bouton de fermeture : utiliser la navigation
+globale pour changer de panneau. Le bouton **Material graph** de **View** permet
+de le retrouver pour l'objet sélectionné.
 L'affichage tient compte de la densité de pixels de l'écran pour conserver le
 quadrillage et les liaisons sur toute la zone du graphe, y compris après rotation
 du mobile ou passage en plein écran.

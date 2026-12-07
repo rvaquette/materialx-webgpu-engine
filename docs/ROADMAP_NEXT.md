@@ -17,6 +17,30 @@ outil de création : construire des scènes, explorer et documenter les nœuds,
 étendre MaterialX à de nouveaux types de shaders, exporter le résultat et
 continuer à optimiser le runtime livré au navigateur.
 
+## Priorité 40 : serveur de rendu disponible comme service Windows
+
+Le serveur de rendu distant doit pouvoir être installé et exploité comme un
+véritable service Windows, y compris en mode worker de la
+[grille de rendu](RENDER_GRID.md), sans terminal ni session utilisateur ouverte.
+Le service du tunnel HTTPS ne remplace pas celui du serveur de rendu.
+
+- Fournir les commandes d'installation, désinstallation, démarrage, arrêt et
+  redémarrage, avec démarrage automatique au démarrage de Windows et reprise
+  après défaillance.
+- Définir le compte de service et la configuration persistante : chemins de
+  Node.js, Chrome et `dist/`, port, GPU, options de rendu et authentification.
+  Protéger les jetons et ne pas les exposer dans les journaux.
+- Vérifier réellement l'accès GPU et WebGPU de Chrome depuis un service
+  Windows (session 0), après redémarrage et sans utilisateur connecté.
+  Signaler explicitement une incompatibilité ; ne pas substituer silencieusement
+  un rendu logiciel.
+- Assurer un arrêt propre des tâches et des processus Chrome enfants, des
+  journaux consultables et un état de santé accessible pour le diagnostic.
+- Documenter l'installation, la mise à jour et le dépannage dans
+  [REMOTE_RENDER.md](REMOTE_RENDER.md), ainsi que la configuration d'un service
+  par GPU dans le guide de grille. Valider un rendu distant de bout en bout
+  après redémarrage de Windows, puis les commandes d'arrêt et de reprise.
+
 ## Vérifications d'exploitation de la grille de rendu
 
 La priorité 39 est implémentée ; son historique et son rendu sont dans

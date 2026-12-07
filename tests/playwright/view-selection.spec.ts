@@ -18,6 +18,7 @@ for (const mobile of [false, true]) {
       await page.goto(`${baseURL}/?backend=raster&res=128`);
       test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU unavailable.');
       await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+      await expect(page.getByRole('button', { name: 'Back to previous panel' })).toBeDisabled();
       const result = await page.evaluate(async () => {
         const run = (window as typeof window & { __mxRunScript(code: string): Promise<{ ok: boolean; message?: string }> }).__mxRunScript;
         const code = `red = new StandardSurface();
@@ -95,9 +96,7 @@ await render(1);`;
       await materialGraph.click();
       const graph = page.locator('#material-graph');
       await expect(graph).toBeVisible();
-      const closeBounds = await graph.getByRole('button', { name: 'Close material graph', exact: true }).boundingBox();
-      const headerBounds = await graph.locator('header').boundingBox();
-      expect(closeBounds!.x + closeBounds!.width).toBeCloseTo(headerBounds!.x + headerBounds!.width, 0);
+      await expect(graph.getByRole('button', { name: 'Close material graph', exact: true })).toHaveCount(0);
       await expect(graph.getByRole('button', { name: 'Scene graph', exact: true })).toHaveCount(0);
       await expect(graph.locator('.mx-node-graph')).toBeVisible();
       await expect(graph.getByText('Aperçu de la sortie', { exact: true })).toHaveCount(0);
@@ -150,9 +149,8 @@ await render(1);`;
       expect(await graph.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('material-graph.png') });
       for (let attempt = 0; attempt < 2; attempt++) {
-        await graph.getByRole('button', { name: 'Close material graph', exact: true }).click();
-        await expect(graph).toBeHidden();
         await openRenderView(page);
+        await expect(graph).toBeHidden();
         await expect(materialGraph).toBeEnabled();
         await materialGraph.click();
         await expect(graph).toBeVisible();

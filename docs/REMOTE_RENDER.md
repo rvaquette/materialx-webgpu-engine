@@ -23,6 +23,8 @@ Viewer (https://rvaquette.github.io/...)  ── script, HTTPS ──▶  tunnel
 npm run build          # dist/ : le viewer exécuté par le serveur
 npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io] [--timeout 1800] [--max-pause 1800]
                          [--frame-interval 1000] [--max-queue 4] [--gpu high-performance|low-power|default]
+                         [--asset-base-url https://account.blob.core.windows.net/container/versions/version]
+                         [--asset-cache .cache/remote-assets]
 ```
 
 | Variable | Rôle |
@@ -32,6 +34,7 @@ npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io] [-
 | `MX_REMOTE_EMAILS` | Liste d'e-mails Access autorisés (facultative) |
 | `MX_REMOTE_ORIGINS` | Origines web autorisées en plus de `--origin` (défaut : `https://rvaquette.github.io`) |
 | `MX_CHROME`, `MX_CHROME_ARGS` | Exécutable de Chrome ; options supplémentaires (VM Linux) |
+| `MX_REMOTE_ASSET_BASE_URL` | Base Azure publique du pack de scènes, alternative à `--asset-base-url` |
 
 Au moins une authentification est obligatoire ; quand les deux sont configurées,
 les deux sont exigées. Générer un jeton :
@@ -60,19 +63,47 @@ Un script est du JavaScript exécuté par le serveur. Les protections sont :
    Cloudflare Access vérifié (signature RS256, émetteur, audience, expiration, e-mails).
 2. **Origines** : un appel navigateur d'une autre origine que celles autorisées est refusé
    (403) ; `POST /jobs` exige `application/json`, donc un pré-vol CORS.
-3. **Confinement** : chaque script tourne dans un contexte Chrome neuf (bac à sable actif), qui
-   ne peut joindre que le serveur statique local de `dist/`. Les autres requêtes, WebSockets,
-   WebRTC et service workers sont bloqués : pas d'accès au réseau local ni d'exfiltration. Le serveur
-   ne sert que `dist/` (pas les sources) et `save()` n'écrit rien sur le disque du serveur.
+3. **Confinement** : chaque script tourne dans un contexte Chrome neuf (bac à sable actif).
+   Il peut lire les fichiers du serveur statique local et les ressources du pack Azure
+   explicitement configuré, téléchargées par le serveur avec le cache décrit ci-dessous.
+   Les autres requêtes, WebSockets, WebRTC et service workers sont bloqués.
+   Le serveur ne sert que `dist/` et les ressources autorisées (pas les sources) ;
+   `save()` n'écrit rien sur le disque du serveur.
 4. **Limites** : temps de rendu par script (`--timeout`, pauses exclues), pause annulée au-delà de
    `--max-pause`, 256 Mio de fichiers par script, file bornée.
 5. **Exposition** : le serveur n'écoute que sur `127.0.0.1` ; seul un tunnel ou un proxy HTTPS
    l'expose. Le jeton n'est jamais dans le site publié : il est saisi dans le viewer et gardé
    dans le `localStorage` du navigateur.
 
-Les scènes et textures référencées par le script doivent être dans `dist/` (chemins relatifs,
-ex. `./scenes/...`) ; les URL externes sont bloquées. Le serveur active l'isolation cross-origin :
-les USD binaires s'y chargent, contrairement à GitHub Pages.
+### Ressources Azure et cache local
+
+Un build `npm run build:static` produit `dist/scene-assets.json`. Si
+`VITE_SCENE_ASSET_BASE_URL` était défini lors du build, le serveur utilise
+automatiquement ce même pack Azure ; il n'est pas nécessaire de copier les scènes
+sur chaque machine. Avec un ancien build ou un build local, fournir
+`--asset-base-url` ou `MX_REMOTE_ASSET_BASE_URL`. Une base différente de celle
+déclarée dans le build est refusée.
+
+Les textures, OBJ/MTL, GLB/glTF et leurs dépendances, scènes USD et données
+compilées sont téléchargées à la demande sous `scenes/` et `examples/scenes/`.
+Les URL Azure absolues et les chemins locaux `./scenes/...` fonctionnent.
+Les chemins relatifs des dépendances restent résolus dans le même pack.
+Sans pack configuré, le fonctionnement reste limité aux fichiers de `dist/`.
+
+Seuls les téléchargements GET/HEAD de ressources reconnues sous cette base
+HTTPS Azure sont autorisés, sans identifiants, paramètres d'URL, redirections
+ni transmission du jeton de rendu. Utiliser un pack public versionné
+([déploiement Azure](DEPLOYMENT_AZURE_SCENE_PACKS.md)) ; les URL SAS ne sont pas
+acceptées. L'isolation cross-origin est conservée.
+
+Le cache disque persiste entre les tâches et redémarrages et distingue les
+URL complètes, donc les versions de packs. Chaque fichier est limité à
+512 Mio et son téléchargement à 120 secondes. Les erreurs sont remontées
+dans les journaux et au client ; aucun fichier partiel n'est conservé.
+Le dossier par défaut est `.cache/remote-assets`, hors de `dist/` pour ne pas
+modifier l'empreinte de grille. `--asset-cache` permet de le déplacer.
+Prévoir l'espace disque nécessaire : le cache n'a pas d'éviction automatique ;
+arrêter les workers avant de supprimer ses fichiers devenus inutiles.
 
 ## Viewer
 

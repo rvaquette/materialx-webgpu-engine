@@ -89,9 +89,7 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await expect(page.locator('#material-library')).toBeVisible();
     await page.locator('#material-library header button').tap();
     await expect(page.locator('#script-editor-panel')).toBeVisible();
-    await expect(page.locator('#mobile-material-graph')).toBeEnabled();
-    await page.locator('#mobile-material-graph').tap();
-    await expect(page.locator('#material-graph')).toBeVisible();
+    await expect(page.locator('#mobile-material-graph')).toHaveCount(0);
 
     await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
     await page.locator('#mobile-project').tap();

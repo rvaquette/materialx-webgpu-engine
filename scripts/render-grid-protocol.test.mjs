@@ -21,12 +21,17 @@ test('build fingerprint includes asset contents and paths, independent of direct
     const first = await hashRenderBuild(folder);
     await writeFile(join(folder, 'scene.usda'), 'scene two');
     assert.notEqual(await hashRenderBuild(folder), first);
+    assert.notEqual(await hashRenderBuild(folder, 'https://assets.blob.core.windows.net/pack/versions/one/'),
+      await hashRenderBuild(folder, 'https://assets.blob.core.windows.net/pack/versions/two/'));
   } finally { await rm(folder, { recursive: true }); }
 });
 
 test('installer refuses insecure remote URLs, credentials and invalid ports', () => {
   const base = { url: 'https://render.example/', port: '8787', origin: 'https://rvaquette.github.io', dist: 'dist' };
   assert.equal(installationSettings(base).port, 8787);
+  assert.equal(installationSettings({ ...base, 'asset-base-url': 'https://assets.blob.core.windows.net/pack/versions/one' }).assetBaseUrl,
+    'https://assets.blob.core.windows.net/pack/versions/one/');
+  assert.throws(() => installationSettings({ ...base, 'asset-base-url': 'http://localhost/private' }));
   for (const change of [{ url: 'http://remote.example/' }, { url: 'https://user:secret@remote.example/' }, { port: '70000' }, { origin: 'https://example/path' }]) {
     assert.throws(() => installationSettings({ ...base, ...change }));
   }

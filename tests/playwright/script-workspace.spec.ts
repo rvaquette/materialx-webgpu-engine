@@ -1,6 +1,42 @@
 import { chromium, expect, test } from '@playwright/test';
 import { tapMobileNavigation, tapRenderAction, tapScriptView } from './mobile-navigation.ts';
 
+for (const mobile of [false, true]) {
+  test(`script : barre simplifiée (${mobile ? 'mobile' : 'desktop'})`, async ({ baseURL }) => {
+    test.setTimeout(120_000);
+    const browser = await chromium.launch({
+      channel: 'chrome',
+      args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+    });
+    const page = await browser.newPage({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1400, height: 900 },
+      isMobile: mobile, hasTouch: true,
+    });
+    try {
+      await page.goto(`${baseURL}/?backend=raster&res=128`);
+      test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+      await expect(page.locator('#app')).toHaveClass(/ui-ready/);
+      await tapMobileNavigation(page, '[data-panel="script"]');
+      const editor = page.locator('#script-editor-panel');
+      await expect(editor.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
+      await expect(editor.getByRole('navigation', { name: 'Script views' }).getByRole('button'))
+        .toHaveText(['Code', 'Parameters', 'Console']);
+      for (const name of ['Graph', 'Selected material graph', 'Result']) {
+        await expect(editor.getByRole('button', { name, exact: true })).toHaveCount(0);
+      }
+      for (const command of ['apply', 'debug', 'pause', 'step', 'stop']) {
+        await expect(editor.getByTestId(`script-${command}`)).toBeVisible();
+      }
+      await editor.getByRole('button', { name: 'Console', exact: true }).click();
+      await expect(page.getByTestId('script-console')).toBeVisible();
+      await tapScriptView(page, 'parameters');
+      await expect(page.getByTestId('script-parameters')).toBeVisible();
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test('mobile : panneaux de script partagés et rendu distant accessibles', async ({ baseURL }) => {
   test.setTimeout(180_000);
   const browser = await chromium.launch({
@@ -18,6 +54,8 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
     await expect(editor.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
     await expect(editor.getByTestId('script-close')).toHaveCount(0);
     await expect(editor.getByTestId('script-share')).toHaveCount(0);
+    await expect(editor.getByRole('navigation', { name: 'Script views' }).getByRole('button')).toHaveText(['Code', 'Parameters', 'Console']);
+    await expect(editor.getByRole('button', { name: 'Selected material graph', exact: true })).toHaveCount(0);
     await editor.getByRole('button', { name: '+ Tools' }).tap();
     await expect(editor.getByRole('button', { name: '- Tools' })).toHaveAttribute('aria-expanded', 'true');
     await editor.getByRole('button', { name: '- Tools' }).tap();
@@ -64,7 +102,7 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     channel: 'chrome',
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
   });
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, hasTouch: true });
   try {
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
@@ -89,12 +127,9 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     await page.mouse.click(1, 1);
     await expect(page.locator('#mobile-tools-dialog')).toBeHidden();
     await expect(page.locator('#quick-tools')).toBeFocused();
-    await expect(editor.locator('#mobile-material-graph')).toBeVisible({ timeout: 120_000 });
-    await editor.locator('#mobile-material-graph').click();
-    await expect(page.locator('#material-graph')).toBeVisible();
-    await expect(nav.locator('[data-panel="script"]')).toHaveAttribute('aria-pressed', 'true');
-    await choose('[data-panel="script"]');
-    await editor.locator('[data-mobile-view="graph"]').click();
+    await expect(editor.getByRole('navigation', { name: 'Script views' }).getByRole('button')).toHaveText(['Code', 'Parameters', 'Console']);
+    await expect(editor.getByRole('button', { name: 'Selected material graph', exact: true })).toHaveCount(0);
+    await tapScriptView(page, 'graph');
     await expect(page.locator('#script-graph-panel')).toBeVisible();
     await page.locator('#quick-tools').click();
     await expect(page.locator('#mobile-tools-dialog')).toBeVisible();

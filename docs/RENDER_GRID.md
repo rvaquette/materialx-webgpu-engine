@@ -15,6 +15,9 @@ dépôt. Copier sur chaque machine **le même dossier `dist` complet**, produit 
 indépendamment les ressources sur chaque serveur : leur empreinte doit être
 identique. Le script installe les dépendances Node manquantes et Chromium
 si nécessaire ; il n'installe pas les pilotes GPU.
+Avec un build utilisant les packs Azure, conserver `dist/scene-assets.json` :
+les ressources de ce pack sont téléchargées à la demande et mises en cache
+sur chaque machine, sans copier les textures ni les maillages dans `dist/`.
 
 Depuis le dépôt :
 
@@ -24,6 +27,10 @@ node scripts/install-render-grid.mjs --url https://render.example.com/
 
 La même commande fonctionne sous Linux. Options facultatives :
 `--port 8787`, `--origin https://rvaquette.github.io`, `--dist dist`, `--out dossier`.
+`--asset-base-url` (ou `MX_REMOTE_ASSET_BASE_URL` à l'installation) configure
+le pack Azure pour un build qui ne le déclare pas déjà ; `--asset-cache dossier`
+choisit le cache disque hors de `dist/`. Ces options sont enregistrées dans
+`worker.json` et transmises au serveur par le lanceur.
 `--gpu high-performance|low-power|default` choisit la préférence GPU.
 Sous Windows, `--adapter-luid haut,bas` sélectionne directement un adaptateur
 DXGI si Chrome ignore la préférence ; les identifiants LUID sont propres à la
@@ -120,13 +127,16 @@ explicitement la grille. Effacer les données du site efface les points de repri
   L'exemple reste exécutable localement : le rendu interactif apparaît après
   construction de la scène.
 - Le script est transmis explicitement à chaque serveur sélectionné. Les
-  ressources référencées doivent déjà être dans le `dist` identique de chaque
-  machine : aucune lecture arbitraire de fichiers locaux, aucun téléchargement
-  externe ni transfert automatique de projets non pris en charge.
-  Les contextes Chrome restent confinés au serveur statique local.
+  ressources référencées doivent être dans le `dist` identique de chaque
+  machine ou dans le même pack Azure explicitement configuré. Le
+  [téléchargement avec cache](REMOTE_RENDER.md#ressources-azure-et-cache-local)
+  autorise les textures, OBJ, GLB et leurs dépendances sous ce pack uniquement.
+  Aucune lecture arbitraire de fichiers locaux, aucun accès réseau général ni
+  transfert automatique de projets non pris en charge.
 - Le serveur calcule une empreinte SHA-256 du build et de ses ressources au
   démarrage ; ne pas modifier `dist` pendant son exécution. Redémarrer après
-  remplacement. Le client exige le protocole 1 et des empreintes identiques.
+  remplacement. La base du pack Azure participe également à l'empreinte :
+  utiliser une URL versionnée immuable. Le client exige le protocole 1 et des empreintes identiques.
   Une empreinte de la scène exportée, de la caméra, du temps et des réglages
   détecte également les préparations divergentes avant assemblage.
   Éviter les scripts dépendant de l'heure ou d'un aléatoire non fixé.

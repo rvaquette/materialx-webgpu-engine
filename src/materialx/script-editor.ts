@@ -53,7 +53,6 @@ export interface ScriptEditorOptions {
   tasks?: TaskCenter;
   /** Show the rendered image from the compact script workspace. */
   onShowResult?: () => void;
-  materialGraphButton?: HTMLButtonElement;
   /** Execution buttons live in the render view, independently of the editor panels. */
   executionControls?: HTMLElement;
   /** Layout element the panel is docked in (as its last child); without it the panel floats over the page. */

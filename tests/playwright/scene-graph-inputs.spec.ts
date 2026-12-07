@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { tapMobileNavigation } from './mobile-navigation.ts';
+import { openScriptSceneGraph, tapMobileNavigation, tapScriptView } from './mobile-navigation.ts';
 import { writeFile } from 'node:fs/promises';
 
 test('graphe de scène : ajoute et supprime les objets, OBJ et lumières dans le script', async ({ baseURL }, testInfo) => {
@@ -20,8 +20,7 @@ test('graphe de scène : ajoute et supprime les objets, OBJ et lumières dans le
     if (!editor) throw new Error('Éditeur indisponible.');
     await editor.evaluate(element => { (element as HTMLElement & { script: string }).script =
       'surface = new StandardSurface();\nball = new Sphere({ material: surface });\nawait render(1);'; });
-    await panel.locator('[data-mobile-view="graph"]').tap();
-    await page.getByTestId('script-tab-scene-graph').tap();
+    await openScriptSceneGraph(page);
     const graph = page.getByTestId('scene-graph');
     const chooser = graph.getByLabel('Choisir un nœud du graphe');
     await page.getByTestId('scene-new-name').fill('AddedCube');
@@ -91,7 +90,7 @@ await render(1);
 render.depth = 4;
 await render(2);`;
     await panel.evaluate((element, code) => { (element as HTMLElement & { script: string }).script = code; }, source);
-    await panel.locator('[data-mobile-view="graph"]').tap();
+    await tapScriptView(page, 'graph');
     const graphs = page.locator('#script-graph-panel, #scene-graph-panel');
     const scriptGraph = graphs.getByTestId('script-graph').locator('.mx-node-graph');
     await scriptGraph.getByRole('button', { name: 'Agrandir le graphe en plein écran' }).tap();
@@ -144,8 +143,7 @@ await render(2);`;
     await expect(page.getByRole('dialog', { name: 'Graphe en plein écran' })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await tapMobileNavigation(page, '[data-panel="script"]');
-    await panel.locator('[data-mobile-view="graph"]').tap();
-    await graphs.getByTestId('script-tab-scene-graph').tap();
+    await openScriptSceneGraph(page);
     await graphs.getByTestId('script-to-scene-graph').tap();
     const scene = graphs.getByTestId('scene-graph').locator('.mx-node-graph');
     const chooser = scene.getByLabel('Choisir un nœud du graphe');

@@ -96,7 +96,6 @@
       #material-library { width: min(94vw, 760px); }
       #material-graph::backdrop, #material-library::backdrop { background: #000a; }
       #material-graph header, #material-library header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
-      #material-graph header > form { margin-left: auto; flex-shrink: 0; }
       #material-graph h2, #material-library h2 { margin: 0; font-size: 1.2rem; }
       #material-library-target { overflow-wrap: anywhere; }
       #material-library-target { padding: 8px; border: 1px dashed #596278; border-radius: 6px; }
@@ -259,7 +258,6 @@
         <span class="activity-separator" aria-hidden="true"></span>
         <button id="open-material-library" type="button" aria-haspopup="dialog" hidden>Material library</button>
         <button id="open-material-graph" type="button" hidden>View graph</button>
-        <button id="mobile-material-graph" type="button" hidden>Selected material graph</button>
         <select id="layout-select" aria-label="Workspace layout" title="Workspace layout">
           <option value="">Layout…</option>
           <option value="creation">Creation</option>
@@ -464,7 +462,6 @@
       <dialog id="material-graph" aria-labelledby="material-graph-title">
         <header>
           <h2 id="material-graph-title">Material graph</h2>
-          <form method="dialog"><button autofocus>Close</button></form>
         </header>
         <div class="material-graph-tools" role="toolbar" aria-label="Material tools">
           <button type="button" class="mx-icon-button" popovertarget="material-options-popover" aria-label="Graph options">Graph options</button>

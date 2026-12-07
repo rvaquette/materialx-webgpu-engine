@@ -369,9 +369,7 @@ export class MaterialXScriptEditor {
       <nav class="mx-mobile-views" aria-label="Script views">
         <button type="button" data-mobile-view="code" aria-pressed="true">Code</button>
         <button type="button" data-mobile-view="parameters" aria-pressed="false">Parameters</button>
-        <button type="button" data-mobile-view="graph" aria-pressed="false">Graph</button>
         <button type="button" data-mobile-view="console" aria-pressed="false">Console</button>
-        <button type="button" data-action="show-result" ${options.onShowResult ? '' : 'disabled'}>Result</button>
       </nav>
       <div class="mx-code" data-testid="script-code"></div>
       <div class="mx-helper" data-testid="script-value-helper" hidden></div>
@@ -450,10 +448,6 @@ export class MaterialXScriptEditor {
       </div>
       </section>
       <input type="file" accept=".js,text/javascript" hidden data-testid="script-import-file">`;
-    if (options.materialGraphButton) {
-      const views = this.element.querySelector('.mx-mobile-views')!;
-      views.insertBefore(options.materialGraphButton, views.querySelector('[data-action="show-result"]'));
-    }
     this.graphPanel = this.element.querySelector<HTMLElement>('#script-graph-panel')!;
     this.sceneGraphPanel = this.element.querySelector<HTMLElement>('#scene-graph-panel')!;
     this.resultsPanel = this.element.querySelector<HTMLElement>('#script-results-panel')!;
@@ -2290,7 +2284,6 @@ export class MaterialXScriptEditor {
       }
       else if (action === 'remote') void this.renderRemote();
       else if (action === 'clear-console') this.#console.replaceChildren();
-      else if (action === 'show-result') this.#options.onShowResult?.();
       else if (action === 'mobile-more') {
         const open = this.element.dataset['mobileTools'] !== 'open';
         this.element.dataset['mobileTools'] = open ? 'open' : 'closed';

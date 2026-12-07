@@ -178,13 +178,14 @@ export class Workbench {
     this.api.onDidAddPanel(panel => this.#notify(panel.id, true));
     this.api.onDidRemovePanel(panel => this.#notify(panel.id, false));
     this.api.onDidLayoutChange(() => this.#save());
-    this.api.onDidActivePanelChange(panel => {
+    this.api.onDidActivePanelChange(({ panel }) => {
       if (!this.#rebuilding && !this.#restoring) this.#recordNavigation(panel?.id);
     });
     if (!this.#restore()) {
       this.#defaultLayout = true;
       for (const panel of panels) if (panel.visible) this.show(panel.id, false);
     }
+    if (!this.api.activePanel) this.api.panels[0]?.api.setActive();
     this.#activePanel = this.api.activePanel?.id;
     this.#trackingNavigation = true;
   }

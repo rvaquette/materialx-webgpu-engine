@@ -18,8 +18,9 @@ export function validateGridRequest(value) {
 }
 
 /** Assets and executable code must be identical on every worker, not merely their version labels. */
-export async function hashRenderBuild(dist) {
+export async function hashRenderBuild(dist, assetBaseUrl) {
   const hash = createHash('sha256');
+  if (assetBaseUrl) hash.update(JSON.stringify({ assetBaseUrl }));
   const files = [];
   async function visit(directory, prefix = '') {
     const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, 'en'));

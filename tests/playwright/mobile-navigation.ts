@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { NodeGraphView } from '../../src/ui/node-graph-view.ts';
 
 export async function tapMobileNavigation(page: Page, selector: string): Promise<void> {
   const nav = page.locator('#mobile-nav');
@@ -31,8 +32,40 @@ export async function clickScriptExecution(page: Page, command: 'apply' | 'debug
 }
 
 export async function tapScriptView(page: Page, view: 'graph' | 'console' | 'parameters'): Promise<void> {
+  if (view === 'graph') {
+    await openScriptSceneGraph(page);
+    const chooser = page.getByTestId('scene-graph').getByLabel('Choisir un nœud du graphe');
+    const materials = await chooser.locator('option').evaluateAll(options =>
+      options.map(option => (option as HTMLOptionElement).value).filter(Boolean));
+    const openMaterial = page.getByTestId('script-tab-graph');
+    for (const id of materials) {
+      if (await chooser.isVisible()) await chooser.selectOption(id);
+      else await page.getByTestId('scene-graph').locator('.mx-node-graph').evaluate((element, id) => {
+        (element as HTMLElement & { mxGraph: NodeGraphView }).mxGraph.select(id);
+      }, id);
+      if (await openMaterial.isEnabled()) {
+        await openMaterial.tap();
+        const graph = page.getByTestId('script-graph').locator('.mx-node-graph');
+        await graph.waitFor({ state: 'visible' });
+        return;
+      }
+    }
+    throw new Error('Aucun matériau du script ne dispose de graphe.');
+  }
   await tapMobileNavigation(page, '[data-panel="script"]');
   await page.locator(`#script-editor-panel [data-mobile-view="${view}"]`).tap();
+}
+
+export async function openScriptSceneGraph(page: Page): Promise<void> {
+  await openRenderView(page);
+  await page.locator('#view-scene-graph').tap();
+  await page.getByTestId('script-to-scene-graph').tap();
+  const graph = page.getByTestId('scene-graph').locator('.mx-node-graph');
+  await graph.waitFor({ state: 'visible' });
+  const formToggle = graph.getByRole('button', { name: 'Afficher le formulaire', exact: true });
+  if (!await graph.getByLabel('Choisir un nœud du graphe').isVisible() && await formToggle.isVisible()) {
+    await formToggle.click();
+  }
 }
 
 export async function tapRenderAction(page: Page, action: 'remote' | 'tasks' | 'export'): Promise<void> {

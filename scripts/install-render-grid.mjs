@@ -6,6 +6,7 @@ import { homedir, platform } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { normalizeAssetBaseUrl } from './remote-render-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -39,7 +40,13 @@ export function installationSettings(values) {
   if (!['high-performance', 'low-power', 'default'].includes(gpu)) throw new Error('Invalid GPU preference.');
   const adapterLuid = values.adapterLuid ?? values['adapter-luid'];
   if (adapterLuid !== undefined && (platform() !== 'win32' || !/^-?\d+,\d+$/.test(adapterLuid))) throw new Error('Invalid Windows adapter LUID.');
-  return { url: url.href, port, origin, dist: resolve(values.dist), gpu, ...(adapterLuid ? { adapterLuid } : {}) };
+  const assetBase = values.assetBaseUrl ?? values['asset-base-url'];
+  const assetCache = values.assetCache ?? values['asset-cache'];
+  return {
+    url: url.href, port, origin, dist: resolve(values.dist), gpu, ...(adapterLuid ? { adapterLuid } : {}),
+    ...(assetBase ? { assetBaseUrl: normalizeAssetBaseUrl(assetBase) } : {}),
+    ...(assetCache ? { assetCache: resolve(assetCache) } : {}),
+  };
 }
 
 async function main() {
@@ -48,11 +55,13 @@ async function main() {
     origin: { type: 'string', default: 'https://rvaquette.github.io' },
     dist: { type: 'string', default: 'dist' }, out: { type: 'string' },
     gpu: { type: 'string', default: 'high-performance' }, 'adapter-luid': { type: 'string' },
+    'asset-base-url': { type: 'string' }, 'asset-cache': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
     console.log('Usage: node scripts/install-render-grid.mjs --url https://render.example/ [--port 8787] [--origin https://rvaquette.github.io] [--dist dist] [--out folder]\n' +
       '  [--gpu high-performance|low-power|default] [--adapter-luid high,low (Windows)]\n' +
+      '  [--asset-base-url https://account.blob.core.windows.net/container/versions/version] [--asset-cache folder]\n' +
       'Windows/Linux. Installs missing Node/browser dependencies, generates a private token and launchers,\n' +
       'checks GPU/grid readiness, then writes connection.json for import in the viewer. Requires an identical built dist and GPU drivers.\n' +
       'HTTPS tunnel/proxy setup is separate; no firewall changes, service installation or automatic privilege elevation.');
@@ -61,6 +70,7 @@ async function main() {
   if (!['win32', 'linux'].includes(platform())) throw new Error('Only Windows and Linux are supported.');
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Install Node.js 20 or newer.');
   if (!values.url) throw new Error('Specify --url (the URL through which the viewer will contact this worker).');
+  values['asset-base-url'] ??= process.env.MX_REMOTE_ASSET_BASE_URL;
   const settings = installationSettings(values);
   if (!existsSync(join(settings.dist, 'index.html'))) throw new Error('Copy the same complete dist build to this machine before installation.');
   const out = resolve(values.out ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.config'), 'materialx-render-grid', String(settings.port)));

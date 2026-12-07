@@ -247,7 +247,6 @@ async function main(): Promise<void> {
   const scenePanel = required(document.querySelector<HTMLElement>('#mobile-scene'));
   const sceneProject = required(scenePanel.querySelector<HTMLButtonElement>('#mobile-project'));
   const toolsDialog = required(document.querySelector<HTMLDialogElement>('#mobile-tools-dialog'));
-  const mobileGraphButton = required(document.querySelector<HTMLButtonElement>('#mobile-material-graph'));
   const showTools = (): void => { if (!toolsDialog.open) toolsDialog.showModal(); };
   const timelineBar = required(viewContainer.querySelector<HTMLElement>('#view-timeline'));
   const timelinePlay = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-play'));
@@ -301,9 +300,6 @@ async function main(): Promise<void> {
   workbench.onNavigationChange(() => { navigationBack.disabled = !workbench.canGoBack; });
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
-  const closeMaterialGraph = required(materialGraph.querySelector<HTMLButtonElement>('header form[method="dialog"] button'));
-  closeMaterialGraph.classList.add('mx-icon-button');
-  setIconButton(closeMaterialGraph, 'close', 'Close material graph');
   setIconButton(required(materialGraph.querySelector<HTMLButtonElement>('#material-node-reference')), 'info', 'Selected node information');
   for (const [target, name] of [
     ['material-options-popover', 'sliders'],
@@ -372,7 +368,6 @@ async function main(): Promise<void> {
     runControl: scriptControl,
     tasks,
     onShowResult: () => workbench.showCompact('view'),
-    materialGraphButton: mobileGraphButton,
     remoteView: viewContainer,
     selectedObject: () => viewerHost ? state.objectPath : '',
     onApply: (xml) => {
@@ -397,7 +392,6 @@ async function main(): Promise<void> {
   });
   document.getElementById('workflow-render')?.addEventListener('click', () => workbench.show('render'));
   required(renderPanel.querySelector<HTMLButtonElement>('#render-remote')).addEventListener('click', () => workbench.showCompact('script-remote'));
-  mobileGraphButton.addEventListener('click', () => document.getElementById('open-material-graph')?.click());
   const closeOnOutsideClick = (dialog: HTMLDialogElement): void => {
     const outside = (event: MouseEvent | PointerEvent): boolean => {
       const rect = dialog.getBoundingClientRect();
@@ -1236,7 +1230,7 @@ async function main(): Promise<void> {
     operationBusy = busy;
     state.busy = busy;
     syncTimeline();
-    for (const button of [graphButton, libraryButton, mobileGraphButton, mobileLibraryButton]) {
+    for (const button of [graphButton, libraryButton, mobileLibraryButton]) {
       if (button) button.disabled = busy;
     }
     if (busy) setStatus('', false);
@@ -1270,7 +1264,7 @@ async function main(): Promise<void> {
     const selected = viewer.objects.find(object => object.path === state.objectPath)?.assetPath;
     const material = MATERIAL_CATALOG.find(item => new URL(item.path, document.baseURI).href === selected);
     state.materialPath = material?.path ?? '';
-    for (const button of [graphButton, libraryButton, mobileGraphButton, mobileLibraryButton]) {
+    for (const button of [graphButton, libraryButton, mobileLibraryButton]) {
       if (button) button.hidden = !state.objectPath;
     }
     if (graphDialog?.open) graphDialog.close();

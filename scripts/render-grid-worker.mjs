@@ -15,6 +15,8 @@ async function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const child = spawn(process.execPath, [join(root, 'scripts', 'remote-render-server.mjs'), '--grid-worker',
     '--port', String(settings.port), '--origin', settings.origin, '--dist', settings.dist, '--gpu', settings.gpu,
+    ...(settings.assetBaseUrl ? ['--asset-base-url', settings.assetBaseUrl] : []),
+    ...(settings.assetCache ? ['--asset-cache', settings.assetCache] : []),
     ...(settings.adapterLuid ? ['--adapter-luid', settings.adapterLuid] : [])], {
     cwd: root, stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
     env: { ...process.env, MX_REMOTE_TOKEN: config.token, MX_CHROME: config.chrome },

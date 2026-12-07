@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +70,7 @@ requirePath(distRoot, 'Vite build output');
 const scenesRoot = join(distRoot, 'scenes');
 rmSync(scenesRoot, { recursive: true, force: true });
 const sceneAssetBaseUrl = process.env.VITE_SCENE_ASSET_BASE_URL?.trim();
+writeFileSync(join(distRoot, 'scene-assets.json'), JSON.stringify({ version: 1, baseUrl: sceneAssetBaseUrl || null }));
 if (!sceneAssetBaseUrl) {
   for (const name of sceneNames) {
     const source = join(projectRoot, 'scenes', name);
