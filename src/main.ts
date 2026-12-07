@@ -383,7 +383,7 @@ async function main(): Promise<void> {
     onShowResult: () => workbench.showCompact('view'),
     remoteView: viewContainer,
     remoteSettingsContainer,
-    onRemoteSettings: () => viewSettingsButton.click(),
+    onRemoteSettings: () => showViewSettings('remote'),
     selectedObject: () => viewerHost ? state.objectPath : '',
     onApply: (xml) => {
       if (!applyScriptMaterial) throw new Error('Le viewer WebGPU n’est pas prêt.');
@@ -688,7 +688,7 @@ async function main(): Promise<void> {
       state.status = status;
       scriptRenderTask?.update({ progress: describeInteractiveRender(status, !!state.pathTracingStopped) });
       state.backend = status.backend;
-      if (state.pathTracingStopped && (!status.pathTracingPaused || status.backend === 'raster')) state.pathTracingStopped = false;
+      if (state.pathTracingStopped && !status.pathTracingPaused) state.pathTracingStopped = false;
       renderControls?.update(status, !!state.pathTracingStopped, operationBusy || deviceLost);
       updateInteractiveTask();
       state.environmentEnabled = status.environmentEnabled;
@@ -1561,7 +1561,7 @@ async function main(): Promise<void> {
     },
     limits: limits => recordUi('Limites de rendu', () => viewer.pathTracingLimits, value => viewer.setPathTracingLimits(value), limits),
     restartPathTracing: () => {
-      if ((state.status?.samples ?? 0) > 0 && !globalThis.confirm('Relancer le rendu interactif ? L’accumulation actuelle sera perdue.')) return;
+      if (state.backend !== 'raster' && (state.status?.samples ?? 0) > 0 && !globalThis.confirm('Relancer le rendu interactif ? L’accumulation actuelle sera perdue.')) return;
       state.pathTracingStopped = false;
       viewer.restartPathTracing();
     },
@@ -1654,13 +1654,13 @@ async function main(): Promise<void> {
   const stopInteractive = (): void => {
     forgetHistory();
     state.pathTracingStopped = true;
-    viewer.setPathTracingPaused(true);
+    viewer.stopInteractiveRendering();
     renderControls?.update(state.status, true, operationBusy || deviceLost);
     updateInteractiveTask();
   };
   updateInteractiveTask = () => {
     const status = state.status;
-    const available = !!status && status.backend !== 'raster' && status.pathTracer === 'ready'
+    const available = !!status && (status.backend === 'raster' || status.pathTracer === 'ready')
       && !status.fallback && !operationBusy && !deviceLost;
     const candidate = !!status && status.backend !== 'raster' && status.pathTracer === 'ready' && !status.fallback
       && !state.pathTracingStopped && !deviceLost && !!status.pathTracingProgress?.stopReason;
@@ -1691,7 +1691,7 @@ async function main(): Promise<void> {
       : interactiveCompletionError || describeInteractiveRender(status, !!state.pathTracingStopped),
       result: stateName === 'finished' ? 'Image available in the view.' : '',
       actions: available ? [
-        ...(!state.pathTracingStopped && !status.pathTracingProgress?.stopReason
+        ...(status.backend !== 'raster' && !state.pathTracingStopped && !status.pathTracingProgress?.stopReason
           ? [{ label: status.pathTracingPaused ? 'Resume' : 'Pause', run: () => actions.pause() }] : []),
         ...(!state.pathTracingStopped ? [{ label: 'Stop', run: stopInteractive }] : []),
         { label: 'Restart', run: () => actions.restartPathTracing() },
@@ -2130,11 +2130,11 @@ async function main(): Promise<void> {
       }
     },
     async render(samples) {
+      if (viewer.pathTracingPaused) { forgetHistory(); viewer.setPathTracingPaused(false); }
       if (state.backend === 'raster') {
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         return 1;
       }
-      if (viewer.pathTracingPaused) { forgetHistory(); viewer.setPathTracingPaused(false); }
       viewer.restartPathTracing();
       if (!samples) {
         await nextFrame();
@@ -2672,7 +2672,52 @@ async function main(): Promise<void> {
   const renderSettings = new RenderSettingsPanel(renderPanel, state, actions, applyRenderPreset, turntableControls);
   const popupPanel = createRenderSettingsPanel(true, 'view-render');
   const popupSettings = new RenderSettingsPanel(popupPanel, state, actions, applyRenderPreset, turntableControls);
-  popupPanel.append(cameraPanel, remoteSettingsContainer);
+  const settingsTabs = document.createElement('div');
+  settingsTabs.className = 'mx-settings-tabs';
+  settingsTabs.setAttribute('role', 'tablist');
+  settingsTabs.setAttribute('aria-label', 'Settings sections');
+  remoteSettingsContainer.id = 'remote-render-settings-panel';
+  const settingsSections = [
+    { id: 'render', title: 'Render', panel: popupPanel },
+    { id: 'camera', title: 'Camera', panel: cameraPanel },
+    { id: 'remote', title: 'Remote', panel: remoteSettingsContainer },
+  ] as const;
+  type SettingsTab = typeof settingsSections[number]['id'];
+  let settingsTab: SettingsTab = 'render';
+  const selectSettingsTab = (id: SettingsTab): void => {
+    settingsTab = id;
+    for (const section of settingsSections) {
+      const selected = section.id === id;
+      section.panel.hidden = !selected;
+      const button = required(settingsTabs.querySelector<HTMLButtonElement>(`#settings-tab-${section.id}`));
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    viewSettingsDialog.scrollTop = 0;
+  };
+  for (const [index, section] of settingsSections.entries()) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = `settings-tab-${section.id}`;
+    button.textContent = section.title;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', section.panel.id);
+    section.panel.setAttribute('role', 'tabpanel');
+    section.panel.setAttribute('aria-labelledby', button.id);
+    button.addEventListener('click', () => selectSettingsTab(section.id));
+    button.addEventListener('keydown', event => {
+      const next = event.key === 'ArrowRight' ? (index + 1) % settingsSections.length
+        : event.key === 'ArrowLeft' ? (index + settingsSections.length - 1) % settingsSections.length
+          : event.key === 'Home' ? 0 : event.key === 'End' ? settingsSections.length - 1 : undefined;
+      if (next === undefined) return;
+      event.preventDefault();
+      const target = settingsSections[next]!;
+      selectSettingsTab(target.id);
+      required(settingsTabs.querySelector<HTMLButtonElement>(`#settings-tab-${target.id}`)).focus();
+    });
+    settingsTabs.append(button);
+  }
+  const popupActions = required(popupPanel.querySelector<HTMLElement>('.mx-render-actions'));
   const popupExport = required(popupPanel.querySelector<HTMLButtonElement>('#view-render-export'));
   for (const action of ['remote', 'tasks', 'export'] as const) {
     required(popupPanel.querySelector<HTMLButtonElement>(`#view-render-${action}`)).addEventListener('click', () => {
@@ -2680,18 +2725,26 @@ async function main(): Promise<void> {
       required(renderPanel.querySelector<HTMLButtonElement>(`#render-${action}`)).click();
     });
   }
-  viewSettingsButton.addEventListener('click', () => {
+  function showViewSettings(tab?: SettingsTab): void {
+    if (viewSettingsButton.disabled) {
+      setStatus('Settings : le viewer n’est pas encore prêt.');
+      return;
+    }
     void (async () => {
       if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
       await scriptEditor.editor;
-      viewSettingsDialog.append(popupPanel);
+      viewSettingsDialog.append(settingsTabs, popupActions, ...settingsSections.map(section => section.panel));
+      selectSettingsTab(tab ?? settingsTab);
       popupSettings.update();
       popupExport.disabled = renderExport.disabled;
       if (!viewSettingsDialog.open) viewSettingsDialog.showModal();
     })().catch(error => setStatus(`Settings : ${error instanceof Error ? error.message : String(error)}`));
-  });
+  }
+  viewSettingsButton.addEventListener('click', () => showViewSettings());
   viewSettingsDialog.addEventListener('close', () => {
-    popupPanel.remove();
+    settingsTabs.remove();
+    popupActions.remove();
+    for (const section of settingsSections) section.panel.remove();
   });
   let environmentShader = viewer.projectShaders.environment;
   state.lightingSource = identifyLightingSource(environmentShader);

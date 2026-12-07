@@ -20,6 +20,7 @@ export async function tapMobileNavigation(page: Page, selector: string): Promise
   } else if (selector === '[data-panel="camera"]') {
     await openRenderView(page);
     await page.locator('#view-settings-button').tap();
+    await page.locator('#view-render-settings').getByRole('tab', { name: 'Camera', exact: true }).tap();
     await page.locator('#camera-panel').scrollIntoViewIfNeeded();
   } else {
     throw new Error(`Unknown workspace destination: ${selector}`);

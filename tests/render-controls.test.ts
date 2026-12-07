@@ -29,6 +29,14 @@ describe('interactive render status', () => {
     expect(describeInteractiveRender({ ...adaptive, pathTracingPaused: true }, false)).not.toContain('remaining');
   });
 
+  it('reports a stopped raster render independently of path-tracer readiness', () => {
+    const raster = status({ backend: 'raster', pathTracer: 'idle', samples: 0 });
+    expect(describeInteractiveRender(raster, false)).toBe('Interactive render: raster');
+    expect(describeInteractiveRender(raster, true)).toBe('Interactive render: raster — stopped');
+    expect(interactiveTaskState(raster, true, false, false, false)).toBe('stopped');
+    expect(interactiveTaskState(raster, false, false, false, false)).toBe('running');
+  });
+
   it('identifies raster fallback and does not invent a Disney duration', () => {
     expect(describeInteractiveRender(status({
       fallback: { from: 'pathtracing', to: 'raster', reason: 'insufficient memory' },

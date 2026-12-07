@@ -7,8 +7,8 @@ export function interactiveTaskState(
 ): TaskState {
   if (deviceLost || completionError || status?.fallback || (status?.backend !== 'raster' && status?.pathTracer === 'error')) return 'error';
   if (!status || (status.backend !== 'raster' && status.pathTracer !== 'ready')) return 'queued';
-  if (status.backend === 'raster') return 'running';
   if (stopped) return 'stopped';
+  if (status.backend === 'raster') return 'running';
   if (status.pathTracingProgress?.stopReason) return resultReady ? 'finished' : 'running';
   return status.pathTracingPaused ? 'paused' : 'running';
 }
@@ -16,7 +16,7 @@ export function interactiveTaskState(
 export function describeInteractiveRender(status: ViewerStatus | undefined, stopped: boolean): string {
   if (!status) return 'Interactive render: initializing…';
   if (status.fallback) return `Interactive render: raster fallback — ${status.fallback.reason}`;
-  if (status.backend === 'raster') return 'Interactive render: raster';
+  if (status.backend === 'raster') return `Interactive render: raster${stopped ? ' — stopped' : ''}`;
   const backend = status.backend === 'disney' ? 'Disney' : 'path tracing';
   if (status.pathTracer !== 'ready') {
     const phase = status.pathTracer === 'error' ? 'error' : status.pathTracer === 'compiling' ? 'compiling' : 'preparing';
@@ -61,7 +61,7 @@ export class RenderControls {
       document.head.append(Object.assign(document.createElement('style'), { id: 'mx-render-controls-style', textContent: ICON_BUTTON_STYLE }));
     }
     setIconButton(pause, 'pause', 'Pause interactive accumulation', 'Pause');
-    setIconButton(stop, 'stop', 'Stop interactive accumulation; restarting begins from zero', 'Stop');
+    setIconButton(stop, 'stop', 'Stop interactive rendering; restarting clears accumulation', 'Stop');
     setIconButton(restart, 'restart', 'Clear accumulation and restart', 'Restart');
     pause.addEventListener('click', actions.pause);
     stop.addEventListener('click', actions.stop);
@@ -77,8 +77,8 @@ export class RenderControls {
     }
     this.#previous = status;
     this.#output.textContent = describeInteractiveRender(status, stopped);
-    const available = !!status && status.backend !== 'raster' && status.pathTracer === 'ready' && !status.fallback && !busy;
-    this.#pause.disabled = !available || stopped || !!status?.pathTracingProgress?.stopReason;
+    const available = !!status && (status.backend === 'raster' || status.pathTracer === 'ready') && !status.fallback && !busy;
+    this.#pause.disabled = !available || status?.backend === 'raster' || stopped || !!status?.pathTracingProgress?.stopReason;
     const paused = !!status?.pathTracingPaused;
     const pauseLabel = paused ? 'Resume interactive accumulation' : 'Pause interactive accumulation';
     if (this.#pause.getAttribute('aria-label') !== pauseLabel) {

@@ -115,10 +115,11 @@ arrêter les workers avant de supprimer ses fichiers devenus inutiles.
 
 ## Viewer
 
-Dans la vue, ouvrir **Settings → Remote render** : URL du serveur (HTTPS, ou HTTP sur
+Dans la vue, ouvrir **Settings → Remote** : URL du serveur (HTTPS, ou HTTP sur
 `localhost`) et jeton, enregistrés dès la saisie, ainsi que les options de grille.
 Le panneau **Remote** (accessible depuis **Settings → Remote render and grid**) conserve
-l'icône nuage pour lancer le script et un bouton **Settings** vers ces mêmes réglages.
+l'icône nuage pour lancer le script et un bouton **Settings** qui sélectionne
+directement le sous-onglet Remote.
 Les images du serveur remplacent
 celles du viewer pendant le rendu, avec le nombre d'échantillons, le débit et le bruit. **Pause /
 Reprendre** (dans la vue ou la barre d'outils de l'éditeur, F6) gèle le script au début de sa

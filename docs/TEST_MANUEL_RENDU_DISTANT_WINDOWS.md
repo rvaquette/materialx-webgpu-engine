@@ -377,7 +377,7 @@ await render(1);
 await save("test-service.png");
 ```
 
-4. Dans la vue, ouvrir **Settings**, puis la section **Remote render**.
+4. Dans la vue, ouvrir **Settings**, puis le sous-onglet **Remote**.
 5. Saisir l'URL HTTPS reelle fournie par ngrok, par exemple
    `https://VOTRE-DOMAINE.ngrok-free.app/` apres remplacement du domaine.
 6. Saisir le champ `token` de la configuration privee preparee sur le serveur.

@@ -439,6 +439,40 @@ describe('interactive viewer resource lifecycle', () => {
     expect(canvas.addEventListener).not.toHaveBeenCalled();
   });
 
+  it('freezes interactive raster updates until restart without blocking explicit captures', async () => {
+    const { viewer, device } = await setup();
+    tick(1);
+    await Promise.resolve();
+    device.queue.submit.mockClear();
+
+    viewer.stopInteractiveRendering();
+    viewer.setExposure(1);
+    tick(2);
+    await Promise.resolve();
+    expect(device.queue.submit).not.toHaveBeenCalled();
+
+    const output = device.createTexture({ size: [512, 512], format: 'bgra8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    viewer.renderRasterTo(output.createView() as GPUTextureView);
+    expect(device.queue.submit).toHaveBeenCalledOnce();
+    device.queue.submit.mockClear();
+
+    viewer.restartPathTracing();
+    tick(3);
+    await Promise.resolve();
+    expect(device.queue.submit).toHaveBeenCalledOnce();
+    expect(viewer.pathTracingPaused).toBe(false);
+    device.queue.submit.mockClear();
+
+    viewer.stopInteractiveRendering();
+    tick(4);
+    await Promise.resolve();
+    expect(device.queue.submit).not.toHaveBeenCalled();
+    viewer.restartPathTracing();
+    tick(5);
+    await Promise.resolve();
+    expect(device.queue.submit).toHaveBeenCalledOnce();
+  });
+
   it('submits a headless raster frame only when given an output texture', async () => {
     const requestFrame = vi.fn();
     vi.stubGlobal('requestAnimationFrame', requestFrame);

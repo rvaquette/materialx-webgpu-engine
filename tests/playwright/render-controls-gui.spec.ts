@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
 import type { ViewerUiActions, ViewerUiState } from '../../src/viewer-ui.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -155,4 +155,30 @@ test('advanced lil-gui preserves AOV, limits, variants and turntable controls', 
   await expect(page.locator('#render-capture-sequence')).toBeDisabled();
   await page.locator('#render-cancel-capture').click();
   expect(await events()).toContainEqual({ name: 'cancel', value: true });
+});
+
+test('raster Stop freezes the interactive render and Restart resumes it', async ({ baseURL }) => {
+  test.setTimeout(180_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  try {
+    await page.goto(`${baseURL}/?backend=raster&res=128`);
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await expect(page.locator('#render-progress')).toHaveText('Interactive render: raster', { timeout: 120_000 });
+    await expect(page.locator('#render-stop')).toBeEnabled();
+    await expect(page.locator('#render-pause')).toBeDisabled();
+    await page.locator('#render-stop').click();
+    await expect(page.locator('#render-progress')).toHaveText('Interactive render: raster — stopped');
+    await expect(page.locator('#render-stop')).toBeDisabled();
+    await expect(page.locator('#render-restart')).toBeEnabled();
+    await page.locator('#render-restart').click();
+    await expect(page.locator('#render-progress')).toHaveText('Interactive render: raster');
+    await expect(page.locator('#render-stop')).toBeEnabled();
+    await expect(page.locator('#render-pause')).toBeDisabled();
+  } finally {
+    await browser.close();
+  }
 });

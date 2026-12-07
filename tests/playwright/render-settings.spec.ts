@@ -13,6 +13,26 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
     await page.goto(`${baseURL}/?backend=raster&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    const loadingLayout = await page.evaluate(() => {
+      const indicator = document.getElementById('busy-indicator')!;
+      const hidden = indicator.hidden;
+      indicator.hidden = false;
+      const bounds = indicator.getBoundingClientRect();
+      const controls = document.getElementById('render-controls')!.getBoundingClientRect();
+      const result = {
+        bottom: bounds.bottom, top: bounds.top, height: bounds.height,
+        fontSize: Number.parseFloat(getComputedStyle(indicator).fontSize),
+        viewportHeight: innerHeight, controlsBottom: controls.bottom,
+        global: indicator.parentElement === document.body,
+      };
+      indicator.hidden = hidden;
+      return result;
+    });
+    expect(loadingLayout.global).toBe(true);
+    expect(loadingLayout.bottom).toBeCloseTo(loadingLayout.viewportHeight, 0);
+    expect(loadingLayout.top).toBeGreaterThanOrEqual(loadingLayout.controlsBottom);
+    expect(loadingLayout.height).toBeLessThanOrEqual(26);
+    expect(loadingLayout.fontSize).toBeLessThanOrEqual(12);
     await expect(page.locator('#busy-indicator')).toHaveAttribute('hidden', '', { timeout: 120_000 });
     await tapMobileNavigation(page, '[data-panel="render"]');
     const backend = page.locator('#render-backend');
@@ -55,6 +75,7 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
 
 for (const mobile of [false, true]) {
   test(`rendu distant : paramètres dans Settings (${mobile ? 'mobile' : 'ordinateur'})`, async ({ baseURL }) => {
+    test.setTimeout(180_000);
     const browser = await chromium.launch({
       channel: 'chrome',
       args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
@@ -90,10 +111,18 @@ for (const mobile of [false, true]) {
       await openRenderView(page);
       await page.locator('#view-settings-button').click();
       const settings = page.locator('#view-render-settings');
+      await expect(settings.getByRole('tab')).toHaveText(['Render', 'Camera', 'Remote']);
+      await expect(settings.getByRole('tab', { name: 'Render', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(settings.getByLabel('Render server URL')).toBeHidden();
+      await settings.getByRole('tab', { name: 'Render', exact: true }).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(settings.getByRole('tab', { name: 'Camera', exact: true })).toBeFocused();
       const camera = settings.getByRole('group', { name: 'Camera and views' });
       await expect(camera).toBeVisible();
-      await camera.getByLabel('Camera projection').selectOption('orthographic');
-      await expect(camera.getByLabel('Camera projection')).toHaveValue('orthographic');
+      const fov = camera.getByLabel('Vertical field of view in degrees');
+      await fov.fill('50');
+      await fov.press('Tab');
+      await expect.poll(async () => Number(await fov.inputValue())).toBe(50);
       const near = camera.getByLabel('Near clipping plane');
       const originalNear = await near.inputValue();
       await near.fill(String(Number(await camera.getByLabel('Far clipping plane').inputValue()) + 1));
@@ -102,7 +131,9 @@ for (const mobile of [false, true]) {
       await expect(near).toHaveValue(originalNear);
       await page.keyboard.press('Escape');
       await page.locator('#view-settings-button').click();
-      await expect(camera.getByLabel('Camera projection')).toHaveValue('orthographic');
+      await expect.poll(async () => Number(await fov.inputValue())).toBe(50);
+      await settings.getByRole('tab', { name: 'Remote', exact: true }).click();
+      await expect(camera).toBeHidden();
       await expect(settings.getByLabel('Render server URL')).toBeVisible();
       await settings.getByLabel('Render server URL').fill('http://localhost:8787/');
       await settings.getByLabel('Render server token').fill('test-remote-settings-token');
@@ -120,6 +151,7 @@ for (const mobile of [false, true]) {
       const remote = page.locator('#script-remote-panel');
       await expect(remote.getByTestId('script-remote-url')).toHaveCount(0);
       await remote.getByTestId('script-remote-settings').click();
+      await expect(settings.getByRole('tab', { name: 'Remote', exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(settings.getByLabel('Render server URL')).toHaveValue('http://localhost:8787/');
       await expect(settings.getByLabel('Render server token')).toHaveValue('test-remote-settings-token');
       await page.keyboard.press('Escape');

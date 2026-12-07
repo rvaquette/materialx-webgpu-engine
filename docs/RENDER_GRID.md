@@ -92,7 +92,7 @@ npm run render:remote -- --grid-worker
 ## Lancer depuis le viewer
 
 1. Ouvrir **Script → Scripts → Priorité 39** pour charger la scène d'exemple.
-2. Ouvrir **View → Settings → Remote render**, puis cocher **Grille de rendu**.
+2. Ouvrir **View → Settings → Remote**, puis cocher **Grille de rendu**.
 3. Importer les fichiers `connection.json` des machines, ou saisir la liste :
    `[{"url":"https://render-a.example/","token":"…"},{"url":"https://render-b.example/","token":"…"}]`.
    La liste est conservée dans le stockage local du navigateur, comme les

@@ -52,6 +52,7 @@ test('camera inspector edits projection and rejects invalid clipping planes', as
     await page.locator('#mobile-object-select').selectOption({ index: 1 });
     await openRenderView(page);
     await page.locator('#view-settings-button').click();
+    await page.locator('#view-render-settings').getByRole('tab', { name: 'Camera', exact: true }).click();
     const projection = page.locator('#camera-projection');
     const focus = page.locator('#camera-focus-object');
     const targetX = page.locator('#camera-target-x');

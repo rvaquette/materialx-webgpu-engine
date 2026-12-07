@@ -6,8 +6,11 @@ Sur ordinateur comme sur téléphone, une seule icône **Scene / Project** ouvre
 directement le panneau de scène, sans menu déroulant. Un seul panneau est
 visible à la fois, sans onglet d'ancrage ni bouton de fermeture.
 Les fonctions complémentaires se trouvent dans les écrans concernés ;
-**View → Settings** regroupe les réglages de rendu, la caméra et la connexion
-au serveur distant. **F3** ouvre le panneau de rendu complet.
+**View → Settings** propose trois sous-onglets : **Render** (rendu local),
+**Camera** (caméra et vues) et **Remote** (connexion et grille).
+Les onglets sont accessibles au clavier avec les flèches, Home et End, et
+le dernier onglet consulté est conservé pendant la session.
+**F3** ouvre le panneau de rendu complet.
 **Scene / Project** réunit le choix et l'import d'une scène ainsi que
 **Open or save a project**, pour ouvrir ou enregistrer un projet.
 L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
@@ -63,7 +66,7 @@ calculées restent affichées pendant un nouveau calcul. Fermer la bibliothèque
 arrête tous les calculs.
 Les images des sources externes restent affichées jusqu'au calcul demandé
 explicitement sur leur matériau.
-La section **Camera and views** de **View → Settings** contient les réglages
+L'onglet **Camera** de **View → Settings** contient les réglages
 de caméra, les vues enregistrées et les commandes de timeline caméra.
 
 L'atelier comprend les écrans **Script** pour le code et les
@@ -153,15 +156,15 @@ expose la couleur et la rugosité d'une sphère.
 La barre **Interactive render** près de l'image indique le backend, l'état et
 les échantillons, ainsi que le temps et une estimation lorsqu'ils sont
 disponibles. **Settings** ouvre les réglages de rendu sans quitter la vue,
-dont **Remote render** pour l'URL du serveur, son jeton et la grille ;
+dont l'onglet **Remote** pour l'URL du serveur, son jeton et la grille ;
 Échap ou un clic à l'extérieur ferme la fenêtre. Le bouton superposé en haut
 à droite alterne entre l'image ajustée à la vue et sa taille réelle (1 pixel
 de rendu par pixel CSS), en conservant ses proportions ; à taille réelle,
 la zone de l'image défile si nécessaire, y compris au doigt. Pour manipuler
 la caméra au doigt, revenir à l'image ajustée. **Pause / Resume** conserve l'accumulation tant qu'elle n'est
-pas invalidée. **Stop render** arrête l'accumulation interactive et
-conserve l'image affichée ; pour repartir, **Restart render** efface
-l'accumulation après confirmation si elle contient des échantillons. Une
+pas invalidée. **Stop render** fige aussi le rendu raster et
+conserve l'image affichée ; pour repartir, **Restart render** redessine
+la scène en raster, ou efface l'accumulation après confirmation si elle contient des échantillons. Une
 modification de caméra, de scène ou de matériau peut la réinitialiser.
 Ces boutons n'arrêtent pas le script ni une capture ou vidéo indépendante :
 utiliser **Stop** dans l'éditeur pour un script et sa vidéo, ou **Cancel capture**
@@ -202,7 +205,8 @@ pas comme enregistré sur disque.
 
 | Opération | Pause, arrêt et relance |
 |---|---|
-| Rendu interactif path tracing ou Disney | Pause/Resume conserve l'accumulation tant que la scène et les réglages ne changent pas. Stop fige le rendu ; **Restart** repart de zéro après confirmation si nécessaire. Le raster reste interactif sans ces commandes. |
+| Rendu interactif raster | **Stop** fige l'image affichée ; **Restart** reprend avec les réglages courants, sans confirmation. Pause/Resume reste réservé aux moteurs à accumulation. |
+| Rendu interactif path tracing ou Disney | Pause/Resume conserve l'accumulation tant que la scène et les réglages ne changent pas. Stop fige le rendu ; **Restart** repart de zéro après confirmation si nécessaire. |
 | Script local | La pause suspend le script à la prochaine instruction et l'accumulation interactive, mais pas une capture ou vidéo déjà lancée. L'arrêt attend la fin des opérations non interruptibles ; relancer dans l'éditeur reprend le script depuis le début. |
 | Script distant | Pause/Reprendre suspend le rendu interactif et le script à la prochaine instruction, pas une capture ou vidéo déjà lancée. Arrêter annule le script ; fermer la page ou perdre la connexion interrompt le flux et le serveur annule la tâche. Une reconnexion ne permet pas de reprendre : il faut relancer le script. Les fichiers déjà reçus restent téléchargés. |
 | Vidéo et turntable | Arrêt possible, sans reprise partielle ; une relance recommence au début. La vidéo d'un script est arrêtée avec le script. |
@@ -600,7 +604,7 @@ Un script qui n'utilise aucune de ces fonctions garde le comportement simple :
 **Appliquer** affecte son matériau à l'objet sélectionné.
 
 Les paramètres de connexion et de grille se trouvent dans **View → Settings →
-Remote render**. Le panneau **Remote** conserve le lancement et un raccourci
+Remote**. Le panneau **Remote** conserve le lancement et un raccourci
 **Settings** vers ces réglages. Il exécute le script sur un serveur GPU et
 affiche son rendu au fil de la progression : voir [REMOTE_RENDER.md](REMOTE_RENDER.md).
 Son mode **Grille de rendu** répartit les échantillons d'une scène statique entre

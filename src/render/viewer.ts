@@ -250,6 +250,8 @@ export interface SceneLoadingProgress {
 
 /** Opaque viewer state for InteractiveViewer.restoreState (CPU objects only, no GPU resources). */
 export interface ViewerSnapshot {
+  /** Runtime-only stop state, separate from persisted project settings. */
+  readonly rasterStopped?: boolean;
   readonly scene?: {
     readonly entry: string;
     readonly overrides: ReadonlyMap<string, ObjectMaterialOverride>;
@@ -403,6 +405,7 @@ export class InteractiveViewer {
   #rasterQuality: RasterQuality = 'interactive';
   #pathTracingDepthOverride: number | undefined;
   #pathTracingPaused = false;
+  #rasterStopped = false;
   #pathTracingDenoise = false;
   #pathTracingDenoiserComparison = false;
   #pathTracingAdaptive = false;
@@ -680,6 +683,7 @@ export class InteractiveViewer {
 
     }
     return {
+      rasterStopped: this.#rasterStopped,
       ...(this.#sceneEntry && this.#loaded ? { scene: {
         entry: this.#sceneEntry, overrides: new Map(this.#materialOverrides), options: this.#loadOptions,
         compiledOverrides: new Map(this.#compiledOverrides), time: this.#time, orbit: this.#orbit,
@@ -770,6 +774,7 @@ export class InteractiveViewer {
     this.#pathTracingLimits = settings.limits;
     this.#environmentEnabled = settings.environmentEnabled;
     this.#pathTracingPaused = settings.paused;
+    this.#rasterStopped = snapshot.rasterStopped ?? false;
     this.#exposure = settings.exposure;
     this.#tonemap = settings.tonemap;
     this.#pathTracingTemporalHistory = settings.temporalHistory;
@@ -1710,8 +1715,15 @@ export class InteractiveViewer {
     this.#clearDenoiserComparison();
     this.#current?.resetPathTrace();
     this.#pathTracingPaused = false;
+    this.#rasterStopped = false;
+    this.#rasterDirty = true;
     this.#ptDisplayDirty = true;
     this.#emitStatus();
+  }
+
+  stopInteractiveRendering(): void {
+    this.#rasterStopped = true;
+    this.setPathTracingPaused(true);
   }
 
   setPathTracingDenoise(enabled: boolean): void {
@@ -1724,7 +1736,10 @@ export class InteractiveViewer {
 
   setPathTracingPaused(paused: boolean): void {
     if (paused !== this.#pathTracingPaused) this.#ptDisplayDirty = true;
-    if (!paused) this.#clearDenoiserComparison();
+    if (!paused) {
+      this.#clearDenoiserComparison();
+      this.#rasterStopped = false;
+    }
     this.#pathTracingPaused = paused;
     this.#emitStatus();
   }
@@ -2920,7 +2935,7 @@ export class InteractiveViewer {
           this.#ptDisplayDirty = false;
           submitted = true;
           this.#emitStatus();
-      } else if (backend === 'raster' && this.#rasterDirty && !lensRequiresPathTracing(this.#imageShader)) {
+      } else if (backend === 'raster' && !this.#rasterStopped && this.#rasterDirty && !lensRequiresPathTracing(this.#imageShader)) {
         this.#rasterDirty = false;
         current.renderRaster(context.getCurrentTexture().createView());
         submitted = true;
