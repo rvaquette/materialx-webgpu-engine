@@ -59,8 +59,8 @@ test('navigation mobile unique : icônes et outils restent accessibles', async (
     await toolsButton.tap();
     await expect(tools).toBeVisible();
     await expect(toolsButton).toHaveAttribute('aria-expanded', 'true');
-    await expect(tools.locator('button svg')).toHaveCount(2);
-    await expect(tools.locator('.activity-caption')).toHaveText(['Nodes Library', 'Materials Library']);
+    await expect(tools.locator('button svg')).toHaveCount(3);
+    await expect(tools.locator('.activity-caption')).toHaveText(['Nodes Library', 'Script Functions', 'Materials Library']);
     await expect(tools.locator('#mobile-diagnostics')).toHaveCount(0);
     await tools.locator('h2').tap();
     await expect(tools).toBeVisible();

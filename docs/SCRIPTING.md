@@ -32,11 +32,16 @@ Une scène scriptée repart du dernier stage généré, sans réexécuter le scr
 L'icône en forme d'œil, en haut à droite, affiche un aperçu actualisé de
 128 × 128 pixels ; **Open render view** rejoint la vue complète.
 L'icône **Tools**, à côté de l'œil et accessible depuis tous les écrans, donne
-accès à **Nodes Library** et **Materials Library**.
+accès à **Nodes Library**, **Script Functions** et **Materials Library**.
 Un clic hors de Tools ou la touche Échap le ferme.
-Les deux bibliothèques s'ouvrent en popup au-dessus du panneau courant, sans
+Ces bibliothèques s'ouvrent en popup au-dessus du panneau courant, sans
 le remplacer. Fermer la popup ou appuyer sur Échap retrouve ce panneau ;
 la recherche, la documentation et les exemples des nœuds restent disponibles.
+**Script Functions** regroupe les commandes utiles aux scripts de scène et de
+matériau. Une scène peut aussi utiliser les fonctions de matériau. La liste
+alphabétique et la recherche permettent de sélectionner une fonction et de
+consulter son exemple sans modifier ni exécuter le script courant. Les chemins
+et noms utilisés dans ces exemples sont à adapter à la scène.
 Le panneau **Script** propose un bouton **Debug info** dans sa barre d'outils,
 à la place des trois raccourcis **Code**, **Parameters** et **Console**.
 Il ouvre une popup **Script results** avec les onglets **Console**,

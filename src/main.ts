@@ -12,6 +12,7 @@ import { attachScriptEditor, type ScriptEditorAttachment, type ScriptRunControl 
 import type { LoadedSceneGraphHost } from './materialx/loaded-scene-graph.ts';
 import { NODE_REFERENCE_EVENT, type NodeReferenceRequest } from './materialx/node-reference.ts';
 import { NodeReferencePanel } from './materialx/node-reference-panel.ts';
+import { createScriptFunctionsPanel } from './materialx/script-functions-panel.ts';
 import { nodePreviewScript } from './materialx/node-preview.ts';
 import { FAST_MATERIAL_PREVIEW_SIZE } from './render/material-preview.ts';
 import { isBakeableGraphOutputType } from './materialx/bake.ts';
@@ -282,6 +283,8 @@ async function main(): Promise<void> {
   };
   let scriptEditor: ScriptEditorAttachment | undefined;
   const nodeLibrary = required(document.querySelector<HTMLDialogElement>('#node-library'));
+  const scriptFunctionsLibrary = required(document.querySelector<HTMLDialogElement>('#script-functions-library'));
+  required(scriptFunctionsLibrary.querySelector<HTMLElement>('#script-functions-content')).append(createScriptFunctionsPanel());
   const nodeReference = new NodeReferencePanel({
     library: scriptLibrary,
     async openExample(code) {
@@ -560,6 +563,7 @@ async function main(): Promise<void> {
     }
     for (const [id, name, label, caption] of [
       ['mobile-node-reference', 'book', 'Nodes Library', 'Nodes Library'],
+      ['mobile-script-functions', 'book', 'Script Functions', 'Script Functions'],
       ['mobile-material-library', 'book', 'Materials Library', 'Materials Library'],
     ] as const) {
       const button = document.getElementById(id);
@@ -568,6 +572,10 @@ async function main(): Promise<void> {
     document.getElementById('mobile-node-reference')?.addEventListener('click', () => {
       toolsDialog.close();
       showNodeLibrary();
+    });
+    document.getElementById('mobile-script-functions')?.addEventListener('click', () => {
+      toolsDialog.close();
+      scriptFunctionsLibrary.showModal();
     });
     for (const [mobileId, desktopId] of [
       ['mobile-material-library', 'open-material-library'],

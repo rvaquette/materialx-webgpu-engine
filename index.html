@@ -97,16 +97,16 @@
       #messages #status, #messages #shader-diagnostics { background: #331818ed; }
       #messages summary { cursor: pointer; font-weight: bold; }
       #messages pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-      #material-graph, #material-library, #node-library { box-sizing: border-box; width: min(94vw, 1100px); max-height: 90dvh; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
+      #material-graph, #material-library, #node-library, #script-functions-library { box-sizing: border-box; width: min(94vw, 1100px); max-height: 90dvh; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
       /* Anchored at the top: a centered dialog would move the graph whenever its content height changes. */
       #material-graph { margin: 3dvh auto auto; max-height: 94dvh; }
       #material-library { width: min(94vw, 760px); }
-      #material-graph::backdrop, #material-library::backdrop, #node-library::backdrop { background: #000a; }
-      #material-graph header, #material-library header, #node-library > header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+      #material-graph::backdrop, #material-library::backdrop, #node-library::backdrop, #script-functions-library::backdrop { background: #000a; }
+      #material-graph header, #material-library header, #node-library > header, #script-functions-library > header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
       #material-graph h2, #material-library h2, #node-library-title { margin: 0; font-size: 1.2rem; }
-      #node-library { height: min(84dvh, 800px); overflow: hidden; }
-      #node-library[open] { display: flex; flex-direction: column; gap: 12px; }
-      #node-library-content { flex: 1; min-height: 0; }
+      #node-library, #script-functions-library { height: min(84dvh, 800px); overflow: hidden; }
+      #node-library[open], #script-functions-library[open] { display: flex; flex-direction: column; gap: 12px; }
+      #node-library-content, #script-functions-content { flex: 1; min-height: 0; }
       #material-library-target { overflow-wrap: anywhere; }
       #material-library-target { padding: 8px; border: 1px dashed #596278; border-radius: 6px; }
       #material-library-target.material-library-drop-target { border-color: #4fc1ff; background: #04395e66; }
@@ -290,6 +290,7 @@
       <p id="mobile-tools-help" class="sr-only">Press Escape or click outside to close.</p>
       <div class="mobile-tools-actions">
         <button id="mobile-node-reference" type="button">Nodes Library</button>
+        <button id="mobile-script-functions" type="button" aria-haspopup="dialog">Script Functions</button>
         <button id="mobile-material-library" type="button" hidden>Materials Library</button>
       </div>
     </dialog>
@@ -338,6 +339,13 @@
         <form method="dialog"><button aria-label="Close Nodes Library">Close</button></form>
       </header>
       <div id="node-library-content"></div>
+    </dialog>
+    <dialog id="script-functions-library" aria-labelledby="script-functions-title">
+      <header>
+        <h2 id="script-functions-title">Script Functions</h2>
+        <form method="dialog"><button aria-label="Close Script Functions">Close</button></form>
+      </header>
+      <div id="script-functions-content"></div>
     </dialog>
     <dialog id="material-library" aria-labelledby="material-library-title">
       <header>
