@@ -44,8 +44,6 @@ export interface ScriptEditorOptions {
   scriptAssetPath?: (url: string) => string;
   /** Initial script; by default the saved draft, else DEFAULT_SCRIPT. */
   initialScript?: string;
-  /** Ready-made scripts offered in the « Scripts » menu, e.g. examples/scripts/*.js. */
-  examples?: readonly { label: string; code: string }[];
   /** Where frames of « Rendu distant » are shown (docs/REMOTE_RENDER.md); without it the section is hidden. */
   remoteView?: HTMLElement | null;
   /** Settings owns the remote connection and grid controls instead of the Remote panel. */

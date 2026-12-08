@@ -386,7 +386,8 @@ test('a textured script project opens without its original texture in an isolate
     await other.locator('#open-project').click();
     await (await chooser).setFiles(path);
     await expect(other.locator('#project-status')).toContainText('Projet ouvert.', { timeout: 90_000 });
-    await other.locator('#close-project').click();
+    await expect(other.locator('#project-dialog')).not.toBeVisible();
+    await expect(other.locator('#canvas-container')).toBeVisible();
     await other.locator('#workflow-create').click();
     await expect(other.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
     const after = await other.locator('#view').screenshot({ path: testInfo.outputPath('after.png') });

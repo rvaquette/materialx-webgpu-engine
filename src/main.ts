@@ -211,10 +211,9 @@ async function main(): Promise<void> {
   const scriptFilePrefix = SCENE_ASSET_BASE_URL
     ? `${SCENE_ASSET_BASE_URL}/`
     : new URL('.', document.baseURI).href;
-  // Validation scripts of docs/SCRIPTING.md; the label is the first comment line.
-  const validationScripts = Object.entries(import.meta.glob<string>('../examples/scripts/*.js', { query: '?raw', import: 'default', eager: true }))
+  const sceneCreationScripts = Object.entries(import.meta.glob<string>('../examples/scripts/*.js', { query: '?raw', import: 'default', eager: true }))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, code]) => ({ label: /^\/\/\s*(.+?)\s*(?:\(|$)/m.exec(code)?.[1] ?? path.split('/').at(-1)!, code }));
+    .map(([path, code]) => ({ label: path.split('/').at(-1)!, code }));
   // Dockview can detach inactive tabs from the document while restoring a saved layout.
   function required<T>(element: T | null): T {
     if (!element) throw new Error('Viewer controls are missing.');
@@ -377,7 +376,6 @@ async function main(): Promise<void> {
     filePrefix: scriptFilePrefix,
     resolveAssetUrl: resolveSceneAssetEntry,
     scriptAssetPath: scriptSceneAssetPath,
-    examples: validationScripts,
     runControl: scriptControl,
     tasks,
     onShowResult: () => workbench.showCompact('view'),
@@ -394,6 +392,43 @@ async function main(): Promise<void> {
       return selectedMaterial();
     },
     host: scriptHost,
+  });
+  const sceneScriptSelect = required(scenePanel.querySelector<HTMLSelectElement>('#scene-creation-script'));
+  const sceneScriptStatus = required(scenePanel.querySelector<HTMLOutputElement>('#scene-creation-status'));
+  for (const [index, script] of sceneCreationScripts.entries()) {
+    sceneScriptSelect.add(new Option(script.label, String(index)));
+  }
+  let sceneScriptGeneration = 0;
+  let sceneScriptExecution: Promise<void> = Promise.resolve();
+  sceneScriptSelect.addEventListener('change', () => {
+    sceneScriptStatus.textContent = '';
+    if (!sceneScriptSelect.value) return;
+    const script = sceneCreationScripts[Number(sceneScriptSelect.value)];
+    if (!script) {
+      sceneScriptStatus.textContent = 'Unknown scene creation script.';
+      setStatus(sceneScriptStatus.textContent);
+      return;
+    }
+    const generation = ++sceneScriptGeneration;
+    const previousExecution = sceneScriptExecution;
+    workbench.showCompact('view');
+    sceneScriptExecution = (async () => {
+      if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
+      const editor = await scriptEditor.editor;
+      if (generation !== sceneScriptGeneration) return;
+      editor.stop();
+      await previousExecution;
+      if (generation !== sceneScriptGeneration) return;
+      editor.script = script.code;
+      sceneScriptStatus.textContent = `Running scene script: ${script.label}`;
+      await editor.apply();
+    })().catch(error => {
+      if (generation !== sceneScriptGeneration) return;
+      sceneScriptStatus.textContent = `Scene script: ${error instanceof Error ? error.message : String(error)}`;
+      setStatus(sceneScriptStatus.textContent);
+    }).finally(() => {
+      if (generation === sceneScriptGeneration) sceneScriptSelect.value = '';
+    });
   });
   document.getElementById('workflow-create')?.addEventListener('click', () => workbench.show('script'));
   viewSceneGraph.addEventListener('click', () => {
@@ -1377,6 +1412,7 @@ async function main(): Promise<void> {
   async function openLocalFiles(input: HTMLInputElement): Promise<void> {
     const files = Array.from(input.files ?? []);
     if (!files.length) return;
+    workbench.showCompact('view');
     setBusy(true, 'Import des fichiers glTF...');
     let imported: LocalGltfScene | undefined;
     const previous = localScene;
@@ -1723,10 +1759,14 @@ async function main(): Promise<void> {
       objectSelect.disabled = state.busy || state.objects.length === 0;
       openMobileFiles.disabled = state.busy;
     };
-    sceneSelect.addEventListener('change', () => actions.scene(sceneSelect.value));
+    sceneSelect.addEventListener('change', () => {
+      workbench.showCompact('view');
+      actions.scene(sceneSelect.value);
+    });
     reloadScene.addEventListener('click', async () => {
       if (state.busy || deviceLost || !hasLoadedScene) return;
       if (!confirm('Recharger entièrement la scène source ? Les modifications locales de la scène seront perdues.')) return;
+      workbench.showCompact('view');
       if (await loadEntry(state.entry)) {
         namedCameraViews = [];
         cameraKeyframes = [];
@@ -2017,6 +2057,8 @@ async function main(): Promise<void> {
               refreshObjects();
               refreshAnimation();
               hasLoadedScene = true;
+              projectDialog.close();
+              workbench.showCompact('view');
               return project.source?.kind === 'external'
                 ? `Scène externe : ${entry}. Ses dépendances transitives doivent rester accessibles.`
                 : 'Ressources incorporées restaurées. Le script peut nécessiter ses propres ressources pour être réexécuté.';

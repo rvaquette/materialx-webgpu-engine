@@ -13,6 +13,15 @@ le dernier onglet consulté est conservé pendant la session.
 **F3** ouvre le panneau de rendu complet.
 **Scene / Project** réunit le choix et l'import d'une scène ainsi que
 **Open or save a project**, pour ouvrir ou enregistrer un projet.
+La liste **Scene creation scripts** propose les scripts de création de scène :
+en choisir un charge son code dans l'éditeur, le lance immédiatement et
+bascule sur la vue du rendu. La liste reste accessible pendant l'exécution :
+choisir un autre script arrête le précédent avant de lancer le nouveau.
+Pause et Stop restent accessibles depuis le panneau Script ou les tâches.
+Cette liste n'apparaît plus dans le panneau Script.
+Choisir une scène, confirmer son rechargement ou importer des fichiers glTF
+bascule également sur le rendu. L'ouverture réussie d'un projet ferme sa
+boîte de dialogue et affiche le rendu ; une erreur laisse le diagnostic visible.
 **Reload scene from source** recharge entièrement la scène sélectionnée après
 confirmation : les modifications locales des objets, matériaux et lumières sont
 abandonnées, la caméra est réinitialisée et aucun objet n'est sélectionné.
@@ -731,7 +740,10 @@ et largeur maximale de 0,064 unité, contre 0,036. Les épaules sont inclinées,
 les fonds plus larges et les lèvres légèrement ébréchées. Le `Cube` est
 subdivisé à 320 par face sur ordinateur (192 sur mobile).
 Les UV et l'orientation +Z suivent les mêmes conventions que la vue d'ensemble ;
-l'épaisseur locale de cette stèle est de 0,54 unité.
+l'épaisseur locale de cette stèle est de 0,54 unité. Cette variante isole la
+face gravée par sa position locale +Z, indépendamment de l'inclinaison des
+normales des cavités. L'usure du contour reste limitée à une bande périphérique,
+pour ne pas onduler régulièrement toute la face.
 
 ## Scripts de validation des priorités
 
@@ -759,8 +771,9 @@ convergence, réduction des textures, repli raster...) :
 npm run script -- examples/scripts --out renders/validation --timeout 7200000
 ```
 
-Dans le viewer, le menu **Scripts de validation** de l'éditeur charge un script
-(pour le lire ou le modifier) et **Lancer** l'exécute ; ses messages s'affichent
+Dans le viewer, la liste **Scene creation scripts** de **Scene and project**
+charge et exécute immédiatement le script sélectionné, puis affiche le rendu ;
+ses messages s'affichent
 pendant l'exécution et les fichiers enregistrés sont téléchargés.
 
 ## Éditeur

@@ -271,7 +271,6 @@ export class MaterialXScriptEditor {
   #pendingSceneGraph: { source: string; state: StoredSceneGraph } | undefined;
   #restoredScenePositions: StoredSceneGraph['positions'] | undefined;
   #sceneGraphInvalidated = false;
-  readonly #examples: HTMLSelectElement;
   readonly #library_: HTMLSelectElement;
   readonly #scriptName: HTMLInputElement;
   readonly #remoteUrl: HTMLInputElement;
@@ -338,10 +337,6 @@ export class MaterialXScriptEditor {
       </div>
       <div class="mx-bar">
         <select aria-label="Insert a template" data-testid="script-templates"><option value="">Insert a template…</option></select>
-      </div>
-      <div class="mx-bar" data-testid="script-examples-bar" hidden>
-        <select aria-label="Validation scripts" data-testid="script-examples"><option value="">Validation scripts…</option></select>
-        ${iconButton('file', 'Load the selected script', { 'data-action': 'load-example', 'data-testid': 'script-run-example' }, 'Load')}
       </div>
       <section id="script-remote-panel" class="mx-script-panel" aria-label="Remote render">
       ${sharedControls}
@@ -496,7 +491,6 @@ export class MaterialXScriptEditor {
         && (!isGeneralSceneCommandName(name) || !generalSceneCommandTemplate(name).outputs.length);
       this.#refreshSceneGraphTab();
     });
-    this.#examples = $('script-examples');
     this.#library_ = $('script-library');
     this.#scriptName = $('script-name');
     this.#remoteUrl = $('script-remote-url');
@@ -531,10 +525,6 @@ export class MaterialXScriptEditor {
     for (const button of options.executionControls?.querySelectorAll<HTMLButtonElement>('button[data-action]') ?? []) {
       (this.#buttons[button.dataset['action']!] ??= []).push(button);
     }
-    for (const [index, example] of (options.examples ?? []).entries()) {
-      this.#examples.append(new Option(example.label, String(index)));
-    }
-    $<HTMLElement>('script-examples-bar').hidden = !options.examples?.length;
     const templates = $<HTMLSelectElement>('script-templates');
     for (const [index, template] of SCRIPT_TEMPLATES.entries()) templates.append(new Option(template.label, String(index)));
     templates.addEventListener('change', () => {
@@ -898,7 +888,7 @@ export class MaterialXScriptEditor {
     const state = this.#state();
     const running = state !== 'idle';
     const busy = running || this.#parameterBusy;
-    for (const action of ['apply', 'debug', 'load-example', 'remote', 'from-material', 'from-xml']) {
+    for (const action of ['apply', 'debug', 'remote', 'from-material', 'from-xml']) {
       for (const button of this.#buttons[action] ?? []) button.disabled = busy;
     }
     for (const button of this.#buttons['from-material'] ?? []) {
@@ -1323,23 +1313,6 @@ export class MaterialXScriptEditor {
       this.#xml.value = xml;
       downloadBlob(new Blob([xml], { type: 'application/xml' }), 'material.mtlx');
     });
-  }
-
-  /** Load the script chosen in the « Scripts de validation » menu into the editor. */
-  loadExample(): boolean {
-    const example = this.#options.examples?.[Number(this.#examples.value)];
-    if (!this.#examples.value || !example) return false;
-    this.script = example.code;
-    return true;
-  }
-
-  /** Load the chosen validation script and run it on the viewer. */
-  async runExample(): Promise<void> {
-    if (!this.loadExample()) {
-      this.#setStatus('Choisir d’abord un script de validation.', true);
-      return;
-    }
-    await this.apply();
   }
 
   // --- Library, files and sharing ---------------------------------------------------------
@@ -2219,7 +2192,6 @@ export class MaterialXScriptEditor {
       else if (action === 'import') this.#importFile.click();
       else if (action === 'export-js') this.#exportScript();
       else if (action === 'delete') void this.#deleteStored();
-      else if (action === 'load-example') this.loadExample();
       else if (action === 'show-scene-graph') this.#selectTab('scene-graph');
       else if (action === 'show-scene-material') this.#openSelectedSceneMaterial();
       else if (action === 'script-to-scene-graph') {
@@ -2310,7 +2282,6 @@ export class MaterialXScriptEditor {
     for (const root of eventRoots) {
       root.addEventListener('keydown', event => event.stopPropagation());
     }
-    this.#examples.addEventListener('change', () => this.loadExample());
     this.sceneGraphPanel.querySelector<HTMLInputElement>('[data-testid="scene-obj-file"]')!.addEventListener('change', event => {
       const input = event.currentTarget as HTMLInputElement;
       const file = input.files?.[0];

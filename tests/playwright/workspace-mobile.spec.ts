@@ -226,9 +226,10 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
     const scene = page.locator('#mobile-scene-select');
     const [selected] = await scene.selectOption({ label: 'Pathtracer - test veach' }, { timeout: 30_000 });
+    await expect(page.locator('#canvas-container')).toBeVisible();
+    await expect(page.locator('#mobile-scene')).not.toBeVisible();
     await expect(scene).toBeEnabled({ timeout: 120_000 });
     await expect(scene).toHaveValue(selected!);
-    await openRenderView(page);
     await expect(progress).toContainText('raster');
   } finally {
     await browser.close();

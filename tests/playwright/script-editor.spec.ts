@@ -1284,21 +1284,30 @@ test('convertit le matériau courant (avec nodegraph) en script sans changer le 
   expect(difference.mean).toBeLessThan(0.5);
 });
 
-test('le menu charge chaque script de validation, accepté par la validation en direct', async ({ page }, info) => {
+test('Scene and project propose les scripts de scène, sans liste dans le scripting', async ({ page }) => {
+  test.setTimeout(180_000);
+  const code = 'new Cube(); render.backend = "raster"; render.resolution = 128; await render(1); log("scene-picker-autostart");';
+  await page.route('**/examples/scripts/egypte-stele-gros-plan.js?*', route => route.fulfill({
+    contentType: 'application/javascript', body: `export default ${JSON.stringify(code)};`,
+  }));
   const e = await openEditor(page);
-  const menu = e.panel.getByTestId('script-examples');
+  await expect(e.panel.getByTestId('script-examples')).toHaveCount(0);
+  await page.locator('#scene-project-button').click();
+  const menu = page.locator('#scene-creation-script');
+  await expect(menu).toBeVisible();
+  await expect(page.locator('#scene-creation-run')).toHaveCount(0);
   const options = menu.locator('option:not([value=""])');
-  await expect(options).toHaveCount(7);
   const labels = await options.allTextContents();
-  expect(labels[0]).toBe('Priorité 1 : rendu progressif intelligent');
-  for (const [index, label] of labels.entries()) {
-    await menu.selectOption(String(index));
-    await expectCode(e, `// ${label}`);
-    // The scenes are not loaded while validating: checks are skipped and scene queries answer empty.
-    await expect(e.status).toContainText('Script valide', { timeout: 60_000 });
-    await expect(e.status).not.toHaveClass(/error/);
-    await pause(page, info);
-  }
+  expect(labels).toContain('egypte-stele.js');
+  expect(labels).toContain('egypte-stele-gros-plan.js');
+  await menu.selectOption({ label: 'egypte-stele-gros-plan.js' });
+  await expect(page.locator('#canvas-container')).toBeVisible();
+  await expect(page.locator('#mobile-scene')).not.toBeVisible();
+  await expectCode(e, code);
+  await expect(page.getByTestId('script-console')).toContainText('scene-picker-autostart', { timeout: 120_000 });
+  await page.locator('#open-script-editor').click();
+  await expectCode(e, code);
+  await expect(e.panel.getByTestId('script-examples')).toHaveCount(0);
 });
 
 test('pilote le viewer depuis un script : scène, rendu, matériau conditionnel', async ({ page }, info) => {

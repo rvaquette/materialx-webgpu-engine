@@ -14,9 +14,10 @@ const stonePosition = new Combine3("vector3");
 stonePosition.in1 = x;
 stonePosition.in2 = y;
 stonePosition.in3 = 0;
-const normal = new Normal();
-const normalParts = new Separate3("ND_separate3_vector3");
-normalParts.in = normal.out;
+const objectPosition = new Position();
+objectPosition.space = "object";
+const objectParts = new Separate3("ND_separate3_vector3");
+objectParts.in = objectPosition.out;
 
 const smooth = (value, low, high) => {
   const ramp = new Smoothstep("float");
@@ -36,6 +37,7 @@ const erosion = fractal(17, 3);
 const grains = fractal(105, 2);
 const cells = new Worleynoise3d("float");
 cells.position = stonePosition.out * 32;
+cells.style = 0;
 const pits = 1 - smooth(cells.out, 0.12, 0.35);
 
 const segment = (ax, ay, bx, by) => {
@@ -97,7 +99,7 @@ symbols = Math.min(symbols, segment(-0.27, -0.43, 0.27, -0.43));
 symbols = Math.min(symbols, segment(-0.58, -1.08, 0.58, -1.08));
 const border = Math.abs(Math.max(Math.abs(x) - 0.9, Math.abs(y + 0.015) - 1.3));
 const distance = Math.min(letters, symbols, border);
-const front = smooth(normalParts.outz, 0.5, 0.85);
+const front = smooth(objectParts.outz, 0.16, 0.21);
 const damagedDistance = distance + erosion * 0.004 + grains * 0.0007;
 // A broad floor and sloping shoulders give the thicker strokes a visibly cut profile.
 const carving = (1 - smooth(damagedDistance, strokeRadius * 0.34, strokeRadius)) * front;
@@ -140,8 +142,12 @@ stele.deform = p => {
   const core = q.map((v, i) => Math.max(-half[i] + radius, Math.min(half[i] - radius, v)));
   const delta = q.map((v, i) => v - core[i]);
   const length = Math.hypot(...delta);
-  const wear = 0.013 * (0.5 + 0.5 * Math.sin(q[0] * 22 + q[1] * 17 + q[2] * 9))
-    + 0.009 * (0.5 + 0.5 * Math.sin(q[1] * 41 - q[0] * 13));
+  const proximity = q.map((v, i) => Math.abs(v) / half[i]);
+  const edge = Math.max(Math.min(proximity[0], proximity[1]),
+    Math.min(proximity[0], proximity[2]), Math.min(proximity[1], proximity[2]));
+  const edgeWeight = Math.max(0, Math.min(1, (edge - 0.78) / 0.22));
+  const wear = edgeWeight * (0.013 * (0.5 + 0.5 * Math.sin(q[0] * 22 + q[1] * 17 + q[2] * 9))
+    + 0.009 * (0.5 + 0.5 * Math.sin(q[1] * 41 - q[0] * 13)));
   return core.map((v, i) => v + delta[i] / length * (radius - wear));
 };
 const base = new Cube({ size: 1, resolution: 8, scale: [2.5, 0.24, 0.92],
@@ -161,7 +167,7 @@ new DistantLight({ rotate: [-32, -52, 0], intensity: 2.8, color: [1, 0.94, 0.82]
 render.resolution = mobile ? 256 : 1024;
 render.environment = true;
 render.backend = "raster";
-render.quality = "reference";
+render.quality = "interactive";
 render.tonemap = "acesFilmic";
 render.exposure = -0.15;
 setCamera({ eye: [0.72, 2.15, 5.85], target: [0, 1.8, 0], fov: 36 });
@@ -170,3 +176,4 @@ check(stats().drawnBy === "raster", "Focused scene rendered with the raster back
 await save("stele-gros-plan.png");
 await save("stele-calcaire-grave.mtlx", steleMaterial);
 await save("stele-gros-plan.usda");
+await save("diagnostics.json");
