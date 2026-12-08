@@ -916,4 +916,5 @@ npm run test:playwright        # Chromium headless
 npm run test:playwright:demo   # navigateur visible et ralenti
 ```
 
-L'a
+L'application du matériau n'est testée que si le navigateur expose WebGPU
+(ignorée en headless).

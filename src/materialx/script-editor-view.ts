@@ -2488,4 +2488,8 @@ export class MaterialXScriptEditor {
     if (lineIndex + 1 > doc.lines) return;
     const line = doc.line(lineIndex + 1);
     const match = ASSIGNMENT.exec(line.text);
-    if (!match) 
+    if (!match) return;
+    const text = `${match[1] ?? ''}${match[2]}.${match[3]}${match[4]}${formatValue(value)}${match[6] || ';'}`;
+    this.#view.dispatch({ changes: { from: line.from, to: line.to, insert: text }, selection: { anchor: line.from + text.length } });
+  }
+}
