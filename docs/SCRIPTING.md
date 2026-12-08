@@ -18,6 +18,9 @@ en choisir un charge son code dans l'éditeur, le lance immédiatement et
 bascule sur la vue du rendu. La liste reste accessible pendant l'exécution :
 choisir un autre script arrête le précédent avant de lancer le nouveau.
 Pause et Stop restent accessibles depuis le panneau Script ou les tâches.
+La vue du rendu propose **Scene script**, toujours visible et activé, même
+sans objet sélectionné ou pendant une opération. Il rejoint le script courant
+sans le remplacer par celui du matériau sélectionné.
 Cette liste n'apparaît plus dans le panneau Script.
 Choisir une scène, confirmer son rechargement ou importer des fichiers glTF
 bascule également sur le rendu. L'ouverture réussie d'un projet ferme sa
@@ -34,8 +37,16 @@ Un clic hors de Tools ou la touche Échap le ferme.
 Les deux bibliothèques s'ouvrent en popup au-dessus du panneau courant, sans
 le remplacer. Fermer la popup ou appuyer sur Échap retrouve ce panneau ;
 la recherche, la documentation et les exemples des nœuds restent disponibles.
-Le panneau **Script** conserve les raccourcis **Code**, **Parameters** et
-**Console**, sans boutons **Graph**, **Selected material graph** ni **Result**.
+Le panneau **Script** propose un bouton **Debug info** dans sa barre d'outils,
+à la place des trois raccourcis **Code**, **Parameters** et **Console**.
+Il ouvre une popup **Script results** avec les onglets **Console**,
+**Variables**, **Parameters** et **XML**, sans remplacer le panneau courant.
+La popup se ferme par **Close**, Échap ou un clic extérieur.
+Les boutons **→ XML**, **XML →**, **Material** et l'export **.mtlx** sont
+réservés au script de matériau. Ils sont masqués dans le script de scène,
+y compris dans la popup ; les onglets de diagnostic restent disponibles.
+Inversement, **Run**, **Debug**, **Pause**, **Step** et **Stop** ne sont affichés
+que dans le script de scène. **Debug info** reste disponible dans les deux modes.
 Le graphe du matériau de l'objet sélectionné s'ouvre depuis **View**.
 **Tools / Materials Library** reste accessible sans sélection pour parcourir
 les matériaux et calculer leurs vignettes. L'application d'un matériau et

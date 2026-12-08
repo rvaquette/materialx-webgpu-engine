@@ -1304,6 +1304,9 @@ test('Scene and project propose les scripts de scène, sans liste dans le script
   await expect(page.locator('#canvas-container')).toBeVisible();
   await expect(page.locator('#mobile-scene')).not.toBeVisible();
   await expectCode(e, code);
+  await page.locator('#scene-project-button').click();
+  await expect(menu).toBeEnabled();
+  await expect(menu).toBeVisible();
   await expect(page.getByTestId('script-console')).toContainText('scene-picker-autostart', { timeout: 120_000 });
   await page.locator('#open-script-editor').click();
   await expectCode(e, code);

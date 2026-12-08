@@ -19,18 +19,23 @@ for (const mobile of [false, true]) {
       await tapMobileNavigation(page, '[data-panel="script"]');
       const editor = page.locator('#script-editor-panel');
       await expect(editor.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
-      await expect(editor.getByRole('navigation', { name: 'Script views' }).getByRole('button'))
-        .toHaveText(['Code', 'Parameters', 'Console']);
+      await expect(editor.getByRole('navigation', { name: 'Script views' })).toHaveCount(0);
       for (const name of ['Graph', 'Selected material graph', 'Result']) {
         await expect(editor.getByRole('button', { name, exact: true })).toHaveCount(0);
       }
       for (const command of ['apply', 'debug', 'pause', 'step', 'stop']) {
-        await expect(editor.getByTestId(`script-${command}`)).toBeVisible();
+        await expect(editor.getByTestId(`script-${command}`)).toBeHidden();
       }
-      await editor.getByRole('button', { name: 'Console', exact: true }).click();
+      await editor.getByTestId('script-debug-info').click();
+      const results = page.locator('#script-results-panel');
+      expect(await results.evaluate(element => element.matches(':modal'))).toBe(true);
+      await expect(results.getByRole('tab')).toHaveText(['Console', 'Variables', 'Parameters', 'XML']);
+      await expect(editor).toBeVisible();
       await expect(page.getByTestId('script-console')).toBeVisible();
-      await tapScriptView(page, 'parameters');
+      await results.getByTestId('script-tab-parameters').click();
       await expect(page.getByTestId('script-parameters')).toBeVisible();
+      await results.getByRole('button', { name: 'Close Script results', exact: true }).click();
+      await expect(results).toBeHidden();
       await page.locator('#quick-tools').click();
       await page.locator('#mobile-material-library').click();
       const materials = page.getByRole('dialog', { name: 'Material library', exact: true });
@@ -40,7 +45,7 @@ for (const mobile of [false, true]) {
       await expect(materials.locator('button[data-material-path]').first()).toBeDisabled();
       await expect(materials.getByRole('button', { name: /^Render raster preview:/ }).first()).toBeEnabled();
       await materials.locator('header button').click();
-      await expect(page.getByTestId('script-parameters')).toBeVisible();
+      await expect(editor).toBeVisible();
       await page.locator('#quick-tools').click();
       await page.locator('#mobile-node-reference').click();
       const nodes = page.getByRole('dialog', { name: 'Nodes Library', exact: true });
@@ -73,7 +78,7 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
     await expect(editor.getByTestId('script-status')).toContainText('Script valide', { timeout: 60_000 });
     await expect(editor.getByTestId('script-close')).toHaveCount(0);
     await expect(editor.getByTestId('script-share')).toHaveCount(0);
-    await expect(editor.getByRole('navigation', { name: 'Script views' }).getByRole('button')).toHaveText(['Code', 'Parameters', 'Console']);
+    await expect(editor.getByRole('navigation', { name: 'Script views' })).toHaveCount(0);
     await expect(editor.getByRole('button', { name: 'Selected material graph', exact: true })).toHaveCount(0);
     await editor.getByRole('button', { name: '+ Tools' }).tap();
     await expect(editor.getByRole('button', { name: '- Tools' })).toHaveAttribute('aria-expanded', 'true');
@@ -98,6 +103,7 @@ test('mobile : panneaux de script partagés et rendu distant accessibles', async
     await results.getByRole('button', { name: 'Apply / run (Ctrl+Enter)' }).tap();
     await expect(results.locator('[data-shared-status]')).toContainText('Matériau appliqué.', { timeout: 120_000 });
     await expect(results.getByTestId('script-console')).toContainText('workspace');
+    await results.getByRole('button', { name: 'Close Script results', exact: true }).click();
     await tapRenderAction(page, 'remote');
     const remote = page.locator('#script-remote-panel');
     await remote.getByTestId('script-remote-settings').tap();
@@ -144,7 +150,7 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     await page.mouse.click(1, 1);
     await expect(page.locator('#mobile-tools-dialog')).toBeHidden();
     await expect(page.locator('#quick-tools')).toBeFocused();
-    await expect(editor.getByRole('navigation', { name: 'Script views' }).getByRole('button')).toHaveText(['Code', 'Parameters', 'Console']);
+    await expect(editor.getByRole('navigation', { name: 'Script views' })).toHaveCount(0);
     await expect(editor.getByRole('button', { name: 'Selected material graph', exact: true })).toHaveCount(0);
     await tapScriptView(page, 'graph');
     await expect(page.locator('#script-graph-panel')).toBeVisible();
@@ -154,8 +160,9 @@ test('bureau : menu unique et script conservé entre les écrans', async ({ base
     await expect(page.locator('#mobile-tools-dialog')).toBeHidden();
     await expect(editor).toBeHidden();
     await choose('[data-panel="script"]');
-    await editor.locator('[data-mobile-view="console"]').click();
+    await editor.getByTestId('script-debug-info').click();
     await expect(page.locator('#script-results-panel')).toBeVisible();
+    await page.getByRole('button', { name: 'Close Script results', exact: true }).click();
     await choose('[data-panel="render"]');
     await page.locator('#render-remote').click();
     await expect(page.locator('#script-remote-panel')).toBeVisible();

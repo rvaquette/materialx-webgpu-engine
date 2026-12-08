@@ -479,10 +479,20 @@ export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptE
       id: 'script', title: 'Script', create: async () => (await attachment.editor).element,
       placement: { direction: 'right', size: 560 },
     });
+    const resultsButton = activityButton(document.createElement('button'), 'pulse', 'Script results', 'Results');
+    resultsButton.type = 'button';
+    resultsButton.setAttribute('aria-haspopup', 'dialog');
+    resultsButton.setAttribute('aria-controls', 'script-results-panel');
+    resultsButton.addEventListener('click', () => {
+      void attachment.editor.then(created => created.showResults()).catch(error => {
+        console.error('Failed to open script results:', error);
+        resultsButton.title = `Script results unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      });
+    });
+    toolbar?.append(resultsButton);
     for (const [id, title, field, name, caption] of [
       ['script-graph', 'Material graph', 'graphPanel', 'graph', 'Material graph'],
       ['scene-graph', 'Scene graph', 'sceneGraphPanel', 'template', 'Scene graph'],
-      ['script-results', 'Script results', 'resultsPanel', 'pulse', 'Results'],
       ['script-remote', 'Remote render', 'remotePanel', 'cloud', 'Remote'],
     ] as const) {
       workbench.register({

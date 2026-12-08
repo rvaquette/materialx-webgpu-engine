@@ -56,6 +56,23 @@ await render(1);`;
       await expect(page.getByTestId('scene-graph')).toBeVisible();
       await page.getByRole('button', { name: 'Back to previous panel' }).click();
       await expect(view).toBeVisible();
+      const sceneScript = page.locator('#view-scene-script');
+      await expect(sceneScript).toBeVisible();
+      await expect(sceneScript).toBeEnabled();
+      await expect(sceneScript.locator('.mx-icon-caption')).toHaveText('Scene script');
+      await sceneScript.click();
+      const scriptPanel = page.locator('#script-editor-panel');
+      await expect(scriptPanel).toBeVisible();
+      for (const action of ['to-xml', 'from-xml', 'from-material', 'export']) {
+        await expect(scriptPanel.locator(`[data-action="${action}"]`)).toBeHidden();
+      }
+      await expect(scriptPanel.locator('.mx-toolbar > .mx-separator:visible')).toHaveCount(1);
+      await expect(scriptPanel.getByTestId('script-debug-info')).toBeVisible();
+      for (const command of ['apply', 'debug', 'pause', 'step', 'stop']) {
+        await expect(scriptPanel.getByTestId(`script-${command}`)).toBeVisible();
+      }
+      await page.getByRole('button', { name: 'Back to previous panel' }).click();
+      await expect(view).toBeVisible();
       await select.click();
       await expect(select).toHaveAttribute('aria-pressed', 'true');
       const point = async (x: number, y: number) => {

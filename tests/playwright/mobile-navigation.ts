@@ -74,7 +74,8 @@ export async function tapScriptView(page: Page, view: 'graph' | 'console' | 'par
     throw new Error('Aucun matériau du script ne dispose de graphe.');
   }
   await tapMobileNavigation(page, '[data-panel="script"]');
-  await page.locator(`#script-editor-panel [data-mobile-view="${view}"]`).tap();
+  await page.getByTestId('script-debug-info').tap();
+  await page.getByTestId(`script-tab-${view}`).tap();
 }
 
 export async function openScriptSceneGraph(page: Page): Promise<void> {

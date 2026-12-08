@@ -226,12 +226,14 @@ async function main(): Promise<void> {
   const viewSettingsDialog = required(document.querySelector<HTMLDialogElement>('#view-render-settings'));
   const viewSelectToggle = required(viewContainer.querySelector<HTMLButtonElement>('#view-select-toggle'));
   const viewSceneGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-graph'));
+  const viewSceneScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-script'));
   const viewSelectionLabel = required(viewContainer.querySelector<HTMLOutputElement>('#view-selection-label'));
   const viewMaterialGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-graph'));
   const viewMaterialScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-script'));
   let selectingObjects = false;
   setIconButton(viewSelectToggle, 'select', 'Select object');
   setIconButton(viewSceneGraph, 'template', 'Scene graph', 'Scene graph');
+  setIconButton(viewSceneScript, 'code', 'Scene script', 'Scene script');
   setIconButton(viewMaterialGraph, 'graph', 'Selected material graph');
   setIconButton(viewMaterialScript, 'code', 'Selected material script');
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)');
@@ -419,6 +421,7 @@ async function main(): Promise<void> {
       editor.stop();
       await previousExecution;
       if (generation !== sceneScriptGeneration) return;
+      editor.setScriptKind('scene');
       editor.script = script.code;
       sceneScriptStatus.textContent = `Running scene script: ${script.label}`;
       await editor.apply();
@@ -431,6 +434,15 @@ async function main(): Promise<void> {
     });
   });
   document.getElementById('workflow-create')?.addEventListener('click', () => workbench.show('script'));
+  viewSceneScript.addEventListener('click', () => {
+    workbench.showCompact('script');
+    void (async () => {
+      if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');
+      const editor = await scriptEditor.editor;
+      editor.setScriptKind('scene');
+      editor.focus();
+    })().catch(error => setStatus(`Script de scène : ${error instanceof Error ? error.message : String(error)}`));
+  });
   viewSceneGraph.addEventListener('click', () => {
     void (async () => {
       if (!scriptEditor) throw new Error('The MaterialX script editor is not ready.');

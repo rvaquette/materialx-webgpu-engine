@@ -277,7 +277,7 @@ await render(1);`;
     await expect(console.getByRole('button', { name: 'ligne 2' }).last()).toBeVisible();
     await console.getByRole('button', { name: 'ligne 2' }).last().tap();
     await expect(content).toBeVisible();
-    await expect(panel.locator('[data-mobile-view="code"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByTestId('script-debug-info')).toBeVisible();
   } finally {
     await browser.close();
   }
