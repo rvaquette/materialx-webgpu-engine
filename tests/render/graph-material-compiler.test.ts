@@ -285,6 +285,44 @@ describe('createGraphMaterialCompiler (T057m1)', () => {
     expect(evaluateIrRef(vector!.program!.ir, vector!.program!.displacementRef)).toEqual([0.1, 0.2, 0.3]);
   });
 
+  it('retains spatial displacement that happens to be zero at the origin', () => {
+    for (const explicitPosition of [false, true]) {
+      const position = fakeNode('position', 'vector3', fakeImpl('implementation', 'position'), []);
+      const noise = fakeNode('fractal3d', 'float', fakeImpl('implementation', 'fractal3d'), [
+        ...(explicitPosition ? [fakeInput({ name: 'position', type: 'vector3', connected: position })] : []),
+        fakeInput({ name: 'lacunarity', type: 'float', value: '2' }),
+        fakeInput({ name: 'diminish', type: 'float', value: '0.5' }),
+        fakeInput({ name: 'octaves', type: 'integer', value: '2' }),
+      ]);
+      const mask = fakeNode('smoothstep', 'float', fakeImpl('implementation', 'smoothstep'), [
+        fakeInput({ name: 'in', type: 'float', connected: noise }),
+        fakeInput({ name: 'low', type: 'float', value: '0' }),
+        fakeInput({ name: 'high', type: 'float', value: '0.2' }),
+      ]);
+      const displacement = fakeNode('displacement', 'displacementshader', fakeImpl('implementation', 'displacement'), [
+        fakeInput({ name: 'displacement', type: 'float', connected: mask }),
+      ]);
+      const build = createGraphMaterialCompiler({
+        documents: { documentFor: () => fakeDocument('brick', brickSurfaceNode('brick.jpg'), undefined, displacement) },
+      }).compile(UNIT) as MaterialBuild;
+      const program = build.displacement?.program;
+      expect(program).toBeDefined();
+      expect(evaluateIrRef(program!.ir, program!.displacementRef, { position: [0, 0, 0] })).toEqual([0]);
+      const points = [[0.1, 0.2, 0.3], [0.4, 0.6, 0.8], [-0.3, 0.4, 0.7], [0.5, -0.2, 0.1]];
+      expect(points.some(point => evaluateIrRef(program!.ir, program!.displacementRef, { position: point })[0]! > 0)).toBe(true);
+    }
+  });
+
+  it('still omits a literal zero displacement', () => {
+    const displacement = fakeNode('displacement', 'displacementshader', fakeImpl('implementation', 'displacement'), [
+      fakeInput({ name: 'displacement', type: 'float', value: '0' }),
+    ]);
+    const build = createGraphMaterialCompiler({
+      documents: { documentFor: () => fakeDocument('brick', brickSurfaceNode('brick.jpg'), undefined, displacement) },
+    }).compile(UNIT) as MaterialBuild;
+    expect(build.displacement).toBeUndefined();
+  });
+
   it('returns no build when the document is missing', () => {
     const messages: string[] = [];
     const compiler = createGraphMaterialCompiler({

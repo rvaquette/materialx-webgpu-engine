@@ -1168,8 +1168,32 @@ function evalCall(op: string, args: IrValue[], env: IrEvalVaryings, type: IrType
       return rotate2d(input('in', 0, [0, 0]), input('amount', 1, [0])[0]!);
     case 'rotate3d':
       return rotate3d(input('in', 0, [0, 0, 0]), input('amount', 1, [0])[0]!, input('axis', 2, [0, 1, 0]));
-    case 'fractal3d':
-      return [fractal3d(env.position ?? zeros(3), input('amplitude', 0, [1])[0]!, input('octaves', 1, [3])[0]!)];
+    case 'fractal3d': {
+      const amplitude = input('amplitude', 0, [1]);
+      const octaves = input('octaves', 1, [3])[0]!;
+      const channels = typeSize(type);
+      if (named?.['lacunarity'] === undefined && named?.['diminish'] === undefined) {
+        const noise = fractal3d(env.position ?? zeros(3), 1, octaves);
+        return Array.from({ length: channels }, (_, channel) => noise * (amplitude[channel] ?? amplitude[0]!));
+      }
+      const position = input('position', 0, [...(env.position ?? zeros(3))]);
+      if (position.length !== 3 || position.some(value => !Number.isFinite(value))) {
+        throw new IrEvalError('fractal3d requires finite 3D coordinates');
+      }
+      const lacunarity = input('lacunarity', 0, [2])[0]!;
+      const diminish = input('diminish', 0, [0.5])[0]!;
+      return Array.from({ length: channels }, (_, channel) => {
+        let point = [...position];
+        let weight = 1;
+        let value = 0;
+        for (let octave = 0; octave < clampNum(Math.trunc(octaves), 0, 16); octave++) {
+          value += weight * materialXPerlin3(point, channel);
+          weight *= diminish;
+          point = point.map(component => component * lacunarity);
+        }
+        return value * (amplitude[channel] ?? amplitude[0]!);
+      });
+    }
     case 'artistic_ior':
       return artisticIor(input('reflectivity', 0), input('edge_color', 1, [0, 0, 0]));
     case 'artistic_ior_extinction': {

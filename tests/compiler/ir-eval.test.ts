@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOOL, COLOR3, COLOR4, FLOAT, INT, IrModuleBuilder, matrix, vector } from '../../src/compiler/ir.ts';
-import { evaluateIrRef, evaluateShaderIr, IrEvalError } from '../../src/compiler/ir-eval.ts';
+import { evaluateIrRef, evaluateShaderIr, IrEvalError, materialXPerlin3 } from '../../src/compiler/ir-eval.ts';
 import { buildNodeIr } from '../fixtures/node-ir.ts';
 import { NODE_CASES, VARYINGS } from '../fixtures/node-cases.ts';
 import { emitWgsl, wgslType } from '../../src/compiler/wgsl.ts';
@@ -570,6 +570,31 @@ describe('evaluateShaderIr (T057i2)', () => {
       namedArgs: { [op === 'noise2d' ? 'texcoord' : 'position']: coordinate },
     });
     expect(evaluateIrRef(builder.build(), ref)[0]).toBeCloseTo((expected[0]! + 0.25) / 1.5, 6);
+  });
+
+  it('evaluates MaterialX fractal3d at its connected position with per-channel octaves', () => {
+    const builder = new IrModuleBuilder();
+    const point = [0.23, -0.41, 0.67];
+    const position = builder.constant(vector(3), point);
+    const amplitude = builder.constant(COLOR3, [0.5, 1, 2]);
+    const octaves = builder.constant(INT, 3);
+    const lacunarity = builder.constant(FLOAT, 1.7);
+    const diminish = builder.constant(FLOAT, 0.35);
+    const ref = builder.add({
+      kind: 'call', type: COLOR3, op: 'fractal3d', args: [],
+      namedArgs: { position, amplitude, octaves, lacunarity, diminish },
+    });
+    builder.output({ name: 'result', type: COLOR3, ref });
+    const ir = builder.build();
+    const result = evaluateIrRef(ir, ref, { position: [10, 20, 30] });
+    for (let channel = 0; channel < 3; channel++) {
+      const expected = [0, 1, 2].reduce((sum, octave) =>
+        sum + 0.35 ** octave * materialXPerlin3(point.map(component => component * 1.7 ** octave), channel), 0)
+        * [0.5, 1, 2][channel]!;
+      expect(result[channel]).toBeCloseTo(expected, 10);
+    }
+    expect(new Set(result).size).toBe(3);
+    expect(emitWgsl(ir).code).toContain('mx_fractal3v(');
   });
 
   it.each([

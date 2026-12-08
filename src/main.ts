@@ -39,6 +39,7 @@ import { DEFAULT_IMAGE_SHADER } from './materialx/engine-shaders.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
 import { bindViewSelection } from './ui/view-selection.ts';
 import { bindExportAssistant, disneyImageIssue, fileNameIssue } from './ui/export-assistant.ts';
+import { localCameraKey, readSceneCamera, saveSceneCamera, scriptCameraKey } from './scene/camera-storage.ts';
 import {
   cameraPose, copyCameraPose, focusCameraPoseOnBounds, removeCameraKeyframe, sampleCameraKeyframes,
   upsertCameraKeyframe, upsertCameraView,
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
   const scriptControl: ScriptRunControl = { pause: () => false, resume: () => false, wait: () => undefined };
   const scriptHost: ScriptHost = {
     loadScene: entry => readyHost().loadScene(entry),
-    loadStage: stage => readyHost().loadStage(stage),
+    loadStage: (stage, source) => readyHost().loadStage(stage, source),
     updateStage: stage => readyHost().updateStage(stage),
     sceneRevision: () => sceneRevision,
     objects: () => viewerHost?.objects() ?? [],
@@ -228,6 +229,8 @@ async function main(): Promise<void> {
   const viewSelectToggle = required(viewContainer.querySelector<HTMLButtonElement>('#view-select-toggle'));
   const viewSceneGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-graph'));
   const viewSceneScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-script'));
+  const viewSaveCamera = required(viewContainer.querySelector<HTMLButtonElement>('#view-save-camera'));
+  const viewCameraStatus = required(viewContainer.querySelector<HTMLOutputElement>('#view-camera-status'));
   const viewSelectionLabel = required(viewContainer.querySelector<HTMLOutputElement>('#view-selection-label'));
   const viewMaterialGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-graph'));
   const viewMaterialScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-script'));
@@ -235,6 +238,7 @@ async function main(): Promise<void> {
   setIconButton(viewSelectToggle, 'select', 'Select object', 'Select');
   setIconButton(viewSceneGraph, 'template', 'Scene graph', 'Scene graph');
   setIconButton(viewSceneScript, 'code', 'Scene script', 'Scene script');
+  setIconButton(viewSaveCamera, 'camera', 'Save camera for this scene', 'Save camera');
   setIconButton(viewMaterialGraph, 'graph', 'Selected material graph', 'Material graph');
   setIconButton(viewMaterialScript, 'code', 'Selected material script', 'Material script');
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)', 'Actual size');
@@ -702,6 +706,8 @@ async function main(): Promise<void> {
   /** Scene of the last script's primitives, reloadable from the scene list. */
   let scriptStage: SceneLoadOptions | undefined;
   let projectStage: ScriptStage | undefined;
+  let scriptStageCameraKey: string | undefined;
+  let activeSceneCameraKey: string | undefined;
   const state: ViewerUiState = {
     entry: initialEntry, scenes: [...SCENE_CATALOG], resolution: initialResolution, pathTracingDepth: 12,
     rasterQuality: 'interactive', backend: initialBackend, environmentEnabled: true, lightingSource: 'scene', denoise: false,
@@ -844,6 +850,7 @@ async function main(): Promise<void> {
     sceneCameraSelect.value = viewer.selectedCameraPath ?? '';
     sceneCameraSelect.disabled = sceneCameras.length === 0;
     const scene = viewer.snapshotState().scene;
+    viewSaveCamera.disabled = !scene || !activeSceneCameraKey;
     for (const control of [cameraProjection, cameraFov, cameraTargetX, cameraTargetY, cameraTargetZ, cameraNear, cameraFar]) {
       control.disabled = !scene;
     }
@@ -946,6 +953,25 @@ async function main(): Promise<void> {
       namedCameraViews = upsertCameraView(namedCameraViews, name, activeCameraPose());
     });
     refreshCameraControls();
+  }
+  viewSaveCamera.addEventListener('click', () => {
+    try {
+      if (operationBusy || deviceLost || !activeSceneCameraKey) throw new Error('Aucune scène disponible.');
+      saveSceneCamera(localStorage, activeSceneCameraKey, activeCameraPose());
+      viewCameraStatus.value = 'Cadrage enregistré.';
+    } catch (error) {
+      viewCameraStatus.value = '';
+      setStatus(`Enregistrement du cadrage : ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  async function restoreSavedSceneCamera(key: string | undefined): Promise<void> {
+    if (!key) return;
+    try {
+      const pose = readSceneCamera(localStorage, key);
+      if (pose) await restoreCameraPose(pose);
+    } catch (error) {
+      setStatus(`Restauration du cadrage : ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   async function deleteCameraKeyframe(time: number): Promise<void> {
     await recordHistory('Suppression de clé caméra', () => cameraKeyframes, value => {
@@ -1374,7 +1400,7 @@ async function main(): Promise<void> {
     }
   };
 
-  async function loadEntry(entry: string, preserveCamera = false): Promise<boolean> {
+  async function loadEntry(entry: string, preserveCamera = false, restoreSavedCamera = !preserveCamera): Promise<boolean> {
     forgetHistory();
     await stopCameraTimeline();
     if (!preserveCamera && state.entry !== entry) {
@@ -1397,12 +1423,18 @@ async function main(): Promise<void> {
         const { importLocalGltf } = await import('./scene/local-gltf.ts');
         imported = await importLocalGltf([], undefined, url);
       }
+      const localFile = imported?.localFiles?.entry ?? (localScene?.entry === entry ? localScene.localFiles?.entry : undefined);
+      const cameraKey = entry === scriptStageEntry() ? scriptStageCameraKey
+        : localFile ? await localCameraKey(localFile) : `url:${url}`;
       await viewer.load(url, new Map(), preserveCamera, {
         ...(imported ? imported.options : {}),
         ...(!imported && localScene?.entry === entry ? localScene.options : {}),
         ...(scriptStage && entry === scriptStageEntry() ? scriptStage : {}),
         ...(config?.textureRoot ? { textureRoot: new URL(config.textureRoot, document.baseURI).href } : {}),
       });
+      activeSceneCameraKey = cameraKey;
+      viewCameraStatus.value = '';
+      if (restoreSavedCamera) await restoreSavedSceneCamera(cameraKey);
       refreshCameraControls();
       sceneRevision++;
       state.entry = entry;
@@ -1848,16 +1880,17 @@ async function main(): Promise<void> {
       if (!state.scenes.some(scene => scene.entry === resolvedEntry)) state.scenes.push({ entry: resolvedEntry, label: entry });
       if (!await loadEntry(resolvedEntry)) throw new Error(state.error || `Échec du chargement de ${entry}.`);
     },
-    async loadStage(stage) {
+    async loadStage(stage, source) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
       const entry = scriptStageEntry();
       const { importUsdaLayer } = await import('./render/usd-scene-assets.ts');
       const options = { imported: await importUsdaLayer(entry, stage.usda, stage.materials) };
       // Reloading the scripted scene (a primitive changed) keeps the camera.
       const reload = state.entry === entry;
+      scriptStageCameraKey = source ? await scriptCameraKey(source.script) : undefined;
       scriptStage = options;
       if (!state.scenes.some(scene => scene.entry === entry)) state.scenes.push({ entry, label: 'Script - primitives' });
-      if (!await loadEntry(entry, reload)) throw new Error(state.error || 'Échec du chargement de la scène du script.');
+      if (!await loadEntry(entry, reload, source?.firstLoad ?? !reload)) throw new Error(state.error || 'Échec du chargement de la scène du script.');
       projectStage = { usda: stage.usda, materials: new Map(stage.materials) };
     },
     objects: () => viewer.objects.map(object => object.path),
@@ -2055,6 +2088,12 @@ async function main(): Promise<void> {
                   visibility: new Map(project.scene.visibility), lights: new Map(project.scene.lights), parameters: new Map() },
                 settings: project.settings,
               });
+              scriptStageCameraKey = !project.source || project.source.kind === 'script'
+                ? await scriptCameraKey(project.script) : undefined;
+              activeSceneCameraKey = scriptStageCameraKey ?? (imported?.localFiles?.entry
+                ? await localCameraKey(imported.localFiles.entry) : `url:${new URL(entry, document.baseURI).href}`);
+              viewCameraStatus.value = '';
+              await restoreSavedSceneCamera(activeSceneCameraKey);
               namedCameraViews = project.scene.cameraViews ?? [];
               cameraKeyframes = project.scene.cameraKeyframes ?? [];
               refreshCameraControls();

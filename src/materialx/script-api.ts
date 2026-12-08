@@ -853,7 +853,7 @@ export interface ScriptHost {
    * Show the scene built by the script's primitives: a USDA layer and the MaterialX documents it
    * references, by asset path (documents referenced by URL may be absent and are then fetched).
    */
-  loadStage(stage: ScriptStage): Promise<void>;
+  loadStage(stage: ScriptStage, source?: { script: string; firstLoad: boolean }): Promise<void>;
   /** Replace the current scripted stage while preserving interactive viewer state. */
   updateStage(stage: ScriptStage): Promise<void>;
   /** Changes whenever the viewer replaces its scene independently of a parameter edit. */
@@ -2146,7 +2146,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           await target.setVisibility(path, object.visible);
         }
       } else {
-        await target.loadStage({ usda: built.usda, materials: built.materials });
+        await target.loadStage({ usda: built.usda, materials: built.materials }, { script: code, firstLoad: !synced });
         for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
       }
       synced = built;
