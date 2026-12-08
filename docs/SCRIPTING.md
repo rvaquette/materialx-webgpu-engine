@@ -46,7 +46,7 @@ Les boutons **→ XML**, **XML →**, **Material** et l'export **.mtlx** sont
 réservés au script de matériau. Ils sont masqués dans le script de scène,
 y compris dans la popup ; les onglets de diagnostic restent disponibles.
 Inversement, **Run**, **Debug**, **Pause**, **Step** et **Stop** ne sont affichés
-que dans le script de scène. **Debug info** reste disponible dans les deux modes.
+que dans le script de scène, tout comme **Debug info**.
 Le graphe du matériau de l'objet sélectionné s'ouvre depuis **View**.
 **Tools / Materials Library** reste accessible sans sélection pour parcourir
 les matériaux et calculer leurs vignettes. L'application d'un matériau et

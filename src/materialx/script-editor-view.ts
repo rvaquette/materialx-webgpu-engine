@@ -313,7 +313,6 @@ export class MaterialXScriptEditor {
     this.element.dataset['mobileView'] = 'code';
     this.element.setAttribute('aria-label', 'MaterialX script editor');
     const separator = '<span class="mx-separator" aria-hidden="true"></span>';
-    const materialSeparator = '<span class="mx-separator" data-material-separator aria-hidden="true"></span>';
     const sharedControls = '<div class="mx-status" role="status" data-shared-status></div>';
     this.element.innerHTML = `
       <div class="mx-toolbar" role="toolbar" aria-label="Script MaterialX">
@@ -324,7 +323,6 @@ export class MaterialXScriptEditor {
         ${iconButton('stop', 'Stop the script (Shift+F5)', { class: 'danger', 'data-action': 'stop', 'data-testid': 'script-stop', disabled: '' }, 'Stop')}
         ${iconButton('pulse', 'Debug info', { 'data-action': 'debug-info', 'data-testid': 'script-debug-info',
           'aria-haspopup': 'dialog', 'aria-controls': 'script-results-panel' }, 'Debug info')}
-        ${materialSeparator}
         ${iconButton('wand', 'Selected object material → script', { 'data-action': 'from-material', 'data-testid': 'script-from-material' }, 'Material')}
         ${iconButton('toXml', 'Script → XML MaterialX', { 'data-action': 'to-xml', 'data-testid': 'script-to-xml' }, '→ XML')}
         ${iconButton('fromXml', 'XML MaterialX → script', { 'data-action': 'from-xml', 'data-testid': 'script-from-xml' }, 'XML →')}
@@ -629,11 +627,8 @@ export class MaterialXScriptEditor {
         '[data-action="to-xml"], [data-action="from-xml"], [data-action="from-material"], [data-action="export"]',
       )) button.hidden = scene;
       for (const button of root.querySelectorAll<HTMLButtonElement>(
-        '[data-action="apply"], [data-action="debug"], [data-action="pause"], [data-action="step"], [data-action="stop"]',
+        '[data-action="apply"], [data-action="debug"], [data-action="pause"], [data-action="step"], [data-action="stop"], [data-action="debug-info"]',
       )) button.hidden = !scene;
-    }
-    for (const separator of this.element.querySelectorAll<HTMLElement>('[data-material-separator]')) {
-      separator.hidden = scene;
     }
   }
 

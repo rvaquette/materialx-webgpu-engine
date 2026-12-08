@@ -26,7 +26,8 @@ for (const mobile of [false, true]) {
       for (const command of ['apply', 'debug', 'pause', 'step', 'stop']) {
         await expect(editor.getByTestId(`script-${command}`)).toBeHidden();
       }
-      await editor.getByTestId('script-debug-info').click();
+      await expect(editor.getByTestId('script-debug-info')).toBeHidden();
+      await page.getByRole('button', { name: 'Script results', exact: true }).click();
       const results = page.locator('#script-results-panel');
       expect(await results.evaluate(element => element.matches(':modal'))).toBe(true);
       await expect(results.getByRole('tab')).toHaveText(['Console', 'Variables', 'Parameters', 'XML']);
