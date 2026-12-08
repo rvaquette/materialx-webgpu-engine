@@ -40,7 +40,7 @@ for (const frame of frames) {
   clouds.center = [drift, 0, 0];
   cloudLayer.translate = [drift, 5.75, 0];
   await setTime(frame);
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
 }
 render.backend = "pathtracing";
 render.depth = 24;
@@ -50,5 +50,5 @@ for (const frame of [0, 12, 24]) {
   cloudLayer.translate = [drift, 5.75, 0];
   await setTime(frame);
   await render(mobile ? 128 : 768);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

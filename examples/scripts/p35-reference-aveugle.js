@@ -11,4 +11,4 @@ setCamera({ eye: [3.4, 2.2, 4.5], target: [0, 0.6, 0], fov: 42 });
 render.backend = "raster";
 render.resolution = 256;
 await render();
-await save("p35-reference-aveugle.png");
+// await save("p35-reference-aveugle.png");

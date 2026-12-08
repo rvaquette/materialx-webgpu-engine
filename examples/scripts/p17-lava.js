@@ -34,7 +34,7 @@ render.backend = "raster";
 for (const frame of frames) {
   await setTime(frame);
   await setLight(lavaLight.path, { intensity: 18 + 8 * Math.sin(frame * 0.4) });
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
 }
 render.backend = "pathtracing";
 render.depth = 6;
@@ -42,5 +42,5 @@ for (const frame of [0, 12, 24]) {
   await setTime(frame);
   await setLight(lavaLight.path, { intensity: 0 });
   await render(mobile ? 32 : 512);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

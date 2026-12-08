@@ -27,5 +27,5 @@ setCamera({ eye: [4, 3, 5], target: [0, 1.3, 0], fov: 38 });
 for (const frame of [0, 24]) {
   await setTime(frame);
   await render(mobile ? 32 : 256);
-  await save(`frame-${String(frame).padStart(3, "0")}.png`);
+  // await save(`frame-${String(frame).padStart(3, "0")}.png`);
 }

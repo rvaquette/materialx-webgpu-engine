@@ -38,12 +38,12 @@ check(await fails("lumière inconnue", () => setLight("/World/Lights/Inconnue", 
 check(await fails("variante inconnue", () => setVariant("/World/Rig/Cube", "finish", "or")), "une variante inconnue est refusée");
 render.backend = "pathtracing";
 await render(spp(32));
-await save("01-viewer-intact-apres-erreurs.png");
+// await save("01-viewer-intact-apres-erreurs.png");
 
 // Scène précompilée : rendue sans source, mais figée (pas de géométrie dynamique).
 await scene("./scenes/compiled/pathtracer/test_veach.usda");
 await render(spp(64));
-await save("02-scene-precompilee.png");
+// await save("02-scene-precompilee.png");
 const frozen = objects()[0];
 check(await fails("déplacement refusé", () => setTransform(frozen, transform({ translate: [0, 0.5, 0] }))) || frozen === undefined,
   "une scène précompilée refuse les changements dynamiques");
@@ -54,7 +54,7 @@ render.backend = "pathtracing";
 await render(spp(16));
 const full = stats().gpuMemory;
 log(`Sans budget : ${mib(full.total)} (textures ${mib(full.textures)}), textures ≤ ${full.textureLimit} px`);
-await save("03-sans-budget.png");
+// await save("03-sans-budget.png");
 
 // 60 % de la mémoire mesurée : il faut réduire les textures pour tenir.
 const partial = Math.max(16, Math.floor(full.total / 2 ** 20 * 0.6));
@@ -67,7 +67,7 @@ check(reduced.gpuMemory.textures < full.textures, "la mémoire des textures dimi
 check(codes().includes("memory-budget-reduced"), "diagnostic memory-budget-reduced journalisé");
 if (reduced.fallback) await render();
 else await render(spp(16));
-await save("04-budget-partiel.png");
+// await save("04-budget-partiel.png");
 
 // Budget intenable : le path tracer est remplacé par le raster, avec la raison.
 render.memoryBudget = 8;
@@ -76,7 +76,7 @@ log(`Budget 8 Mio : ${mib(starved.gpuMemory.total)}, dessiné par ${starved.draw
 check(starved.drawnBy === "raster" && starved.fallback !== undefined, "repli raster du path tracer signalé");
 check(codes().includes("backend-fallback") && codes().includes("memory-budget-exceeded"), "repli et dépassement journalisés");
 await render();
-await save("05-budget-8-repli-raster.png");
+// await save("05-budget-8-repli-raster.png");
 
 // Retrait du budget : textures complètes et path tracer rétablis.
 render.memoryBudget = 0;
@@ -84,10 +84,10 @@ const restored = stats();
 check(restored.fallback === undefined && restored.drawnBy === "pathtracing", "path tracer rétabli après retrait du budget");
 check(restored.gpuMemory.textureLimit === full.textureLimit, "taille maximale des textures rétablie");
 await render(spp(16));
-await save("06-budget-retire.png");
+// await save("06-budget-retire.png");
 
 // 4. Journal exportable : codes stables, horodatés, avec le contexte du viewer.
 const counts = {};
 for (const code of codes()) counts[code] = (counts[code] ?? 0) + 1;
 log(`Diagnostics : ${JSON.stringify(counts)}`);
-await save("diagnostics.json");
+// await save("diagnostics.json");

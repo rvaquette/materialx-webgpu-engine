@@ -21,4 +21,4 @@ render.resolution = 256;
 render.backend = "raster";
 setCamera({ eye: [3, 2.4, 4], target: [0, 0.7, 0], fov: 38 });
 await render(1);
-await save("p23-shader-parameters.png");
+// await save("p23-shader-parameters.png");

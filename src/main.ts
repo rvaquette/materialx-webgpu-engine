@@ -231,17 +231,18 @@ async function main(): Promise<void> {
   const viewMaterialGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-graph'));
   const viewMaterialScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-script'));
   let selectingObjects = false;
-  setIconButton(viewSelectToggle, 'select', 'Select object');
+  setIconButton(viewSelectToggle, 'select', 'Select object', 'Select');
   setIconButton(viewSceneGraph, 'template', 'Scene graph', 'Scene graph');
   setIconButton(viewSceneScript, 'code', 'Scene script', 'Scene script');
-  setIconButton(viewMaterialGraph, 'graph', 'Selected material graph');
-  setIconButton(viewMaterialScript, 'code', 'Selected material script');
-  setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)');
+  setIconButton(viewMaterialGraph, 'graph', 'Selected material graph', 'Material graph');
+  setIconButton(viewMaterialScript, 'code', 'Selected material script', 'Material script');
+  setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)', 'Actual size');
   viewSizeToggle.addEventListener('click', () => {
     const actual = !viewSurface.hasAttribute('data-actual-size');
     viewSurface.toggleAttribute('data-actual-size', actual);
     viewSizeToggle.setAttribute('aria-pressed', String(actual));
-    setIconButton(viewSizeToggle, actual ? 'maximize' : 'minimize', actual ? 'Fit image to view' : 'Actual size (1:1)');
+    setIconButton(viewSizeToggle, actual ? 'maximize' : 'minimize', actual ? 'Fit image to view' : 'Actual size (1:1)',
+      actual ? 'Fit view' : 'Actual size');
   });
   setIconButton(viewSettingsButton, 'sliders', 'Render settings', 'Settings');
   viewStatusOutput = required(viewContainer.querySelector<HTMLElement>('#status'));

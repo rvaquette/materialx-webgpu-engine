@@ -47,7 +47,7 @@ if (mobile) {
 }
 check(uniform.samples >= 64, "au moins 64 spp avant l'arrêt");
 check(uniform.variance > 0, "variance normalisée reconstruite en mode uniforme");
-await save("01-uniforme-convergee.png");
+// await save("01-uniforme-convergee.png");
 
 // 2. Même cible en adaptatif : les pixels convergés ne sont recalculés qu'un balayage sur 8.
 render.adaptive = true;
@@ -59,7 +59,7 @@ check(adaptive.stopReason === (mobile ? "time-budget" : "convergence"),
 check(adaptive.variance === undefined, "variance indisponible en adaptatif (comptes par pixel)");
 log(mobile ? `Balayages en 90 s, adaptatif / uniforme : ${(adaptive.samples / uniform.samples).toFixed(2)}`
   : `Temps actif adaptatif / uniforme : ${(adaptive.elapsed / uniform.elapsed).toFixed(2)}`);
-await save("02-adaptatif-converge.png");
+// await save("02-adaptatif-converge.png");
 
 await scene("./scenes/pathtracer/hyperion_rect_lights.usda");
 render.resolution = mobile ? 128 : 256;
@@ -74,15 +74,15 @@ await converge(120);
 const budget = summary("Budget 4 s");
 check(budget.stopReason === "time-budget", "arrêt sur budget de temps");
 check(budget.elapsed >= 4 && budget.elapsed < (mobile ? 10 : 8), "temps actif borné par le budget (à un lot près)");
-await save("03-budget-4s.png");
+// await save("03-budget-4s.png");
 render.timeBudget = 0;
 
 // 4. AOV : chaque vue est accumulée séparément, puis exportée en PNG (affichée) et PFM (32 bits).
 for (const view of ["albedo", "normal", "depth", "variance", "emission", "transmission"]) {
   render.view = view;
   await render(spp(32));
-  await save(`04-aov-${view}.png`);
-  await save(`04-aov-${view}.pfm`);
+  // await save(`04-aov-${view}.png`);
+  // await save(`04-aov-${view}.pfm`);
 }
 render.view = "beauty";
 
@@ -91,16 +91,16 @@ render.denoise = true;
 await render(spp(64));
 render.paused = true;
 render.compare = true;
-await save("05-comparaison-brut-debruite.png");
+// await save("05-comparaison-brut-debruite.png");
 render.compare = false;
-await save("05-debruite.png");
+// await save("05-debruite.png");
 
 // 6. Exposition et tonemapping s'appliquent à l'affichage sans réinitialiser les échantillons.
 const before = stats().samples;
 for (const [tonemap, exposure] of [["none", 0], ["reinhard", 1], ["acesFilmic", -1], ["acesFilmic", 1.5]]) {
   render.tonemap = tonemap;
   render.exposure = exposure;
-  await save(`06-${tonemap}-ev${exposure}.png`);
+  // await save(`06-${tonemap}-ev${exposure}.png`);
 }
 check(stats().samples === before, "exposition et tonemapping conservent l'accumulation");
 render.exposure = 0;

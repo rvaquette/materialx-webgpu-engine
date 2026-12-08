@@ -33,5 +33,5 @@ render.resolution = 512;
 render.backend = "raster";
 setCamera({ eye: [3, 2, 5], target: [0, 0, 0], fov: 36 });
 await render(1);
-await save("p18-materialx-field.usda");
-await video("p18-materialx-field.mp4", { start: 0, end: 48, fps: 12 });
+// await save("p18-materialx-field.usda");
+// await video("p18-materialx-field.mp4", { start: 0, end: 48, fps: 12 });

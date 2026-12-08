@@ -43,6 +43,18 @@ await render(1);`;
       const label = page.locator('#view-selection-label');
       const materialGraph = page.locator('#view-material-graph');
       const sceneGraph = page.locator('#view-scene-graph');
+      for (const [selector, caption] of [
+        ['#view-select-toggle', 'Select'], ['#view-scene-graph', 'Scene graph'],
+        ['#view-scene-script', 'Scene script'], ['#view-material-graph', 'Material graph'],
+        ['#view-size-toggle', 'Actual size'], ['#view-settings-button', 'Settings'],
+        ['#render-pause', 'Pause'], ['#render-stop', 'Stop'], ['#render-restart', 'Restart'],
+      ]) {
+        await expect(page.locator(`${selector} .mx-icon-caption`)).toHaveText(caption!);
+        await expect(page.locator(`${selector} .mx-icon-caption`)).toBeVisible();
+      }
+      await page.locator('#view-size-toggle').click();
+      await expect(page.locator('#view-size-toggle .mx-icon-caption')).toHaveText('Fit view');
+      await page.locator('#view-size-toggle').click();
       await expect(label).toBeHidden();
       await expect(materialGraph).toBeVisible();
       await expect(materialGraph).toBeDisabled();
@@ -66,7 +78,7 @@ await render(1);`;
       for (const action of ['to-xml', 'from-xml', 'from-material', 'export']) {
         await expect(scriptPanel.locator(`[data-action="${action}"]`)).toBeHidden();
       }
-      await expect(scriptPanel.locator('.mx-toolbar > .mx-separator:visible')).toHaveCount(1);
+      await expect(scriptPanel.locator('.mx-toolbar > .mx-separator:visible')).toHaveCount(mobile ? 0 : 1);
       await expect(scriptPanel.getByTestId('script-debug-info')).toBeVisible();
       for (const command of ['apply', 'debug', 'pause', 'step', 'stop']) {
         await expect(scriptPanel.getByTestId(`script-${command}`)).toBeVisible();
@@ -90,6 +102,7 @@ await render(1);`;
       await pick(0.72, 0.5);
       await expect(label).toContainText('right');
       await expect(materialGraph).toBeEnabled();
+      await expect(page.locator('#view-material-script .mx-icon-caption')).toHaveText('Material script');
       await expect.poll(async () => {
         const afterSelection: Uint8Array = await view.screenshot();
         return beforeSelection.length !== afterSelection.length

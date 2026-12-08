@@ -20,4 +20,4 @@ render.backend = "pathtracing";
 render.resolution = 256;
 render.depth = 4;
 await render(16);
-await save("p25-scene-graph.png");
+// await save("p25-scene-graph.png");

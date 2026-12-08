@@ -45,8 +45,17 @@ La popup se ferme par **Close**, Échap ou un clic extérieur.
 Les boutons **→ XML**, **XML →**, **Material** et l'export **.mtlx** sont
 réservés au script de matériau. Ils sont masqués dans le script de scène,
 y compris dans la popup ; les onglets de diagnostic restent disponibles.
-Inversement, **Run**, **Debug**, **Pause**, **Step** et **Stop** ne sont affichés
-que dans le script de scène, tout comme **Debug info**.
+Dans le script de matériau, **Apply** applique le script courant à l'objet
+sélectionné (également accessible par Ctrl+Entrée). **Run**, **Debug**,
+**Pause**, **Step**, **Stop** et **Debug info** sont réservés au script de scène.
+Dans le script de matériau, **XML** ouvre le texte MaterialX sans exécuter le
+script ni écraser le texte déjà présent. **→ XML** génère ce texte depuis le
+script courant ; **XML →** convertit le texte en script. L'onglet XML permet
+le copier-coller habituel et propose **Copy**, **Paste**, **Import XML**
+(`.mtlx` ou `.xml`) et **Export XML**. L'import et l'export du texte brut ne
+requièrent aucune conversion : commentaires et modifications manuelles sont
+conservés. L'export **.mtlx** de la barre du script reste, lui, généré depuis
+le script courant. Les erreurs de presse-papiers ou de lecture sont affichées.
 Le graphe du matériau de l'objet sélectionné s'ouvre depuis **View**.
 **Tools / Materials Library** reste accessible sans sélection pour parcourir
 les matériaux et calculer leurs vignettes. L'application d'un matériau et
@@ -56,6 +65,8 @@ Au chargement d'une scène, aucun objet n'est sélectionné. La vue propose le m
 **Selected material graph** est actif pour l'objet sélectionné, et un autre ouvre
 son script lorsqu'il dispose d'un graphe MaterialX. **Scene graph** reste accessible
 sans sélection. Pour les primitives d'un script, il ouvre le graphe du script.
+Les boutons du panneau View affichent leur libellé sous l'icône ; le bouton
+de taille indique **Actual size** ou **Fit view** selon son action.
 Pour une scène importée (USD/glTF), il reconstruit **Render**, les objets et un
 nœud de matériau par objet, y compris les matériaux par défaut. Les modifications
 de visibilité, translation, matrice de transformation, paramètres de matériau et
@@ -759,9 +770,12 @@ pour ne pas onduler régulièrement toute la face.
 ## Scripts de validation des priorités
 
 [examples/scripts](../examples/scripts) contient un script par priorité de
-[ROADMAP_DONE.md](ROADMAP_DONE.md), sur des scènes exigeantes. Chacun enregistre
-ses images et vérifie par `check` les comportements mesurables (arrêt sur
-convergence, réduction des textures, repli raster...) :
+[ROADMAP_DONE.md](ROADMAP_DONE.md), sur des scènes exigeantes. Les commandes
+`save`, `capture` et `video` des exemples sont commentées par défaut : les
+décommenter pour produire les images, vidéos ou autres fichiers mentionnés
+dans cette documentation. Les scripts vérifient aussi par `check` les
+comportements mesurables (arrêt sur convergence, réduction des textures,
+repli raster...) :
 
 | Script | Contenu |
 |---|---|
@@ -842,8 +856,8 @@ sa barre d'outils sont des icônes ; leur nom et leur raccourci s'affichent au s
   import et export de fichiers `.js`. Le script en cours est conservé d'une visite à l'autre.
 - **Partage** : l'icône lien copie une adresse `#script=…` (script compressé). Elle ouvre
   l'éditeur avec ce script **sans l'exécuter**.
-- **Modèles** : scripts types à insérer (rendu d'une scène, comparaison de matériaux,
-  convergence et AOV, séquence animée…).
+- **Modèles** : dans le script de matériau, seuls les modèles de matériau sont
+  proposés ; dans le script de scène, les modèles de scène restent disponibles.
 
 ## Import des documents MaterialX
 
@@ -902,5 +916,4 @@ npm run test:playwright        # Chromium headless
 npm run test:playwright:demo   # navigateur visible et ralenti
 ```
 
-L'application du matériau n'est testée que si le navigateur expose WebGPU
-(ignorée en headless).
+L'a

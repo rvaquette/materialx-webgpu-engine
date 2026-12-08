@@ -1,11 +1,126 @@
 import { chromium, expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { clickScriptExecution, tapScriptView } from './mobile-navigation.ts';
 
 // Run `npm run test:playwright:demo` to watch these tests in a slowed-down browser.
 
 const SOURCE_SCENE = '/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda';
+
+test('barres scène et matériau distinctes, avec diagnostic en popup', async ({ page }, testInfo) => {
+  await page.route('**/__script_toolbar_test__', route => route.fulfill({
+    contentType: 'text/html', body: '<html><body></body></html>',
+  }));
+  await page.goto('/__script_toolbar_test__');
+  await page.evaluate(async () => {
+    const path = '/src/materialx/script-editor-view.ts';
+    const { MaterialXScriptEditor } = await import(/* @vite-ignore */ path) as typeof import('../../src/materialx/script-editor-view.ts');
+    const editor = new MaterialXScriptEditor({ library: new Promise(() => {}) });
+    editor.setScriptKind('scene');
+    document.body.append(editor.element);
+    Object.assign(window, { toolbarTestEditor: editor });
+  });
+  const panel = page.locator('#script-editor-panel');
+  await expect(panel.locator('[data-mobile-view]')).toHaveCount(0);
+  for (const action of ['apply', 'debug', 'pause', 'step', 'stop', 'debug-info']) {
+    await expect(panel.locator(`[data-action="${action}"]`)).toBeVisible();
+  }
+  for (const action of ['to-xml', 'from-xml', 'from-material', 'export']) {
+    await expect(panel.locator(`[data-action="${action}"]`)).toBeHidden();
+  }
+  await expect(panel.getByTestId('script-apply-material')).toBeHidden();
+  await expect(panel.locator('.mx-toolbar > .mx-separator:visible')).toHaveCount(1);
+  await expect(panel.getByTestId('script-templates').locator('option')).toHaveText([
+    'Insert a template…', 'Matériau procédural', 'Rendu path tracing d’une scène',
+    'Même matériau sur tous les objets', 'Comparer des matériaux de la bibliothèque',
+    'Convergence et AOV', 'Séquence animée',
+  ]);
+  await panel.getByTestId('script-debug-info').click();
+  const results = page.getByRole('dialog', { name: 'Script results', exact: true });
+  expect(await results.evaluate(element => element.matches(':modal'))).toBe(true);
+  await expect(results.getByRole('tab')).toHaveText(['Console', 'Variables', 'Parameters', 'XML']);
+  await expect(results.locator('[data-action="to-xml"]')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(results).toBeHidden();
+  await page.evaluate(() => {
+    (window as typeof window & { toolbarTestEditor: import('../../src/materialx/script-editor-view.ts').MaterialXScriptEditor })
+      .toolbarTestEditor.setScriptKind('material');
+  });
+  for (const action of ['apply', 'debug', 'pause', 'step', 'stop', 'debug-info']) {
+    await expect(panel.locator(`[data-action="${action}"]`)).toBeHidden();
+  }
+  for (const action of ['to-xml', 'from-xml', 'from-material', 'export']) {
+    await expect(panel.locator(`[data-action="${action}"]`)).toBeVisible();
+  }
+  await expect(panel.getByTestId('script-apply-material')).toBeVisible();
+  const templates = panel.getByTestId('script-templates');
+  await expect(templates.locator('option')).toHaveText(['Insert a template…', 'Matériau procédural']);
+  await templates.selectOption({ label: 'Matériau procédural' });
+  await expect(panel.locator('.cm-content')).toContainText('new StandardSurface()');
+  await panel.getByTestId('script-edit-xml').click();
+  await expect(results.getByTestId('script-xml')).toBeVisible();
+  const rawXml = '<?xml version="1.0"?>\n<materialx version="1.39"><!-- editable XML --></materialx>';
+  const xmlPath = testInfo.outputPath('raw.mtlx');
+  await writeFile(xmlPath, rawXml);
+  await results.getByTestId('script-import-xml-file').setInputFiles(xmlPath);
+  await expect(results.getByTestId('script-xml')).toHaveValue(rawXml);
+  const editedXml = rawXml.replace('editable XML', 'edited without script conversion');
+  await results.getByTestId('script-xml').fill(editedXml);
+  const downloaded = page.waitForEvent('download');
+  await results.getByRole('button', { name: 'Export XML text', exact: true }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe('material.mtlx');
+  expect(await readFile((await download.path())!, 'utf8')).toBe(editedXml);
+  await expect(panel.locator('.cm-content')).not.toContainText('edited without script conversion');
+});
+
+test('applique le script matériau courant et signale une sélection absente', async ({ page }) => {
+  await page.route('**/__material_apply_test__', route => route.fulfill({
+    contentType: 'text/html', body: '<html><body></body></html>',
+  }));
+  await page.goto('/__material_apply_test__');
+  await page.evaluate(async () => {
+    const editorPath = '/src/materialx/script-editor-view.ts';
+    const apiPath = '/src/materialx/script-api.ts';
+    const { MaterialXScriptEditor } = await import(/* @vite-ignore */ editorPath) as typeof import('../../src/materialx/script-editor-view.ts');
+    const { ScriptLibrary } = await import(/* @vite-ignore */ apiPath) as typeof import('../../src/materialx/script-api.ts');
+    const library = ScriptLibrary.fromXml([`<materialx version="1.39">
+      <nodedef name="ND_standard_surface" node="standard_surface">
+        <input name="base_color" type="color3" value="0.8, 0.8, 0.8" />
+        <output name="out" type="surfaceshader" />
+      </nodedef>
+      <nodedef name="ND_surfacematerial" node="surfacematerial">
+        <input name="surfaceshader" type="surfaceshader" />
+        <output name="out" type="material" />
+      </nodedef>
+    </materialx>`]);
+    const state = { selected: '', xml: '' };
+    const editor = new MaterialXScriptEditor({
+      library: Promise.resolve(library),
+      selectedObject: () => state.selected,
+      onApply: async xml => {
+        if (!state.selected) throw new Error('Sélectionner d’abord un objet de la scène.');
+        state.xml = xml;
+      },
+    });
+    editor.setScriptKind('material');
+    editor.script = 'surface = new StandardSurface(); surface.base_color = [0.2, 0.4, 0.6];';
+    document.body.append(editor.element);
+    Object.assign(window, { materialApplyState: state });
+  });
+  const panel = page.locator('#script-editor-panel');
+  const apply = panel.getByTestId('script-apply-material');
+  await apply.click();
+  await expect(panel.getByTestId('script-status')).toContainText('Sélectionner d’abord un objet');
+  await page.evaluate(() => {
+    (window as typeof window & { materialApplyState: { selected: string } }).materialApplyState.selected = '/object';
+  });
+  await apply.click();
+  await expect(panel.getByTestId('script-status')).toHaveText('Matériau appliqué.');
+  const xml = await page.evaluate(() =>
+    (window as typeof window & { materialApplyState: { xml: string } }).materialApplyState.xml);
+  expect(xml).toContain('name="base_color" type="color3" value="0.2, 0.4, 0.6"');
+});
 
 test('workbench : une erreur de chargement reste visible', async ({ page }) => {
   await page.route('**/__workbench_test__', route => route.fulfill({
@@ -492,8 +607,8 @@ test('documente au survol, enregistre, ouvre un ancien lien et insère des modè
   await openResults(page);
   await expect(page.getByTestId('script-console')).toContainText('Script « essai » enregistré dans Mes scripts.');
   await setScript(e, '');
-  await e.panel.getByTestId('script-templates').selectOption({ label: 'Rendu path tracing d’une scène' });
-  await expectCode(e, 'await render(256);');
+  await e.panel.getByTestId('script-templates').selectOption({ label: 'Matériau procédural' });
+  await expectCode(e, 'surface.base_color = blend.out;');
   await e.panel.getByTestId('script-library').selectOption('essai');
   await expectCode(e, 'noise.octaves = 5;');
 
@@ -1313,54 +1428,4 @@ test('Scene and project propose les scripts de scène, sans liste dans le script
   await expect(e.panel.getByTestId('script-examples')).toHaveCount(0);
 });
 
-test('pilote le viewer depuis un script : scène, rendu, matériau conditionnel', async ({ page }, info) => {
-  test.setTimeout(300_000);
-  await page.goto('/');
-  const webgpu = await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter()));
-  test.skip(!webgpu, 'WebGPU indisponible dans ce navigateur.');
-  await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-  await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-  await page.locator('#open-script-editor').click();
-  const e = editor(page);
-  await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-  await setScript(e, `await scene("${SOURCE_SCENE.replace('/?entry=', '')}");
-render.backend = "pathtracing";
-render.depth = 4;
-n = new Fractal3d("float");
-surface = new StandardSurface();
-surface.base_color = n.out > 0 ? [0.9, 0.2, 0.1] : [0.1, 0.2, 0.9];
-surface.specular_roughness = Math.abs(n.out) * 0.5 + 0.2;
-await assign(objects()[0], surface);
-await render(4);`);
-  await expect(e.status).toContainText('5 commandes viewer', { timeout: 30_000 });
-  await pause(page, info);
-  await clickScriptExecution(page, 'apply');
-  await expect(e.status).toHaveText('Script exécuté.', { timeout: 240_000 });
-  await expect(e.xml).toHaveValue(/<ifgreater name="ifgreater" type="color3">/);
-  await expect(e.xml).toHaveValue(/<absval name="absval" type="float">/);
-  await expect(page.locator('#pathtracing-spp')).toBeVisible();
-  await page.getByRole('button', { name: 'Close Script', exact: true }).click();
-  await pause(page, info, 4000);
-});
-
-test('applique le matériau scripté à l’objet sélectionné', async ({ page }, info) => {
-  test.setTimeout(240_000);
-  await page.goto(SOURCE_SCENE);
-  const webgpu = await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter()));
-  test.skip(!webgpu, 'WebGPU indisponible dans ce navigateur.');
-  await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-  await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-
-  await page.locator('#open-script-editor').click();
-  const e = editor(page);
-  await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
-  await caretOn(e, 'blend.fg');
-  await e.helper.getByTestId('helper-color').fill('#20c040');
-  await pause(page, info);
-  await clickScriptExecution(page, 'apply');
-  await expect(e.status).toHaveText('Matériau appliqué.', { timeout: 180_000 });
-  await expect(page.locator('#status')).toBeHidden();
-  await page.getByRole('button', { name: 'Close Script', exact: true }).click();
-  await pause(page, info, 5000);
-  await info.attach('rendu', { body: await page.locator('#view').screenshot(), contentType: 'image/png' });
-});
+test('pilote le viewer depuis un script : scène, rendu, matériau conditionnel', async ({ page }, info

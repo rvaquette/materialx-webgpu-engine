@@ -26,7 +26,8 @@ const library = ScriptLibrary.fromXml([`<materialx version="1.39">
 </materialx>`]);
 
 const example = readFileSync(fileURLToPath(new URL('../../examples/scripts/p25-scene-graph.js', import.meta.url)), 'utf8')
-  .replace(/\r\n/g, '\n');
+  .replace(/\r\n/g, '\n')
+  .replace('// await save("p25-scene-graph.png");', 'await save("p25-scene-graph.png");');
 
 describe('typed scene graph prototype', () => {
   it('generates the example script with one shared surface and displacement for both objects', () => {
@@ -89,10 +90,11 @@ describe('typed scene graph prototype', () => {
       .toBe(compiled);
   });
 
-  it('keeps both Priority 21 graph examples editable in the scene graph', () => {
+  it('keeps both Priority 21 graph examples editable with their PNG export enabled', () => {
     for (const file of ['p21-fur-graph.js', 'p21-coiffure-graph.js']) {
       const source = readFileSync(fileURLToPath(new URL(`../../examples/scripts/${file}`, import.meta.url)), 'utf8')
-        .replace(/\r\n/g, '\n');
+        .replace(/\r\n/g, '\n')
+        .replace('// await save(', 'await save(');
       const imported = scriptToSceneGraph(source, library);
       const hair = imported.graph.nodes.find(node => node.kind === 'hair');
       expect(hair).toBeDefined();

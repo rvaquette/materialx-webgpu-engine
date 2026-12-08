@@ -31,10 +31,10 @@ render.resolution = 256;
 render.environment = true;
 render.backend = "raster";
 setCamera({ eye: [3.4, 2.4, 4.2], target: [0, 0.6, 0], fov: 38 });
-await save("p12-environment-postprocess-raster.png");
+// await save("p12-environment-postprocess-raster.png");
 
 await setTime(1);
 render.backend = "pathtracing";
 render.depth = 6;
 await render(128);
-await save("p12-environment-postprocess-pathtracing.png");
+// await save("p12-environment-postprocess-pathtracing.png");

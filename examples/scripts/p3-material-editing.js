@@ -45,14 +45,14 @@ marble.subsurface = 0.25;
 marble.subsurface_color = tint;
 marble.subsurface_radius = [0.9, 0.7, 0.5];
 await assign(ball, marble);
-await save("marbre-procedural.mtlx", marble);
+// await save("marbre-procedural.mtlx", marble);
 
 // 2. Document à nodegraph (briques procédurales) importé, aplati, puis retouché.
 bricks = await load(`${library}/standard_surface_brick_procedural.mtlx`);
 mortar = node("node_color_11");
 mortar.value = [0.05, 0.06, 0.09];
 await assign(neutral, bricks);
-await save("briques-retouchees.mtlx", bricks);
+// await save("briques-retouchees.mtlx", bricks);
 
 // 3. Le sol reçoit un matériau OpenPBR piloté par le même bruit (graphes partagés).
 floor = new OpenPbrSurface();
@@ -64,7 +64,7 @@ await assign("/World/Ground", floor);
 for (const backend of ["raster", "pathtracing"]) {
   render.backend = backend;
   await render(backend === "raster" ? undefined : spp(128));
-  await save(`01-scripts-${backend}.png`);
+  // await save(`01-scripts-${backend}.png`);
 }
 
 // 4. Matériau → Script : le matériau résolu par le moteur redevient un script modifiable.
@@ -77,7 +77,7 @@ surface.coat_color = [0.8, 1, 0.85];
 await assign(ball, surface);
 render.backend = "pathtracing";
 await render(spp(128));
-await save("02-materiau-courant-retouche.png");
+// await save("02-materiau-courant-retouche.png");
 
 // 5. Paramètres en uniformes : modifiés sans recompilation, comme dans l'éditeur.
 const parameters = materialParameters(ball);
@@ -87,6 +87,6 @@ if (coat) {
   for (const value of [0, 0.25, 0.6]) {
     await setMaterialParameters(ball, { [coat.id]: value });
     await render(spp(64));
-    await save(`03-coat-roughness-${value}.png`);
+    // await save(`03-coat-roughness-${value}.png`);
   }
 }

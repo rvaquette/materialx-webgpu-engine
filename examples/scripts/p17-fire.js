@@ -75,7 +75,7 @@ for (const frame of frames) {
   placeEmbers(frame);
   await setTime(frame);
   await setLight(fireLight.path, { intensity: 8 + 2 * Math.sin(frame * 0.55) });
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
 }
 render.backend = "pathtracing";
 render.depth = 8;
@@ -86,5 +86,5 @@ for (const frame of [0, 12, 24]) {
   await setTime(frame);
   await setLight(fireLight.path, { intensity: 0 });
   await render(mobile ? 32 : 384);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

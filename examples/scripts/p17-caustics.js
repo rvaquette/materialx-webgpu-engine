@@ -36,5 +36,5 @@ render.depth = 8;
 await setTime(0);
 for (const samples of mobile ? [64] : [256, 1024, 4096]) {
   await render(samples);
-  await save(`caustics-${samples}.png`);
+  // await save(`caustics-${samples}.png`);
 }

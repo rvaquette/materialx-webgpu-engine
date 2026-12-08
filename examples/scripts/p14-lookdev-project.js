@@ -30,9 +30,9 @@ render.resolution = 256;
 render.environment = true;
 render.backend = "raster";
 setCamera({ eye: [3.6, 2.5, 5], target: [0, 0.65, 0], fov: 40 });
-await save("p14-lookdev-project-raster.png");
+// await save("p14-lookdev-project-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 6;
 await render(128);
-await save("p14-lookdev-project-pathtracing.png");
+// await save("p14-lookdev-project-pathtracing.png");

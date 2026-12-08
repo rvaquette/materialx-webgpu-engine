@@ -48,9 +48,9 @@ render.resolution = 256;
 render.environment = true;
 render.backend = "raster";
 setCamera({ eye: [4.8, 3.2, 7.5], target: [0, 0, 0], fov: 40 });
-await save("p15-boolean-operations-raster.png");
+// await save("p15-boolean-operations-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 6;
 await render(128);
-await save("p15-boolean-operations-pathtracing.png");
+// await save("p15-boolean-operations-pathtracing.png");

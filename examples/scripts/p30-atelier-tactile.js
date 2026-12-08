@@ -14,4 +14,4 @@ setCamera({ eye: [3.4, 2.2, 4.5], target: [0, 0.7, 0], fov: 42, near: 0.1, far: 
 render.backend = "pathtracing";
 render.resolution = 256;
 await render(16);
-await save("p30-atelier-tactile.png");
+// await save("p30-atelier-tactile.png");

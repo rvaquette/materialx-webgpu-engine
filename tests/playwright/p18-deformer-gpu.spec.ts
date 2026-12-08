@@ -129,7 +129,7 @@ for (const name of ['materialx', 'nanovdb']) test(`${name} field is evaluated on
     await page.waitForFunction(() => typeof (globalThis as { __mxRunScript?: unknown }).__mxRunScript === 'function');
     const result = await page.evaluate(async name => {
       const source = await (await fetch(`/examples/scripts/p18-${name}-field.js`)).text();
-      const script = source.replace(/await save\([^;]+;/, '').replace(/await video\([^;]+;/, 'await setTime(12);');
+      const script = source.replace(/\/\/ await video\([^;]+;/, 'await setTime(12);');
       const run = (globalThis as unknown as { __mxRunScript(code: string): Promise<{ ok: boolean; message?: string }> }).__mxRunScript;
       const response = await run(script);
       return { ...response, dispatches: performance.getEntriesByName('deformer:compute').length };

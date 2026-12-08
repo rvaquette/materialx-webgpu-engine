@@ -15,4 +15,4 @@ render.backend = "pathtracing";
 render.resolution = 256;
 await render(16);
 render.paused = true;
-await save("p29-atelier.png");
+// await save("p29-atelier.png");

@@ -27,12 +27,12 @@ setCamera({ eye: [3.5, 2.8, 6], target: [0, 1.4, 0], fov: 38 });
 await render(1);
 check(stats()?.drawnBy === "raster", "étincelles : rendu raster");
 await setTime(30);
-await save("p20-sparks.png");
-await video("p20-sparks-raster.mp4", { start: 0, end: 48, fps: 4 });
+// await save("p20-sparks.png");
+// await video("p20-sparks-raster.mp4", { start: 0, end: 48, fps: 4 });
 
 render.resolution = 128;
 render.backend = "pathtracing";
 render.depth = 3;
 await render(1);
 check(stats()?.drawnBy === "pathtracing", "étincelles : rendu path tracing");
-await video("p20-sparks-pathtracing.mp4", { start: 0, end: 48, fps: 4, samples: 4, shutter: [-1, 1], steps: 2 });
+// await video("p20-sparks-pathtracing.mp4", { start: 0, end: 48, fps: 4, samples: 4, shutter: [-1, 1], steps: 2 });

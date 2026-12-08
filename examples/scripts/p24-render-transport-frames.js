@@ -1,6 +1,7 @@
 // Priorité 24 : images source pour l'étude du transport vidéo des rendus.
 // Génère une séquence raster déterministe à 24 i/s depuis une scène USD animée.
 // npm run script -- examples/scripts/p24-render-transport-frames.js --out docs/images/p24
+// Décommenter les exports pour mesurer aussi le temps de capture des images.
 
 const mobile = capabilities()?.mobile === true;
 const pathTraceResolution = mobile ? 256 : 512;
@@ -22,7 +23,7 @@ for (const [width, directory] of [[512, "01-raster"], [256, "03-raster-256"]]) {
     const started = performance.now();
     await setTime(time);
     check(stats().time === time, `timecode ${time} appliqué`);
-    await save(`${directory}/frame-${pad(time - first)}.png`);
+    // await save(`${directory}/frame-${pad(time - first)}.png`);
     frames.push({ time, elapsedMs: Math.round(performance.now() - started) });
   }
   const times = frames.map(frame => frame.elapsedMs);
@@ -45,7 +46,7 @@ for (const time of [first, first + 6, last]) {
   const started = performance.now();
   await setTime(time);
   await render(samples);
-  await save(`02-pathtracing/frame-${pad(time - first)}.png`);
+  // await save(`02-pathtracing/frame-${pad(time - first)}.png`);
   pathTraceFrames.push({ time, samples, elapsedMs: Math.round(performance.now() - started) });
 }
 

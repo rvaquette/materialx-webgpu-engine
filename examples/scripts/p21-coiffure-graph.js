@@ -22,4 +22,4 @@ render.backend = "pathtracing";
 render.resolution = 256;
 render.depth = 4;
 await render(16);
-await save("p21-coiffure-graph.png");
+// await save("p21-coiffure-graph.png");

@@ -44,7 +44,7 @@ render.environment = true;
 setCamera({ eye: [4.5, 3.8, 6], target: [0, 0.5, 0], fov: 38 });
 
 render.backend = "raster";
-await save("p16-extension-shaders-raster.png");
+// await save("p16-extension-shaders-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 5;
@@ -55,13 +55,13 @@ lens.bokehBlades = 6;
 lens.bokehRotation = 12;
 await postprocess(lens.out);
 await render(128);
-await save("p16-extension-shaders-beauty.png");
+// await save("p16-extension-shaders-beauty.png");
 
 lens.projection = "equirectangular";
 lens.apertureRadius = 0;
 await postprocess(lens.out);
 await render(128);
-await save("p16-extension-shaders-panorama.png");
+// await save("p16-extension-shaders-panorama.png");
 
 lens.projection = "perspective";
 await postprocess(lens.out);
@@ -69,7 +69,7 @@ const aovSettings = new AovShader();
 aovSettings.view = "albedo";
 await aov(aovSettings.out);
 await render(128);
-await save("p16-extension-shaders-albedo.png");
+// await save("p16-extension-shaders-albedo.png");
 
 const position = new Position();
 position.space = "world";
@@ -81,5 +81,5 @@ heightAov.source = "scalar";
 heightAov.scalar = components.outy;
 await aov(heightAov.out);
 await render(128);
-await save("p16-extension-shaders-height.png");
-await save("p16-extension-shaders-height.pfm");
+// await save("p16-extension-shaders-height.png");
+// await save("p16-extension-shaders-height.pfm");

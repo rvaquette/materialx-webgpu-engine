@@ -3,11 +3,13 @@
 export interface ScriptTemplate {
   label: string;
   code: string;
+  kind: 'material' | 'scene';
 }
 
 export const SCRIPT_TEMPLATES: readonly ScriptTemplate[] = [
   {
     label: 'Matériau procédural',
+    kind: 'material',
     code: `noise = new Fractal3d("float");
 noise.octaves = 4;
 
@@ -23,6 +25,7 @@ surface.specular_roughness = 0.3;
   },
   {
     label: 'Rendu path tracing d’une scène',
+    kind: 'scene',
     code: `await scene("./scenes/standard-shader-ball/standard-shader-ball.usda");
 render.resolution = 512;
 render.backend = "pathtracing";
@@ -34,6 +37,7 @@ await save("rendu.png");
   },
   {
     label: 'Même matériau sur tous les objets',
+    kind: 'scene',
     code: `surface = new StandardSurface();
 surface.base_color = [0.8, 0.8, 0.8];
 surface.metalness = 1;
@@ -45,6 +49,7 @@ for (const object of objects()) {
   },
   {
     label: 'Comparer des matériaux de la bibliothèque',
+    kind: 'scene',
     code: `await scene("./scenes/standard-shader-ball/standard-shader-ball.usda");
 render.backend = "pathtracing";
 const materials = [
@@ -60,6 +65,7 @@ for (const path of materials) {
   },
   {
     label: 'Convergence et AOV',
+    kind: 'scene',
     code: `render.backend = "pathtracing";
 render.noiseTarget = 0.02;
 render.stopOnConvergence = true;
@@ -75,6 +81,7 @@ render.view = "beauty";
   },
   {
     label: 'Séquence animée',
+    kind: 'scene',
     code: `const range = timeline() ?? { start: 0, end: 24, fps: 24 };
 render.backend = "pathtracing";
 await video("animation.mp4", { start: range.start, end: range.end, fps: range.fps, samples: 64 });

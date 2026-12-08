@@ -39,12 +39,12 @@ setCamera({ eye: [3, 2.8, 5], target: [0, 1, 0], fov: 36 });
 await render(1);
 check(stats()?.drawnBy === "raster", "cascade : rendu raster");
 await setTime(30);
-await save("p20-waterfall.png");
-await video("p20-waterfall-raster.mp4", { start: 0, end: 48, fps: 4 });
+// await save("p20-waterfall.png");
+// await video("p20-waterfall-raster.mp4", { start: 0, end: 48, fps: 4 });
 
 render.resolution = 128;
 render.backend = "pathtracing";
 render.depth = 3;
 await render(1);
 check(stats()?.drawnBy === "pathtracing", "cascade : rendu path tracing");
-await video("p20-waterfall-pathtracing.mp4", { start: 0, end: 48, fps: 4, samples: 4, shutter: [-1, 1], steps: 2 });
+// await video("p20-waterfall-pathtracing.mp4", { start: 0, end: 48, fps: 4, samples: 4, shutter: [-1, 1], steps: 2 });

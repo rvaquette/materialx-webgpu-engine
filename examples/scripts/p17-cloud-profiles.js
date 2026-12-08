@@ -60,9 +60,9 @@ for (const frame of [0, 12, 24]) {
   cirrusLayer.translate = [frame * 0.015, 12.2, 0];
   await setTime(frame);
   render.backend = "raster";
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
   render.backend = "pathtracing";
   render.depth = 24;
   await render(mobile ? 128 : 1024);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

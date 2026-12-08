@@ -29,9 +29,9 @@ new Sphere({ radius: 1.25, material });
 render.resolution = 256;
 render.backend = "raster";
 setCamera({ eye: [3.2, 2.2, 4.1], target: [0, 0, 0], fov: 40 });
-await save("p13-baked-material-raster.png");
+// await save("p13-baked-material-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 6;
 await render(128);
-await save("p13-baked-material-pathtracing.png");
+// await save("p13-baked-material-pathtracing.png");

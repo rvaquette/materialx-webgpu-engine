@@ -18,4 +18,4 @@ setCamera({ eye: [3.7, 2.8, 5.5], target: [0.15, 0.55, 0], fov: 42 });
 render.backend = "pathtracing";
 render.resolution = 256;
 await render(16);
-await save("p30bis-graphe-scene.png");
+// await save("p30bis-graphe-scene.png");

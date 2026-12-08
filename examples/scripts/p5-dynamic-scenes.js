@@ -21,7 +21,7 @@ render.backend = "raster";
 let started = performance.now();
 for (let t = range.start; t <= range.end; t += 2) {
   await setTime(t);
-  await save(`01-raster/frame-${pad(t)}.png`);
+  // await save(`01-raster/frame-${pad(t)}.png`);
 }
 log(`Raster : ${((performance.now() - started) / 25).toFixed(0)} ms par image (enregistrement compris)`);
 
@@ -32,7 +32,7 @@ for (const t of [0, 12, 23, 24, 25, 36, 48]) {
   await setTime(t);
   check(stats().time === t, `instant ${t} appliqué`);
   await render(spp(64));
-  await save(`02-pathtracing/frame-${pad(t)}.png`);
+  // await save(`02-pathtracing/frame-${pad(t)}.png`);
 }
 
 // 3. Variant set : finition métal du cube, recomposition avec caméra et temps conservés.
@@ -41,7 +41,7 @@ check(finish?.variants.includes("metal"), "variant set finish exposé");
 await setVariant("/World/Rig/Cube", "finish", "metal");
 check(stats().time === 48, "le changement de variante conserve l'instant");
 await render(spp(64));
-await save("03-variante-metal.png");
+// await save("03-variante-metal.png");
 
 // 4. Modifications explicites : prioritaires sur l'animation.
 setTransform("/World/Rig/Cube", transform({ translate: [0, 1.5, 1], rotate: [25, 45, 0], scale: 1.4 }));
@@ -50,10 +50,10 @@ setLight("/World/Lights/Key", { intensity: 120, color: [0.3, 0.6, 1] });
 setLight("/World/Lights/Fill", { transform: transform({ translate: [-6, 3, 6] }) });
 setCamera({ eye: [7, 5, 10], target: [0, 1, 0], fov: 40 });
 await render(spp(128));
-await save("04-modifications-api.png");
+// await save("04-modifications-api.png");
 await setTime(0);
 await render(spp(64));
-await save("04-modifications-api-t0.png");
+// await save("04-modifications-api-t0.png");
 
 // 5. Paramètres de matériaux en uniformes (UsdPreviewSurface du panneau) : sans recompilation.
 const panel = materialParameters("/World/Panel");
@@ -62,7 +62,7 @@ check(panel.some(p => p.id === color.id), "couleur diffuse du panneau éditable"
 for (const [label, rgb] of [["vert", [0.1, 0.9, 0.2]], ["jaune", [1, 0.85, 0.1]]]) {
   await setMaterialParameters("/World/Panel", { [color.id]: rgb });
   await render(spp(64));
-  await save(`05-panneau-${label}.png`);
+  // await save(`05-panneau-${label}.png`);
 }
 
 // Retour à l'état de la scène : les overrides sont retirés.
@@ -77,15 +77,15 @@ for (let t = 0; t <= 12; t += 1) {
   await setTime(t);
   await render(4);
 }
-await save("06-historique-temporel-16.png");
+// await save("06-historique-temporel-16.png");
 render.temporalHistory = 0;
 await setTime(12);
 await render(4);
-await save("06-sans-historique-4spp.png");
+// await save("06-sans-historique-4spp.png");
 
 // 7. Flou de mouvement : échantillons répartis sur l'intervalle d'obturation.
 for (const [label, shutter] of [["court", [20, 22]], ["long", [12, 36]]]) {
-  await capture(`07-flou-${label}.png`, { samples: spp(256), shutter, steps: 32 });
+  // await capture(`07-flou-${label}.png`, { samples: spp(256), shutter, steps: 32 });
 }
 await setTime(24);
-await capture("07-net-t24.png", { samples: spp(256) });
+// await capture("07-net-t24.png", { samples: spp(256) });

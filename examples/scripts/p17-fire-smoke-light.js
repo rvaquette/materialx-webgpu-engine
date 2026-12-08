@@ -34,4 +34,4 @@ render.backend = "pathtracing";
 render.depth = 12;
 setCamera({ eye: [5, 4, 8], target: [0, 2.7, 0], fov: 36 });
 await render(mobile ? 64 : 512);
-await save("fire-smoke.png");
+// await save("fire-smoke.png");

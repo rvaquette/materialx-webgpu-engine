@@ -35,7 +35,7 @@ for (const frame of frames) {
   smoke.center = [drift, 0, 0];
   plume.translate = [drift, 2.2, 0];
   await setTime(frame);
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
 }
 render.backend = "pathtracing";
 render.depth = 8;
@@ -45,5 +45,5 @@ for (const frame of [0, 12, 24]) {
   plume.translate = [drift, 2.2, 0];
   await setTime(frame);
   await render(mobile ? 16 : 256);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

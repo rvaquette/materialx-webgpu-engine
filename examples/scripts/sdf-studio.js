@@ -97,9 +97,9 @@ setCamera({ eye: [4.5, 3.4, 7.3], target: [0, 0.8, 0], fov: 42 });
 
 render.backend = "raster";
 await render(1);
-await save("sdf-studio-raster.png");
+// await save("sdf-studio-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 6;
 await render(128);
-await save("sdf-studio-pathtracing.png");
+// await save("sdf-studio-pathtracing.png");

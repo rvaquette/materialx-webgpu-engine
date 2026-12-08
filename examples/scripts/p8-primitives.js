@@ -60,17 +60,17 @@ setCamera({ eye: [4.2, 3, 5.2], target: [0, 0.4, 0], fov: 40 });
 
 // 1. Raster puis path tracing de la même scène.
 render.backend = "raster";
-await save("01-raster.png");
+// await save("01-raster.png");
 render.backend = "pathtracing";
 render.depth = 8;
 await render(spp(256));
-await save("02-pathtracing.png");
+// await save("02-pathtracing.png");
 
 // 2. Déplacement et masquage : appliqués sans recharger la scène.
 ball.translate = [0, 1.4, 0];
 pipe.visible = false;
 await render(spp(128));
-await save("03-deplacement.png");
+// await save("03-deplacement.png");
 ball.translate = [0, 0.6, 0];
 pipe.visible = true;
 
@@ -81,14 +81,14 @@ ball.material = glass;
 box.resolution = 4;
 cone.resolution = 6;
 await render(spp(256));
-await save("04-modifications.png");
+// await save("04-modifications.png");
 
 // 4. Export USD : gprims implicites (tore et disque en maillages) et documents MaterialX à côté.
 // Le fichier se recharge comme une scène ordinaire (scene("…/primitives.usda")).
-await save("scene/primitives.usda");
+// await save("scene/primitives.usda");
 
 // 5. Suppression d'un objet.
 pill.remove();
 check(objects().length === 7, "capsule retirée");
 await render(spp(128));
-await save("05-sans-capsule.png");
+// await save("05-sans-capsule.png");

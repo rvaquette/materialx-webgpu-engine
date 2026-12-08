@@ -15,5 +15,5 @@ setCamera({ eye: [3.4, 2.4, 5], target: [0, 0.6, 0], fov: 42 });
 render.backend = "raster";
 render.resolution = 256;
 await render();
-await save("p32-suivi-taches.png");
-await video("p32-suivi-taches.mp4", { start: 0, end: 4, fps: 12 });
+// await save("p32-suivi-taches.png");
+// await video("p32-suivi-taches.mp4", { start: 0, end: 4, fps: 12 });

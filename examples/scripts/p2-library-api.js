@@ -48,7 +48,7 @@ for (const resolution of mobile ? [256] : [256, "1024x768"]) {
         continue;
       }
       check(stats().drawnBy === backend, `${name} rendu par ${backend} sans repli (${resolution})`);
-      await save(`${resolution}/${name}-${backend}.png`);
+      // await save(`${resolution}/${name}-${backend}.png`);
     }
   }
 }
@@ -57,12 +57,12 @@ for (const resolution of mobile ? [256] : [256, "1024x768"]) {
 render.resolution = mobile ? 256 : 512;
 render.backend = "pathtracing";
 await assign(ball, `${library}/StandardSurface/standard_surface_carpaint.mtlx`);
-await capture("capture-carpaint.png", { samples: spp(128) });
-await capture("capture-carpaint-bis.png", { samples: spp(128) });
+// await capture("capture-carpaint.png", { samples: spp(128) });
+// await capture("capture-carpaint-bis.png", { samples: spp(128) });
 log("Les deux captures doivent être identiques au pixel près (suite de Sobol déterministe).");
 
 // Recharger la scène rétablit les liaisons USD d'origine.
 await scene("./scenes/standard-shader-ball/standard-shader-ball.usda");
 render.backend = "raster";
 await render();
-await save("liaisons-usd-restaurees.png");
+// await save("liaisons-usd-restaurees.png");

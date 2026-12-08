@@ -26,9 +26,9 @@ new Sphere({ radius: 1.25, material });
 render.resolution = 256;
 render.backend = "raster";
 setCamera({ eye: [3.2, 2.2, 4.1], target: [0, 0, 0], fov: 40 });
-await save("p10-node-reference-raster.png");
+// await save("p10-node-reference-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 6;
 await render(128);
-await save("p10-node-reference-pathtracing.png");
+// await save("p10-node-reference-pathtracing.png");

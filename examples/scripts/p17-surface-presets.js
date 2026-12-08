@@ -39,9 +39,9 @@ for (const frame of [0, 12, 24]) {
   sand.wetness = 0.3 + 0.5 * frame / 24;
   key.translate = [-4 + 3 * frame / 24, 5, 4];
   render.backend = "raster";
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
   render.backend = "pathtracing";
   render.depth = 10;
   await render(mobile ? 32 : 512);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

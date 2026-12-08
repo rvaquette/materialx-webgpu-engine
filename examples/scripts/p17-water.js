@@ -35,7 +35,7 @@ setCamera({ eye: [0, 1.5, 11], target: [0, 0.3, 0], fov: 45 });
 render.backend = "raster";
 for (const frame of frames) {
   await setTime(frame);
-  await save(`01-raster/frame-${pad(frame)}.png`);
+  // await save(`01-raster/frame-${pad(frame)}.png`);
 }
 render.backend = "pathtracing";
 // Refractive path transport replaces the decorative raster projection.
@@ -44,5 +44,5 @@ render.depth = 6;
 for (const frame of [0, 12, 24]) {
   await setTime(frame);
   await render(mobile ? 32 : 512);
-  await save(`02-pathtracing/frame-${pad(frame)}.png`);
+  // await save(`02-pathtracing/frame-${pad(frame)}.png`);
 }

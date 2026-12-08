@@ -323,9 +323,11 @@ export class MaterialXScriptEditor {
         ${iconButton('stop', 'Stop the script (Shift+F5)', { class: 'danger', 'data-action': 'stop', 'data-testid': 'script-stop', disabled: '' }, 'Stop')}
         ${iconButton('pulse', 'Debug info', { 'data-action': 'debug-info', 'data-testid': 'script-debug-info',
           'aria-haspopup': 'dialog', 'aria-controls': 'script-results-panel' }, 'Debug info')}
+        ${iconButton('play', 'Apply script to selected object (Ctrl+Enter)', { class: 'primary', 'data-action': 'apply-material', 'data-testid': 'script-apply-material' }, 'Apply')}
         ${iconButton('wand', 'Selected object material → script', { 'data-action': 'from-material', 'data-testid': 'script-from-material' }, 'Material')}
         ${iconButton('toXml', 'Script → XML MaterialX', { 'data-action': 'to-xml', 'data-testid': 'script-to-xml' }, '→ XML')}
         ${iconButton('fromXml', 'XML MaterialX → script', { 'data-action': 'from-xml', 'data-testid': 'script-from-xml' }, 'XML →')}
+        ${iconButton('file', 'Edit MaterialX XML', { 'data-action': 'edit-xml', 'data-testid': 'script-edit-xml' }, 'XML')}
         ${iconButton('download', 'Export material (.mtlx)', { 'data-action': 'export', 'data-testid': 'script-export' }, '.mtlx')}
         ${separator}
         ${iconButton('save', 'Save to My scripts (Ctrl+S)', { 'data-action': 'save', 'data-testid': 'script-save' }, 'Save')}
@@ -393,6 +395,13 @@ export class MaterialXScriptEditor {
       <div class="mx-tab-panel" role="tabpanel" data-panel="variables" data-testid="script-variables" hidden></div>
       <div class="mx-tab-panel mx-parameters" role="tabpanel" data-panel="parameters" data-testid="script-parameters" hidden></div>
       <div class="mx-tab-panel" role="tabpanel" data-panel="xml" hidden>
+        <div class="mx-toolbar" role="toolbar" aria-label="MaterialX XML">
+          ${iconButton('upload', 'Import MaterialX XML', { 'data-action': 'import-xml' }, 'Import XML')}
+          ${iconButton('download', 'Export XML text', { 'data-action': 'export-xml' }, 'Export XML')}
+          ${iconButton('file', 'Copy XML text', { 'data-action': 'copy-xml' }, 'Copy')}
+          ${iconButton('file', 'Paste XML text', { 'data-action': 'paste-xml' }, 'Paste')}
+        </div>
+        <input type="file" accept=".mtlx,.xml,application/xml,text/xml" data-testid="script-import-xml-file" hidden>
         <textarea class="mx-xml" spellcheck="false" aria-label="Document MaterialX" data-testid="script-xml"
           placeholder="MaterialX document: use “Script → XML” to generate one, or paste a document and use “XML → Script”."></textarea>
       </div>
@@ -530,9 +539,8 @@ export class MaterialXScriptEditor {
       (this.#buttons[button.dataset['action']!] ??= []).push(button);
     }
     const templates = $<HTMLSelectElement>('script-templates');
-    for (const [index, template] of SCRIPT_TEMPLATES.entries()) templates.append(new Option(template.label, String(index)));
     templates.addEventListener('change', () => {
-      const template = SCRIPT_TEMPLATES[Number(templates.value)];
+      const template = templates.value ? SCRIPT_TEMPLATES[Number(templates.value)] : undefined;
       templates.value = '';
       if (template) this.insertTemplate(template.code);
     });
@@ -585,6 +593,7 @@ export class MaterialXScriptEditor {
       startedOutsideResults = false;
     });
     this.#bind();
+    this.#refreshMaterialActions();
     window.addEventListener('pagehide', () => this.#saveDraft());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.#saveDraft(); });
     this.#setStatus('Chargement des NodeDefs MaterialX...');
@@ -622,9 +631,16 @@ export class MaterialXScriptEditor {
 
   #refreshMaterialActions(): void {
     const scene = (this.#scriptKind ?? (this.#hasSceneCommands ? 'scene' : 'material')) === 'scene';
+    const templates = this.element.querySelector<HTMLSelectElement>('[data-testid="script-templates"]')!;
+    const templateKind = scene ? 'scene' : 'material';
+    if (templates.dataset['kind'] !== templateKind) {
+      templates.replaceChildren(new Option('Insert a template…', ''), ...SCRIPT_TEMPLATES.flatMap((template, index) =>
+        scene || template.kind === 'material' ? [new Option(template.label, String(index))] : []));
+      templates.dataset['kind'] = templateKind;
+    }
     for (const root of [this.element, this.resultsPanel]) {
       for (const button of root.querySelectorAll<HTMLButtonElement>(
-        '[data-action="to-xml"], [data-action="from-xml"], [data-action="from-material"], [data-action="export"]',
+        '[data-action="apply-material"], [data-action="to-xml"], [data-action="from-xml"], [data-action="from-material"], [data-action="export"], [data-action="edit-xml"], [data-action="import-xml"], [data-action="export-xml"], [data-action="copy-xml"], [data-action="paste-xml"]',
       )) button.hidden = scene;
       for (const button of root.querySelectorAll<HTMLButtonElement>(
         '[data-action="apply"], [data-action="debug"], [data-action="pause"], [data-action="step"], [data-action="stop"], [data-action="debug-info"]',
@@ -925,7 +941,7 @@ export class MaterialXScriptEditor {
     const state = this.#state();
     const running = state !== 'idle';
     const busy = running || this.#parameterBusy;
-    for (const action of ['apply', 'debug', 'remote', 'from-material', 'from-xml']) {
+    for (const action of ['apply', 'apply-material', 'debug', 'remote', 'from-material', 'from-xml']) {
       for (const button of this.#buttons[action] ?? []) button.disabled = busy;
     }
     for (const button of this.#buttons['from-material'] ?? []) {
@@ -2222,7 +2238,7 @@ export class MaterialXScriptEditor {
       const tab = button?.dataset['tab'] as Tab | undefined;
       if (tab) { this.#selectTab(tab); return; }
       const action = button?.dataset['action'];
-      if (action === 'apply') void this.apply();
+      if (action === 'apply' || action === 'apply-material') void this.apply();
       else if (action === 'debug') void this.debug();
       else if (action === 'debug-info') this.showResults();
       else if (action === 'pause') this.togglePause();
@@ -2230,6 +2246,17 @@ export class MaterialXScriptEditor {
       else if (action === 'stop') this.stop();
       else if (action === 'to-xml') void this.scriptToXml();
       else if (action === 'from-xml') void this.xmlToScript();
+      else if (action === 'edit-xml') this.#selectTab('xml');
+      else if (action === 'import-xml') this.resultsPanel.querySelector<HTMLInputElement>('[data-testid="script-import-xml-file"]')!.click();
+      else if (action === 'export-xml') void this.#guard('Texte XML exporté.', async () => {
+        downloadBlob(new Blob([this.#xml.value], { type: 'application/xml' }), 'material.mtlx', this.resultsPanel);
+      });
+      else if (action === 'copy-xml') void this.#guard('Texte XML copié.', async () => {
+        await navigator.clipboard.writeText(this.#xml.value);
+      });
+      else if (action === 'paste-xml') void this.#guard('Texte XML collé.', async () => {
+        this.#xml.value = await navigator.clipboard.readText();
+      });
       else if (action === 'from-material') void this.materialToScript();
       else if (action === 'export') void this.export();
       else if (action === 'save') void this.saveScript();
@@ -2320,7 +2347,7 @@ export class MaterialXScriptEditor {
       else if (action === 'close') this.element.dispatchEvent(new CustomEvent('script-editor-close', { bubbles: true }));
     };
     const eventRoots = this.#options.workbench ? this.#roots
-      : [this.element, ...(this.#options.remoteSettingsContainer ? [this.#options.remoteSettingsContainer] : []),
+      : [this.element, this.resultsPanel, ...(this.#options.remoteSettingsContainer ? [this.#options.remoteSettingsContainer] : []),
         ...(this.#options.executionControls ? [this.#options.executionControls] : [])];
     for (const root of eventRoots) root.addEventListener('click', onClick);
     // Keep viewer shortcuts from reacting to typing in the editor.
@@ -2349,6 +2376,15 @@ export class MaterialXScriptEditor {
       const file = this.#importFile.files?.[0];
       this.#importFile.value = '';
       if (file) void this.#importScript(file);
+    });
+    const xmlInput = this.resultsPanel.querySelector<HTMLInputElement>('[data-testid="script-import-xml-file"]')!;
+    xmlInput.addEventListener('change', () => {
+      const file = xmlInput.files?.[0];
+      xmlInput.value = '';
+      if (file) void this.#guard('Texte XML importé. Utiliser XML → pour le convertir en script.', async () => {
+        this.#xml.value = await file.text();
+        this.#selectTab('xml');
+      });
     });
   }
 
@@ -2452,8 +2488,4 @@ export class MaterialXScriptEditor {
     if (lineIndex + 1 > doc.lines) return;
     const line = doc.line(lineIndex + 1);
     const match = ASSIGNMENT.exec(line.text);
-    if (!match) return;
-    const text = `${match[1] ?? ''}${match[2]}.${match[3]}${match[4]}${formatValue(value)}${match[6] || ';'}`;
-    this.#view.dispatch({ changes: { from: line.from, to: line.to, insert: text }, selection: { anchor: line.from + text.length } });
-  }
-}
+    if (!match) 

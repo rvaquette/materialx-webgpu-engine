@@ -25,14 +25,14 @@ new Plane({ width: 8, length: 8, resolution: 64, maxScreenEdgeLength: 16, vertex
 render.resolution = mobile ? 128 : 256;
 setCamera({ eye: [8, 7, 9], target: [0, 0, 0], fov: 40 });
 render.backend = "raster";
-await save("p9-terrain-t0-raster.png");
+// await save("p9-terrain-t0-raster.png");
 
 await setTime(1);
 check(stats().time === 1, "horloge MaterialX animée");
 check(performance.getEntriesByName("displacement:compute").length > 0, "passe compute utilisée");
-await save("p9-terrain-t1-raster.png");
+// await save("p9-terrain-t1-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 6;
 await render(spp(128));
-await save("p9-terrain-pathtracing.png");
+// await save("p9-terrain-pathtracing.png");

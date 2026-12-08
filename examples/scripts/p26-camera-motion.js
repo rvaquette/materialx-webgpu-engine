@@ -21,4 +21,4 @@ await setCameraTime(0);
 
 render.backend = "raster";
 render.resolution = 256;
-await video("p26-camera-motion.mp4", { start: 0, end: 24, fps: 24, samples: 1 });
+// await video("p26-camera-motion.mp4", { start: 0, end: 24, fps: 24, samples: 1 });

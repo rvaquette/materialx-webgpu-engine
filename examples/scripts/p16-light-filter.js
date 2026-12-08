@@ -28,4 +28,4 @@ render.environment = true;
 render.depth = 4;
 setCamera({ eye: [4.5, 3.8, 6], target: [0, 0.5, 0], fov: 38 });
 await render(128);
-await save("p16-light-filter.png");
+// await save("p16-light-filter.png");

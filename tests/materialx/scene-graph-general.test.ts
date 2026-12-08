@@ -1180,7 +1180,7 @@ await capture("still.png", { samples: 8 });
     const graph = importGeneralSceneGraph(source, exampleLibrary);
     expect(graph.editable).toBe(true);
     expect(graph.diagnostics).toEqual([]);
-    expect(graph.nodes).toHaveLength(19);
+    expect(graph.nodes).toHaveLength(18);
     expect(graph.nodes.filter(node => node.kind === 'create')).toHaveLength(8);
     expect(graph.nodes.filter(node => node.kind === 'property')).toHaveLength(8);
     const view = generalSceneGraphView(graph);

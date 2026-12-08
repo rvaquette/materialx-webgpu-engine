@@ -14,4 +14,4 @@ setCamera({ eye: [3.2, 2.2, 4.5], target: [0, 0.65, 0], fov: 40 });
 render.backend = "raster";
 render.resolution = 256;
 await render();
-await save("p33-projet-portable.png");
+// await save("p33-projet-portable.png");

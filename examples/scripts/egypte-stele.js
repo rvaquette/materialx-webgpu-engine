@@ -221,19 +221,19 @@ sky.sunIntensity = 0;
 await environment(sky.out);
 new DistantLight({ rotate: [-38, -48, 0], intensity: 3.1, color: [1, 0.84, 0.63] });
 
-await save("stele-calcaire.mtlx", steleMaterial);
+// await save("stele-calcaire.mtlx", steleMaterial);
 render.environment = true;
 render.tonemap = "acesFilmic";
 render.exposure = 0;
 render.resolution = mobile ? 256 : 1024;
 setCamera({ eye: [4.6, 3.8, 13], target: [0, 2.4, -3.5], fov: 52 });
 render.backend = "raster";
-await save("egypte-raster.png");
+// await save("egypte-raster.png");
 check(stats().drawnBy === "raster", "Egyptian scene rendered with the raster backend");
-await save("egypte.png");
+// await save("egypte.png");
 
 render.resolution = mobile ? 256 : 1024;
 setCamera({ eye: [1.7, 2.6, 5.8], target: [0, 1.92, 0], fov: 39 });
 await render(1);
-await save("stele-detail.png");
-await save("egypte.usda");
+// await save("stele-detail.png");
+// await save("egypte.usda");

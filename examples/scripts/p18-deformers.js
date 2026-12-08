@@ -34,4 +34,4 @@ render.resolution = 512;
 render.backend = "raster";
 setCamera({ eye: [3, 3, 6], target: [0.7, 0, 0], fov: 40 });
 await render(1);
-await save("p18-deformers.png");
+// await save("p18-deformers.png");

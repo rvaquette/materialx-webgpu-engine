@@ -43,9 +43,9 @@ setCamera({ eye: [3.8, 2.8, 5.2], target: [0, 0.65, 0], fov: 40 });
 
 render.backend = "raster";
 await render(1);
-await save("npr-toon-raster.png");
+// await save("npr-toon-raster.png");
 
 render.backend = "pathtracing";
 render.depth = 5;
 await render(256);
-await save("npr-toon-pathtracing.png");
+// await save("npr-toon-pathtracing.png");

@@ -38,7 +38,7 @@ for (const [name, entry] of mobile ? scenes.filter(([name]) => name !== "diningr
   await render(spp(64));
   const rendering = seconds(started);
   const rate = stats().samplesPerSecond;
-  await save(`${name}-64spp.png`);
+  // await save(`${name}-64spp.png`);
 
   // Rechargement : les caches doivent raccourcir le chargement et la compilation.
   render.backend = "raster";
@@ -60,15 +60,15 @@ await scene("./scenes/bench/light_guide_occlusion.usda");
 render.backend = "pathtracing";
 render.resolution = mobile ? 256 : 512;
 await render(spp(256));
-await save("light_guide_occlusion-256spp-512.png");
+// await save("light_guide_occlusion-256spp-512.png");
 // Masquer la lumière visible : il ne reste que les fuites autour du mur.
 setLight("/World/Lights/Visible", { intensity: 0 });
 await render(spp(256));
-await save("light_guide_occlusion-lumiere-visible-eteinte.png");
+// await save("light_guide_occlusion-lumiere-visible-eteinte.png");
 setLight("/World/Lights/Visible");
 
 // Environnement HDR (distribution CDF et MIS) à profondeur élevée.
 await scene("./scenes/pathtracer/tungsten-material-testball.usda");
 render.depth = 16;
 await render(spp(512));
-await save("tungsten-hdr-512spp-profondeur16.png");
+// await save("tungsten-hdr-512spp-profondeur16.png");
