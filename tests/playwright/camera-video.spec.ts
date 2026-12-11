@@ -120,7 +120,7 @@ test('View saves a camera per scripted scene and restores it on replay and reloa
     channel: 'chrome', headless: true,
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: true });
   const run = (code: string) => page.evaluate(async script => {
     const execute = (window as typeof window & {
       __mxRunScript: (code: string) => Promise<{ ok: boolean; message?: string }>;
@@ -139,6 +139,10 @@ test('View saves a camera per scripted scene and restores it on replay and reloa
     await page.locator('#view-save-camera').click();
     await expect(page.locator('#view-camera-status')).toHaveText('Cadrage enregistré.');
 
+    expect((await run('await setCamera({ eye: [2, 0, 5], target: [0.75, 0, 0] });')).ok).toBe(true);
+    await page.locator('#view-load-camera').click();
+    await expect(page.locator('#view-camera-status')).toHaveText('Cadrage restauré.');
+    await expect(page.locator('#camera-target-x')).toHaveValue('0.25');
     expect((await run('await setCamera({ eye: [2, 0, 5], target: [0.75, 0, 0] });')).ok).toBe(true);
     expect((await run(sceneB)).ok).toBe(true);
     await expect(page.locator('#camera-target-x')).toHaveValue('0.75');

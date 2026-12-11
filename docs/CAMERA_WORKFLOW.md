@@ -27,7 +27,8 @@ and requires a standard perspective or orthographic camera (not a lens-shader
 panorama/fisheye projection).
 
 **Save camera** in View remembers the current framing locally in this browser
-and restores it when the same scene is loaded again. Saving again replaces it.
+and restores it when the same scene is loaded again. **Load camera** restores it
+without reloading the scene. Saving again replaces it.
 Scene URLs are tracked separately; local glTF scenes are identified by their
 main file's contents, and scripted scenes by the exact script text. Editing a
 script therefore gives it a separate saved framing. A script's subsequent

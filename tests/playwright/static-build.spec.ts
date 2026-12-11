@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { tapMobileNavigation } from './mobile-navigation.ts';
+import { openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
 
 test.use({ hasTouch: true });
 
@@ -15,6 +15,11 @@ test('le build statique initialise le workbench et ouvre le script', async ({ pa
   await tapMobileNavigation(page, '[data-panel="script"]');
   await expect(page.locator('#script-editor-panel')).toBeVisible({ timeout: 30_000 });
   const script = page.locator('#script-editor-panel');
+  await expect(script.getByTestId('script-apply-material')).toBeVisible();
+  await expect(script.getByTestId('script-apply')).toBeHidden();
+  await openRenderView(page);
+  await page.locator('#view-scene-script').tap();
+  await expect(script).toBeVisible();
   for (const command of ['apply', 'debug', 'pause', 'step', 'stop']) {
     await expect(script.getByTestId(`script-${command}`)).toBeVisible();
     await expect(page.locator('#canvas-container').getByTestId(`script-${command}`)).toHaveCount(0);

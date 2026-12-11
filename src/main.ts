@@ -230,6 +230,7 @@ async function main(): Promise<void> {
   const viewSceneGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-graph'));
   const viewSceneScript = required(viewContainer.querySelector<HTMLButtonElement>('#view-scene-script'));
   const viewSaveCamera = required(viewContainer.querySelector<HTMLButtonElement>('#view-save-camera'));
+  const viewLoadCamera = required(viewContainer.querySelector<HTMLButtonElement>('#view-load-camera'));
   const viewCameraStatus = required(viewContainer.querySelector<HTMLOutputElement>('#view-camera-status'));
   const viewSelectionLabel = required(viewContainer.querySelector<HTMLOutputElement>('#view-selection-label'));
   const viewMaterialGraph = required(viewContainer.querySelector<HTMLButtonElement>('#view-material-graph'));
@@ -239,6 +240,7 @@ async function main(): Promise<void> {
   setIconButton(viewSceneGraph, 'template', 'Scene graph', 'Scene graph');
   setIconButton(viewSceneScript, 'code', 'Scene script', 'Scene script');
   setIconButton(viewSaveCamera, 'camera', 'Save camera for this scene', 'Save camera');
+  setIconButton(viewLoadCamera, 'upload', 'Load saved camera for this scene', 'Load camera');
   setIconButton(viewMaterialGraph, 'graph', 'Selected material graph', 'Material graph');
   setIconButton(viewMaterialScript, 'code', 'Selected material script', 'Material script');
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)', 'Actual size');
@@ -851,6 +853,7 @@ async function main(): Promise<void> {
     sceneCameraSelect.disabled = sceneCameras.length === 0;
     const scene = viewer.snapshotState().scene;
     viewSaveCamera.disabled = !scene || !activeSceneCameraKey;
+    viewLoadCamera.disabled = !scene || !activeSceneCameraKey;
     for (const control of [cameraProjection, cameraFov, cameraTargetX, cameraTargetY, cameraTargetZ, cameraNear, cameraFar]) {
       control.disabled = !scene;
     }
@@ -963,6 +966,18 @@ async function main(): Promise<void> {
       viewCameraStatus.value = '';
       setStatus(`Enregistrement du cadrage : ${error instanceof Error ? error.message : String(error)}`);
     }
+  });
+  viewLoadCamera.addEventListener('click', () => {
+    void (async () => {
+      if (operationBusy || deviceLost || !activeSceneCameraKey) throw new Error('Aucune scène disponible.');
+      const pose = readSceneCamera(localStorage, activeSceneCameraKey);
+      if (!pose) throw new Error('Aucun cadrage enregistré pour cette scène.');
+      await editCamera('Chargement du cadrage', () => restoreCameraPose(pose));
+      viewCameraStatus.value = 'Cadrage restauré.';
+    })().catch(error => {
+      viewCameraStatus.value = '';
+      setStatus(`Chargement du cadrage : ${error instanceof Error ? error.message : String(error)}`);
+    });
   });
   async function restoreSavedSceneCamera(key: string | undefined): Promise<void> {
     if (!key) return;
