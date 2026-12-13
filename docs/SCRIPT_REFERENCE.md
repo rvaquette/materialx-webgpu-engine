@@ -209,6 +209,27 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `objects()` | `string[]` | Chemins des objets de la scène. |
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
+| `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
+| `await scoreAudio(score.animation, { waveform: "sine" })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"` ou `"square"`. L'export `video()` ajoute automatiquement cette bande-son. |
+
+Avec `animation: true`, `animation` contient `tempo` (noires par minute),
+`tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
+(ordonnées normalisées des lignes de portée) et `notes`.
+Chaque note contient `x` et `y` normalisés sur l'image, `time` et `duration`
+en secondes, `midi`, `part` et `voice`. Les notes simultanées sont distinctes.
+`scoreAudio` utilise `time`, `duration` et `midi` pour synthétiser les notes ;
+la lecture, la pause, la reprise et le déplacement sur la timeline restent
+synchronisés avec l'audio. Le rendu audio hors ligne pour la vidéo est limité à
+180 secondes par export.
+La partition est gravée sur une portée horizontale par instrument, dans une
+image de 8 192 pixels maximum par dimension. Les répétitions, ornements,
+transpositions, reprises, changements de tempo et plusieurs autres notations
+non prises en charge sont refusés explicitement. Les liaisons et tuplets sont
+acceptés pour un extrait borné par `excerptSeconds`; les notes liées sont
+jouées comme un seul événement. Le tempo, s'il existe, doit figurer au début.
+L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
+[fiche de l'asset](https://ambientcg.com/view?id=Paper001) et
+[licence](https://docs.ambientcg.com/license/).
 
 ## Primitives (scène par script)
 
@@ -225,7 +246,7 @@ redirigées ; sans configuration, les chemins restent locaux.
 
 | Classe | Propriétés (valeurs par défaut) |
 |---|---|
-| `Sphere` | `radius` (0,5), `resolution` (48) |
+| `Sphere` | `radius` (0,5), `resolution` (48), `translateKeyframes`, `visibilityKeyframes` |
 | `PointLight` | `color` (ambre), `intensity` (20), `exposure` (0), `radius` (0,1), `translate` |
 | `DistantLight` | `color` (blanc), `intensity` (1), `exposure` (0), `rotate` ; rayons parallèles suivant l'axe local −Z, position sans effet |
 | `SpotLight` | `intensity`, `exposure`, `color`, `decayRate`, `innerAngle`, `outerAngle` (demi-angles en degrés), `translate`, `rotate` |
@@ -238,6 +259,15 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
+
+Pour une `Sphere`, `translateKeyframes = [{ time: 0, translate: [0, 0, 0] },
+{ time: 24, translate: [1, 0, 0] }]` anime la translation, et
+`visibilityKeyframes = [{ time: 0, visible: true }, { time: 24, visible: false }]`
+anime la visibilité. Les temps sont des codes USD (24 par seconde par défaut),
+strictement croissants ; chaque tableau comporte de 2 à 10 000 clés, ou est
+vide pour supprimer l'animation. La translation est interpolée linéairement,
+la visibilité change par paliers. Une sphère animée ne peut pas servir
+d'opérande booléen, de prototype scatter/particules ou d'émetteur de cheveux.
 
 Propriétés communes des primitives géométriques : `translate` (`[0, 0, 0]`), `rotate` (degrés
 autour de X, puis Y, puis Z), `scale` (nombre ou `[x, y, z]`), `visible` (`true`), `material`,
@@ -643,13 +673,18 @@ await postprocess(toon.out);
 
 `video` capture `[start, end[` en codes temporels USD. `fps` est la cadence de
 la vidéo (24 par défaut, au plus 120) ; la cadence USD sert à convertir les
-codes temporels en secondes (24 si la scène n'en définit pas). Au plus 3 600
-images sont encodées. En path tracing, `samples` (1 par défaut) donne les
+codes temporels en secondes (24 si la scène n'en définit pas). Au plus 4 500
+images sont encodées, soit trois minutes à 25 images/s. L'encodage reste en
+mémoire ; le temps et la mémoire augmentent avec la durée, la résolution et
+les échantillons. En path tracing, `samples` (1 par défaut) donne les
 échantillons par image et `shutter: [ouverture, fermeture]` donne des décalages
 relatifs à chaque image, en codes temporels ; `steps` règle les sous-images.
 L'obturateur n'est pas disponible en raster et le moteur Disney n'est pas pris
-en charge. L'instant initial est restauré après l'export ; la lecture est mise
-en pause. L'encodage nécessite WebCodecs et le codec du format choisi.
+en charge. En path tracing, l'obturateur réévalue réellement la scène à plusieurs
+instants pendant chaque image et produit un flou de mouvement ; augmenter `samples`
+améliore cette intégration au prix du temps de rendu. L'instant initial est
+restauré après l'export ; la lecture est mise en pause. L'encodage nécessite
+WebCodecs et le codec du format choisi.
 
 `stats()` retourne :
 
@@ -812,7 +847,7 @@ déplacement d'un filtre de lumière effacent l'historique d'annulation.
 - **Script seul** : sans `scene`, `render`, `assign`… (aucune commande du viewer), **Appliquer**
   affecte le matériau du script à l'objet sélectionné.
 - **Noms réservés** : `scene`, `objects`, `render`, `assign`, `load`, `save`, `log`, `check`,
-  `stats`, `converge`, `video`, `importMesh`, `diagnostics`, `capabilities`, `timeline`, `setTime`, `setTransform`,
+  `stats`, `converge`, `video`, `importMesh`, `scoreImage`, `diagnostics`, `capabilities`, `timeline`, `setTime`, `setTransform`,
   `setVisibility`, `lights`, `setLight`, `setCamera`, `sceneCameras`, `selectSceneCamera`,
   `cameraViews`, `saveCameraView`, `goToCameraView`, `addCameraKeyframe`, `removeCameraKeyframe`,
   `setCameraTime`,

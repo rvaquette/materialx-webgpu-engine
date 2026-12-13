@@ -48,6 +48,120 @@ Le service du tunnel HTTPS ne remplace pas celui du serveur de rendu.
   par GPU dans le guide de grille. Valider un rendu distant de bout en bout
   après redémarrage de Windows, puis les commandes d'arrêt et de reprise.
 
+## Priorité 41 : visualisation musicale sur partition
+
+Créer une animation inspirée des visualisations de mélodies : une partition
+sur un plan, des balles lumineuses qui rebondissent de note en note et jouent
+la mélodie au moment de chaque impact. Réaliser d'abord une démonstration
+complète, puis faire évoluer les éléments nécessaires en fonctionnalité
+réutilisable dans le viewer.
+
+À la fin de chaque étape du chantier, réaliser une animation de 10 secondes
+illustrant les fonctionnalités disponibles et référencer la vidéo dans le suivi
+de la priorité. Utiliser 256p et 25 images/s ; inclure le son dès qu'il est
+disponible.
+
+**Étape 1 — partition :** [script](../examples/scripts/p41-partition.js),
+[image](images/p41/p41-etape-1.png) et
+[animation muette de 10 secondes](images/p41/p41-etape-1.mp4). Le fichier
+MusicXML fourni est gravé sur une texture ; la caméra se déplace sur la
+partition. Les coordonnées des notes, les balles et le son restent à réaliser.
+
+**Étape 2 — rebonds :** [script](../examples/scripts/p41-rebonds.js),
+[image](images/p41/p41-etape-2.png) et
+[animation muette de 10 secondes](images/p41/p41-etape-2.mp4).
+Les positions et temps des notes MusicXML pilotent les trajectoires USD des
+balles, y compris les notes simultanées d'un accord ; la caméra suit la
+partition. La partition est en 4/4 ; comme elle ne donne pas de tempo
+(battements par minute), le défaut de 120 noires/minute est signalé et utilisé.
+La gravure animable utilise une portée horizontale par instrument et limite
+l'image à 8 192 pixels par dimension. Le sous-ensemble et les exclusions sont
+décrits dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md). Les traînées et le
+son restent à réaliser.
+
+![Balles sur la partition, étape 2](images/p41/p41-etape-2.png)
+
+**Étape 3 — traînées :** [script](../examples/scripts/p41-trainees.js),
+[image](images/p41/p41-etape-3.png) et
+[animation muette de 10 secondes](images/p41/p41-etape-3.mp4).
+Chaque balle est suivie de quatre sphères émissives de taille et d'intensité
+décroissantes, dont les trajectoires et la visibilité reproduisent celles de
+la balle avec un retard. L'effet est déterministe et fonctionne aussi pour les
+balles temporaires des accords ; c'est une traînée échantillonnée, pas un vrai
+flou de mouvement. La caméra suit le rythme des notes sans aplatir l'angle de
+perspective. Le script cumulatif a depuis été complété par les étapes audio et
+de finition visuelle.
+
+![Traînée derrière une balle, étape 3](images/p41/p41-etape-3.png)
+
+**Étape 4 — synthèse audio :** [script cumulatif](../examples/scripts/p41-trainees.js),
+[image](images/p41/p41-etape-4.png) et
+[animation de 10 secondes avec son](images/p41/p41-etape-4.mp4).
+Le bouton « Play with sound » de la timeline démarre, après clic, les notes
+MusicXML en Web Audio ; pause, reprise et déplacement restent liés à l'horloge
+audio. Le timbre synthétique est réglable (`sine`, `triangle` ou `square`).
+`video()` rend les images déterministes et ajoute la même synthèse dans une
+piste audio AAC/Opus.
+
+![Visualisation musicale avec son, étape 4](images/p41/p41-etape-4.png)
+
+**Étape 5 — finition visuelle :** [script cumulatif](../examples/scripts/p41-trainees.js),
+[image](images/p41/p41-etape-5.png) et
+[animation de 10 secondes avec son](images/p41/p41-etape-5.mp4).
+La partition est rendue sur fond sombre texturé avec Paper001 ; les lignes de
+portée sont des cylindres métalliques éclairés et les têtes/hampes de notes
+sont des pièces métalliques 3D. La gravure plate des lignes de portée est
+retirée de la texture pour que les cylindres soient réellement visibles ; les
+reflets sont renforcés par deux éclairages colorés. Le flou d'obturateur du
+path tracer intègre le déplacement réel des sphères dans chaque image pour
+produire des traînées continues, en remplacement des sphères fantômes.
+
+![Traînées lumineuses et portée métallique, étape 5](images/p41/p41-etape-5.png)
+
+**Exemple additionnel — Arabesque :** [script](../examples/scripts/p41-arabesque.js),
+[image](images/p41/p41-arabesque.png).
+Il lit le MXL complet fourni mais n'anime que les cinq premières mesures
+(10 secondes à 120 BPM). Le fichier intégral est conservé comme source ; les
+autres mesures et les limites de gravure/export ne sont pas présentées comme
+prises en charge. La texture Paper001 d'ambientCG est appliquée au papier
+sombre (licence CC0).
+
+![Extrait Arabesque sur papier sombre métallique](images/p41/p41-arabesque.png)
+
+### Démonstration initiale
+
+- Importer une partition MusicXML comme source unique des notes et de leur
+  représentation. Générer la partition sur un plan et associer chaque note à
+  sa position. Limiter le premier périmètre aux notes, silences, accords et
+  mesures simples ; documenter le sous-ensemble accepté et signaler
+  explicitement les éléments non pris en charge.
+- Calculer les trajectoires depuis les événements musicaux, sans dépendre des
+  collisions de particules. Utiliser une balle par voix et, pour les accords,
+  des balles supplémentaires pour les notes simultanées. Faire suivre la
+  partition par la caméra, sans mouvement cinématographique complexe.
+- Utiliser des sphères émissives et des traînées animées. Jouer les notes avec
+  Web Audio API après interaction utilisateur, avec quelques timbres synthétiques
+  intégrés et sans fichiers d'instruments externes.
+- Partager une chronologie entre les impacts et l'audio, y compris pour la
+  lecture, la pause et la reprise. Exporter directement depuis le viewer une
+  vidéo avec son synchronisé, avec un rendu déterministe image par image.
+- Valider d'abord un extrait court à 256p et 25 images/s, comprenant plusieurs
+  durées de notes, voix et accords. Vérifier les impacts et le son en lecture
+  et dans la vidéo exportée ; fournir un script d'exemple et son rendu.
+
+### Évolutions ultérieures
+
+- Ajouter l'import MIDI avec une partition MusicXML correspondante et définir
+  leur mise en correspondance ; enrichir progressivement la notation prise en
+  charge.
+- Étendre l'export jusqu'à trois minutes à 25 images/s : 4 500 images,
+  au-delà de l'ancienne limite de 3 600. L'export est maintenant plafonné à
+  4 500 images ; à 25 images/s, cela permet trois minutes. Le rendu reste
+  encodé en mémoire et son coût augmente avec la résolution, le nombre
+  d'échantillons et la durée.
+- Ajouter un bloom temps réel et étendre les traînées au playback interactif ;
+  enrichir les timbres et les mouvements de caméra.
+
 ## Vérifications d'exploitation de la grille de rendu
 
 La priorité 39 est implémentée ; son historique et son rendu sont dans

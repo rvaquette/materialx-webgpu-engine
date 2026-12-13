@@ -1,4 +1,5 @@
 export type ExportKind = 'image' | 'video' | 'scene';
+export const MAX_VIDEO_FRAMES = 4500;
 export interface ExportContext {
   backend: string;
   width: number;
@@ -62,7 +63,9 @@ export function exportIssue(request: ExportRequest, context: ExportContext, offs
     if (!Number.isFinite(request.start) || !Number.isFinite(request.end) || request.end <= request.start) return 'The end must be greater than the start.';
     if (!Number.isFinite(request.fps) || request.fps <= 0 || request.fps > 120) return 'Frame rate must be greater than 0 and at most 120 fps.';
     const count = Math.ceil((request.end - request.start) * request.fps / (context.timeline?.fps ?? 24));
-    if (!Number.isSafeInteger(count) || count < 1 || count > 3600) return 'Video must contain between 1 and 3600 frames.';
+    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_VIDEO_FRAMES) {
+      return `Video must contain between 1 and ${MAX_VIDEO_FRAMES} frames.`;
+    }
   }
   return;
 }
@@ -122,7 +125,7 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
     resolution.value = context.width === 1024 && context.height === 768 ? '1024x768' : String(context.width);
     resolution.disabled = running || get('export-resolution-label').hidden || context.busy;
     const details = value.kind === 'video'
-      ? `Backend ${context.backend}. Video without audio, ${value.format === 'mp4' ? 'AVC/H.264' : 'VP9'}, fixed 8 Mbit/s bitrate; in-memory encoding, maximum 3600 frames. Times use ${context.timeline?.fps ?? 24} codes/s.`
+      ? `Backend ${context.backend}. Video without audio, ${value.format === 'mp4' ? 'AVC/H.264' : 'VP9'}, fixed 8 Mbit/s bitrate; in-memory encoding, maximum ${MAX_VIDEO_FRAMES} frames. Times use ${context.timeline?.fps ?? 24} codes/s.`
       : value.kind === 'image'
         ? `Backend ${context.backend}. PNG: ${context.backend === 'pathtracing' ? 'capture recalculated with the selected samples' : 'current render, using render quality settings'}.`
         : `Visible scene at the current time, with baked materials; full shader fidelity is not guaranteed.${value.format === 'glb'

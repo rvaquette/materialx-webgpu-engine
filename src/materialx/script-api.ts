@@ -34,6 +34,7 @@ import { booleanMesh, transformRawMesh } from '../scene/boolean.ts';
 import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
 import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
+import { createScoreAudioDefinition, type ScoreAudioDefinition } from '../music/score-audio.ts';
 import {
   DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
   type SdfBounds, type SdfDistanceFunction,
@@ -880,6 +881,8 @@ export interface ScriptHost {
   waitForStop(timeoutSeconds: number): Promise<void>;
   /** Render `samples` path-traced samples, spread over a shutter interval when given, and save them as a PNG. */
   capture(name: string, options: { samples: number; shutter?: { open: number; close: number; steps?: number } }): Promise<void>;
+  /** Associate synthesized score audio with the current animation timeline. */
+  setScoreAudio?(score: ScoreAudioDefinition): Promise<void>;
   /** Render a time interval to a single encoded video. */
   video(name: string, options: ScriptVideoOptions, signal?: AbortSignal): Promise<void>;
   /** Save the selected path-tracing AOV as a 32-bit float PFM. */
@@ -979,7 +982,7 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
-  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose']);
+  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'scoreAudio']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
@@ -1453,6 +1456,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       outlineStrength: terminalFloat(node, 'outlineStrength'),
       outlineThreshold: terminalFloat(node, 'outlineThreshold'),
     };
+    if (node.def.category === 'image_shader') {
+      settings.bloomIntensity = terminalFloat(node, 'bloomIntensity');
+      settings.bloomThreshold = terminalFloat(node, 'bloomThreshold');
+      settings.bloomRadius = terminalFloat(node, 'bloomRadius');
+    }
     if (node.def.category === 'lens_shader') {
       const projection = terminalInput(node, 'projection');
       if (projection !== 'perspective' && projection !== 'fisheye' && projection !== 'equirectangular') {
@@ -1729,6 +1737,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     color?: number[];
     texture?: string;
     translate: number[];
+    translateKeyframes?: { time: number; translate: number[] }[];
+    visibilityKeyframes?: { time: number; visible: boolean }[];
     rotate: number[];
     scale: number[];
     visible: boolean;
@@ -1906,6 +1916,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       for (const [name, operand] of [['base', object.base], ['tool', object.tool]] as const) {
         if (!operand) throw new ScriptError(`${object.name ?? object.className}.${name} must reference a scripted scene object.`);
         if (!activeSet.has(operand)) throw new ScriptError(`${object.name ?? object.className}.${name} references a removed scene object.`);
+        if (operand.translateKeyframes?.length || operand.visibilityKeyframes?.length) {
+          throw new ScriptError(`${object.name ?? object.className}.${name} cannot use animated translation or visibility.`);
+        }
         operands.add(operand);
       }
     }
@@ -1929,6 +1942,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         const emitter = object.emitter;
         if (!emitter || emitter.removed || emitter.operation) {
           throw new ScriptError(`${object.name!}.emitter must reference a live, non-boolean scripted surface.`);
+        }
+        if (emitter.translateKeyframes?.length || emitter.visibilityKeyframes?.length) {
+          throw new ScriptError(`${object.name!}.emitter cannot use animated translation or visibility.`);
         }
         const emitterPrimitive = SCRIPT_PRIMITIVES[emitter.className];
         if ((!emitterPrimitive && !emitter.baseMesh) || emitterPrimitive?.usdType === 'Volume' || isScriptLight(emitterPrimitive)) {
@@ -1989,6 +2005,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           sdf: true, sdfBounds: object.sdfBounds, sdfResolution: object.sdfResolution ?? DEFAULT_SDF_RESOLUTION,
         } : {}),
         translate: [...object.translate], rotate: [...object.rotate], scale: [...object.scale], visible: object.visible && !operands.has(object),
+        ...(object.translateKeyframes?.length ? { translateKeyframes: object.translateKeyframes.map(frame => ({
+          time: frame.time, translate: [...frame.translate],
+        })) } : {}),
+        ...(object.visibilityKeyframes?.length ? { visibilityKeyframes: object.visibilityKeyframes.map(frame => ({ ...frame })) } : {}),
         ...(object.operation ? {
           booleanOperation: object.operation,
           base: pathOf(object.base!),
@@ -2013,11 +2033,17 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const prototype = byObject.get(instancer.prototype);
       if (!prototype) throw new ScriptError(`Scatter prototype for ${instancer.name} was removed.`);
       if (operands.has(instancer.prototype)) throw new ScriptError(`Scatter prototype for ${instancer.name} is a boolean operand.`);
+      if (prototype.translateKeyframes?.length || prototype.visibilityKeyframes?.length) {
+        throw new ScriptError(`Scatter prototype for ${instancer.name} cannot use animated translation or visibility.`);
+      }
       return { ...instancer, prototype };
     });
     for (const particle of stageParticles.filter(system => !system.removed)) {
       const prototype = particle.prototype && byObject.get(particle.prototype);
       if (!prototype || operands.has(particle.prototype!)) throw new ScriptError(`${particle.name}: prototype must be a live non-boolean scene object.`);
+      if (prototype.translateKeyframes?.length || prototype.visibilityKeyframes?.length) {
+        throw new ScriptError(`${particle.name}: prototype cannot use animated translation or visibility.`);
+      }
       if (SCRIPT_PRIMITIVES[prototype.className]?.usdType === 'Volume' || isScriptLight(SCRIPT_PRIMITIVES[prototype.className])) {
         throw new ScriptError(`${particle.name}: prototype must be renderable surface geometry.`);
       }
@@ -2118,7 +2144,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       texts.set(url, text);
     }
     const usda = writeStageUsda(snapshot.objects, materials, { instancers: snapshot.instancers });
-    const structure = `${writeStageUsda(snapshot.objects, materials, { transforms: false, instancers: snapshot.instancers })}\n${[...texts].map(([path, text]) => `${path}\n${text}`).join('\n')}`;
+    const structure = `${writeStageUsda(snapshot.objects, materials, { transforms: false, instancers: snapshot.instancers })}\n${[...texts].map(([path, text]) => `${path}\n${text}`).join('\n')}\n${JSON.stringify(snapshot.objects.map(object => [object.translateKeyframes ?? null, object.visibilityKeyframes ?? null]))}`;
     const placements = new Map(snapshot.objects.map(object => [`/World/${object.name}`,
       JSON.stringify([object.translate, object.rotate, object.scale, object.visible])]));
     return { usda, materials: texts, structure, placements, written };
@@ -2138,7 +2164,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const target = host;
     queue = queue.then(async () => {
       const built = await buildStage(snapshot);
-      if (synced?.structure === built.structure) {
+      const animatedPlacementChanged = snapshot.objects.some(object => (object.translateKeyframes?.length || object.visibilityKeyframes?.length)
+        && synced?.placements.get(`/World/${object.name}`) !== built.placements.get(`/World/${object.name}`));
+      if (synced?.structure === built.structure && !animatedPlacementChanged) {
         for (const object of snapshot.objects) {
           const path = `/World/${object.name}`;
           if (synced.placements.get(path) === built.placements.get(path)) continue;
@@ -2198,6 +2226,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...objectProperties
         .filter(property => !isSdf || !['deform', 'deformers'].includes(property.name))
         .map(property => property.name),
+      ...(object.className === 'Sphere' ? ['translateKeyframes', 'visibilityKeyframes'] : []),
       ...(light ? ['color'] : []),
     ];
     const label = (key: string): string => `${object.name ?? object.className}.${key}`;
@@ -2234,6 +2263,12 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1]))];
         if (primitive?.usdType === 'DomeLight' && key === 'texture') return object.texture ?? '';
         if (key === 'translate' || key === 'rotate' || key === 'scale') return [...object[key]];
+        if (key === 'translateKeyframes' && object.className === 'Sphere') {
+          return (object.translateKeyframes ?? []).map(frame => ({ time: frame.time, translate: [...frame.translate] }));
+        }
+        if (key === 'visibilityKeyframes' && object.className === 'Sphere') {
+          return (object.visibilityKeyframes ?? []).map(frame => ({ ...frame }));
+        }
         if (key === 'visible') return object.visible;
         if (key === 'material') return object.material;
         if (key === 'deform' && !object.operation && !volume && !light && !isSdf) return object.deform;
@@ -2311,6 +2346,39 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
           }
           object.parameters[parameter] = value as number | PrimitiveAxis;
+        } else if ((key === 'translateKeyframes' || key === 'visibilityKeyframes') && object.className === 'Sphere') {
+          if (!Array.isArray(value) || (value.length !== 0 && (value.length < 2 || value.length > 10000))) {
+            throw new ScriptError(`${label(key)} expects an empty array or 2 to 10000 keyframes.`);
+          }
+          const frames = value.map((frame: unknown, index: number) => {
+            if (typeof frame !== 'object' || frame === null || Array.isArray(frame)) {
+              throw new ScriptError(`${label(key)}[${index}] expects an object.`);
+            }
+            const { time, ...extra } = frame as Record<string, unknown>;
+            if (Object.keys(extra).length !== 1 || typeof time !== 'number' || !Number.isFinite(time)) {
+              throw new ScriptError(`${label(key)}[${index}] expects a finite time and one value.`);
+            }
+            if (key === 'translateKeyframes') {
+              if (!Object.hasOwn(extra, 'translate')) throw new ScriptError(`${label(key)}[${index}] expects translate.`);
+              return { time, translate: finiteNumbers(extra.translate, 3, `${label(key)}[${index}].translate`) };
+            }
+            if (typeof extra.visible !== 'boolean') throw new ScriptError(`${label(key)}[${index}] expects visible as a boolean.`);
+            return { time, visible: extra.visible };
+          });
+          if (frames.some((frame, index) => index > 0 && frame.time <= frames[index - 1]!.time)) {
+            throw new ScriptError(`${label(key)} times must be strictly increasing.`);
+          }
+          if (key === 'translateKeyframes') {
+            object.translateKeyframes = frames.map(frame => {
+              if (!('translate' in frame)) throw new ScriptError(`${label(key)} expects translations.`);
+              return { time: frame.time, translate: frame.translate };
+            });
+          } else {
+            object.visibilityKeyframes = frames.map(frame => {
+              if (!('visible' in frame)) throw new ScriptError(`${label(key)} expects visibility values.`);
+              return { time: frame.time, visible: frame.visible };
+            });
+          }
         } else if (key === 'translate' || key === 'rotate') {
           object[key] = finiteNumbers(value, 3, label(key));
         } else if (key === 'scale') {
@@ -2574,6 +2642,61 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     return handleFor(material);
   };
   const viewer: Record<string, unknown> = {
+    scoreImage: async (url: unknown, scoreOptions?: unknown): Promise<import('../music/score-image.ts').ScoreImage> => {
+      if (typeof url !== 'string' || !/\.(?:musicxml|mxl)(?:[?#]|$)/i.test(url)) {
+        throw new ScriptError('scoreImage(url) expects a .musicxml or .mxl URL.');
+      }
+      if (scoreOptions !== undefined && (typeof scoreOptions !== 'object' || scoreOptions === null || Array.isArray(scoreOptions))) {
+        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: string }.');
+      }
+      const { animation = false, excerptSeconds, paperTexture, ...extra } = (scoreOptions ?? {}) as Record<string, unknown>;
+      if (Object.keys(extra).length || typeof animation !== 'boolean'
+        || (excerptSeconds !== undefined && (typeof excerptSeconds !== 'number' || !Number.isFinite(excerptSeconds)
+          || excerptSeconds <= 0 || excerptSeconds > 180))
+        || (paperTexture !== undefined && (typeof paperTexture !== 'string'
+          || !/\.(?:png|jpe?g|webp)(?:[?#]|$)/i.test(paperTexture)))) {
+        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: image URL }.');
+      }
+      if (excerptSeconds !== undefined && !animation) {
+        throw new ScriptError('scoreImage excerptSeconds requires animation: true.');
+      }
+      if (paperTexture !== undefined && !animation) {
+        throw new ScriptError('scoreImage paperTexture requires animation: true.');
+      }
+      if (options.dryRun) return { image: '', width: 1024, height: 512,
+        ...(animation ? { animation: { tempo: 120, tempoDefault: true, staffLines: [], notes: [] } } : {}) };
+      const response = await fetch(resolveUrl(url), { ...(signal ? { signal } : {}) });
+      if (!response.ok) throw new ScriptError(`HTTP ${response.status}: ${url}`);
+      const { decodeMxlMusicXml, renderScoreImage } = await import('../music/score-image.ts');
+      const xml = /\.mxl(?:[?#]|$)/i.test(url)
+        ? decodeMxlMusicXml(new Uint8Array(await response.arrayBuffer()))
+        : await response.text();
+      return renderScoreImage(xml, animation, {
+        ...(excerptSeconds === undefined ? {} : { excerptSeconds }),
+        ...(paperTexture === undefined ? {} : { paperTextureUrl: resolveUrl(paperTexture) }),
+      });
+    },
+    scoreAudio: (animation: unknown, audioOptions?: unknown): PromiseLike<void> => {
+      if (audioOptions !== undefined && (typeof audioOptions !== 'object' || audioOptions === null || Array.isArray(audioOptions))) {
+        throw new ScriptError('scoreAudio options must be { waveform: "sine" | "triangle" | "square" }.');
+      }
+      const { waveform = 'sine', ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
+      if (Object.keys(extra).length) throw new ScriptError(`scoreAudio: unknown options ${Object.keys(extra).join(', ')}.`);
+      if (waveform !== 'sine' && waveform !== 'triangle' && waveform !== 'square') {
+        throw new ScriptError('scoreAudio waveform must be sine, triangle or square.');
+      }
+      if (options.dryRun && typeof animation === 'object' && animation !== null
+        && Array.isArray((animation as { notes?: unknown }).notes) && (animation as { notes: unknown[] }).notes.length === 0) {
+        return Promise.resolve();
+      }
+      let score: ScoreAudioDefinition;
+      try {
+        score = createScoreAudioDefinition(animation, waveform);
+      } catch (error) {
+        throw new ScriptError(error instanceof Error ? error.message : String(error));
+      }
+      return action(target => target.setScoreAudio?.(score) ?? Promise.resolve());
+    },
     loadVelocityField: async (url: unknown, gridName?: unknown): Promise<object> => {
       if (typeof url !== 'string' || !url || !/\.nvdb(?:\.gz)?(?:[?#]|$)/i.test(url)) {
         throw new ScriptError('loadVelocityField(url, gridName?) expects a .nvdb or .nvdb.gz URL.');

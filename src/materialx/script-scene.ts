@@ -146,7 +146,10 @@ export function primitiveScriptDef(className: string): ScriptNodeDef | undefined
       { name: 'color', type: 'color3', default: primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1], doc: 'Couleur émise' },
       ...(primitive.usdType === 'DomeLight' ? [{ name: 'texture', type: 'filename', doc: 'Carte HDR latlong' }] : [])]
     : primitive.usdType === 'Volume' ? BOOLEAN_OBJECT_PROPERTIES : OBJECT_PROPERTIES;
-  return { name: `primitive ${className}`, category: className, className, doc: primitive.doc, inputs: [...parameters, ...properties], outputs: [] };
+  return { name: `primitive ${className}`, category: className, className, doc: primitive.doc,
+    inputs: [...parameters, ...properties, ...(className === 'Sphere'
+      ? [{ name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD' },
+        { name: 'visibilityKeyframes', type: 'array', doc: 'Visibilité échantillonnée : [{ time, visible }] en codes temporels USD' }] : [])], outputs: [] };
 }
 
 export function booleanScriptDef(className: string): ScriptNodeDef | undefined {
@@ -262,6 +265,8 @@ export interface StageObject {
   color?: readonly number[];
   texture?: string;
   translate: readonly number[];
+  translateKeyframes?: readonly { time: number; translate: readonly number[] }[];
+  visibilityKeyframes?: readonly { time: number; visible: boolean }[];
   rotate: readonly number[];
   scale: readonly number[];
   visible: boolean;
@@ -435,8 +440,12 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
     }
     if (transforms) {
       const ops: string[] = [];
-      if (object.translate.some(value => value !== 0)) {
+      if (object.translate.some(value => value !== 0) || object.translateKeyframes?.length) {
         body.push(`double3 xformOp:translate = ${tuple(object.translate)}`);
+        if (object.translateKeyframes?.length) {
+          body.push('double3 xformOp:translate.timeSamples = {',
+            ...object.translateKeyframes.map(frame => `    ${String(frame.time)}: ${tuple(frame.translate)},`), '}');
+        }
         ops.push('xformOp:translate');
       }
       // rotate = [x, y, z] turns about X, then Y, then Z: the op order lists Z first.
@@ -451,6 +460,10 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
       }
       if (ops.length) body.push(`uniform token[] xformOpOrder = [${ops.map(op => `"${op}"`).join(', ')}]`);
       if (!object.visible) body.push('token visibility = "invisible"');
+      if (object.visibilityKeyframes?.length) {
+        body.push('token visibility.timeSamples = {',
+          ...object.visibilityKeyframes.map(frame => `    ${String(frame.time)}: "${frame.visible ? 'inherited' : 'invisible'}",`), '}');
+      }
     }
     if (object.material) body.push(`rel material:binding = </World/Looks/${object.material}>`);
     lines.push(...body.map(line => `        ${line}`), '    }');

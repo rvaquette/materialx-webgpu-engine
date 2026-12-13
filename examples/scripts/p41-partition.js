@@ -1,0 +1,20 @@
+// Priorité 41, étape 1 : partition MusicXML et mouvement de caméra.
+const score = await scoreImage("./examples/music/p41-score.musicxml");
+texture = new Image();
+texture.file = score.image;
+texture.colorspace = "srgb_texture";
+paper = new StandardSurface();
+paper.base_color = texture.out;
+paper.specular_roughness = 0.9;
+new Plane({ width: 6, length: 6 * score.height / score.width, material: paper });
+new DistantLight({ intensity: 3, rotate: [-45, 0, 0] });
+setCamera({ eye: [-1.2, 2.6, 2], target: [-1.2, 0, 0], fov: 44 });
+await addCameraKeyframe(0);
+setCamera({ eye: [1.2, 2.6, 2], target: [1.2, 0, 0], fov: 44 });
+await addCameraKeyframe(240);
+await setCameraTime(0);
+render.backend = "raster";
+render.resolution = 512;
+await render();
+await capture("p41-etape-1.png");
+await video("p41-etape-1.mp4", { start: 0, end: 240, fps: 25 });

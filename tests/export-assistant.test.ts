@@ -19,9 +19,11 @@ describe('export preflight', () => {
   it('validates time codes and frame count with the scene timebase', () => {
     expect(exportIssue({ ...video, end: 0 }, context, true)).toContain('end');
     expect(exportIssue({ ...video, fps: 121 }, context, true)).toContain('rate');
-    expect(exportIssue({ ...video, end: 3601, fps: 24 }, context, true)).toContain('3600');
-    expect(exportIssue({ ...video, end: 3600, fps: 24 }, context, true)).toBeUndefined();
-    expect(exportIssue({ ...video, end: 3600, fps: 24 }, { ...context, timeline: { start: 0, end: 24, fps: 48 } }, true)).toBeUndefined();
+    expect(exportIssue({ ...video, end: 4501, fps: 24 }, context, true)).toContain('4500');
+    expect(exportIssue({ ...video, end: 4500, fps: 24 }, context, true)).toBeUndefined();
+    expect(exportIssue({ ...video, end: 4320, fps: 25 }, context, true)).toBeUndefined();
+    expect(exportIssue({ ...video, end: 4320.2, fps: 25 }, context, true)).toContain('4500');
+    expect(exportIssue({ ...video, end: 4500, fps: 24 }, { ...context, timeline: { start: 0, end: 24, fps: 48 } }, true)).toBeUndefined();
   });
 
   it('validates relevant quality, formats and safe names', () => {
