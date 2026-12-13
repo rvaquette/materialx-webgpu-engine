@@ -15,6 +15,7 @@
 import { parse as parseJavaScript, type Node as AcornNode } from 'acorn';
 import { MATERIALX_DEFAULT_LIBRARY_FILES } from './libraries.ts';
 import { ENGINE_PRESET_LIBRARY_XML } from './engine-presets.ts';
+import type { MidiFile } from '../music/midi.ts';
 import {
   DEFAULT_ENVIRONMENT_SHADER, ENGINE_SHADER_LIBRARY_XML, validateImageShaderSettings, validateLensSettings,
   type EnvironmentShaderSettings, type ImageShaderSettings, type LightFilterSettings,
@@ -1103,7 +1104,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           throw new ScriptError(`${node.name}.${key} is an output and cannot be assigned.`);
         }
         assign(node, key, value);
-        if ([...fieldSources].some(([handle, source]) =>
+        if (materialNodeUsedByStage(node) || [...fieldSources].some(([handle, source]) =>
           liveObjects().some(object => object.deformers?.includes(handle)) && upstream(source.node).includes(node))) stageDirty = true;
         return true;
       },
@@ -1457,9 +1458,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       outlineThreshold: terminalFloat(node, 'outlineThreshold'),
     };
     if (node.def.category === 'image_shader') {
-      settings.bloomIntensity = terminalFloat(node, 'bloomIntensity');
+      settings.bloomStrength = terminalFloat(node, 'bloomStrength');
       settings.bloomThreshold = terminalFloat(node, 'bloomThreshold');
-      settings.bloomRadius = terminalFloat(node, 'bloomRadius');
     }
     if (node.def.category === 'lens_shader') {
       const projection = terminalInput(node, 'projection');
@@ -1804,6 +1804,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const objectOf = (value: unknown): ScriptObject | undefined =>
     typeof value === 'object' && value !== null ? objectHandles.get(value) : undefined;
   const liveObjects = (): ScriptObject[] => stageObjects.filter(object => !object.removed);
+  const materialNodeUsedByStage = (node: ScriptNode): boolean =>
+    liveObjects().some(object => {
+      const material = sourceOf(object.material);
+      return material !== undefined && upstream(material.node).includes(node);
+    });
   const nameObject = (object: ScriptObject, name: string): void => {
     const base = name.replace(/[^A-Za-z0-9_]/g, '_').replace(/^(?=\d|$)/, '_');
     let unique = base;
@@ -2226,7 +2231,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...objectProperties
         .filter(property => !isSdf || !['deform', 'deformers'].includes(property.name))
         .map(property => property.name),
-      ...(object.className === 'Sphere' ? ['translateKeyframes', 'visibilityKeyframes'] : []),
+      ...(object.className === 'Sphere' ? ['translateKeyframes'] : []),
+      ...(object.className === 'Sphere' || object.className === 'Cylinder' ? ['visibilityKeyframes'] : []),
       ...(light ? ['color'] : []),
     ];
     const label = (key: string): string => `${object.name ?? object.className}.${key}`;
@@ -2266,7 +2272,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (key === 'translateKeyframes' && object.className === 'Sphere') {
           return (object.translateKeyframes ?? []).map(frame => ({ time: frame.time, translate: [...frame.translate] }));
         }
-        if (key === 'visibilityKeyframes' && object.className === 'Sphere') {
+        if (key === 'visibilityKeyframes' && (object.className === 'Sphere' || object.className === 'Cylinder')) {
           return (object.visibilityKeyframes ?? []).map(frame => ({ ...frame }));
         }
         if (key === 'visible') return object.visible;
@@ -2346,7 +2352,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
           }
           object.parameters[parameter] = value as number | PrimitiveAxis;
-        } else if ((key === 'translateKeyframes' || key === 'visibilityKeyframes') && object.className === 'Sphere') {
+        } else if ((key === 'translateKeyframes' && object.className === 'Sphere')
+          || (key === 'visibilityKeyframes' && (object.className === 'Sphere' || object.className === 'Cylinder'))) {
           if (!Array.isArray(value) || (value.length !== 0 && (value.length < 2 || value.length > 10000))) {
             throw new ScriptError(`${label(key)} expects an empty array or 2 to 10000 keyframes.`);
           }
@@ -2647,15 +2654,16 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         throw new ScriptError('scoreImage(url) expects a .musicxml or .mxl URL.');
       }
       if (scoreOptions !== undefined && (typeof scoreOptions !== 'object' || scoreOptions === null || Array.isArray(scoreOptions))) {
-        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: string }.');
+        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: string, midi?: string }.');
       }
-      const { animation = false, excerptSeconds, paperTexture, ...extra } = (scoreOptions ?? {}) as Record<string, unknown>;
+      const { animation = false, excerptSeconds, paperTexture, midi, ...extra } = (scoreOptions ?? {}) as Record<string, unknown>;
       if (Object.keys(extra).length || typeof animation !== 'boolean'
         || (excerptSeconds !== undefined && (typeof excerptSeconds !== 'number' || !Number.isFinite(excerptSeconds)
           || excerptSeconds <= 0 || excerptSeconds > 180))
         || (paperTexture !== undefined && (typeof paperTexture !== 'string'
-          || !/\.(?:png|jpe?g|webp)(?:[?#]|$)/i.test(paperTexture)))) {
-        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: image URL }.');
+          || !/\.(?:png|jpe?g|webp)(?:[?#]|$)/i.test(paperTexture)))
+        || (midi !== undefined && (typeof midi !== 'string' || !/\.(?:mid|midi)(?:[?#]|$)/i.test(midi)))) {
+        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: image URL, midi?: MIDI URL }.');
       }
       if (excerptSeconds !== undefined && !animation) {
         throw new ScriptError('scoreImage excerptSeconds requires animation: true.');
@@ -2663,17 +2671,29 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (paperTexture !== undefined && !animation) {
         throw new ScriptError('scoreImage paperTexture requires animation: true.');
       }
+      if (midi !== undefined && !animation) {
+        throw new ScriptError('scoreImage midi requires animation: true.');
+      }
       if (options.dryRun) return { image: '', width: 1024, height: 512,
         ...(animation ? { animation: { tempo: 120, tempoDefault: true, staffLines: [], notes: [] } } : {}) };
       const response = await fetch(resolveUrl(url), { ...(signal ? { signal } : {}) });
       if (!response.ok) throw new ScriptError(`HTTP ${response.status}: ${url}`);
-      const { decodeMxlMusicXml, renderScoreImage } = await import('../music/score-image.ts');
+      const [{ decodeMxlMusicXml, renderScoreImage }, { parseMidiFile }] = await Promise.all([
+        import('../music/score-image.ts'), import('../music/midi.ts'),
+      ]);
       const xml = /\.mxl(?:[?#]|$)/i.test(url)
         ? decodeMxlMusicXml(new Uint8Array(await response.arrayBuffer()))
         : await response.text();
+      let midiFile: MidiFile | undefined;
+      if (typeof midi === 'string') {
+        const midiResponse = await fetch(resolveUrl(midi), { ...(signal ? { signal } : {}) });
+        if (!midiResponse.ok) throw new ScriptError(`HTTP ${midiResponse.status}: ${midi}`);
+        midiFile = parseMidiFile(new Uint8Array(await midiResponse.arrayBuffer()));
+      }
       return renderScoreImage(xml, animation, {
         ...(excerptSeconds === undefined ? {} : { excerptSeconds }),
         ...(paperTexture === undefined ? {} : { paperTextureUrl: resolveUrl(paperTexture) }),
+        ...(midiFile === undefined ? {} : { midi: midiFile }),
       });
     },
     scoreAudio: (animation: unknown, audioOptions?: unknown): PromiseLike<void> => {

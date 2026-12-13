@@ -116,10 +116,10 @@ fn shade(position: vec4f) -> vec4f {
   let p = position.xy / sourceSize * vec2f(size) - vec2f(0.5);
   let origin = vec2i(floor(p));
   let f = fract(p);
-  let a = textureLoad(bloom, clamp(origin, vec2i(0), size - 1), 0).rgb;
-  let b = textureLoad(bloom, clamp(origin + vec2i(1, 0), vec2i(0), size - 1), 0).rgb;
-  let c = textureLoad(bloom, clamp(origin + vec2i(0, 1), vec2i(0), size - 1), 0).rgb;
-  let d = textureLoad(bloom, clamp(origin + vec2i(1, 1), vec2i(0), size - 1), 0).rgb;
+  let a = textureLoad(bloom, clamp(origin, vec2i(0), size - vec2i(1)), 0).rgb;
+  let b = textureLoad(bloom, clamp(origin + vec2i(1, 0), vec2i(0), size - vec2i(1)), 0).rgb;
+  let c = textureLoad(bloom, clamp(origin + vec2i(0, 1), vec2i(0), size - vec2i(1)), 0).rgb;
+  let d = textureLoad(bloom, clamp(origin + vec2i(1, 1), vec2i(0), size - vec2i(1)), 0).rgb;
   return vec4f(base.rgb + mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * bloomSettings.x, base.a);
 }
 `;
@@ -135,7 +135,7 @@ export const bloomWgsl = /* wgsl */ `
 
 fn load(pixel: vec2i) -> vec3f {
   let size = vec2i(textureDimensions(source));
-  return textureLoad(source, clamp(pixel, vec2i(0), size - 1), 0).rgb;
+  return textureLoad(source, clamp(pixel, vec2i(0), size - vec2i(1)), 0).rgb;
 }
 
 @fragment fn extract(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -145,7 +145,8 @@ fn load(pixel: vec2i) -> vec3f {
     for (var x = 0; x < 2; x++) {
       let color = load(origin + vec2i(x, y));
       let brightness = max(max(color.r, color.g), color.b);
-      sum += color * max(brightness - settings.y, 0.0) / max(brightness, 1e-5);
+      let threshold = settings.y / (1.0 + settings.y);
+      sum += color * max(brightness - threshold, 0.0) / max(brightness, 1e-5);
     }
   }
   return vec4f(sum * 0.25, 1.0);
@@ -158,8 +159,7 @@ fn load(pixel: vec2i) -> vec3f {
   for (var y = -2; y <= 2; y++) {
     for (var x = -2; x <= 2; x++) {
       let weight = exp(-f32(x * x + y * y) * 0.5);
-      let offset = vec2i(round(vec2f(f32(x), f32(y)) * settings.z));
-      sum += load(pixel + offset) * weight;
+      sum += load(pixel + vec2i(x, y)) * weight;
       total += weight;
     }
   }
@@ -218,7 +218,7 @@ export class DisplayImageShader {
     if (this.#settings) {
       this.#ensurePipeline();
     } else this.resize();
-    if (!(this.#settings?.bloomIntensity ?? 0)) this.#destroyBloomTextures();
+    if (!(this.#settings?.bloomStrength ?? 0)) this.#destroyBloomTextures();
     else if (this.#view) this.#ensureBloomTextures();
     if (this.#pipeline) this.#writeUniforms();
   }
@@ -256,8 +256,7 @@ export class DisplayImageShader {
     this.#device.queue.writeBuffer(this.#plainUniform!, 0, data);
     if (this.#bloomUniform) {
       this.#device.queue.writeBuffer(this.#bloomUniform, 0, new Float32Array([
-        this.#settings?.bloomIntensity ?? 0, this.#settings?.bloomThreshold ?? 0.8,
-        this.#settings?.bloomRadius ?? 1, 0,
+        this.#settings?.bloomStrength ?? 0, this.#settings?.bloomThreshold ?? 1, 0, 0,
       ]));
     }
   }
@@ -295,10 +294,14 @@ export class DisplayImageShader {
           fragment: { module: shader, entryPoint, targets: [{ format: this.#format }] },
           primitive: { topology: 'triangle-list' },
         });
-      this.#extractPipeline = pipeline(module, 'extract');
-      this.#blurPipeline = pipeline(module, 'blur');
-      this.#bloomPipeline = pipeline(displayModule, 'fsBloom');
-      this.#bloomUniform = this.#device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const extractPipeline = pipeline(module, 'extract');
+      const blurPipeline = pipeline(module, 'blur');
+      const bloomPipeline = pipeline(displayModule, 'fsBloom');
+      const bloomUniform = this.#device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      this.#extractPipeline = extractPipeline;
+      this.#blurPipeline = blurPipeline;
+      this.#bloomPipeline = bloomPipeline;
+      this.#bloomUniform = bloomUniform;
       this.#writeUniforms();
     }
     const textures: GPUTexture[] = [];
@@ -314,8 +317,8 @@ export class DisplayImageShader {
       this.#bloomTextures = textures;
       this.#bindBloom();
     } catch (error) {
-      for (const texture of textures) texture.destroy();
-      this.#bloomTextures = [];
+      if (this.#bloomTextures.length) this.#destroyBloomTextures();
+      else for (const texture of textures) texture.destroy();
       throw error;
     }
   }
@@ -325,16 +328,17 @@ export class DisplayImageShader {
       || !this.#bloomUniform || !this.#extractPipeline || !this.#blurPipeline || !this.#bloomPipeline) return;
     const highlights = this.#bloomTextures[0]!.createView();
     const blurred = this.#bloomTextures[1]!.createView();
-    const intermediate = (pipeline: GPURenderPipeline, source: GPUTextureView): GPUBindGroup =>
-      this.#device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: source },
-          { binding: 1, resource: { buffer: this.#bloomUniform! } },
-        ],
-      });
-    this.#extractBindGroup = intermediate(this.#extractPipeline, this.#view);
-    this.#blurBindGroup = intermediate(this.#blurPipeline, highlights);
+    this.#extractBindGroup = this.#device.createBindGroup({
+      layout: this.#extractPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.#view },
+        { binding: 1, resource: { buffer: this.#bloomUniform } },
+      ],
+    });
+    this.#blurBindGroup = this.#device.createBindGroup({
+      layout: this.#blurPipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: highlights }],
+    });
     const composite = (uniform: GPUBuffer, mask: GPUTextureView): GPUBindGroup =>
       this.#device.createBindGroup({
         layout: this.#bloomPipeline!.getBindGroupLayout(0),
@@ -384,7 +388,7 @@ export class DisplayImageShader {
       this.#destroyBloomTextures();
       this.#bindSource();
     }
-    if ((this.#settings?.bloomIntensity ?? 0) > 0) this.#ensureBloomTextures();
+    if ((this.#settings?.bloomStrength ?? 0) > 0) this.#ensureBloomTextures();
     return this.#view!;
   }
 
@@ -400,10 +404,11 @@ export class DisplayImageShader {
   }
 
   record(encoder: GPUCommandEncoder, output: GPUTextureView, includeSelection = true): void {
-    const useBloom = (this.#settings?.bloomIntensity ?? 0) > 0;
+    const useBloom = (this.#settings?.bloomStrength ?? 0) > 0;
     const bindGroup = useBloom
       ? (includeSelection ? this.#bloomBindGroup : this.#plainBloomBindGroup)
       : (includeSelection ? this.#bindGroup : this.#plainBindGroup);
+    if (useBloom && !bindGroup) throw new Error('The bloom source textures are not initialized.');
     if (!this.enabled || !this.#pipeline || !bindGroup) return;
     if (useBloom) {
       const renderBloom = (pipeline: GPURenderPipeline, group: GPUBindGroup, texture: GPUTexture): void => {

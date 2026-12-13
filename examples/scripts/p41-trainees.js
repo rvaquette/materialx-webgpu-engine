@@ -22,57 +22,47 @@ glow.emission = 0.9;
 glow.emission_color = [1, 0.52, 0.18];
 staffMetal = new StandardSurface();
 staffMetal.base_color = [0.36, 0.5, 0.72];
-staffMetal.metalness = 1;
 staffMetal.specular = 1;
-staffMetal.specular_roughness = 0.035;
+staffMetal.specular_roughness = 0.1;
 noteMetal = new StandardSurface();
 noteMetal.base_color = [0.78, 0.6, 0.23];
-noteMetal.metalness = 1;
 noteMetal.specular = 1;
-noteMetal.specular_roughness = 0.03;
-noteMetal.coat = 0.65;
-noteMetal.coat_roughness = 0.04;
+noteMetal.specular_roughness = 0.1;
+trailTexture = new Image();
+trailTexture.file = "./examples/music/trail-glow.svg";
+trailTexture.colorspace = "srgb_texture";
+trailMaterial = new StandardSurface();
+trailMaterial.base_color = trailTexture.out;
+trailMaterial.emission = 1.8;
+trailMaterial.emission_color = trailTexture.out;
+trailMaterial.specular_roughness = 0.28;
 const width = 6;
 const length = width * score.height / score.width;
 const radius = 0.022;
-const trailDelays = [1.5, 3, 4.5, 6];
-const trailMaterials = trailDelays.map((_, index) => {
-  const material = new StandardSurface();
-  material.base_color = [1, 0.3, 0.06];
-  material.emission = 1.2 / (index + 1);
-  material.emission_color = [1, 0.28, 0.04];
-  material.specular_roughness = 0.35;
-  return material;
-});
-function sampleTrailPosition(keys, time) {
-  if (time <= keys[0].time) return keys[0].translate;
+function addTrailSegments(keys, timelineEnd, activeEnd = timelineEnd) {
   for (let i = 1; i < keys.length; i++) {
-    const before = keys[i - 1];
-    const after = keys[i];
-    if (time <= after.time) {
-      const factor = (time - before.time) / (after.time - before.time);
-      return before.translate.map((value, axis) => value + (after.translate[axis] - value) * factor);
-    }
-  }
-  return keys[keys.length - 1].translate;
-}
-function addTrails(keys, activeStart, activeEnd) {
-  for (let i = 0; i < trailDelays.length; i++) {
-    const delay = trailDelays[i];
-    const start = activeStart + delay;
-    const stop = Math.min(activeEnd, activeEnd + delay);
-    if (start >= stop) continue;
-    const trail = new Sphere({ radius: radius * (0.78 - i * 0.12), resolution: 12, material: trailMaterials[i] });
-    trail.translateKeyframes = [
-      { time: 0, translate: keys[0].translate },
-      ...keys.filter(key => key.time > 0 && key.time + delay < stop)
-        .map(key => ({ time: key.time + delay, translate: key.translate })),
-      { time: stop, translate: sampleTrailPosition(keys, stop - delay) },
-    ];
-    trail.visibilityKeyframes = [
+    const from = keys[i - 1];
+    const to = keys[i];
+    const delta = to.translate.map((value, axis) => value - from.translate[axis]);
+    const height = Math.hypot(...delta);
+    const visibleAt = to.time;
+    const hiddenAt = Math.min(timelineEnd, visibleAt + 8, activeEnd + 8);
+    if (height < 0.004 || visibleAt >= hiddenAt) continue;
+    const horizontal = Math.hypot(delta[0], delta[1]);
+    const degrees = 180 / Math.PI;
+    const segment = new Cylinder({
+      radius: 0.011,
+      height,
+      axis: "Y",
+      resolution: 10,
+      translate: from.translate.map((value, axis) => (value + to.translate[axis]) / 2),
+      rotate: [Math.atan2(delta[2], horizontal) * degrees, 0, Math.atan2(-delta[0], delta[1]) * degrees],
+      material: trailMaterial,
+    });
+    segment.visibilityKeyframes = [
       { time: 0, visible: false },
-      { time: start, visible: true },
-      { time: stop, visible: false },
+      { time: visibleAt, visible: true },
+      { time: hiddenAt, visible: false },
     ];
   }
 }
@@ -81,10 +71,10 @@ for (const y of music.staffLines) {
   new Cylinder({ radius: 0.016, height: width, axis: "X", resolution: 32,
     translate: [0, 0.008, (y - 0.5) * length], material: staffMetal });
 }
-new DistantLight({ intensity: 3.2, rotate: [-42, -28, 0], color: [0.84, 0.91, 1] });
-new DistantLight({ intensity: 1.5, rotate: [28, 52, 0], color: [1, 0.55, 0.26] });
-new PointLight({ translate: [-2.4, 3.2, 1.5], radius: 0.12, intensity: 48, color: [0.72, 0.84, 1] });
-new PointLight({ translate: [2.5, 2.4, -1.6], radius: 0.3, intensity: 28, color: [1, 0.58, 0.3] });
+new DistantLight({ intensity: 1, rotate: [-42, -28, 0], color: [0.84, 0.91, 1] });
+new DistantLight({ intensity: 0.4, rotate: [28, 52, 0], color: [1, 0.55, 0.26] });
+new PointLight({ translate: [-2.4, 3.2, 1.5], radius: 0.12, intensity: 12, color: [0.72, 0.84, 1] });
+new PointLight({ translate: [2.5, 2.4, -1.6], radius: 0.3, intensity: 8, color: [1, 0.58, 0.3] });
 
 if (music.notes.length) {
   const point = note => [(note.x - 0.5) * width, radius, (note.y - 0.5) * length];
@@ -140,7 +130,7 @@ if (music.notes.length) {
     if (keys[keys.length - 1].time < end) keys.push({ time: end, translate: point(primary[primary.length - 1]) });
     const ball = new Sphere({ radius, resolution: 16, material: glow });
     ball.translateKeyframes = keys;
-    addTrails(keys, 0, end);
+    addTrailSegments(keys, end);
     for (const note of chords) {
       const hit = note.time * 24;
       const show = Math.max(0, hit - 6);
@@ -157,7 +147,7 @@ if (music.notes.length) {
           { time: hide, translate: target },
         ];
         extra.translateKeyframes = chordKeys;
-        addTrails(chordKeys, show, hide);
+        addTrailSegments(chordKeys, end, hide);
         extra.visibilityKeyframes = [
           ...(show > 0 ? [{ time: 0, visible: false }] : []),
           { time: show, visible: true },
@@ -194,6 +184,22 @@ render.backend = "raster";
 render.resolution = 512;
 render.environment = true;
 await render();
+await setTime(24);
+await render();
+await save("p41-etape-3.png");
+await setTime(0);
+await video("p41-etape-3.mp4", { start: 0, end: 240, fps: 25 });
 await scoreAudio(music, { waveform: "sine" });
-await capture("p41-etape-5.png");
+await setTime(24);
+await render();
+await save("p41-etape-4.png");
+await setTime(0);
+await video("p41-etape-4.mp4", { start: 0, end: 240, fps: 25 });
+staffMetal.metalness = 1;
+noteMetal.metalness = 1;
+await render();
+await setTime(24);
+await render();
+await save("p41-etape-5.png");
+await setTime(0);
 await video("p41-etape-5.mp4", { start: 0, end: 240, fps: 25 });

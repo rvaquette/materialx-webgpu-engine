@@ -29,9 +29,8 @@ export const ENGINE_SHADER_LIBRARY_XML = `<materialx version="1.39">
     <input name="toonLevels" type="integer" value="4" uimin="2" uimax="16" doc="Number of luminance bands when toon shading is enabled." />
     <input name="outlineStrength" type="float" value="0" uimin="0" uimax="1" doc="Strength of screen-space outlines detected from color contrast." />
     <input name="outlineThreshold" type="float" value="0.12" uimin="0.01" uimax="0.5" doc="Minimum neighboring-pixel color contrast for an outline." />
-    <input name="bloomIntensity" type="float" value="0" uimin="0" uimax="4" doc="Bloom strength; zero disables bloom." />
-    <input name="bloomThreshold" type="float" value="0.8" uimin="0" uimax="1" doc="Display-space brightness threshold for bloom." />
-    <input name="bloomRadius" type="float" value="1" uimin="0.5" uimax="4" doc="Bloom blur radius in half-resolution pixels." />
+    <input name="bloomStrength" type="float" value="0" uimin="0" uimax="2" doc="Bloom strength; zero disables bloom." />
+    <input name="bloomThreshold" type="float" value="1" uimin="0" uimax="4" doc="Bloom threshold mapped to display brightness as threshold / (1 + threshold)." />
     <output name="out" type="engine_image_shader" />
   </nodedef>
   <nodedef name="ND_engine_lens_shader" node="lens_shader" doc="Camera lens for the MaterialX path tracer, plus screen-space optical and NPR effects.">
@@ -124,9 +123,8 @@ export interface ImageShaderSettings {
   toonLevels?: number;
   outlineStrength?: number;
   outlineThreshold?: number;
-  bloomIntensity?: number;
+  bloomStrength?: number;
   bloomThreshold?: number;
-  bloomRadius?: number;
 }
 
 export function validateLensSettings(settings: ImageShaderSettings): void {
@@ -141,12 +139,10 @@ export function validateLensSettings(settings: ImageShaderSettings): void {
 }
 
 export function validateImageShaderSettings(settings: ImageShaderSettings): void {
-  const bloomIntensity = settings.bloomIntensity ?? 0;
-  const bloomThreshold = settings.bloomThreshold ?? 0.8;
-  const bloomRadius = settings.bloomRadius ?? 1;
-  if (!Number.isFinite(bloomIntensity) || bloomIntensity < 0 || bloomIntensity > 4
-    || !Number.isFinite(bloomThreshold) || bloomThreshold < 0 || bloomThreshold > 1
-    || !Number.isFinite(bloomRadius) || bloomRadius < 0.5 || bloomRadius > 4) {
+  const bloomStrength = settings.bloomStrength === undefined ? 0 : settings.bloomStrength;
+  const bloomThreshold = settings.bloomThreshold === undefined ? 1 : settings.bloomThreshold;
+  if (!Number.isFinite(bloomStrength) || bloomStrength < 0 || bloomStrength > 2
+    || !Number.isFinite(bloomThreshold) || bloomThreshold < 0 || bloomThreshold > 4) {
     throw new Error('Invalid image-shader bloom settings.');
   }
   const toonLevels = settings.toonLevels ?? 4;

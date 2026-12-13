@@ -209,19 +209,29 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `objects()` | `string[]` | Chemins des objets de la scène. |
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
-| `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
+| `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
 | `await scoreAudio(score.animation, { waveform: "sine" })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"` ou `"square"`. L'export `video()` ajoute automatiquement cette bande-son. |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
 (ordonnées normalisées des lignes de portée) et `notes`.
 Chaque note contient `x` et `y` normalisés sur l'image, `time` et `duration`
-en secondes, `midi`, `part` et `voice`. Les notes simultanées sont distinctes.
-`scoreAudio` utilise `time`, `duration` et `midi` pour synthétiser les notes ;
+en secondes, `midi`, `part` et `voice`. Avec MIDI, les notes appariées ont aussi
+une `velocity` normalisée entre 0 et 1 ; les notes simultanées restent distinctes.
+Les pistes MIDI sont associées aux parties par nom/id, puis par ordre lorsque
+leurs nombres correspondent. Les notes sont appariées par hauteur et ordre
+d'occurrence. En cas d'ambiguïté de partie, l'appariement global par hauteur et
+ordre est signalé dans `animation.diagnostics`. Les notes MusicXML sans MIDI
+conservent leur temps MusicXML ; les notes MIDI sans position MusicXML sont
+ignorées et signalées. Le tempo MIDI remplace celui de MusicXML ; sans tempo
+MIDI explicite, le défaut est 120 noires/minute.
+`scoreAudio` utilise `time`, `duration`, `midi` et la vélocité (1 par défaut)
+pour synthétiser les notes ;
 la lecture, la pause, la reprise et le déplacement sur la timeline restent
 synchronisés avec l'audio. Le rendu audio hors ligne pour la vidéo est limité à
 180 secondes par export.
-La partition est gravée sur une portée horizontale par instrument, dans une
+Les fichiers MIDI Standard format 0 et 1 avec division en ticks par noire sont
+pris en charge ; les divisions SMPTE ne le sont pas. La partition est gravée sur une portée horizontale par instrument, dans une
 image de 8 192 pixels maximum par dimension. Les répétitions, ornements,
 transpositions, reprises, changements de tempo et plusieurs autres notations
 non prises en charge sont refusés explicitement. Les liaisons et tuplets sont
@@ -253,7 +263,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `SphereLight`, `RectLight`, `DiskLight`, `CylinderLight` | Sources physiques UsdLux ; `intensity`, `exposure`, `color`, `translate`, `rotate`, dimensions `radius`, `width`, `height` ou `length` suivant la forme |
 | `DomeLight` | Environnement uniforme ou carte latlong `texture`, avec `color`, `intensity`, `exposure`, `rotate` |
 | `Cube` | `size` (1), `resolution` (1) |
-| `Cylinder`, `Cone` | `radius` (0,5), `height` (1), `axis` (`"Y"`), `resolution` (48) ; sommet du cône vers +`axis` |
+| `Cylinder`, `Cone` | `radius` (0,5), `height` (1), `axis` (`"Y"`), `resolution` (48) ; `visibilityKeyframes` sur les cylindres ; sommet du cône vers +`axis` |
 | `Capsule` | `radius` (0,25), `height` (0,5 : partie cylindrique), `axis`, `resolution` (48) |
 | `Torus` | `radius` (0,5), `minorRadius` (0,15), `axis`, `resolution` (48) |
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
@@ -263,11 +273,12 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 Pour une `Sphere`, `translateKeyframes = [{ time: 0, translate: [0, 0, 0] },
 { time: 24, translate: [1, 0, 0] }]` anime la translation, et
 `visibilityKeyframes = [{ time: 0, visible: true }, { time: 24, visible: false }]`
-anime la visibilité. Les temps sont des codes USD (24 par seconde par défaut),
-strictement croissants ; chaque tableau comporte de 2 à 10 000 clés, ou est
-vide pour supprimer l'animation. La translation est interpolée linéairement,
-la visibilité change par paliers. Une sphère animée ne peut pas servir
-d'opérande booléen, de prototype scatter/particules ou d'émetteur de cheveux.
+anime la visibilité d'une sphère ou d'un cylindre. Les temps sont des codes USD
+(24 par seconde par défaut), strictement croissants ; chaque tableau comporte
+de 2 à 10 000 clés, ou est vide pour supprimer l'animation. La translation est
+interpolée linéairement, la visibilité change par paliers. Une sphère animée ne
+peut pas servir d'opérande booléen, de prototype scatter/particules ou
+d'émetteur de cheveux.
 
 Propriétés communes des primitives géométriques : `translate` (`[0, 0, 0]`), `rotate` (degrés
 autour de X, puis Y, puis Z), `scale` (nombre ou `[x, y, z]`), `visible` (`true`), `material`,
@@ -559,6 +570,10 @@ seuil le contraste entre pixels voisins. Le traitement après affichage fonction
 sur le raster, le path tracing MaterialX et Disney. Les contours sont détectés
 à partir des couleurs de l'image, pas des profondeurs ou normales : ils peuvent
 donc suivre les détails fortement contrastés des textures et de l'éclairage.
+`bloomStrength` (0 à 2, désactivé à 0) règle le halo des pixels lumineux ;
+`bloomThreshold` (0 à 4) règle le seuil, converti en luminosité affichée par
+`seuil / (1 + seuil)`. Le bloom est appliqué en espace écran et fonctionne en
+raster comme en path tracing.
 Ce mode stylise l'image finale et ne remplace pas le BSDF ni le transport lumineux.
 
 La distorsion et l'aberration chromatique sont des post-traitements disponibles sur raster,

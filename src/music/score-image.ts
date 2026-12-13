@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate';
+import { alignMidiNotes, type MidiFile, type MidiPart } from './midi.ts';
 
 export interface ScoreImage {
   image: string;
@@ -11,12 +12,14 @@ export interface ScoreAnimation {
   tempo: number;
   tempoDefault: boolean;
   staffLines: number[];
-  notes: Array<{ x: number; y: number; time: number; duration: number; midi: number; part: string; voice: number }>;
+  notes: Array<{ x: number; y: number; time: number; duration: number; midi: number; part: string; voice: number; velocity?: number }>;
+  diagnostics?: string[];
 }
 
 export interface ScoreRenderOptions {
   excerptSeconds?: number;
   paperTextureUrl?: string;
+  midi?: MidiFile;
 }
 
 const MAX_MXL_BYTES = 16 * 1024 * 1024;
@@ -382,12 +385,28 @@ export async function renderScoreImage(
     }
     if (!notes.length) throw new Error('MusicXML animation : aucune note jouable.');
     notes.sort((a, b) => a.time - b.time || a.part.localeCompare(b.part) || a.voice - b.voice || a.midi - b.midi);
+    const musicParts: MidiPart[] = [...musicDocument.getElementsByTagName('*')]
+      .filter(element => element.localName === 'score-part')
+      .map(element => {
+        const name = firstChild(element, 'part-name')?.textContent?.trim();
+        return { id: element.getAttribute('id') ?? '', ...(name ? { name } : {}) };
+      })
+      .filter(part => part.id !== '');
+    const aligned = options.midi
+      ? alignMidiNotes(notes, options.midi, musicParts, options.excerptSeconds)
+      : { notes, diagnostics: [] as string[] };
     const scoreImage = canvas.toDataURL('image/png');
     const image = options.paperTextureUrl
       ? await compositePaperTexture(scoreImage, options.paperTextureUrl, canvas.width, canvas.height, staffLines)
       : scoreImage;
     return { image, width: canvas.width, height: canvas.height,
-      animation: { tempo: initialTempo, tempoDefault: !hasInitialTempo, staffLines, notes } };
+      animation: {
+        tempo: options.midi?.tempo ?? initialTempo,
+        tempoDefault: options.midi?.tempoDefault ?? !hasInitialTempo,
+        staffLines,
+        notes: aligned.notes,
+        ...(aligned.diagnostics.length ? { diagnostics: aligned.diagnostics } : {}),
+      } };
   } finally {
     try {
       score?.destroy();

@@ -147,9 +147,12 @@ export function primitiveScriptDef(className: string): ScriptNodeDef | undefined
       ...(primitive.usdType === 'DomeLight' ? [{ name: 'texture', type: 'filename', doc: 'Carte HDR latlong' }] : [])]
     : primitive.usdType === 'Volume' ? BOOLEAN_OBJECT_PROPERTIES : OBJECT_PROPERTIES;
   return { name: `primitive ${className}`, category: className, className, doc: primitive.doc,
-    inputs: [...parameters, ...properties, ...(className === 'Sphere'
-      ? [{ name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD' },
-        { name: 'visibilityKeyframes', type: 'array', doc: 'Visibilité échantillonnée : [{ time, visible }] en codes temporels USD' }] : [])], outputs: [] };
+    inputs: [...parameters, ...properties,
+      ...(className === 'Sphere'
+        ? [{ name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD' }] : []),
+      ...(className === 'Sphere' || className === 'Cylinder'
+        ? [{ name: 'visibilityKeyframes', type: 'array', doc: 'Visibilité échantillonnée : [{ time, visible }] en codes temporels USD' }] : [])],
+    outputs: [] };
 }
 
 export function booleanScriptDef(className: string): ScriptNodeDef | undefined {

@@ -575,6 +575,22 @@ describe('runScript', () => {
     }
   });
 
+  it('passes image bloom settings and rejects out-of-range values', async () => {
+    const calls: unknown[] = [];
+    const host: ScriptHost = { ...idleHost(), setImageShader: async settings => { calls.push(settings); } };
+    await runScript('image = new ImageShader(); await postprocess(image.out);', LIBRARY, { host });
+    await runScript('image = new ImageShader(); image.bloomStrength = 1.5; image.bloomThreshold = 3; await postprocess(image.out);', LIBRARY, { host });
+    expect(calls).toEqual([
+      expect.objectContaining({ bloomStrength: 0, bloomThreshold: 1 }),
+      expect.objectContaining({ bloomStrength: 1.5, bloomThreshold: 3 }),
+    ]);
+    for (const assignment of ['bloomStrength = -0.1', 'bloomStrength = 2.1', 'bloomThreshold = -1', 'bloomThreshold = 4.1']) {
+      await expect(runScript(`image = new ImageShader(); image.${assignment}; await postprocess(image.out);`, LIBRARY, { host }))
+        .rejects.toThrow(/bloom/);
+    }
+    expect(calls).toHaveLength(2);
+  });
+
   it('selects and serializes path-tracing AOV shaders', async () => {
     const calls: string[] = [];
     const host: ScriptHost = { ...idleHost(), setPathTracingView: async view => { calls.push(view); } };
@@ -1444,6 +1460,8 @@ lazy = new Noise3d("float");
       expect(fetch).not.toHaveBeenCalled();
       await runScript('score = await scoreImage("score.mxl", { animation: true, excerptSeconds: 10, paperTexture: "paper.jpg" });',
         EXPRESSIONS, { dryRun: true });
+      await runScript('score = await scoreImage("score.musicxml", { animation: true, midi: "score.mid" });',
+        EXPRESSIONS, { dryRun: true });
       expect(fetch).not.toHaveBeenCalled();
       await expect(runScript('await scoreImage("score.mid");', EXPRESSIONS, { dryRun: true }))
         .rejects.toThrow(/expects a \.musicxml or \.mxl URL/);
@@ -1454,6 +1472,10 @@ lazy = new Noise3d("float");
         .rejects.toThrow(/requires animation: true/);
       await expect(runScript('await scoreImage("score.mxl", { paperTexture: "paper.jpg" });', EXPRESSIONS, { dryRun: true }))
         .rejects.toThrow(/requires animation: true/);
+      await expect(runScript('await scoreImage("score.mxl", { midi: "score.mid" });', EXPRESSIONS, { dryRun: true }))
+        .rejects.toThrow(/midi requires animation: true/);
+      await expect(runScript('await scoreImage("score.mxl", { animation: true, midi: "score.wav" });', EXPRESSIONS, { dryRun: true }))
+        .rejects.toThrow(/MIDI URL/);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1467,12 +1489,14 @@ lazy = new Noise3d("float");
       { time: 0, duration: 0.5, midi: 64 }
     ] }, { waveform: "triangle" });`, EXPRESSIONS, { host });
     expect(scores).toEqual([{ waveform: 'triangle', notes: [
-      { time: 0, duration: 0.5, midi: 60 }, { time: 0, duration: 0.5, midi: 64 },
+      { time: 0, duration: 0.5, midi: 60, velocity: 1 }, { time: 0, duration: 0.5, midi: 64, velocity: 1 },
     ] }]);
     await expect(runScript('await scoreAudio({ notes: [] });', EXPRESSIONS, { host }))
       .rejects.toThrow(/between 1 and 100000 notes/);
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 128 }] });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/invalid time, duration or MIDI pitch/);
+      .rejects.toThrow(/invalid time, duration, MIDI pitch or normalized velocity/);
+    await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60, velocity: 1.1 }] });', EXPRESSIONS, { host }))
+      .rejects.toThrow(/normalized velocity/);
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "sawtooth" });', EXPRESSIONS, { host }))
       .rejects.toThrow(/waveform must be sine, triangle or square/);
   });
@@ -1753,8 +1777,28 @@ describe('scripted primitives', () => {
     saveText: async (name, text) => { saved.set(name, text); },
   });
 
+  it('rebuilds the scripted stage when an assigned material graph changes', async () => {
+    const calls: Call[] = [];
+    await runScript(`
+      surface = new StandardSurface();
+      surface.base_color = [0.8, 0.8, 0.8];
+      ball = new Sphere();
+      ball.material = surface;
+      await render();
+      surface.base_color = [0.8, 0.2, 0.1];
+      await render();
+    `, LIBRARY, { host: recorder(calls) });
+    const stages = calls.filter(call => call[0] === 'stage');
+    expect(stages).toHaveLength(2);
+    expect((stages[0]![2] as Map<string, string>).values().next().value)
+      .not.toBe((stages[1]![2] as Map<string, string>).values().next().value);
+  });
+
   it('creates metallic staff lines and keeps the music example camera follow', async () => {
-    const library = ScriptLibrary.fromXml(SCRIPT_LIBRARY_FILES.map(file => readFileSync(join(LIBRARY_ROOT, file), 'utf8')));
+    const library = ScriptLibrary.fromXml([
+      ...SCRIPT_LIBRARY_FILES.map(file => readFileSync(join(LIBRARY_ROOT, file), 'utf8')),
+      ENGINE_SHADER_LIBRARY_XML,
+    ]);
     const notes = [
       { x: 0.1, y: 0.3, time: 0, duration: 1, midi: 60, part: 'P1', voice: 1 },
       { x: 0.1, y: 0.4, time: 0, duration: 1, midi: 64, part: 'P1', voice: 1 },
@@ -1779,12 +1823,24 @@ describe('scripted primitives', () => {
       const run = await runScript(makeSource(script), library, { host });
       expect(run.logs).toContain('Mesure : 4/4 (quatre noires par mesure ; la mesure ne fixe pas le tempo).');
       expect(run.logs).toContain('Tempo absent : 120 noires/minute par défaut.');
-      expect(cameraKeys.map(key => key.time)).toEqual([0, 24, 48, 240]);
-      expect(cameraKeys[0]!.target[0]).toBeCloseTo(-2.4);
-      expect(cameraKeys[1]!.target[0]).toBeCloseTo(-0.6);
-      expect(cameraKeys[2]!.target[0]).toBeCloseTo(1.2);
-      expect(cameraKeys[3]!.target).toEqual(cameraKeys[2]!.target);
-      for (const key of cameraKeys) expect(key.eye[2]! - key.target[2]!).toBeCloseTo(1.8);
+      if (script === 'p41-arabesque.js') {
+        const times = cameraKeys.map(key => key.time);
+        expect(times[0]).toBe(0);
+        expect(times.at(-1)).toBe(240);
+        expect(times.every((time, index) => index === 0 || time > times[index - 1]!)).toBe(true);
+        expect(cameraKeys.length).toBeGreaterThan(4);
+        expect(Math.max(...cameraKeys.map(key => key.target[1]!)) - Math.min(...cameraKeys.map(key => key.target[1]!)))
+          .toBeGreaterThan(0.1);
+        expect(Math.max(...cameraKeys.map(key => key.target[1]!))).toBeLessThan(0.42);
+        for (const key of cameraKeys) expect(key.eye[1]! - key.target[1]!).toBeGreaterThan(2.5);
+      } else {
+        expect(cameraKeys.map(key => key.time)).toEqual([0, 24, 48, 240]);
+        expect(cameraKeys[0]!.target[0]).toBeCloseTo(-2.4);
+        expect(cameraKeys[1]!.target[0]).toBeCloseTo(-0.6);
+        expect(cameraKeys[2]!.target[0]).toBeCloseTo(1.2);
+        expect(cameraKeys[3]!.target).toEqual(cameraKeys[2]!.target);
+        for (const key of cameraKeys) expect(key.eye[2]! - key.target[2]!).toBeCloseTo(1.8);
+      }
     }
     const { importUsdaLayer } = await import('../../src/render/usd-scene-assets.ts');
     const scene = (await importUsdaLayer('mem:/scene.usda', calls.find(call => call[0] === 'stage')![1] as string, new Map())).scene;
@@ -1793,6 +1849,29 @@ describe('scripted primitives', () => {
     expect(spheres).toHaveLength(8);
     expect(staffs.filter(prim => prim.attributes.get('height')?.value === 6)).toHaveLength(5);
     expect(staffs.filter(prim => prim.attributes.get('height')?.value === 0.16)).toHaveLength(5);
+
+    const arabesqueStage = calls.filter(call => call[0] === 'stage').at(-1)!;
+    const arabesqueMaterials = arabesqueStage[2] as Map<string, string>;
+    expect([...arabesqueMaterials.values()].some(xml => xml.includes('0.008, 0.012, 0.02'))).toBe(true);
+    const arabesqueScene = (await importUsdaLayer(
+      'mem:/arabesque.usda', arabesqueStage[1] as string, new Map(),
+    )).scene;
+    const arabesquePrims = [...arabesqueScene.prims.entries()];
+    const fineStaffLines = arabesquePrims.filter(([, prim]) => prim.typeName === 'Cylinder'
+      && prim.attributes.get('height')?.value === 6);
+    expect(fineStaffLines).toHaveLength(5);
+    expect(fineStaffLines.every(([, prim]) => prim.attributes.get('radius')?.value === 0.0045)).toBe(true);
+    const lineZ = fineStaffLines.map(([, prim]) => Number(prim.xformOps[0]?.value?.[2]));
+    for (let index = 1; index < lineZ.length; index++) expect(lineZ[index]! - lineZ[index - 1]!).toBeCloseTo(2.4);
+    const noteHeads = arabesquePrims.filter(([, prim]) => prim.typeName === 'Sphere'
+      && Math.abs(Number(prim.attributes.get('radius')?.value) - 0.05 / 3) < 1e-8);
+    expect(noteHeads).toHaveLength(notes.length * 2);
+    const visibilityAt = (path: string, time: number): string | undefined =>
+      evaluateSceneAt(arabesqueScene, time).prims.get(path)?.attributes.get('visibility')?.value as string | undefined;
+    expect(visibilityAt(noteHeads[4]![0], 0)).toBe('inherited');
+    expect(visibilityAt(noteHeads[5]![0], 0)).toBe('invisible');
+    expect(visibilityAt(noteHeads[4]![0], 24)).toBe('invisible');
+    expect(visibilityAt(noteHeads[5]![0], 24)).toBe('inherited');
   }, 30000);
 
   it('exports sphere translations as USD animation and reloads changed keyframes', async () => {
@@ -1818,6 +1897,26 @@ describe('scripted primitives', () => {
     expect(evaluateSceneAt(imported.scene, 12).prims.get('/World/ball')?.xformOps[0]?.value).toEqual([2, 0.5, 0]);
     expect(evaluateSceneAt(imported.scene, 11).prims.get('/World/ball')?.attributes.get('visibility')?.value).toBe('invisible');
     expect(evaluateSceneAt(imported.scene, 12).prims.get('/World/ball')?.attributes.get('visibility')?.value).toBe('inherited');
+  });
+
+  it('animates visibility of static cylinder geometry for luminous trail segments', async () => {
+    const calls: Call[] = [];
+    await runScript(`
+      segment = new Cylinder({ radius: 0.02, height: 0.5 });
+      segment.visibilityKeyframes = [
+        { time: 0, visible: false },
+        { time: 6, visible: true },
+        { time: 18, visible: false },
+      ];
+      await render();
+    `, LIBRARY, { host: recorder(calls) });
+    const { importUsdaLayer } = await import('../../src/render/usd-scene-assets.ts');
+    const imported = await importUsdaLayer('mem:/scene.usda', calls[0]![1] as string, new Map());
+    const prim = imported.scene.prims.get('/World/segment')!;
+    expect(prim.typeName).toBe('Cylinder');
+    expect(evaluateSceneAt(imported.scene, 0).prims.get('/World/segment')?.attributes.get('visibility')?.value).toBe('invisible');
+    expect(evaluateSceneAt(imported.scene, 6).prims.get('/World/segment')?.attributes.get('visibility')?.value).toBe('inherited');
+    expect(evaluateSceneAt(imported.scene, 18).prims.get('/World/segment')?.attributes.get('visibility')?.value).toBe('invisible');
   });
 
   it('rejects invalid sphere keyframes and animated boolean operands', async () => {

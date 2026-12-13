@@ -161,6 +161,38 @@ test('MusicXML animation maps notes, chords and tempo to their engraved position
   expect(result.tempoChange).toContain('tempo doit précéder les notes');
 });
 
+test('MIDI timing, tempo and velocity align to the MusicXML engraving', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const scoreModule = '/src/music/score-image.ts';
+    const midiModule = '/src/music/midi.ts';
+    const [{ renderScoreImage }, { parseMidiFile }] = await Promise.all([
+      import(/* @vite-ignore */ scoreModule),
+      import(/* @vite-ignore */ midiModule),
+    ]);
+    const xml = await (await fetch('/examples/music/p41-score.musicxml')).text();
+    const bytes = Uint8Array.from([
+      0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0,
+      0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 26,
+      0, 0xff, 0x51, 3, 0x0f, 0x42, 0x40,
+      0, 0xff, 3, 2, 0x50, 0x31,
+      0, 0x90, 60, 64,
+      0x81, 0x70, 0x80, 60, 0,
+      0, 0xff, 0x2f, 0,
+    ]);
+    const midi = parseMidiFile(bytes);
+    const score = await renderScoreImage(xml, true, { midi });
+    const note = score.animation?.notes.find((candidate: { midi: number }) => candidate.midi === 60);
+    return { tempo: score.animation?.tempo, tempoDefault: score.animation?.tempoDefault, note, diagnostics: score.animation?.diagnostics };
+  });
+  expect(result.tempo).toBe(60);
+  expect(result.tempoDefault).toBe(false);
+  expect(result.note).toMatchObject({ time: 0, duration: 0.5, midi: 60, velocity: 64 / 127, part: 'P1' });
+  expect(result.note?.x).toBeGreaterThan(0);
+  expect(result.diagnostics).toContain('12 MusicXML note(s) had no MIDI match and retain MusicXML timing.');
+});
+
 test('MusicXML notes render a non-silent audio buffer at the requested duration', async ({ page }) => {
   await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
   await page.goto('/music-test-blank');
@@ -177,6 +209,27 @@ test('MusicXML notes render a non-silent audio buffer at the requested duration'
   expect(result.duration).toBeCloseTo(0.2);
   expect(result.sampleRate).toBe(48_000);
   expect(result.peak).toBeGreaterThan(0.02);
+});
+
+test('MIDI velocity scales the rendered note level', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-audio.ts';
+    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
+    const renderPeak = async (velocity: number): Promise<number> => {
+      const score = createScoreAudioDefinition({ notes: [{ time: 0, duration: 0.1, midi: 69, velocity }] });
+      const audio = await renderScoreAudio(score, 0, 0.2);
+      let peak = 0;
+      for (const sample of audio.getChannelData(0)) peak = Math.max(peak, Math.abs(sample));
+      return peak;
+    };
+    const quiet = await renderPeak(0.25);
+    const loud = await renderPeak(1);
+    return { quiet, loud };
+  });
+  expect(result.loud).toBeGreaterThan(0.02);
+  expect(result.quiet / result.loud).toBeCloseTo(0.25, 2);
 });
 
 test('score audio playback advances on the audio clock and pauses at that time', async ({ page }) => {

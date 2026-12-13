@@ -4,6 +4,7 @@ export interface ScoreAudioNote {
   time: number;
   duration: number;
   midi: number;
+  velocity: number;
 }
 
 export interface ScoreAudioDefinition {
@@ -29,14 +30,16 @@ export function createScoreAudioDefinition(animation: unknown, waveform: unknown
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       throw new Error(`scoreAudio notes[${index}] must be an object.`);
     }
-    const { time, duration, midi } = value as Record<string, unknown>;
+    const { time, duration, midi, velocity: rawVelocity } = value as Record<string, unknown>;
+    const velocity = rawVelocity === undefined ? 1 : rawVelocity;
     if (typeof time !== 'number' || !Number.isFinite(time) || time < 0
       || typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0
       || time + duration > MAX_DURATION_SECONDS
-      || typeof midi !== 'number' || !Number.isInteger(midi) || midi < 0 || midi > 127) {
-      throw new Error(`scoreAudio notes[${index}] has invalid time, duration or MIDI pitch.`);
+      || typeof midi !== 'number' || !Number.isInteger(midi) || midi < 0 || midi > 127
+      || typeof velocity !== 'number' || !Number.isFinite(velocity) || velocity < 0 || velocity > 1) {
+      throw new Error(`scoreAudio notes[${index}] has invalid time, duration, MIDI pitch or normalized velocity.`);
     }
-    return { time, duration, midi };
+    return { time, duration, midi, velocity };
   });
   events.sort((a, b) => a.time - b.time || a.midi - b.midi);
   return { notes: events, waveform };
@@ -66,8 +69,9 @@ function scheduleNotes(
     oscillator.type = score.waveform;
     oscillator.frequency.setValueAtTime(440 * 2 ** ((note.midi - 69) / 12), startTime);
     envelope.gain.setValueAtTime(0, startTime);
-    envelope.gain.linearRampToValueAtTime(0.28, startTime + attack);
-    envelope.gain.setValueAtTime(0.28, endTime - release);
+    const peak = 0.28 * note.velocity;
+    envelope.gain.linearRampToValueAtTime(peak, startTime + attack);
+    envelope.gain.setValueAtTime(peak, endTime - release);
     envelope.gain.linearRampToValueAtTime(0, endTime);
     oscillator.connect(envelope);
     envelope.connect(master);

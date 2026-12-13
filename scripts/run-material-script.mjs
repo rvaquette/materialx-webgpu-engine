@@ -84,7 +84,7 @@ async function openDesktop(port, headed, gpuArgs) {
   });
   return {
     label: `desktop Chrome ${browser.version()}`,
-    url: `http://127.0.0.1:${port}/`,
+    url: `http://127.0.0.1:${port}/?mxRunner=1`,
     page: () => browser.newPage(),
     release: async (page) => {
       // The viewer tears its UI down on pagehide; that is not a script error.
@@ -146,7 +146,7 @@ function watchProgress(evaluate) {
   let last = '';
   const timer = setInterval(async () => {
     const s = await evaluate('globalThis.__mxProgress?.()').catch(() => undefined);
-    if (!s || !s.backend) return;
+    if (!s || !s.backend || !s.entry) return;
     const scene = String(s.entry ?? '').split('/').at(-1);
     const percent = value => value === undefined ? '-' : `${(value * 100).toFixed(1)} %`;
     const line = s.backend === 'raster' || s.pathTracer !== 'ready'

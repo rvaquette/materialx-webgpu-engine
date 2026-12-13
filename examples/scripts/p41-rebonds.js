@@ -103,5 +103,5 @@ if (music.notes.length) {
 render.backend = "raster";
 render.resolution = 512;
 await render();
-await capture("p41-etape-2.png");
+await save("p41-etape-2.png");
 await video("p41-etape-2.mp4", { start: 0, end: 240, fps: 25 });

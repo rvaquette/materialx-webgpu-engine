@@ -612,6 +612,7 @@ async function main(): Promise<void> {
     workbench.showCompact('view');
   }
   const params = new URLSearchParams(location.search);
+  const runnerMode = params.has('mxRunner');
   const initialEntry = params.get('entry') ?? (SCENE_CATALOG[0] ?? SOURCE_SCENE_CATALOG[0]!).entry;
   const initialBackend = params.get('backend') ?? 'raster';
   const resolutionParam = params.get('res') ?? '128';
@@ -2749,12 +2750,14 @@ async function main(): Promise<void> {
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     await sink(name, btoa(binary));
   }
-  // Entry point of `npm run script` (scripts/run-material-script.mjs). Scripts start once the
-  // page's initial scene is loaded: otherwise that load would replace the scene a script loads.
+  // Entry point of `npm run script` (scripts/run-material-script.mjs). Normal viewer startup waits
+  // for its initial scene; runner mode skips that scene so only the script's scene is loaded.
   let initialSceneLoaded!: () => void;
   const initialScene = new Promise<void>(resolve => { initialSceneLoaded = resolve; });
   // Polled by the runner to show the progress of long renders.
-  (globalThis as { __mxProgress?: unknown }).__mxProgress = () => ({ ...viewerHost?.stats(), entry: state.entry, held: Boolean(held) });
+  (globalThis as { __mxProgress?: unknown }).__mxProgress = () => ({
+    ...viewerHost?.stats(), entry: hasLoadedScene ? state.entry : undefined, held: Boolean(held),
+  });
   (globalThis as { __mxControl?: unknown }).__mxControl = (action: 'pause' | 'resume'): boolean =>
     action === 'pause' ? scriptControl.pause() : scriptControl.resume();
   (globalThis as { __mxRunScript?: unknown }).__mxRunScript = async (code: string) => {
@@ -3020,21 +3023,23 @@ async function main(): Promise<void> {
     }
   });
 
-  await loadEntry(initialEntry);
-  const initialMaterial = params.get('openpbr');
-  if (initialMaterial && !statusIsError) {
-    await operation('Chargement du matériau initial...', async () => {
-      const assetPath = new URL(initialMaterial, document.baseURI).href;
-      const response = await fetch(assetPath);
-      if (!response.ok) throw new Error(`HTTP ${response.status}: ${assetPath}`);
-      const documentXml = new DOMParser().parseFromString(await response.text(), 'application/xml');
-      if (documentXml.querySelector('parsererror')) throw new Error('Invalid MaterialX XML.');
-      const materialName = documentXml.getElementsByTagName('surfacematerial')[0]?.getAttribute('name');
-      if (!materialName) throw new Error('No surfacematerial in this MaterialX document.');
-      await viewer.load(new URL(initialEntry, document.baseURI).href,
-        new Map(viewer.objects.map(object => [object.path, { assetPath, materialName }])), true);
-      refreshObjects();
-    });
+  if (!runnerMode) {
+    await loadEntry(initialEntry);
+    const initialMaterial = params.get('openpbr');
+    if (initialMaterial && !statusIsError) {
+      await operation('Chargement du matériau initial...', async () => {
+        const assetPath = new URL(initialMaterial, document.baseURI).href;
+        const response = await fetch(assetPath);
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${assetPath}`);
+        const documentXml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+        if (documentXml.querySelector('parsererror')) throw new Error('Invalid MaterialX XML.');
+        const materialName = documentXml.getElementsByTagName('surfacematerial')[0]?.getAttribute('name');
+        if (!materialName) throw new Error('No surfacematerial in this MaterialX document.');
+        await viewer.load(new URL(initialEntry, document.baseURI).href,
+          new Map(viewer.objects.map(object => [object.path, { assetPath, materialName }])), true);
+        refreshObjects();
+      });
+    }
   }
   initialSceneLoaded();
 }
