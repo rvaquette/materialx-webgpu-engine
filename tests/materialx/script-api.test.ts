@@ -1794,22 +1794,22 @@ describe('scripted primitives', () => {
       .not.toBe((stages[1]![2] as Map<string, string>).values().next().value);
   });
 
-  it('creates metallic staff lines and keeps the music example camera follow', async () => {
+  it('creates ink staff lines and keeps the music example camera follow', async () => {
     const library = ScriptLibrary.fromXml([
       ...SCRIPT_LIBRARY_FILES.map(file => readFileSync(join(LIBRARY_ROOT, file), 'utf8')),
       ENGINE_SHADER_LIBRARY_XML,
     ]);
     const notes = [
-      { x: 0.1, y: 0.3, time: 0, duration: 1, midi: 60, part: 'P1', voice: 1 },
-      { x: 0.1, y: 0.4, time: 0, duration: 1, midi: 64, part: 'P1', voice: 1 },
-      { x: 0.4, y: 0.3, time: 1, duration: 1, midi: 62, part: 'P1', voice: 1 },
-      { x: 0.4, y: 0.4, time: 1, duration: 1, midi: 65, part: 'P1', voice: 1 },
-      { x: 0.7, y: 0.3, time: 2, duration: 1, midi: 64, part: 'P1', voice: 1 },
+      { x: 0.1, y: 0.21, time: 0, duration: 0.5, midi: 60, part: 'P1', voice: 1 },
+      { x: 0.1, y: 0.205, time: 0, duration: 0.5, midi: 64, part: 'P1', voice: 1 },
+      { x: 0.4, y: 0.215, time: 1, duration: 0.25, midi: 62, part: 'P1', voice: 1 },
+      { x: 0.4, y: 0.22, time: 1, duration: 0.25, midi: 65, part: 'P1', voice: 1 },
+      { x: 0.7, y: 0.21, time: 2, duration: 1, midi: 64, part: 'P1', voice: 1 },
     ];
     const makeSource = (name: string): string => readFileSync(join('examples', 'scripts', name), 'utf8')
       .replace(/const score = await scoreImage\([\s\S]*?\);/,
         `const score = ${JSON.stringify({ image: 'data:image/png;base64,', width: 100, height: 100,
-          animation: { notes, tempo: 120, tempoDefault: true, staffLines: [0.2, 0.3, 0.4, 0.5, 0.6] } })};`);
+          animation: { notes, tempo: 120, tempoDefault: true, staffLines: [0.2, 0.205, 0.21, 0.215, 0.22] } })};`);
     const calls: Call[] = [];
     const cameraKeys: { time: number; target: readonly number[]; eye: readonly number[] }[] = [];
     let target: readonly number[] = [], eye: readonly number[] = [];
@@ -1818,21 +1818,29 @@ describe('scripted primitives', () => {
       setCamera: async camera => { target = camera.target; eye = camera.eye; },
       addCameraKeyframe: async time => { cameraKeys.push({ time, target, eye }); },
     };
-    for (const script of ['p41-trainees.js', 'p41-rebonds.js', 'p41-arabesque.js']) {
+    for (const script of ['p41-trainees.js', 'p41-rebonds.js', 'p41-korobeiniki.js']) {
       cameraKeys.length = 0;
       const run = await runScript(makeSource(script), library, { host });
       expect(run.logs).toContain('Mesure : 4/4 (quatre noires par mesure ; la mesure ne fixe pas le tempo).');
       expect(run.logs).toContain('Tempo absent : 120 noires/minute par défaut.');
-      if (script === 'p41-arabesque.js') {
+      if (script === 'p41-korobeiniki.js') {
         const times = cameraKeys.map(key => key.time);
         expect(times[0]).toBe(0);
-        expect(times.at(-1)).toBe(240);
+        expect(times.at(-1)).toBe(Math.round(Math.max(...notes.map(note => (note.time + note.duration) * 24))));
         expect(times.every((time, index) => index === 0 || time > times[index - 1]!)).toBe(true);
         expect(cameraKeys.length).toBeGreaterThan(4);
-        expect(Math.max(...cameraKeys.map(key => key.target[1]!)) - Math.min(...cameraKeys.map(key => key.target[1]!)))
-          .toBeGreaterThan(0.1);
-        expect(Math.max(...cameraKeys.map(key => key.target[1]!))).toBeLessThan(0.42);
-        for (const key of cameraKeys) expect(key.eye[1]! - key.target[1]!).toBeGreaterThan(2.5);
+        expect(cameraKeys[0]!.target[0]).toBeCloseTo(-0.6);
+        expect(cameraKeys[0]!.eye[0]).toBeLessThan(cameraKeys[0]!.target[0]!);
+        expect(Math.max(...cameraKeys.map(key => key.target[0]!)) - Math.min(...cameraKeys.map(key => key.target[0]!)))
+          .toBeGreaterThan(1);
+        const largestCameraSpeed = Math.max(...cameraKeys.slice(1).map((key, index) =>
+          Math.hypot(...key.eye.map((value, axis) => value - cameraKeys[index]!.eye[axis]!))
+          / ((key.time - cameraKeys[index]!.time) / 24)));
+        expect(largestCameraSpeed).toBeLessThan(8);
+        for (const key of cameraKeys) {
+          expect(key.eye[1]! - key.target[1]!).toBeGreaterThan(0.35);
+          expect(key.eye[1]! - key.target[1]!).toBeLessThan(0.9);
+        }
       } else {
         expect(cameraKeys.map(key => key.time)).toEqual([0, 24, 48, 240]);
         expect(cameraKeys[0]!.target[0]).toBeCloseTo(-2.4);
@@ -1850,28 +1858,65 @@ describe('scripted primitives', () => {
     expect(staffs.filter(prim => prim.attributes.get('height')?.value === 6)).toHaveLength(5);
     expect(staffs.filter(prim => prim.attributes.get('height')?.value === 0.16)).toHaveLength(5);
 
-    const arabesqueStage = calls.filter(call => call[0] === 'stage').at(-1)!;
-    const arabesqueMaterials = arabesqueStage[2] as Map<string, string>;
-    expect([...arabesqueMaterials.values()].some(xml => xml.includes('0.008, 0.012, 0.02'))).toBe(true);
-    const arabesqueScene = (await importUsdaLayer(
-      'mem:/arabesque.usda', arabesqueStage[1] as string, new Map(),
+    const korobeinikiStage = calls.filter(call => call[0] === 'stage').at(-1)!;
+    const korobeinikiMaterials = korobeinikiStage[2] as Map<string, string>;
+    expect([...korobeinikiMaterials.values()].some(xml => xml.includes('0.008, 0.012, 0.02'))).toBe(true);
+    expect([...korobeinikiMaterials.values()].some(xml => xml.includes('paper001-color.jpg'))).toBe(true);
+    expect([...korobeinikiMaterials.values()].some(xml => xml.includes('0.11, 0.12, 0.15'))).toBe(true);
+    expect([...korobeinikiMaterials.values()].some(xml =>
+      xml.includes('0.018, 0.016, 0.014')
+      && xml.includes('name="metalness" type="float" value="0"')
+      && xml.includes('name="specular_roughness" type="float" value="0.78"'))).toBe(true);
+    expect([...korobeinikiMaterials.values()].some(xml => xml.includes('data:image/png;base64'))).toBe(false);
+    const korobeinikiScene = (await importUsdaLayer(
+      'mem:/korobeiniki.usda', korobeinikiStage[1] as string, new Map(),
     )).scene;
-    const arabesquePrims = [...arabesqueScene.prims.entries()];
-    const fineStaffLines = arabesquePrims.filter(([, prim]) => prim.typeName === 'Cylinder'
+    const korobeinikiPrims = [...korobeinikiScene.prims.entries()];
+    const paperPlane = korobeinikiPrims.find(([, prim]) => prim.typeName === 'Plane')?.[1];
+    expect(Number(paperPlane?.attributes.get('width')?.value)).toBeCloseTo(8.4);
+    expect(Number(paperPlane?.attributes.get('length')?.value)).toBeCloseTo(26.4);
+    const fineStaffLines = korobeinikiPrims.filter(([, prim]) => prim.typeName === 'Cylinder'
       && prim.attributes.get('height')?.value === 6);
     expect(fineStaffLines).toHaveLength(5);
     expect(fineStaffLines.every(([, prim]) => prim.attributes.get('radius')?.value === 0.0045)).toBe(true);
-    const lineZ = fineStaffLines.map(([, prim]) => Number(prim.xformOps[0]?.value?.[2]));
-    for (let index = 1; index < lineZ.length; index++) expect(lineZ[index]! - lineZ[index - 1]!).toBeCloseTo(2.4);
-    const noteHeads = arabesquePrims.filter(([, prim]) => prim.typeName === 'Sphere'
-      && Math.abs(Number(prim.attributes.get('radius')?.value) - 0.05 / 3) < 1e-8);
-    expect(noteHeads).toHaveLength(notes.length * 2);
+    const lineZ = fineStaffLines.map(([, prim]) => {
+      const value = prim.xformOps[0]?.value;
+      return Array.isArray(value) ? Number(value[2]) : Number.NaN;
+    });
+    for (let index = 1; index < lineZ.length; index++) expect(lineZ[index]! - lineZ[index - 1]!).toBeCloseTo(0.12);
+    const noteHeads = korobeinikiPrims.filter(([, prim]) => prim.typeName === 'Sphere'
+      && Math.abs(Number(prim.attributes.get('radius')?.value) - 0.06) < 1e-8);
+    expect(noteHeads).toHaveLength(8);
+    const noteStems = korobeinikiPrims.filter(([, prim]) => prim.typeName === 'Cylinder'
+      && Math.abs(Number(prim.attributes.get('height')?.value) - 0.42) < 1e-8);
+    expect(noteStems).toHaveLength(10);
+    const singleFlagSegments = korobeinikiPrims.filter(([, prim]) => prim.typeName === 'Cylinder'
+      && Math.abs(Number(prim.attributes.get('height')?.value) - Math.hypot(0.03 * 0.58, 0.12 * 0.42)) < 1e-8);
+    expect(singleFlagSegments).toHaveLength(4);
+    const singleFlagTips = korobeinikiPrims.filter(([, prim]) => prim.typeName === 'Cylinder'
+      && Math.abs(Number(prim.attributes.get('height')?.value) - Math.hypot(0.03 * 0.32, 0.12 * 0.45)) < 1e-8);
+    expect(singleFlagTips).toHaveLength(4);
+    const halfNoteOutline = korobeinikiPrims.filter(([, prim]) => {
+      if (prim.typeName !== 'Cylinder') return false;
+      const position = prim.xformOps[0]?.value;
+      return Array.isArray(position) && Math.abs(Number(position[0]) - 1.2) < 0.1
+        && Math.abs(Number(position[1]) - 0.028) < 1e-8 && Math.abs(Number(position[2]) + 6.96) < 0.07;
+    });
+    expect(halfNoteOutline).toHaveLength(24);
     const visibilityAt = (path: string, time: number): string | undefined =>
-      evaluateSceneAt(arabesqueScene, time).prims.get(path)?.attributes.get('visibility')?.value as string | undefined;
+      evaluateSceneAt(korobeinikiScene, time).prims.get(path)?.attributes.get('visibility')?.value as string | undefined;
     expect(visibilityAt(noteHeads[4]![0], 0)).toBe('inherited');
     expect(visibilityAt(noteHeads[5]![0], 0)).toBe('invisible');
     expect(visibilityAt(noteHeads[4]![0], 24)).toBe('invisible');
     expect(visibilityAt(noteHeads[5]![0], 24)).toBe('inherited');
+    expect(visibilityAt(noteHeads[4]![0], 240)).toBe('invisible');
+    expect(visibilityAt(noteHeads[5]![0], 240)).toBe('inherited');
+    expect([...korobeinikiMaterials.values()].some(xml =>
+      xml.includes('name="emission" type="float" value="4.5"')
+      && xml.includes('name="emission_color" type="color3" value="1, 0.4, 0.12"'))).toBe(true);
+    expect([...korobeinikiMaterials.values()].some(xml =>
+      xml.includes('name="emission" type="float" value="2.5"')
+      && xml.includes('trail-glow.svg'))).toBe(true);
   }, 30000);
 
   it('exports sphere translations as USD animation and reloads changed keyframes', async () => {

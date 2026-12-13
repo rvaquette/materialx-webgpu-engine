@@ -94,6 +94,33 @@ test('MXL excerpt renders the first ten seconds over the Paper001 texture', asyn
   expect(result.lineBrightness).toBeLessThan(160);
 });
 
+test('Korobeiniki MusicXML renders complete measures for a 20–25 second melody', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-image.ts';
+    const { renderScoreImage } = await import(/* @vite-ignore */ modulePath);
+    const response = await fetch('/examples/music/korobeiniki.musicxml');
+    if (!response.ok) throw new Error(`Korobeiniki MusicXML: HTTP ${response.status}`);
+    const score = await renderScoreImage(await response.text(), true);
+    if (!score.animation) throw new Error('Korobeiniki animation data missing');
+    return {
+      tempo: score.animation.tempo,
+      notes: score.animation.notes.map((note: { midi: number; time: number; duration: number }) =>
+        ({ midi: note.midi, time: note.time, duration: note.duration })),
+    };
+  });
+  expect(result.tempo).toBe(144);
+  expect(result.notes.slice(0, 5).map((note: { midi: number }) => note.midi)).toEqual([64, 68, 71, 68, 64]);
+  expect(result.notes[0].duration).toBeCloseTo(0.625, 4);
+  expect(result.notes[1].time).toBeCloseTo(0.625, 4);
+  expect(result.notes[1].duration).toBeCloseTo(5 / 24, 4);
+  const duration = Math.max(...result.notes.map((note: { time: number; duration: number }) => note.time + note.duration));
+  expect(duration).toBeGreaterThan(20);
+  expect(duration).toBeLessThan(25);
+  expect(duration).toBeCloseTo(14 * 4 * 60 / 144, 4);
+});
+
 test('MusicXML animation maps notes, chords and tempo to their engraved positions', async ({ page }) => {
   await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
   await page.goto('/music-test-blank');

@@ -683,7 +683,7 @@ await postprocess(toon.out);
 | `await converge(secondes = 600)` | `stats()` | Attend l'arrêt du path tracer ; demande `render.backend = "pathtracing"` et `render.stopOnConvergence = true` ou un `render.timeBudget`. |
 | `await capture("x.png", { samples })` | — | Rendu path tracing de `samples` échantillons enregistré en PNG (indépendant de l'accumulation affichée). |
 | `await capture("x.png", { samples, shutter: [t0, t1], steps })` | — | Idem avec flou de mouvement sur l'intervalle de temps `[t0, t1]`, réparti sur `steps` sous-images (16 par défaut). |
-| `await video("x.mp4", { start, end, fps, samples, shutter, steps })` | — | Rend l'intervalle animé dans une vidéo MP4 ou WebM. |
+| `await video("x.mp4", { start, end, fps, samples, shutter, steps })` | — | Rend l'intervalle animé dans une vidéo MP4 ou WebM ; la progression en pourcentage apparaît dans la barre d'état et la tâche du script. |
 | `stats()` | objet | État du rendu (ci-dessous). |
 
 `video` capture `[start, end[` en codes temporels USD. `fps` est la cadence de

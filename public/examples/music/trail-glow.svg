@@ -10,11 +10,11 @@
       <stop offset="1" stop-color="#180611"/>
     </linearGradient>
     <linearGradient id="width" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#090710"/>
-      <stop offset=".28" stop-color="#d54a18"/>
+      <stop offset="0" stop-color="#8f2413"/>
+      <stop offset=".18" stop-color="#ff7620"/>
       <stop offset=".5" stop-color="#fff0b0"/>
-      <stop offset=".72" stop-color="#d54a18"/>
-      <stop offset="1" stop-color="#090710"/>
+      <stop offset=".82" stop-color="#ff7620"/>
+      <stop offset="1" stop-color="#8f2413"/>
     </linearGradient>
   </defs>
   <rect width="256" height="64" fill="url(#length)"/>

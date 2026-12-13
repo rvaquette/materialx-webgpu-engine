@@ -2425,7 +2425,8 @@ async function main(): Promise<void> {
           await output.start();
           for (let frame = 0; frame < count; frame++) {
             check();
-            setBusyMessage(`Vidéo : image ${frame + 1} / ${count}...`);
+            const progress = Math.round((frame + 1) * 100 / count);
+            setBusyMessage(`Vidéo : ${progress} % (${frame + 1} / ${count} images)...`);
             const time = options.start + frame * timeCodesPerSecond / options.fps;
             await updateTime(target, time);
             check();

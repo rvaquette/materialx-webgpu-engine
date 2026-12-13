@@ -117,20 +117,31 @@ texturés ; le path tracer n'est pas utilisé.
 
 ![Traînées lumineuses et portée métallique, étape 5](images/p41/p41-etape-5.png)
 
-**Exemple additionnel — Arabesque :** [script](../examples/scripts/p41-arabesque.js),
-[image](images/p41/p41-arabesque.png) et
-[animation de 10 secondes avec son](images/p41/p41-arabesque.mp4).
-Il lit le MXL complet fourni mais n'anime que les cinq premières mesures
-(10 secondes à 120 BPM). Le fichier intégral est conservé comme source ; les
-autres mesures et les limites de gravure/export ne sont pas présentées comme
-prises en charge. La texture Paper001 d'ambientCG est appliquée au papier
-sombre (licence CC0). Les lignes de portée, très fines, sont espacées quatre
-fois plus que dans la gravure originale. Les notes sont réduites à un tiers de
-leur taille, restent noires et plastiques jusqu'à leur impact, puis prennent
-une finition cuivrée. La caméra survole la portée en suivant la trajectoire et
-les rebonds de la balle principale avec un mouvement lissé.
+**Korobeiniki :** [script](../examples/scripts/p41-korobeiniki.js),
+[partition](../public/examples/music/korobeiniki.musicxml),
+[image](images/p41/p41-korobeiniki.png) et
+[animation d'environ 23,3 secondes avec son](images/p41/p41-korobeiniki.mp4).
+La partition suit la mélodie traditionnelle russe en 4/4 à 144 BPM : les
+quatre mesures d'ouverture sont suivies de la section suivante deux fois et
+d'une reprise de deux mesures de cadence. Ces quatorze mesures complètes durent
+environ 23,3 secondes ; l'export suit les mesures écrites et n'est pas tronqué
+à une durée fixe.
+Elle n'emploie pas l'arrangement sonore spécifique au jeu Tetris. La partition
+MusicXML fournit les notes et leurs positions ; le script applique la texture Paper001
+d'ambientCG au papier sombre (licence CC0) et dessine lui-même les lignes et les
+notes. Les lignes de portée sont une encre sombre mate, comme dans la vidéo de
+référence, plutôt que des cylindres métalliques émissifs. Elles restent très
+fines et sont espacées quatre fois plus que dans la gravure originale. Les
+têtes conservent l'échelle de la gravure sur les
+deux axes du plan malgré cet étirement vertical : pleines pour les noires et les
+croches, évidées pour les blanches ; hampes et drapeaux rendent les durées
+reconnaissables. Avant leur frappe, les notes
+restent noires et plastiques ; ensuite, elles deviennent très lumineuses et le
+restent. La trace est un trait chaud à cœur blanc, renforcé par le bloom raster.
+La caméra reste derrière la balle, près du papier, et vise la note suivante avec
+un mouvement lissé.
 
-![Extrait Arabesque sur papier sombre métallique](images/p41/p41-arabesque.png)
+![Extrait Korobeiniki sur papier sombre à portée encrée](images/p41/p41-korobeiniki.png)
 
 ### Démonstration initiale
 
@@ -162,6 +173,59 @@ les rebonds de la balle principale avec un mouvement lissé.
   pour les événements non appariés. Enrichir progressivement la notation prise
   en charge.
 - Enrichir les timbres et les mouvements de caméra.
+
+## Priorité 42 : reproduction fidèle de la visualisation de référence
+
+Produire l'animation la plus proche possible de
+[Melody Visualization Experiment: Tetris Theme (Korobeiniki)](https://www.youtube.com/watch?v=It9DOTaFA7Q)
+(Polyfjord, 62 s, 4K60 HDR, Blender Cycles, papier Paper001 d'ambientCG).
+La démonstration Korobeiniki de la priorité 41 en reprend le principe en
+raster ; cette priorité comble les écarts visuels, sonores et de production.
+On recrée l'apparence avec nos propres moyens, sans copier d'images de la vidéo.
+Les arrangements Tetris restant protégés, la musique est une orchestration
+originale de la mélodie traditionnelle, avec une structure et une durée
+comparables.
+
+Écarts constatés avec la référence : caméra rasante très proche du papier avec
+profondeur de champ marquée ; papier clair en relief ; glyphes en encre noire
+légèrement en relief (têtes, hampes, drapeaux, ligatures, silences, barres de
+mesure) ; balles qui éclairent réellement le papier et les notes voisines ;
+traînées courbes qui suivent l'arc du rebond, s'affinent et s'estompent ;
+plusieurs voix et accords simultanés ; rendu physique HDR à 60 images/s.
+
+Chaque étape fournit un script `examples/scripts/p42-*.js` (menu Scripts), une
+image et une vidéo de 10 secondes, référencées dans cette section.
+
+1. **Partition complète :** écrire en MusicXML une orchestration originale de
+   Korobeiniki d'environ 60 secondes, avec mélodie, voix intermédiaire et basse,
+   accords, silences, croches ligaturées et pointées. Ajouter à la gravure les
+   éléments manquants (ligatures, silences, points, lignes supplémentaires et
+   barres de mesure) et signaler explicitement ceux qui restent exclus.
+2. **Glyphes et papier en relief :** construire les symboles comme des pièces
+   3D extrudées en encre noire satinée, posées sur le papier. Utiliser toutes
+   les cartes de Paper001 (couleur, normale, rugosité, déplacement), avec un
+   papier clair et un relief visible en lumière rasante.
+3. **Balles éclairantes :** rendre les balles comme de vraies sources
+   lumineuses chaudes, avec éclairage local et ombres sur le papier en raster,
+   puis par éclairage émissif en path tracing. Leur halo et leur intensité
+   varient à l'impact ; les notes frappées s'allument puis gardent une lueur.
+4. **Traînées courbes :** remplacer les segments cylindriques par des rubans ou
+   tubes continus le long de la trajectoire parabolique, effilés et dégradés de
+   la tête vers la queue, émissifs et compatibles avec le flou de mouvement.
+5. **Caméra cinématographique :** placer une caméra rasante qui suit le groupe
+   de balles et vise la voix principale, avec mise au point animée sur la
+   prochaine note, ouverture faible et mouvements lissés aux changements de
+   système.
+6. **Son :** synthétiser chaque voix avec un timbre distinct, une enveloppe
+   adaptée et un léger effet de salle, en conservant le calage sur les impacts
+   et l'export audio.
+7. **Rendu final :** rendre en path tracing avec profondeur de champ, flou de
+   mouvement, bloom et tone mapping filmique, à 60 images/s et 1080p au minimum,
+   puis 4K si le temps de rendu le permet. Répartir le travail sur la
+   [grille de rendu](RENDER_GRID.md), assembler la vidéo avec le son et
+   documenter le temps de rendu et les écarts restants avec la référence.
+   Étudier un export HDR (10 bits, PQ ou HLG) ; à défaut, livrer en SDR et
+   noter cette limite.
 
 ## Vérifications d'exploitation de la grille de rendu
 
