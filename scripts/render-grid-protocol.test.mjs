@@ -32,7 +32,9 @@ test('installer refuses insecure remote URLs, credentials and invalid ports', ()
   assert.equal(installationSettings({ ...base, 'asset-base-url': 'https://assets.blob.core.windows.net/pack/versions/one' }).assetBaseUrl,
     'https://assets.blob.core.windows.net/pack/versions/one/');
   assert.throws(() => installationSettings({ ...base, 'asset-base-url': 'http://localhost/private' }));
-  for (const change of [{ url: 'http://remote.example/' }, { url: 'https://user:secret@remote.example/' }, { port: '70000' }, { origin: 'https://example/path' }]) {
+  assert.deepEqual([installationSettings({ ...base, android: true, device: 'R5CT12345' })].map(s => [s.android, s.device]), [[true, 'R5CT12345']]);
+  for (const change of [{ url: 'http://remote.example/' }, { url: 'https://user:secret@remote.example/' }, { port: '70000' }, { origin: 'https://example/path' },
+    { device: 'R5CT12345' }, { android: true, gpu: 'low-power' }, { android: true, device: 'bad serial' }]) {
     assert.throws(() => installationSettings({ ...base, ...change }));
   }
 });

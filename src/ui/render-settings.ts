@@ -3,6 +3,7 @@ import type { BackendKind } from '../render/viewer.ts';
 import type { RasterQuality } from '../render/raster/ir-forward.ts';
 import type { LightingSource } from '../render/lighting-presets.ts';
 import type { ViewerUiActions, ViewerUiState } from '../viewer-ui.ts';
+import { parseResolution } from '../render/resolutions.ts';
 import { AdvancedRenderSettings, type TurntableControls } from './advanced-render-settings.ts';
 
 export type RenderPreset = 'draft' | 'balanced' | 'final';
@@ -63,7 +64,7 @@ type SettingsModel = {
 
 const RESOLUTIONS: Record<string, string> = {
   '128 × 128': '128', '256 × 256': '256', '512 × 512': '512',
-  '1024 × 1024': '1024', '1024 × 768': '1024x768',
+  '1024 × 1024': '1024', '1024 × 768': '1024x768', '1280 × 720': '1280x720', '1920 × 1080': '1920x1080',
 };
 const LIGHTING: Record<string, SettingsModel['lighting']> = {
   'No environment': 'off', 'Envmap (scene)': 'scene', 'Procedural HDR studio': 'studio',
@@ -153,7 +154,7 @@ export class RenderSettingsPanel {
 
   #addResolution(): OptionController<SettingsModel, 'resolution'> {
     const controller = this.#gui.add(this.#model, 'resolution', this.#resolutions).name('Interactive resolution')
-      .onChange(value => this.#actions.resolution(value === '1024x768' ? value : Number(value)));
+      .onChange(value => this.#actions.resolution(parseResolution(value) ?? 128));
     this.#label(controller.$select, 'resolution', 'Interactive resolution');
     return controller;
   }

@@ -156,16 +156,10 @@ test('MusicXML animation maps notes, chords and tempo to their engraved position
     const ensembleXml = xml.replace('</part-list>', '<score-part id="P2"><part-name>Autre voix</part-name></score-part></part-list>')
       .replace('</score-partwise>', `${part.replace('id="P1"', 'id="P2"')}</score-partwise>`);
     const ensemble = await renderScoreImage(ensembleXml, true);
-    let unsupported = '';
-    try {
-      await renderScoreImage(xml.replace('</measure>', '<barline><repeat direction="backward"/></barline></measure>'), true);
-    } catch (reason) { unsupported = String(reason); }
-    let tempoChange = '';
-    try {
-      await renderScoreImage(xml.replace('</measure>', '<direction><direction-type><words>Tempo</words></direction-type><sound tempo="90"/></direction></measure>'), true);
-    } catch (reason) { tempoChange = String(reason); }
+    const changed = await renderScoreImage(xml.replace('</measure>', '<direction><direction-type><words>Tempo</words></direction-type><sound tempo="90"/></direction></measure>'), true);
+    const tempoChange = { before: score.animation.notes.at(-1).time, after: changed.animation!.notes.at(-1)!.time };
     const background = [...data.slice(0, 3)];
-    return { animation: score.animation, headHasInk, background, tempo90: at90.animation?.tempo, ensemble: ensemble.animation, unsupported, tempoChange };
+    return { animation: score.animation, headHasInk, background, tempo90: at90.animation?.tempo, ensemble: ensemble.animation, tempoChange };
   });
   expect(result.animation.tempo).toBe(120);
   expect(result.animation.tempoDefault).toBe(true);
@@ -184,8 +178,43 @@ test('MusicXML animation maps notes, chords and tempo to their engraved position
   const firstNotes = result.ensemble!.notes.filter((note: { time: number }) => note.time === 0);
   expect(firstNotes.map((note: { part: string }) => note.part)).toEqual(['P1', 'P2']);
   expect(firstNotes[0].y).not.toBe(firstNotes[1].y);
-  expect(result.unsupported).toContain('<repeat>');
-  expect(result.tempoChange).toContain('tempo doit précéder les notes');
+  expect(result.tempoChange.after).toBeGreaterThan(result.tempoChange.before);
+});
+
+test('MusicXML animation performs repeats, grace notes, ornaments, transposition and measure repeats', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-image.ts';
+    const { renderScoreImage } = await import(/* @vite-ignore */ modulePath);
+    const xml = await (await fetch('/examples/music/p41-score.musicxml')).text();
+    type N = { time: number; duration: number; midi: number; x: number };
+    const notes = async (source: string): Promise<N[]> => (await renderScoreImage(source, true)).animation!.notes as N[];
+    const plain = await notes(xml);
+    const repeated = await notes(xml.replace('</measure>', '<barline location="right"><repeat direction="backward"/></barline></measure>'));
+    const grace = await notes(xml.replace('<note><pitch><step>F</step>',
+      '<note><grace/><pitch><step>E</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type></note><note><pitch><step>F</step>'));
+    const trill = await notes(xml.replace('<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>',
+      '<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type><notations><ornaments><trill-mark/></ornaments></notations></note>'));
+    const transposed = await notes(xml.replace('</attributes>', '<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>'));
+    const measures = xml.split('<measure number="2">');
+    const simile = await notes(`${measures[0]}<measure number="2"><attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style></attributes><note><rest measure="yes"/><duration>4</duration></note></measure><measure number="3"><attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>${measures[1]!.split('<measure number="3">')[1]}`);
+    return { plain, repeated, grace, trill, transposed, simile };
+  });
+  expect(result.repeated).toHaveLength(result.plain.length + 3);
+  expect(result.repeated.filter((note: { midi: number; time: number }) => note.midi === 60 && note.time < 4).map((note: { time: number }) => note.time)).toEqual([0, 2]);
+  const f = result.grace.find((note: { midi: number }) => note.midi === 65)!;
+  const graceNote = result.grace.find((note: { midi: number; time: number }) => note.midi === 64 && note.time > f.time - 0.2 && note.time < f.time);
+  expect(graceNote).toBeDefined();
+  expect(f.time - graceNote!.time).toBeLessThan(0.1);
+  expect(f.time - graceNote!.time).toBeGreaterThan(0);
+  const trillNotes = result.trill.filter((note: { time: number }) => note.time >= 7);
+  expect(trillNotes.length).toBeGreaterThan(4);
+  expect(new Set(trillNotes.map((note: { midi: number }) => note.midi))).toEqual(new Set([60, 62]));
+  expect(result.transposed[0]!.midi).toBe(58);
+  const replay = result.simile.filter((note: { time: number }) => note.time >= 2 && note.time < 4);
+  expect(replay.map((note: { midi: number }) => note.midi)).toEqual([60, 64, 67]);
+  expect(replay[0]!.x).toBeGreaterThan(result.simile[0]!.x);
 });
 
 test('MIDI timing, tempo and velocity align to the MusicXML engraving', async ({ page }) => {
@@ -218,6 +247,95 @@ test('MIDI timing, tempo and velocity align to the MusicXML engraving', async ({
   expect(result.note).toMatchObject({ time: 0, duration: 0.5, midi: 60, velocity: 64 / 127, part: 'P1' });
   expect(result.note?.x).toBeGreaterThan(0);
   expect(result.diagnostics).toContain('12 MusicXML note(s) had no MIDI match and retain MusicXML timing.');
+});
+
+test('Vector engraving extracts glyph outlines aligned with the notes of a measure excerpt', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-image.ts';
+    const { renderScoreImage } = await import(/* @vite-ignore */ modulePath);
+    const xml = await (await fetch('/examples/music/korobeiniki-piano.musicxml')).text();
+    const score = await renderScoreImage(xml, true, { vector: true, excerptMeasures: 30 });
+    const animation = score.animation!;
+    const heads = animation.glyphs!.filter((glyph: { kind: string }) => glyph.kind === 'notehead');
+    const inside = (contour: number[], x: number, y: number): boolean => {
+      let result = false;
+      for (let i = 0, j = contour.length - 2; i < contour.length; j = i, i += 2) {
+        if ((contour[i + 1]! > y) !== (contour[j + 1]! > y)
+          && x < (contour[j]! - contour[i]!) * (y - contour[i + 1]!) / (contour[j + 1]! - contour[i + 1]!) + contour[i]!) result = !result;
+      }
+      return result;
+    };
+    const covered = animation.notes.filter((note: { x: number; y: number }) => heads.some((head: { contours: number[][] }) =>
+      head.contours.some(contour => {
+        const xs = contour.filter((_, i) => i % 2 === 0), ys = contour.filter((_, i) => i % 2 === 1);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        return inside(contour, cx, cy) && Math.abs(cx - note.x) < 0.002 && Math.abs(cy - note.y) < 0.02;
+      }))).length;
+    let error = '';
+    try { await renderScoreImage(xml, true, { excerptMeasures: 200 }); } catch (reason) { error = String(reason); }
+    return {
+      notes: animation.notes.length, covered, staffLines: animation.staffLines.length,
+      end: Math.max(...animation.notes.map((note: { time: number; duration: number }) => note.time + note.duration)),
+      kinds: [...new Set(animation.glyphs!.map((glyph: { kind: string }) => glyph.kind))], error,
+    };
+  });
+  expect(result.notes).toBe(345);
+  expect(result.covered).toBe(result.notes);
+  expect(result.staffLines).toBe(10);
+  expect(result.end).toBeCloseTo(16 * 2 + 14 * 4 * 60 / 140, 3);
+  expect(result.kinds).toEqual(expect.arrayContaining(['notehead', 'stem', 'beam', 'staff', 'barline', 'clef']));
+  expect(result.error).toContain("n'a que 89 mesures");
+});
+
+test('Full piano score interprets tempo changes, ties, rolled chords and the fermata', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-image.ts';
+    const { renderScoreImage } = await import(/* @vite-ignore */ modulePath);
+    const xml = await (await fetch('/examples/music/korobeiniki-piano.musicxml')).text();
+    const notes = (await renderScoreImage(xml, true, { vector: true })).animation!.notes as { time: number; duration: number; midi: number; voice: number }[];
+    const noFermata = (await renderScoreImage(xml.replaceAll('<fermata', '<fermata-off').replaceAll('</fermata>', '</fermata-off>'), true, { vector: true })).animation!.notes as { time: number }[];
+    const onsets = new Map<string, number[]>();
+    for (const note of notes) {
+      const key = `${note.voice}:${Math.round(note.time / 0.25)}`;
+      onsets.set(key, [...onsets.get(key) ?? [], note.time]);
+    }
+    const rolled = [...onsets.values()].filter(times => times.length > 2 && new Set(times.map(t => t.toFixed(4))).size === times.length).length;
+    return {
+      end: Math.max(...notes.map(note => note.time + note.duration)),
+      endWithoutFermata: Math.max(...noFermata.map(note => note.time)),
+      lastOnset: Math.max(...notes.map(note => note.time)),
+      rolled,
+    };
+  });
+  expect(result.end).toBeGreaterThan(148);
+  expect(result.end).toBeLessThan(160);
+  expect(result.lastOnset - result.endWithoutFermata).toBeGreaterThan(0.5);
+  expect(result.rolled).toBeGreaterThan(0);
+});
+
+test('Piano timbre with room reverberation renders a decaying tail after the note', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-audio.ts';
+    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
+    const peak = (data: Float32Array, from: number, to: number): number => {
+      let value = 0;
+      for (let i = Math.floor(from * 48_000); i < Math.floor(to * 48_000); i++) value = Math.max(value, Math.abs(data[i]!));
+      return value;
+    };
+    const note = { notes: [{ time: 0, duration: 0.2, midi: 60 }] };
+    const dry = (await renderScoreAudio(createScoreAudioDefinition(note, 'piano'), 0, 1)).getChannelData(0);
+    const wet = (await renderScoreAudio(createScoreAudioDefinition(note, 'piano', 0.5), 0, 1)).getChannelData(0);
+    return { attack: peak(dry, 0, 0.05), sustain: peak(dry, 0.15, 0.2), dryTail: peak(dry, 0.6, 0.9), wetTail: peak(wet, 0.6, 0.9) };
+  });
+  expect(result.attack).toBeGreaterThan(0.02);
+  expect(result.sustain).toBeLessThan(result.attack);
+  expect(result.wetTail).toBeGreaterThan(result.dryTail * 4);
 });
 
 test('MusicXML notes render a non-silent audio buffer at the requested duration', async ({ page }) => {

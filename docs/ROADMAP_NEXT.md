@@ -181,51 +181,170 @@ Produire l'animation la plus proche possible de
 (Polyfjord, 62 s, 4K60 HDR, Blender Cycles, papier Paper001 d'ambientCG).
 La démonstration Korobeiniki de la priorité 41 en reprend le principe en
 raster ; cette priorité comble les écarts visuels, sonores et de production.
-On recrée l'apparence avec nos propres moyens, sans copier d'images de la vidéo.
-Les arrangements Tetris restant protégés, la musique est une orchestration
-originale de la mélodie traditionnelle, avec une structure et une durée
-comparables.
+L'apparence est recréée avec les moyens du moteur, sans copier d'images de la
+vidéo.
 
-Écarts constatés avec la référence : caméra rasante très proche du papier avec
-profondeur de champ marquée ; papier clair en relief ; glyphes en encre noire
-légèrement en relief (têtes, hampes, drapeaux, ligatures, silences, barres de
-mesure) ; balles qui éclairent réellement le papier et les notes voisines ;
-traînées courbes qui suivent l'arc du rebond, s'affinent et s'estompent ;
-plusieurs voix et accords simultanés ; rendu physique HDR à 60 images/s.
+**Réalisation :** [script](../examples/scripts/p42-korobeiniki.js),
+[partition](../public/examples/music/korobeiniki-piano.musicxml),
+[image](images/p42/p42-korobeiniki.png) et
+[vidéo path tracing 720p60 avec son](images/p42/p42-korobeiniki.mp4).
+Le script s'ouvre en aperçu raster ; `MODE = "final"` puis les exports
+décommentés produisent le rendu final.
 
-Chaque étape fournit un script `examples/scripts/p42-*.js` (menu Scripts), une
-image et une vidéo de 10 secondes, référencées dans cette section.
+![Balle lumineuse et traînée sur la partition en relief](images/p42/p42-korobeiniki.png)
 
-1. **Partition complète :** écrire en MusicXML une orchestration originale de
-   Korobeiniki d'environ 60 secondes, avec mélodie, voix intermédiaire et basse,
-   accords, silences, croches ligaturées et pointées. Ajouter à la gravure les
-   éléments manquants (ligatures, silences, points, lignes supplémentaires et
-   barres de mesure) et signaler explicitement ceux qui restent exclus.
-2. **Glyphes et papier en relief :** construire les symboles comme des pièces
-   3D extrudées en encre noire satinée, posées sur le papier. Utiliser toutes
-   les cartes de Paper001 (couleur, normale, rugosité, déplacement), avec un
-   papier clair et un relief visible en lumière rasante.
-3. **Balles éclairantes :** rendre les balles comme de vraies sources
-   lumineuses chaudes, avec éclairage local et ombres sur le papier en raster,
-   puis par éclairage émissif en path tracing. Leur halo et leur intensité
-   varient à l'impact ; les notes frappées s'allument puis gardent une lueur.
-4. **Traînées courbes :** remplacer les segments cylindriques par des rubans ou
-   tubes continus le long de la trajectoire parabolique, effilés et dégradés de
-   la tête vers la queue, émissifs et compatibles avec le flou de mouvement.
-5. **Caméra cinématographique :** placer une caméra rasante qui suit le groupe
-   de balles et vise la voix principale, avec mise au point animée sur la
-   prochaine note, ouverture faible et mouvements lissés aux changements de
-   système.
-6. **Son :** synthétiser chaque voix avec un timbre distinct, une enveloppe
-   adaptée et un léger effet de salle, en conservant le calage sur les impacts
-   et l'export audio.
-7. **Rendu final :** rendre en path tracing avec profondeur de champ, flou de
-   mouvement, bloom et tone mapping filmique, à 60 images/s et 1080p au minimum,
-   puis 4K si le temps de rendu le permet. Répartir le travail sur la
-   [grille de rendu](RENDER_GRID.md), assembler la vidéo avec le son et
-   documenter le temps de rendu et les écarts restants avec la référence.
-   Étudier un export HDR (10 bits, PQ ou HLG) ; à défaut, livrer en SDR et
-   noter cette limite.
+Choix retenus, validés au fil de la priorité :
+
+- **Partition :** l'arrangement pour piano « Korobeiniki Tetris Theme Russian
+  Folk Song » fourni (MuseScore, déclaré dans le domaine public), mesures 1 à
+  30 : 16 mesures à 120 BPM puis 14 à 140 BPM, soit 56 secondes. Le changement
+  de tempo est appliqué aux instants des notes. Les deux voix (main droite et
+  main gauche) donnent deux formes lumineuses ; un accord en ajouterait une par note
+  simultanée.
+- **Gravure vectorielle :** `scoreImage(…, { vector: true, excerptMeasures: 30 })`
+  grave la partition en SVG, sans la limite de 8 192 pixels, et retourne les
+  contours de chaque élément (têtes, hampes, ligatures, drapeaux, clés,
+  portées, barres, accolade…) dans les coordonnées des notes. La nouvelle
+  primitive `Extrusion` les met en relief en encre noire satinée ; les pédales,
+  nuances et textes sont exclus de la scène.
+- **Papier :** Paper001 avec couleur, normale et rugosité (cartes 1K, CC0),
+  répété sous la partition et éclairé en lumière rasante.
+- **Formes lumineuses :** plutôt qu'une balle qui rebondit, chaque voix est un
+  trait lumineux arrondi à l'avant : une tête sphérique émissive prolongée sans
+  raccord par la nouvelle primitive `Tube` de même rayon (0,015 unité, soit
+  0,15 interligne). Le tube suit toute la trajectoire parabolique ; son matériau
+  compare `time` à l'instant de chaque point pour n'afficher que les
+  0,45 dernière seconde, de plus en plus transparente. Une `SphereLight`
+  confondue avec la tête suit la même trajectoire (`translateKeyframes` sur les
+  lumières) : elle éclaire et projette des ombres en path tracing ; le raster
+  d'aperçu l'approche par une `PointLight`.
+- **Caméra :** rasante, à distance constante du point suivi (voix principale
+  pondérée par la basse, mouvement lissé), ce qui garde la mise au point de la
+  profondeur de champ (`LensShader`, désormais avec bloom) sur les formes lumineuses.
+- **Son :** timbre `piano` (corde frappée) avec réverbération de salle
+  déterministe, en lecture comme dans la vidéo exportée.
+- **Rendu :** path tracing 1280 × 720 (nouvelles résolutions `"1280x720"` et
+  `"1920x1080"`), 60 images/s, 2 échantillons par image, profondeur 2 et
+  débruitage neuronal de chaque image (`video(…, { denoise: true })`), tone
+  mapping ACES et bloom. Les longs rendus se lancent sur l'application compilée
+  (`npm run build:static`, puis `npm run script -- … --static dist`), sans
+  réoptimisation de dépendances par Vite en cours de route ; environ 3,3 s par
+  image 1080p sur NVIDIA T500 ; le 720p en demande environ 2,2 fois moins.
+
+Écarts restants avec la référence :
+
+- rendu SDR en 720p au lieu de 4K HDR : l'export vidéo encode en 8 bits ;
+- 2 échantillons débruités par image au lieu d'un rendu Cycles convergé :
+  quelques artefacts du débruiteur restent visibles sur les zones sombres ;
+- pas de flou de mouvement dans la vidéo : avec l'obturateur, le temps de rendu
+  serait multiplié par le nombre de sous-images ;
+- extrait de 56 s : la partition complète (environ 149 s) comporte des
+  arpèges, un point d'orgue et des liaisons, qu'il faut interpréter
+  par l'animation ;
+- pas de rendu sur la grille : la machine de rendu n'a qu'un GPU.
+
+## Priorité 43 : démonstrations vitrines
+
+Dans la lignée de la priorité 42, produire des animations originales et
+spectaculaires qui montrent la puissance du moteur local en combinant
+plusieurs fonctionnalités dans une même scène. Chaque démonstration fait
+l'objet d'un script `examples/scripts/p43-*.js`, d'une image et d'une vidéo
+référencées ici. Les manques découverts en chemin (primitives, nœuds, API de
+script) sont traités comme des évolutions réutilisables du moteur, pas comme
+des contournements propres à la démonstration.
+
+Démonstrations proposées, par ordre de priorité :
+
+1. **Orgue de lumière** : la partition de la priorité 42 pilote des tuyaux
+   d'orgue en verre ou en métal ; chaque note déclenche une colonne de feu ou
+   d'étincelles ([feu](../examples/scripts/p17-fire.js),
+   [étincelles](../examples/scripts/p20-sparks.js)) qui éclaire la scène et
+   projette des caustiques sur le sol. *Montre* le son synchronisé, la lumière
+   volumétrique émissive, les caustiques et les particules.
+2. **Sablier de verre** : un sablier construit par opérations booléennes
+   laisse couler du sable en particules ; une lumière rasante traverse le verre
+   et dessine des caustiques mouvantes, puis la caméra plonge à l'intérieur.
+   *Montre* le verre en path tracing, les booléens, les particules et les
+   mouvements de caméra.
+3. **Même scène, trois rendus** : une scène animée découpée en trois bandes
+   (NPR/toon, raster, path tracing) dont les séparations glissent pendant
+   l'animation. *Montre* un seul moteur pour tous les modes de rendu.
+4. **Coucher de soleil sur océan procédural** : vagues et terrain déplacés,
+   [nuages volumétriques](../examples/scripts/p17-clouds.js) éclairés par un
+   soleil qui descend, [cascade](../examples/scripts/p20-waterfall.js) au
+   premier plan ; timelapse rendu sur la [grille de rendu](RENDER_GRID.md).
+   *Montre* les volumes, le displacement, l'environnement et le rendu
+   distribué.
+5. **Morphing SDF liquide** : une surface implicite passe d'une sphère à un
+   tore, puis à un logo et à un visage stylisé, en mercure ou en verre teinté,
+   au rythme d'une musique (moteur audio de la priorité 42). *Montre* les SDF
+   par script et les matériaux MaterialX complexes.
+6. **Animal à fourrure sous le vent** : une fourrure qui ondule sous un vent
+   animé ([vent](../examples/scripts/p18-animated-wind.js),
+   [poils](../examples/scripts/p21-short-fur.js)), en contre-jour pour faire
+   ressortir la diffusion dans les poils. *Montre* les poils, la déformation
+   animée et l'éclairage physique.
+7. **Spectrogramme en paysage** : une musique devient un terrain 3D
+   (fréquence → hauteur, temps → profondeur) survolé par la caméra ; les pics
+   se transforment en [lave](../examples/scripts/p17-lava.js). *Montre* le plan
+   adaptatif (`maxEdgeLength`), le displacement et l'analyse audio.
+8. **Bougie et parchemin** : une bougie (feu et fumée) éclaire un
+   [parchemin](../examples/scripts/p8-parchemin.js) ; le texte s'y écrit à
+   l'encre, puis le parchemin brûle selon un masque procédural qui progresse.
+   *Montre* la lumière issue d'un volume et les matériaux animés.
+9. **Réaction en chaîne** : une bille tombe, renverse des dominos en verre,
+   allume une mèche et déclenche un feu d'artifice d'étincelles, avec un son
+   synchronisé sur chaque impact. *Montre* les scènes dynamiques, le graphe de
+   scène, les particules et le son.
+10. **Traversée de nébuleuse** : la caméra traverse une nébuleuse émissive
+    ([champ NanoVDB](../examples/scripts/p18-nanovdb-field.js)) parsemée
+    d'étoiles en particules, rendue en haute résolution sur la grille.
+    *Montre* les volumes lourds et le rendu distribué.
+11. **Kaléidoscope physique** : un vrai tube à miroirs dans lequel tombent des
+    éclats de verre colorés ; les motifs symétriques naissent de réflexions
+    réelles en path tracing, sans effet 2D.
+12. **Prisme et arc-en-ciel** : un faisceau blanc traverse un prisme et se
+    décompose sur un mur. Nécessite d'ajouter la dispersion spectrale au path
+    tracer, évolution majeure du moteur.
+13. **Vitrail au lever du jour** : le soleil tourne et la lumière colorée d'un
+    vitrail se déplace dans une nef chargée de poussière volumétrique.
+14. **Statue de glace qui fond** : déformeurs et transition de matériau de la
+    glace à l'eau, gouttes en particules, flaque qui s'étend et caustiques
+    sous la glace.
+15. **Forge** : une lame chauffée au rouge, matériau émissif piloté par la
+    température, étincelles à chaque coup de marteau et son synchronisé.
+16. **Corrosion accélérée** : un objet métallique neuf rouille, se patine puis
+    se couvre de mousse en timelapse, par mélange progressif de matériaux
+    MaterialX.
+17. **Piano mécanique en verre** : des marteaux frappent des cordes
+    lumineuses qui vibrent (déformation en sinus amorti), avec des caustiques
+    sous l'instrument.
+18. **Gouttes de pluie musicales** : chaque note fait tomber une goutte qui
+    crée des ondes concentriques sur une surface d'eau, avec réfraction et
+    reflets superposés.
+19. **Figures de Chladni** : du sable en particules sur une plaque vibrante
+    dessine des figures de Chladni qui changent selon la note jouée.
+20. **Maquette miniature** : une petite ville en profondeur de champ très
+    courte (effet maquette) ; le jour devient nuit et les fenêtres s'allument
+    une à une.
+21. **Musée vivant** : la caméra passe devant des socles présentant chacun un
+    matériau (velours, céramique, nacre, peau, poils) avec son cartel ;
+    vitrine de la bibliothèque de matériaux.
+22. **Écriture lumineuse** : un trait lumineux (le `Tube` de la priorité 42)
+    écrit un texte en 3D dans l'espace et laisse retomber des braises.
+23. **Plan-séquence** : 30 secondes sans coupe, une seule trajectoire de
+    caméra qui traverse feu, eau, nuages, fourrure et verre, puis se termine
+    sur un rendu toon.
+24. **Mur de la grille de rendu** : une mosaïque de tuiles colorées selon la
+    machine de la grille qui les calcule, montrant le calcul parallèle puis
+    l'assemblage de l'image finale.
+
+Recommandations : l'orgue de lumière offre le meilleur impact pour l'effort,
+car il réutilise directement la priorité 42 ; le sablier est la démonstration
+technique la plus marquante ; la comparaison des trois rendus est la plus
+convaincante en présentation. Parmi les pistes suivantes, les gouttes de pluie
+musicales prolongent la priorité 42 à moindre coût, la statue de glace est très
+démonstrative en path tracing, et le prisme est la plus ambitieuse.
 
 ## Vérifications d'exploitation de la grille de rendu
 

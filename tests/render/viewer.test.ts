@@ -2263,7 +2263,10 @@ describe('interactive viewer resource lifecycle', () => {
     await viewer.resize(512);
     expect(canvas.width).toBe(512);
     expect(canvas.height).toBe(512);
-    await expect(viewer.resize(768, 1024)).rejects.toThrow('Unsupported');
+    await expect(viewer.resize(768, 1024)).resolves.toBeUndefined();
+    expect([canvas.width, canvas.height]).toEqual([768, 1024]);
+    await expect(viewer.resize(0, 512)).rejects.toThrow('Unsupported');
+    await expect(viewer.resize(100_000)).rejects.toThrow('Unsupported');
   });
 
   it('submits one interactive frame, keeps reference bands and reuses quality pipelines', async () => {

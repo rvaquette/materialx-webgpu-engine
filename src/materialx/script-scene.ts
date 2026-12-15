@@ -87,6 +87,71 @@ export function isScriptLight(primitive: ScriptPrimitive | undefined): primitive
   return primitive !== undefined && primitive.usdType.endsWith('Light');
 }
 
+/** Classes whose mesh is built from script data (src/scene/shape-mesh.ts), with their defaults. */
+export const SHAPE_DEFAULTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  Extrusion: { shapes: [], width: 1, length: 1, depth: 0.01 },
+  Tube: { points: [], radius: 0.01, resolution: 8 },
+};
+
+/** Classes accepting `translateKeyframes` and `visibilityKeyframes`. */
+export const TRANSLATE_KEYED: ReadonlySet<string> = new Set(['Sphere', 'PointLight', 'SphereLight']);
+export const VISIBILITY_KEYED: ReadonlySet<string> = new Set(['Sphere', 'Cylinder', 'Extrusion', 'Tube']);
+
+const TRANSLATE_KEYFRAMES_DEF: ScriptPortDef = {
+  name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD',
+};
+const VISIBILITY_KEYFRAMES_DEF: ScriptPortDef = {
+  name: 'visibilityKeyframes', type: 'array', doc: 'Visibilité échantillonnée : [{ time, visible }] en codes temporels USD',
+};
+
+/** Validated copy of an `Extrusion` or `Tube` setting; the geometry itself is checked when meshed. */
+export function checkShapeSetting(className: string, key: string, value: unknown): unknown {
+  if (key === 'shapes' || key === 'points') {
+    if (!Array.isArray(value)) throw new RangeError(`${key} must be an array.`);
+    return structuredClone(value);
+  }
+  if (key === 'resolution') {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 3 || value > 64) {
+      throw new RangeError('resolution must be an integer from 3 to 64.');
+    }
+    return value;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new RangeError(`${key} must be a positive number.`);
+  if (!Object.hasOwn(SHAPE_DEFAULTS[className] ?? {}, key)) throw new RangeError(`${className} has no ${key}.`);
+  return value;
+}
+
+export function shapeScriptDef(className: string): ScriptNodeDef | undefined {
+  if (className === 'Extrusion') {
+    return {
+      name: 'extrusion', category: className, className,
+      doc: 'Contours plans extrudés selon +Y, par exemple les glyphes vectoriels de scoreImage(…, { vector: true }).',
+      inputs: [
+        { name: 'shapes', type: 'array', doc: 'Formes [[u0, v0, u1, v1, …], …] ; règle pair-impair dans chaque forme, formes superposables.' },
+        { name: 'width', type: 'float', default: 1, min: 0, doc: 'Taille en x du carré unité : x = (u − ½) × width' },
+        { name: 'length', type: 'float', default: 1, min: 0, doc: 'Taille en z du carré unité : z = (v − ½) × length' },
+        { name: 'depth', type: 'float', default: 0.01, min: 0, doc: 'Hauteur d’extrusion selon +Y' },
+        ...OBJECT_PROPERTIES, VISIBILITY_KEYFRAMES_DEF,
+      ],
+      outputs: [],
+    };
+  }
+  if (className === 'Tube') {
+    return {
+      name: 'tube', category: className, className,
+      doc: 'Tube ouvert autour d’une polyligne ; st.s va de 0 à 1 le long des points, st.t autour.',
+      inputs: [
+        { name: 'points', type: 'array', doc: 'Points [[x, y, z], …] du chemin en espace objet' },
+        { name: 'radius', type: 'float', default: 0.01, min: 0, doc: 'Rayon du tube' },
+        { name: 'resolution', type: 'integer', default: 8, min: 3, max: 64, doc: 'Segments autour du chemin' },
+        ...OBJECT_PROPERTIES, VISIBILITY_KEYFRAMES_DEF,
+      ],
+      outputs: [],
+    };
+  }
+  return undefined;
+}
+
 export type BooleanOperation = 'union' | 'difference' | 'intersection';
 
 export const SCRIPT_BOOLEAN_OPERATIONS: Readonly<Record<string, BooleanOperation>> = {
@@ -148,10 +213,8 @@ export function primitiveScriptDef(className: string): ScriptNodeDef | undefined
     : primitive.usdType === 'Volume' ? BOOLEAN_OBJECT_PROPERTIES : OBJECT_PROPERTIES;
   return { name: `primitive ${className}`, category: className, className, doc: primitive.doc,
     inputs: [...parameters, ...properties,
-      ...(className === 'Sphere'
-        ? [{ name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD' }] : []),
-      ...(className === 'Sphere' || className === 'Cylinder'
-        ? [{ name: 'visibilityKeyframes', type: 'array', doc: 'Visibilité échantillonnée : [{ time, visible }] en codes temporels USD' }] : [])],
+      ...(TRANSLATE_KEYED.has(className) ? [TRANSLATE_KEYFRAMES_DEF] : []),
+      ...(VISIBILITY_KEYED.has(className) ? [VISIBILITY_KEYFRAMES_DEF] : [])],
     outputs: [] };
 }
 
@@ -391,7 +454,8 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
     if (mesh) {
       body.push(
         `custom token engine:primitive = "${volume ? 'volume' : object.sdf ? 'sdf' : shape?.kind ??
-          (object.booleanOperation ? 'boolean' : object.className === 'HairSystem' ? 'hair' : 'importedMesh')}"`,
+          (object.booleanOperation ? 'boolean' : object.className === 'HairSystem' ? 'hair'
+            : Object.hasOwn(SHAPE_DEFAULTS, object.className) ? object.className.toLowerCase() : 'importedMesh')}"`,
         ...(shape ? Object.entries(shape).filter(([name]) => name !== 'kind')
           .map(([name, value]) => typeof value === 'number'
             ? `custom ${name === 'resolution' || name === 'vertexBudget' ? 'int' : 'double'} engine:primitive:${name} = ${number(value)}`

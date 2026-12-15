@@ -2,9 +2,17 @@
 // Attaching Playwright to the whole browser (connectOverCDP) stalls on devices with many tabs,
 // and _android.launchBrowser() force-stops Chrome: both are avoided on personal devices.
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
+/** Base64 of bytes, in chunks small enough for String.fromCharCode. */
+function base64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
 export const ADB = process.env['MX_ADB'] ?? 'D:\\platform-tools\\adb.exe';
 
 export interface AndroidDevice {
@@ -47,7 +55,19 @@ export interface AndroidTab {
   screenshot(): Promise<Uint8Array>;
   /** Console errors and uncaught exceptions of the page. */
   errors: string[];
+  /**
+   * Intercepts every request of the tab (DevTools Fetch domain) with a Playwright-like route:
+   * `request().url()`, `request().method()`, `continue()`, `abort()` and `fulfill({ status, body | path, … })`.
+   */
+  route(handler: (route: AndroidRoute) => Promise<void> | void): Promise<void>;
   close(): Promise<void>;
+}
+
+export interface AndroidRoute {
+  request(): { url(): string; method(): string };
+  continue(): Promise<void>;
+  abort(reason?: string): Promise<void>;
+  fulfill(response: { status: number; body?: string; path?: string; contentType?: string; headers?: Record<string, string> }): Promise<void>;
 }
 
 /** Opens `url` in a new Chrome tab of the device; the host port is reversed to the device. */
@@ -78,6 +98,7 @@ export async function openAndroidTab(device: AndroidDevice, url: string, hostPor
     const errors: string[] = [];
     const consoleListeners: ((type: string, text: string) => void)[] = [];
     const bindings = new Map<string, (payload: string) => void>();
+    let routeHandler: ((route: AndroidRoute) => Promise<void> | void) | undefined;
     let loaded: (() => void) | undefined;
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(String(event.data)) as {
@@ -85,8 +106,35 @@ export async function openAndroidTab(device: AndroidDevice, url: string, hostPor
         params?: {
           type?: string; args?: { value?: unknown; description?: string }[]; name?: string; payload?: string;
           exceptionDetails?: { exception?: { description?: string }; text?: string };
+          requestId?: string; request?: { url: string; method: string };
         };
       };
+      if (message.method === 'Fetch.requestPaused' && message.params?.requestId && message.params.request) {
+        const requestId = message.params.requestId;
+        const { url, method } = message.params.request;
+        void (async () => {
+          const route: AndroidRoute = {
+            request: () => ({ url: () => url, method: () => method }),
+            continue: async () => { await send('Fetch.continueRequest', { requestId }); },
+            abort: async () => { await send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }); },
+            fulfill: async ({ status, body, path, contentType, headers }) => {
+              const bytes = path ? new Uint8Array(await readFile(path)) : new TextEncoder().encode(body ?? '');
+              await send('Fetch.fulfillRequest', {
+                requestId, responseCode: status,
+                responseHeaders: Object.entries({ ...(contentType ? { 'Content-Type': contentType } : {}), ...headers })
+                  .map(([name, value]) => ({ name, value })),
+                body: base64(bytes),
+              }, 120_000);
+            },
+          };
+          try {
+            if (routeHandler) await routeHandler(route);
+            else await route.continue();
+          } catch {
+            await send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => undefined);
+          }
+        })();
+      }
       if (message.method === 'Runtime.consoleAPICalled') {
         const text = message.params?.args?.map(arg => String(arg.value ?? arg.description ?? '')).join(' ') ?? '';
         if (message.params?.type === 'error') errors.push(text);
@@ -150,6 +198,10 @@ export async function openAndroidTab(device: AndroidDevice, url: string, hostPor
       async screenshot(): Promise<Uint8Array> {
         const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
         return Uint8Array.from(atob(data), character => character.charCodeAt(0));
+      },
+      async route(handler: (route: AndroidRoute) => Promise<void> | void): Promise<void> {
+        routeHandler = handler;
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
       },
       async close(): Promise<void> {
         socket.close();

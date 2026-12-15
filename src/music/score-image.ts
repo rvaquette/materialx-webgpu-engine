@@ -14,10 +14,22 @@ export interface ScoreAnimation {
   staffLines: number[];
   notes: Array<{ x: number; y: number; time: number; duration: number; midi: number; part: string; voice: number; velocity?: number }>;
   diagnostics?: string[];
+  /** Vector engraving (option `vector`): filled outlines in the normalized coordinates of `notes`. */
+  glyphs?: ScoreGlyph[];
+}
+
+/** One engraved element: closed contours `[x0, y0, x1, y1, …]` filled with the even-odd rule. */
+export interface ScoreGlyph {
+  kind: string;
+  contours: number[][];
 }
 
 export interface ScoreRenderOptions {
   excerptSeconds?: number;
+  /** Keeps the first measures of every part. */
+  excerptMeasures?: number;
+  /** Engraves to SVG and returns the outlines of every element in `animation.glyphs`. */
+  vector?: boolean;
   paperTextureUrl?: string;
   midi?: MidiFile;
 }
@@ -201,6 +213,215 @@ function excerptMusicXml(xml: string, durationSeconds: number): string {
   return new XMLSerializer().serializeToString(document);
 }
 
+function excerptMeasuresXml(xml: string, count: number): string {
+  if (!Number.isInteger(count) || count < 1) throw new Error('MusicXML excerpt : nombre de mesures entier positif attendu.');
+  const document = new DOMParser().parseFromString(xml, 'application/xml');
+  if (document.querySelector('parsererror') || document.documentElement.localName !== 'score-partwise') {
+    throw new Error('MusicXML : document score-partwise invalide.');
+  }
+  const parts = [...document.getElementsByTagName('*')].filter(element => element.localName === 'part');
+  if (!parts.length) throw new Error('MusicXML excerpt : aucune partie trouvée.');
+  for (const part of parts) {
+    const measures = elementChildren(part).filter(child => child.localName === 'measure');
+    if (measures.length < count) throw new Error(`MusicXML excerpt : la partition n'a que ${measures.length} mesures.`);
+    for (const measure of measures.slice(count)) measure.remove();
+  }
+  return new XMLSerializer().serializeToString(document);
+}
+
+const GLYPH_KINDS: ReadonlyArray<[string, string]> = [
+  ['vf-notehead', 'notehead'], ['vf-stem', 'stem'], ['vf-flag', 'flag'], ['vf-beam', 'beam'], ['vf-ledgers', 'ledger'],
+  ['vf-stavebarline', 'barline'], ['vf-stave', 'staff'], ['vf-clef', 'clef'], ['vf-keysignature', 'keysignature'],
+  ['vf-timesignature', 'timesignature'], ['vf-stavetie', 'tie'], ['vf-pedalmarking', 'pedal'], ['vf-brace', 'brace'],
+  ['vf-connector', 'connector'], ['osmd-wedge', 'wedge'], ['vf-modifiers', 'modifier'],
+];
+
+/** Subpaths of an SVG path, flattened to polylines in user units. */
+export function flattenSvgPath(d: string, tolerance = 0.25): { points: number[]; closed: boolean }[] {
+  const tokens = d.match(/[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
+  const paths: { points: number[]; closed: boolean }[] = [];
+  let current: { points: number[]; closed: boolean } | undefined;
+  let x = 0, y = 0, startX = 0, startY = 0, command = '';
+  let lastControl: [number, number] | undefined;
+  let index = 0;
+  const number = (): number => {
+    const value = Number(tokens[index++]);
+    if (!Number.isFinite(value)) throw new Error(`SVG : chemin invalide « ${d.slice(0, 40)} ».`);
+    return value;
+  };
+  const push = (px: number, py: number): void => {
+    current ??= { points: [x, y], closed: false };
+    const points = current.points;
+    if (points[points.length - 2] !== px || points[points.length - 1] !== py) points.push(px, py);
+  };
+  const steps = (length: number): number => Math.max(1, Math.min(64, Math.ceil(Math.sqrt(length / tolerance))));
+  while (index < tokens.length) {
+    if (/^[A-Za-z]$/.test(tokens[index]!)) command = tokens[index++]!;
+    else if (!command) throw new Error('SVG : commande de chemin manquante.');
+    const relative = command === command.toLowerCase();
+    const ox = relative ? x : 0, oy = relative ? y : 0;
+    switch (command.toUpperCase()) {
+      case 'M': {
+        if (current && current.points.length >= 4) paths.push(current);
+        x = ox + number(); y = oy + number();
+        startX = x; startY = y;
+        current = { points: [x, y], closed: false };
+        command = relative ? 'l' : 'L';
+        lastControl = undefined;
+        break;
+      }
+      case 'L': { const nx = ox + number(), ny = oy + number(); push(nx, ny); x = nx; y = ny; lastControl = undefined; break; }
+      case 'H': { const nx = ox + number(); push(nx, y); x = nx; lastControl = undefined; break; }
+      case 'V': { const ny = oy + number(); push(x, ny); y = ny; lastControl = undefined; break; }
+      case 'C':
+      case 'S': {
+        const [x1, y1] = command.toUpperCase() === 'C' ? [ox + number(), oy + number()]
+          : lastControl ? [2 * x - lastControl[0], 2 * y - lastControl[1]] : [x, y];
+        const x2 = ox + number(), y2 = oy + number(), x3 = ox + number(), y3 = oy + number();
+        const n = steps(Math.hypot(x1 - x, y1 - y) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2));
+        for (let k = 1; k <= n; k++) {
+          const t = k / n, u = 1 - t;
+          push(u * u * u * x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+            u * u * u * y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3);
+        }
+        x = x3; y = y3; lastControl = [x2, y2];
+        break;
+      }
+      case 'Q':
+      case 'T': {
+        const [x1, y1] = command.toUpperCase() === 'Q' ? [ox + number(), oy + number()]
+          : lastControl ? [2 * x - lastControl[0], 2 * y - lastControl[1]] : [x, y];
+        const x2 = ox + number(), y2 = oy + number();
+        const n = steps(Math.hypot(x1 - x, y1 - y) + Math.hypot(x2 - x1, y2 - y1));
+        for (let k = 1; k <= n; k++) {
+          const t = k / n, u = 1 - t;
+          push(u * u * x + 2 * u * t * x1 + t * t * x2, u * u * y + 2 * u * t * y1 + t * t * y2);
+        }
+        x = x2; y = y2; lastControl = [x1, y1];
+        break;
+      }
+      case 'A': {
+        let rx = Math.abs(number()), ry = Math.abs(number());
+        const phi = number() * Math.PI / 180, large = number() !== 0, sweep = number() !== 0;
+        const nx = ox + number(), ny = oy + number();
+        lastControl = undefined;
+        if (!rx || !ry) { push(nx, ny); x = nx; y = ny; break; }
+        // SVG endpoint to center parameterization (SVG 1.1, appendix F.6.5).
+        const cos = Math.cos(phi), sin = Math.sin(phi);
+        const dx = (x - nx) / 2, dy = (y - ny) / 2;
+        const x1p = cos * dx + sin * dy, y1p = -sin * dx + cos * dy;
+        const lambda = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry);
+        if (lambda > 1) { rx *= Math.sqrt(lambda); ry *= Math.sqrt(lambda); }
+        const numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+        const factor = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, numerator / (rx * rx * y1p * y1p + ry * ry * x1p * x1p)));
+        const cxp = factor * rx * y1p / ry, cyp = -factor * ry * x1p / rx;
+        const cx = cos * cxp - sin * cyp + (x + nx) / 2, cy = sin * cxp + cos * cyp + (y + ny) / 2;
+        const angle = (ux: number, uy: number, vx: number, vy: number): number =>
+          Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+        const theta = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+        let delta = angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+        if (!sweep && delta > 0) delta -= 2 * Math.PI;
+        if (sweep && delta < 0) delta += 2 * Math.PI;
+        const n = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 12)));
+        for (let k = 1; k <= n; k++) {
+          const a = theta + delta * k / n;
+          push(cx + rx * Math.cos(a) * cos - ry * Math.sin(a) * sin, cy + rx * Math.cos(a) * sin + ry * Math.sin(a) * cos);
+        }
+        x = nx; y = ny;
+        break;
+      }
+      case 'Z': {
+        if (current) {
+          current.closed = true;
+          if (current.points.length >= 4) paths.push(current);
+          current = undefined;
+        }
+        x = startX; y = startY; lastControl = undefined;
+        break;
+      }
+      default:
+        throw new Error(`SVG : commande de chemin « ${command} » non prise en charge.`);
+    }
+  }
+  if (current && current.points.length >= 4) paths.push(current);
+  return paths;
+}
+
+/** Filled outlines of an OSMD/VexFlow SVG page; strokes become one rectangle shape per segment. */
+function svgGlyphs(svg: SVGSVGElement, width: number, height: number): ScoreGlyph[] {
+  const glyphs: ScoreGlyph[] = [];
+  const normalize = (points: readonly number[]): number[] => points.map((value, i) => i % 2 ? value / height : value / width);
+  for (const element of svg.querySelectorAll<SVGGeometryElement>('path, rect')) {
+    if (element.closest('text')) continue;
+    let kind = 'other';
+    for (let node: Element | null = element; node && node !== svg && kind === 'other'; node = node.parentElement) {
+      const classes = node.classList;
+      kind = GLYPH_KINDS.find(([name]) => classes.contains(name))?.[1] ?? 'other';
+    }
+    const style = getComputedStyle(element);
+    const filled = style.fill !== 'none' && style.fillOpacity !== '0';
+    const stroked = style.stroke !== 'none' && Number.parseFloat(style.strokeWidth) > 0;
+    let subpaths: { points: number[]; closed: boolean }[];
+    if (element instanceof SVGRectElement) {
+      const x = element.x.baseVal.value, y = element.y.baseVal.value;
+      const w = element.width.baseVal.value, h = element.height.baseVal.value;
+      subpaths = [{ points: [x, y, x + w, y, x + w, y + h, x, y + h], closed: true }];
+    } else {
+      subpaths = flattenSvgPath(element.getAttribute('d') ?? '');
+    }
+    if (filled) {
+      const contours = subpaths.filter(path => path.points.length >= 6).map(path => normalize(path.points));
+      if (contours.length) glyphs.push({ kind, contours });
+    } else if (stroked) {
+      const half = Number.parseFloat(style.strokeWidth) / 2;
+      for (const path of subpaths) {
+        const points = path.closed ? [...path.points, path.points[0]!, path.points[1]!] : path.points;
+        for (let i = 2; i < points.length; i += 2) {
+          const ax = points[i - 2]!, ay = points[i - 1]!, bx = points[i]!, by = points[i + 1]!;
+          const length = Math.hypot(bx - ax, by - ay);
+          if (!(length > 0)) continue;
+          const nx = -(by - ay) / length * half, ny = (bx - ax) / length * half;
+          glyphs.push({ kind, contours: [normalize([ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny])] });
+        }
+      }
+    }
+  }
+  return glyphs;
+}
+
+/** Ordinates of the staff lines drawn in an OSMD/VexFlow SVG page, normalized by its height. */
+function svgStaffLines(svg: SVGSVGElement, height: number): number[] {
+  const lines = new Set<number>();
+  for (const path of svg.querySelectorAll('.vf-stave path')) {
+    const match = /^M\s*[-\d.]+\s+([-\d.]+)\s*L\s*[-\d.]+\s+([-\d.]+)\s*$/.exec(path.getAttribute('d') ?? '');
+    if (match && match[1] === match[2]) lines.add(Math.round(Number(match[1]) * 100) / 100);
+  }
+  if (!lines.size) throw new Error('MusicXML animation : lignes de portée introuvables.');
+  return [...lines].sort((a, b) => a - b).map(y => y / height);
+}
+
+/** Rasterizes an SVG page, downscaled to fit the 8192-pixel canvas limit. */
+async function rasterizeSvg(svg: SVGSVGElement, width: number, height: number, background: string): Promise<HTMLCanvasElement> {
+  const scale = Math.min(1, 8192 / width, 8192 / height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('MusicXML : contexte 2D indisponible.');
+  context.fillStyle = background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return canvas;
+}
+
 function findStaffLines(canvas: HTMLCanvasElement): number[] {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('MusicXML animation : contexte 2D indisponible.');
@@ -270,35 +491,315 @@ async function compositePaperTexture(
   }
 }
 
-function validateAnimationXml(xml: string, excerpt: boolean): void {
+function validateAnimationXml(xml: string): void {
   const document = new DOMParser().parseFromString(xml, 'application/xml');
   if (document.querySelector('parsererror') || document.documentElement.localName !== 'score-partwise') {
     throw new Error('MusicXML : document score-partwise invalide.');
   }
-  const unsupported = document.querySelector(
-    'repeat, ending, grace, unpitched, transpose, measure-repeat, multiple-rest, ' +
-    'fermata, arpeggiate, ornaments, segno, coda, sound[dacapo], sound[dalsegno], sound[segno], sound[coda], sound[tocoda], sound[fine]' +
-    (excerpt ? '' : ', tie, tied, time-modification, tuplet, note[print-object="no"]'),
-  );
-  if (unsupported) throw new Error(`MusicXML animation : <${unsupported.localName}> n'est pas encore pris en charge.`);
-  const tempoMarks = [...document.querySelectorAll('sound[tempo], metronome')];
-  const directions = new Set(tempoMarks.map(mark => mark.closest('direction') ?? mark));
-  if (!excerpt && directions.size > 1) throw new Error('MusicXML animation : les changements de tempo ne sont pas encore pris en charge.');
-  for (const mark of tempoMarks) {
-    const measure = mark.closest('measure');
-    const part = mark.closest('part');
-    const direction = mark.closest('direction');
-    if (!measure || !part || (!excerpt && (part.querySelector('measure') !== measure || direction?.querySelector('offset')))) {
-      throw new Error('MusicXML animation : le tempo doit être indiqué au début de la partition.');
+  for (const mark of document.querySelectorAll('sound[tempo], metronome')) {
+    if (!mark.closest('measure') || !mark.closest('part')) {
+      throw new Error('MusicXML animation : indication de tempo hors d\'une mesure.');
     }
-    const precedingNotes = [...measure.querySelectorAll('note')].some(note =>
-      Boolean(note.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING));
-    if (!excerpt && precedingNotes) throw new Error('MusicXML animation : le tempo doit précéder les notes.');
     if (mark.localName === 'sound') {
       const tempo = Number(mark.getAttribute('tempo'));
       if (!Number.isFinite(tempo) || tempo <= 0) throw new Error('MusicXML animation : tempo invalide.');
     }
   }
+}
+
+type Osmd = import('opensheetmusicdisplay').OpenSheetMusicDisplay;
+type ScoreNote = ScoreAnimation['notes'][number];
+
+const FERMATAS = new Set([10, 11]);
+const ARPEGGIO_DOWN = new Set([1, 3, 5]);
+const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
+const ACCIDENTAL_MARKS: Readonly<Record<string, number>> = {
+  sharp: 1, natural: 0, flat: -1, 'double-sharp': 2, 'sharp-sharp': 2, 'flat-flat': -2,
+};
+
+/** Diatonic neighbor of a written note (natural, or with the ornament's accidental mark). */
+function neighbor(midi: number, direction: 1 | -1, mark: string | undefined): number {
+  const pitchClass = ((midi % 12) + 12) % 12;
+  const letter = LETTER_STEPS.reduce((best, step, index) => step <= pitchClass ? index : best, 0);
+  const natural = midi - pitchClass + LETTER_STEPS[letter]!;
+  const target = letter + direction;
+  const step = target === 7 ? 12 : target === -1 ? LETTER_STEPS[6]! - 12 : LETTER_STEPS[target]!;
+  return natural - LETTER_STEPS[letter]! + step + (mark === undefined ? 0 : ACCIDENTAL_MARKS[mark] ?? 0);
+}
+
+/** Written-to-sounding transposition per part and measure, from MusicXML <transpose>. */
+function transpositions(document: Document): Map<string, number[]> {
+  const result = new Map<string, number[]>();
+  for (const part of [...document.getElementsByTagName('*')].filter(element => element.localName === 'part')) {
+    let current = 0;
+    const measures = elementChildren(part).filter(child => child.localName === 'measure');
+    result.set(part.getAttribute('id') ?? '', measures.map(measure => {
+      const transpose = [...measure.getElementsByTagName('*')].find(element => element.localName === 'transpose');
+      if (transpose) {
+        current = Number(firstChild(transpose, 'chromatic')?.textContent ?? 0)
+          + 12 * Number(firstChild(transpose, 'octave-change')?.textContent ?? 0);
+        if (!Number.isFinite(current)) throw new Error('MusicXML animation : transposition invalide.');
+      }
+      return current;
+    }));
+  }
+  return result;
+}
+
+/** For each part, the measures written as measure repeats and the measure each one replays. */
+function measureRepeats(document: Document): Map<string, Map<number, number>> {
+  const result = new Map<string, Map<number, number>>();
+  for (const part of [...document.getElementsByTagName('*')].filter(element => element.localName === 'part')) {
+    const repeats = new Map<number, number>();
+    let start = -1;
+    let span = 1;
+    elementChildren(part).filter(child => child.localName === 'measure').forEach((measure, index) => {
+      const mark = [...measure.getElementsByTagName('*')].find(element => element.localName === 'measure-repeat');
+      if (mark?.getAttribute('type') === 'stop') start = -1;
+      if (mark?.getAttribute('type') === 'start') {
+        start = index;
+        span = Math.max(1, Number(mark.textContent?.trim() || 1));
+      }
+      if (start >= 0 && start - span >= 0) repeats.set(index, start - span + (index - start) % span);
+    });
+    result.set(part.getAttribute('id') ?? '', repeats);
+  }
+  return result;
+}
+
+/**
+ * Notes as performed: follows OSMD's playback iterator through repeats, endings, D.C./D.S., coda
+ * and fine, then interprets fermatas, rolled chords, grace notes, ornaments, ties, transposition and
+ * measure repeats. Every note keeps the engraved position of the symbol that produces it.
+ */
+function performedNotes(
+  score: Osmd, bounds: { width: number; height: number }, document: Document,
+  tempoMap: TempoEvent[], excerptSeconds: number | undefined,
+): ScoreNote[] {
+  type SourceNote = { Pitch?: { Frequency: number }; Length: { RealValue: number }; isRest(): boolean;
+    NoteTies: readonly { StartNote: unknown; Duration: { RealValue: number } }[]; displayStepUnpitched?: number;
+    displayOctaveUnpitched?: number };
+  type Entry = { Notes: SourceNote[]; IsGrace: boolean; GraceAfterMainNote: boolean;
+    ParentVoice: { VoiceId: number; Parent: { IdString: string } };
+    Articulations?: readonly { articulationEnum: number }[]; Arpeggio?: { notes: readonly SourceNote[]; type: number };
+    OrnamentContainer?: { GetOrnament: number; AccidentalAboveXml?: string; AccidentalBelowXml?: string } };
+  const positions = new Map<SourceNote, { x: number; y: number }>();
+  /** Grace entries before a beat, by part, voice and written quarter; the playback iterator skips them. */
+  const graceEntries = new Map<string, Entry[]>();
+  const measureX: number[] = [];
+  score.GraphicSheet.MeasureList.forEach((measures, index) => {
+    for (const measure of measures) {
+      if (!measure) continue;
+      const x = measure.PositionAndShape.AbsolutePosition.x * 10 / bounds.width;
+      measureX[index] = Math.min(measureX[index] ?? Infinity, x);
+      for (const entry of measure.staffEntries) {
+        for (const voice of entry.graphicalVoiceEntries) {
+          for (const note of voice.notes) {
+            const point = note.PositionAndShape.AbsolutePosition;
+            const source = note.sourceNote as unknown as SourceNote & { ParentVoiceEntry: Entry; getAbsoluteTimestamp(): { RealValue: number } };
+            positions.set(source, { x: point.x * 10 / bounds.width, y: point.y * 10 / bounds.height });
+            const owner = source.ParentVoiceEntry;
+            if (owner.IsGrace && !owner.GraceAfterMainNote) {
+              const key = `${owner.ParentVoice.Parent.IdString}:${owner.ParentVoice.VoiceId}:${(source.getAbsoluteTimestamp().RealValue * 4).toFixed(6)}`;
+              const list = graceEntries.get(key) ?? [];
+              if (!list.includes(owner)) list.push(owner);
+              graceEntries.set(key, list);
+            }
+          }
+        }
+      }
+    }
+  });
+  const transposed = transpositions(document);
+  const repeats = measureRepeats(document);
+  const bpmAt = (quarter: number): number => tempoMap.filter(event => event.quarter <= quarter + 1e-9).at(-1)?.bpm ?? tempoMap[0]!.bpm;
+  const midiOf = (note: SourceNote, part: string, measure: number): number => {
+    const written = note.Pitch
+      ? Math.round(69 + 12 * Math.log2(note.Pitch.Frequency / 440))
+      : 12 * ((note.displayOctaveUnpitched ?? 4) + 1) + (note.displayStepUnpitched ?? 0);
+    return written + (transposed.get(part)?.[measure] ?? 0);
+  };
+
+  // Playback steps: enrolled (performed) and written positions in quarters, and their entries.
+  const steps: { enrolled: number; written: number; measure: number; measureStart: number; entries: Entry[] }[] = [];
+  const iterator = score.Sheet.MusicPartManager.getIterator();
+  for (let guard = 0; !iterator.EndReached; guard++) {
+    if (guard > 1_000_000) throw new Error('MusicXML animation : lecture des reprises interrompue (boucle).');
+    const enrolled = iterator.CurrentEnrolledTimestamp.RealValue * 4;
+    steps.push({
+      enrolled, written: iterator.CurrentSourceTimestamp.RealValue * 4, measure: iterator.CurrentMeasureIndex,
+      measureStart: enrolled - iterator.CurrentRelativeInMeasureTimestamp.RealValue * 4,
+      // The iterator reuses its entry array: keep a copy.
+      entries: [...iterator.CurrentVoiceEntries] as unknown as Entry[],
+    });
+    iterator.moveToNext();
+  }
+  // Performed seconds: the written tempo map inside contiguous passages, the tempo of the jump
+  // origin across a repeat or jump.
+  const breakpoints: { enrolled: number; written: number; seconds: number; contiguous: boolean }[] = [];
+  steps.forEach((step, index) => {
+    const previous = breakpoints[index - 1];
+    if (!previous) {
+      breakpoints.push({ enrolled: step.enrolled, written: step.written, seconds: secondsAtQuarter(step.written, tempoMap), contiguous: true });
+      return;
+    }
+    const contiguous = Math.abs((step.enrolled - previous.enrolled) - (step.written - previous.written)) < 1e-9;
+    const seconds = previous.seconds + (contiguous
+      ? secondsAtQuarter(step.written, tempoMap) - secondsAtQuarter(previous.written, tempoMap)
+      : (step.enrolled - previous.enrolled) * 60 / bpmAt(previous.written));
+    breakpoints.push({ enrolled: step.enrolled, written: step.written, seconds, contiguous });
+  });
+  const holds: { enrolled: number; seconds: number }[] = [];
+  const baseSeconds = (enrolled: number): number => {
+    let low = 0;
+    for (let high = breakpoints.length - 1; low < high;) {
+      const middle = (low + high + 1) >> 1;
+      if (breakpoints[middle]!.enrolled <= enrolled + 1e-9) low = middle; else high = middle - 1;
+    }
+    const at = breakpoints[low]!;
+    return at.seconds + secondsAtQuarter(at.written + enrolled - at.enrolled, tempoMap) - secondsAtQuarter(at.written, tempoMap);
+  };
+  const secondsAt = (enrolled: number): number =>
+    baseSeconds(enrolled) + holds.reduce((sum, hold) => hold.enrolled <= enrolled + 1e-9 ? sum + hold.seconds : sum, 0);
+
+  for (const step of steps) {
+    for (const entry of step.entries) {
+      if (!(entry.Articulations ?? []).some(articulation => FERMATAS.has(articulation.articulationEnum))) continue;
+      // A fermata doubles its note or rest, capped at three seconds.
+      const end = step.enrolled + Math.max(...entry.Notes.map(note => note.Length.RealValue * 4));
+      const seconds = Math.min(3, baseSeconds(end) - baseSeconds(step.enrolled));
+      const existing = holds.find(hold => Math.abs(hold.enrolled - end) < 1e-9);
+      if (existing) existing.seconds = Math.max(existing.seconds, seconds);
+      else holds.push({ enrolled: end, seconds });
+    }
+  }
+
+  type Event = Omit<ScoreNote, 'time' | 'duration'> & { start: number; end: number };
+  const events: Event[] = [];
+  const played = new Map<string, { offset: number; length: number; x: number; y: number; midi: number; voice: number }[]>();
+  /** Measure repeats replay the first performed pass of their source measure. */
+  const firstPass = new Map<string, number>();
+  const lastPosition = new Map<string, { x: number; y: number }>();
+  const replayed = new Set<string>();
+  for (const step of steps) {
+    for (const entry of step.entries) {
+      const part = entry.ParentVoice.Parent.IdString;
+      const voice = entry.ParentVoice.VoiceId;
+      const repeatOf = repeats.get(part)?.get(step.measure);
+      if (repeatOf !== undefined) {
+        // Measure repeat: replays the source measure's notes, moved onto this measure.
+        const key = `${part}:${step.measure}:${step.measureStart}`;
+        if (replayed.has(key)) continue;
+        replayed.add(key);
+        const shift = (measureX[step.measure] ?? 0) - (measureX[repeatOf] ?? 0);
+        for (const note of played.get(`${part}:${repeatOf}`) ?? []) {
+          const start = secondsAt(step.measureStart + note.offset);
+          events.push({ x: note.x + shift, y: note.y, midi: note.midi, part, voice: note.voice, start,
+            end: secondsAt(step.measureStart + note.offset + note.length) });
+        }
+        continue;
+      }
+      if (entry.IsGrace) continue;
+      const graces = graceEntries.get(`${part}:${voice}:${step.written.toFixed(6)}`) ?? [];
+      const start = secondsAt(step.enrolled);
+      const sounding = entry.Notes.filter(note => !note.isRest() && !note.NoteTies.some(tie => tie.StartNote !== note));
+      if (!sounding.length) continue;
+      const lengthQuarters = Math.max(...sounding.map(note =>
+        (note.NoteTies.find(tie => tie.StartNote === note)?.Duration.RealValue ?? note.Length.RealValue) * 4));
+      const end = secondsAt(step.enrolled + lengthQuarters);
+      const voiceKey = `${part}:${voice}`;
+      const place = (note: SourceNote): { x: number; y: number } | undefined => {
+        const position = positions.get(note) ?? lastPosition.get(voiceKey);
+        if (position) lastPosition.set(voiceKey, position);
+        return position;
+      };
+      // Grace notes before the beat: short notes just ahead of the main note.
+      graces.forEach((grace, index) => {
+        const graceLength = Math.min(0.07, (end - start) / 4);
+        for (const note of grace.Notes) {
+          const position = place(note);
+          if (!position || note.isRest()) continue;
+          const graceStart = Math.max(0, start - (graces.length - index) * graceLength);
+          events.push({ ...position, midi: midiOf(note, part, step.measure), part, voice, start: graceStart, end: graceStart + graceLength });
+        }
+      });
+      const ornament = entry.OrnamentContainer;
+      const pitches = sounding.map(note => note.Pitch?.Frequency ?? 0).sort((a, b) => a - b);
+      for (const note of sounding) {
+        const position = place(note);
+        if (!position) continue;
+        const midi = midiOf(note, part, step.measure);
+        const noteEnd = secondsAt(step.enrolled + (note.NoteTies.find(tie => tie.StartNote === note)?.Duration.RealValue
+          ?? note.Length.RealValue) * 4);
+        let noteStart = start;
+        const arpeggio = entry.Arpeggio;
+        if (arpeggio && arpeggio.notes.length > 1 && arpeggio.notes.includes(note)) {
+          // Rolled chord: notes enter one after another over at most half of the chord.
+          const below = pitches.filter(other => other < (note.Pitch?.Frequency ?? 0)).length;
+          const rank = ARPEGGIO_DOWN.has(arpeggio.type) ? pitches.length - 1 - below : below;
+          noteStart += rank * Math.min(0.06, (noteEnd - start) / (2 * pitches.length));
+        }
+        const melodic = ornament && note === sounding[sounding.length - 1] ? ornament : undefined;
+        if (!melodic) {
+          events.push({ ...position, midi, part, voice, start: noteStart, end: noteEnd });
+        } else {
+          const upper = neighbor(midi, 1, melodic.AccidentalAboveXml);
+          const lower = neighbor(midi, -1, melodic.AccidentalBelowXml);
+          const length = noteEnd - noteStart;
+          const quick = Math.min(0.08, length / 4);
+          // Trill (0), turns (1–4) and mordents (5, 6), as sequences of pitches and relative lengths.
+          let figure: { midi: number; length: number }[];
+          switch (melodic.GetOrnament) {
+            case 0: {
+              const count = Math.max(2, Math.floor(length / Math.min(0.11, length / 2)));
+              figure = Array.from({ length: count }, (_, index) => ({ midi: index % 2 ? upper : midi, length: length / count }));
+              break;
+            }
+            case 1: case 2: {
+              const [first, last] = melodic.GetOrnament === 1 ? [upper, lower] : [lower, upper];
+              figure = [{ midi: first, length: quick }, { midi, length: quick }, { midi: last, length: quick }, { midi, length: length - 3 * quick }];
+              break;
+            }
+            case 3: case 4: {
+              const [first, last] = melodic.GetOrnament === 3 ? [upper, lower] : [lower, upper];
+              const held = length - 4 * quick;
+              figure = [{ midi, length: held }, { midi: first, length: quick }, { midi, length: quick },
+                { midi: last, length: quick }, { midi, length: quick }];
+              break;
+            }
+            default: {
+              const other = melodic.GetOrnament === 5 ? lower : upper;
+              figure = [{ midi, length: quick }, { midi: other, length: quick }, { midi, length: length - 2 * quick }];
+            }
+          }
+          let cursor = noteStart;
+          for (const segment of figure) {
+            if (segment.length <= 0) continue;
+            events.push({ ...position, midi: segment.midi, part, voice, start: cursor, end: cursor + segment.length });
+            cursor += segment.length;
+          }
+        }
+        const record = `${part}:${step.measure}`;
+        if (!firstPass.has(record)) firstPass.set(record, step.measureStart);
+        if (firstPass.get(record) === step.measureStart) {
+          const list = played.get(record) ?? [];
+          played.set(record, list);
+          list.push({ offset: step.enrolled - step.measureStart, length: lengthQuarters, ...position, midi, voice });
+        }
+      }
+    }
+  }
+  const notes: ScoreNote[] = [];
+  for (const { start, end, ...note } of events) {
+    if (excerptSeconds !== undefined && start >= excerptSeconds) continue;
+    const duration = Math.min(end, excerptSeconds ?? Infinity) - start;
+    if (![note.x, note.y, start, duration, note.midi].every(Number.isFinite)
+        || note.x < 0 || note.x > 1 || note.y < 0 || note.y > 1 || duration <= 0 || note.midi < 0 || note.midi > 127) {
+      throw new Error('MusicXML animation : note ou position invalide.');
+    }
+    notes.push({ ...note, time: start, duration });
+  }
+  return notes;
 }
 
 /** Render MusicXML to a browser-local PNG usable as a MaterialX image. */
@@ -309,9 +810,15 @@ export async function renderScoreImage(
 ): Promise<ScoreImage> {
   if (options.excerptSeconds !== undefined) {
     if (!withAnimation) throw new Error('MusicXML excerpt : animation: true est requis.');
+    if (options.excerptMeasures !== undefined) throw new Error('MusicXML excerpt : excerptSeconds et excerptMeasures sont exclusifs.');
     xml = excerptMusicXml(xml, options.excerptSeconds);
   }
-  if (withAnimation) validateAnimationXml(xml, options.excerptSeconds !== undefined);
+  if (options.excerptMeasures !== undefined) {
+    if (!withAnimation) throw new Error('MusicXML excerpt : animation: true est requis.');
+    xml = excerptMeasuresXml(xml, options.excerptMeasures);
+  }
+  if (options.vector && !withAnimation) throw new Error('MusicXML vector : animation: true est requis.');
+  if (withAnimation) validateAnimationXml(xml);
   const { OpenSheetMusicDisplay } = await import('opensheetmusicdisplay');
   const container = document.createElement('div');
   Object.assign(container.style, {
@@ -320,10 +827,13 @@ export async function renderScoreImage(
   });
   document.body.append(container);
   let score: InstanceType<typeof OpenSheetMusicDisplay> | undefined;
+  const background = withAnimation ? '#070b13' : '#ffffff';
   try {
     score = new OpenSheetMusicDisplay(container, {
-      backend: 'canvas', autoResize: false, keepWarm: false, disableCursor: true,
-      pageBackgroundColor: withAnimation ? '#070b13' : '#ffffff',
+      backend: options.vector ? 'svg' : 'canvas', autoResize: false, keepWarm: false, disableCursor: true,
+      ...(options.vector
+        ? { drawMeasureNumbers: false, drawMetronomeMarks: false, drawPartNames: false, drawCredits: false }
+        : { pageBackgroundColor: background }),
       defaultColorMusic: withAnimation ? '#cbd8e8' : '#000000',
       renderSingleHorizontalStaffline: withAnimation,
     });
@@ -331,58 +841,42 @@ export async function renderScoreImage(
     const errors = [...score.Sheet.SheetErrors.Errors, ...Object.values(score.Sheet.SheetErrors.measureErrors).flat()];
     if (errors.length) throw new Error(`MusicXML : ${errors.join('; ')}`);
     score.render();
-    const canvases = container.querySelectorAll('canvas');
-    if (canvases.length !== 1) throw new Error('MusicXML : une seule page est prise en charge.');
-    const canvas = canvases[0]!;
-    if (!canvas.width || !canvas.height) throw new Error('MusicXML : la partition rendue est vide.');
-    if (!withAnimation) return { image: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
-    if (canvas.width > 8192 || canvas.height > 8192) {
-      throw new Error('MusicXML animation : la partition dépasse 8192 pixels ; découper la partition.');
+    let canvas: HTMLCanvasElement;
+    let glyphs: ScoreGlyph[] | undefined;
+    let vectorStaffLines: number[] | undefined;
+    let bounds: { width: number; height: number };
+    if (options.vector) {
+      const pages = container.querySelectorAll('svg');
+      if (pages.length !== 1) throw new Error('MusicXML : une seule page est prise en charge.');
+      const svg = pages[0]!;
+      bounds = svg.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) throw new Error('MusicXML : la partition rendue est vide.');
+      glyphs = svgGlyphs(svg, bounds.width, bounds.height);
+      vectorStaffLines = svgStaffLines(svg, bounds.height);
+      canvas = await rasterizeSvg(svg, bounds.width, bounds.height, background);
+    } else {
+      const canvases = container.querySelectorAll('canvas');
+      if (canvases.length !== 1) throw new Error('MusicXML : une seule page est prise en charge.');
+      canvas = canvases[0]!;
+      if (!canvas.width || !canvas.height) throw new Error('MusicXML : la partition rendue est vide.');
+      if (!withAnimation) return { image: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
+      if (canvas.width > 8192 || canvas.height > 8192) {
+        throw new Error('MusicXML animation : la partition dépasse 8192 pixels ; découper la partition.');
+      }
+      bounds = canvas.getBoundingClientRect();
     }
-    const tempo = !score.Sheet.HasBPMInfo ? 120 : score.Sheet.DefaultStartTempoInBpm;
-    if (!Number.isFinite(tempo) || tempo <= 0) throw new Error('MusicXML animation : tempo initial invalide.');
+    // A sheet whose first tempo mark comes after its first notes starts at the 120 default.
+    const startTempo = score.Sheet.HasBPMInfo ? score.Sheet.DefaultStartTempoInBpm : 120;
+    const tempo = Number.isFinite(startTempo) && startTempo > 0 ? startTempo : 120;
     const musicDocument = new DOMParser().parseFromString(xml, 'application/xml');
     const parts = [...musicDocument.getElementsByTagName('*')].filter(element => element.localName === 'part');
     const tempoMap = tempoMapForExcerpt(parts, tempo);
     const initialTempo = tempoMap[0]!.bpm;
     const hasInitialTempo = tempoMap[0]!.explicit === true;
-    const staffLines = findStaffLines(canvas);
-    const bounds = canvas.getBoundingClientRect();
+    const staffLines = vectorStaffLines ?? findStaffLines(canvas);
     if (!bounds.width || !bounds.height) throw new Error('MusicXML animation : dimensions de partition invalides.');
     const notes: ScoreAnimation['notes'] = [];
-    for (const measures of score.GraphicSheet.MeasureList) {
-      for (const measure of measures) {
-        if (!measure) continue;
-        for (const entry of measure.staffEntries) {
-          for (const voice of entry.graphicalVoiceEntries) {
-            for (const note of voice.notes) {
-              const source = note.sourceNote;
-              if (source.isRest()) continue;
-              const ties = source.NoteTies as readonly { StartNote: typeof source; Duration: { RealValue: number } }[];
-              if (ties.some(tie => tie.StartNote !== source)) continue;
-              const tie = ties.find(candidate => candidate.StartNote === source);
-              const point = note.PositionAndShape.AbsolutePosition;
-              const frequency = source.Pitch.Frequency;
-              const midi = Math.round(69 + 12 * Math.log2(frequency / 440));
-              const x = point.x * 10 / bounds.width;
-              const y = point.y * 10 / bounds.height;
-              const startQuarter = source.getAbsoluteTimestamp().RealValue * 4;
-              const durationQuarters = (tie?.Duration.RealValue ?? source.Length.RealValue) * 4;
-              const time = secondsAtQuarter(startQuarter, tempoMap);
-              const noteDuration = secondsAtQuarter(startQuarter + durationQuarters, tempoMap) - time;
-              if (options.excerptSeconds !== undefined && time >= options.excerptSeconds) continue;
-              const duration = Math.min(noteDuration, (options.excerptSeconds ?? Infinity) - time);
-              if (![x, y, time, duration, midi].every(Number.isFinite)
-                  || x < 0 || x > 1 || y < 0 || y > 1 || duration <= 0 || midi < 0 || midi > 127) {
-                throw new Error('MusicXML animation : note ou position invalide.');
-              }
-              notes.push({ x, y, time, duration, midi, part: source.ParentVoiceEntry.ParentVoice.Parent.IdString,
-                voice: source.ParentVoiceEntry.ParentVoice.VoiceId });
-            }
-          }
-        }
-      }
-    }
+    notes.push(...performedNotes(score, bounds, musicDocument, tempoMap, options.excerptSeconds));
     if (!notes.length) throw new Error('MusicXML animation : aucune note jouable.');
     notes.sort((a, b) => a.time - b.time || a.part.localeCompare(b.part) || a.voice - b.voice || a.midi - b.midi);
     const musicParts: MidiPart[] = [...musicDocument.getElementsByTagName('*')]
@@ -406,6 +900,7 @@ export async function renderScoreImage(
         staffLines,
         notes: aligned.notes,
         ...(aligned.diagnostics.length ? { diagnostics: aligned.diagnostics } : {}),
+        ...(glyphs ? { glyphs } : {}),
       } };
   } finally {
     try {

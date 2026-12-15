@@ -209,8 +209,8 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `objects()` | `string[]` | Chemins des objets de la scène. |
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
-| `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
-| `await scoreAudio(score.animation, { waveform: "sine" })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"` ou `"square"`. L'export `video()` ajoute automatiquement cette bande-son. |
+| `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
+| `await scoreAudio(score.animation, { waveform: "sine", reverb: 0 })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"`, `"square"` ou `"piano"` (corde frappée : attaque brève, extinction selon la hauteur, timbre qui s'assombrit). `reverb` (0 à 1, 0 par défaut) ajoute une réverbération de salle synthétique et déterministe. L'export `video()` ajoute automatiquement cette bande-son. |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
@@ -232,11 +232,43 @@ synchronisés avec l'audio. Le rendu audio hors ligne pour la vidéo est limité
 180 secondes par export.
 Les fichiers MIDI Standard format 0 et 1 avec division en ticks par noire sont
 pris en charge ; les divisions SMPTE ne le sont pas. La partition est gravée sur une portée horizontale par instrument, dans une
-image de 8 192 pixels maximum par dimension. Les répétitions, ornements,
-transpositions, reprises, changements de tempo et plusieurs autres notations
-non prises en charge sont refusés explicitement. Les liaisons et tuplets sont
-acceptés pour un extrait borné par `excerptSeconds`; les notes liées sont
-jouées comme un seul événement. Le tempo, s'il existe, doit figurer au début.
+image de 8 192 pixels maximum par dimension (sans limite avec `vector: true`).
+
+Les notes sont celles de l'interprétation, dans l'ordre de lecture de
+OpenSheetMusicDisplay :
+
+- **reprises**, fins alternatives, D.C., D.S., coda et Fine rejouent les notes
+  gravées : une note reprise garde sa position et revient plus tard dans `notes` ;
+- **changements de tempo**, n'importe où dans la partition (décalage compris) ;
+  à travers un saut, le tempo du point de départ s'applique ;
+- **liaisons** : une note liée est un seul événement ; **tuplets** à leur durée réelle ;
+- **point d'orgue** : la note ou le silence est doublé (au plus 3 secondes) et
+  tout ce qui suit est décalé d'autant ;
+- **arpège** : les notes de l'accord entrent l'une après l'autre (vers le haut,
+  ou vers le bas pour un arpège descendant), en au plus la moitié de l'accord ;
+- **notes d'agrément** : jouées brièvement juste avant leur note principale, à
+  leur propre position ;
+- **ornements** : trille (alternance avec la note supérieure), mordants et
+  grupettos (y compris retardés), en notes rapides sur la position de la note ;
+  la voisine est diatonique naturelle, ou suit l'altération de l'ornement ;
+- **transposition** (`<transpose>`) : la hauteur MIDI est celle qui sonne ;
+- **notes sans hauteur** (percussions) : hauteur de leur position d'affichage ;
+- **mesures répétées** (`measure-repeat`) : les notes de la mesure d'origine,
+  déplacées sur la mesure répétée ; **silences multi-mesures** à leur durée ;
+- **notes masquées** (`print-object="no"`) : jouées à la position de la note
+  précédente de la même voix.
+
+Avec `vector: true`, la partition est gravée en SVG, sans limite de largeur, et
+sans numéros de mesure, indications métronomiques, noms de parties ni textes ;
+`image` en reste un aperçu réduit à 8 192 pixels au plus. `staffLines` provient
+directement des lignes vectorielles. `animation.glyphs` liste un élément gravé
+par entrée `{ kind, contours }` : `kind` vaut `notehead`, `stem`, `flag`, `beam`,
+`ledger`, `staff`, `barline`, `clef`, `keysignature`, `timesignature`, `tie`,
+`pedal`, `brace`, `connector`, `wedge`, `modifier` (points, altérations) ou
+`other`. Les contours `[x0, y0, x1, y1, …]` sont fermés, dans les mêmes
+coordonnées normalisées que les notes, et remplis par la règle pair-impair ; un
+trait est converti en un rectangle par segment. Ils s'utilisent directement
+comme `shapes` d'une `Extrusion`.
 L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 [fiche de l'asset](https://ambientcg.com/view?id=Paper001) et
 [licence](https://docs.ambientcg.com/license/).
@@ -269,11 +301,14 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
+| `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes` ; contours plans extrudés selon +Y |
+| `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes` ; tube ouvert le long d'une polyligne |
 
-Pour une `Sphere`, `translateKeyframes = [{ time: 0, translate: [0, 0, 0] },
-{ time: 24, translate: [1, 0, 0] }]` anime la translation, et
+Pour une `Sphere`, une `PointLight` ou une `SphereLight`,
+`translateKeyframes = [{ time: 0, translate: [0, 0, 0] }, { time: 24, translate: [1, 0, 0] }]`
+anime la translation, et
 `visibilityKeyframes = [{ time: 0, visible: true }, { time: 24, visible: false }]`
-anime la visibilité d'une sphère ou d'un cylindre. Les temps sont des codes USD
+anime la visibilité d'une sphère, d'un cylindre, d'une extrusion ou d'un tube. Les temps sont des codes USD
 (24 par seconde par défaut), strictement croissants ; chaque tableau comporte
 de 2 à 10 000 clés, ou est vide pour supprimer l'animation. La translation est
 interpolée linéairement, la visibilité change par paliers. Une sphère animée ne
@@ -322,6 +357,30 @@ ball = new Sphere({ radius: 0.5, translate: [0, 0.5, 0], material: surface });
 setCamera({ eye: [3, 2, 4], target: [0, 0.3, 0], fov: 40 });
 await render(64);
 await save("primitives.usda");   // scène USD + ses documents MaterialX
+```
+
+### Extrusions et tubes
+
+`new Extrusion({ shapes, width, length, depth, material })` extrude des contours plans de
+y = 0 à y = `depth`. Chaque forme de `shapes` est une liste de contours `[u0, v0, u1, v1, …]` :
+un contour inclus dans un nombre impair d'autres contours de la même forme est un trou. Les
+formes distinctes peuvent se superposer. Les coordonnées sont placées comme une image sur un
+`Plane` : `x = (u − ½) × width` et `z = (v − ½) × length`, et `st` suit la même projection. Les
+faces latérales gardent une normale lisse entre segments séparés de moins de 50°.
+
+`new Tube({ points, radius, resolution, material })` construit un tube ouvert autour de la
+polyligne `[[x, y, z], …]`, avec un repère transporté sans torsion. `st.s` va de 0 à 1 selon
+l'indice du point et `st.t` fait le tour du tube : si les points sont échantillonnés à
+intervalle régulier, un matériau peut retrouver l'instant de chaque point et masquer une
+traînée selon son âge avec le nœud `time`. Les deux maillages sont limités à 4 000 000 de
+sommets et se comportent comme des maillages importés (déformeurs, booléens, export USD
+`Mesh` avec `engine:primitive` = `extrusion` ou `tube`).
+
+```js
+score = await scoreImage("partition.musicxml", { animation: true, vector: true });
+engraving = new Extrusion({ shapes: score.animation.glyphs.map(glyph => glyph.contours),
+  width: 40, length: 40 * score.height / score.width, depth: 0.01 });
+trail = new Tube({ points: [[0, 0, 0], [0.5, 0.3, 0], [1, 0, 0]], radius: 0.01 });
 ```
 
 ### Surfaces implicites SDF
@@ -580,8 +639,8 @@ La distorsion et l'aberration chromatique sont des post-traitements disponibles 
 path tracing MaterialX et Disney. `LensShader` expose aussi `projection` (`"perspective"` par
 défaut, `"fisheye"` ou `"equirectangular"`), `apertureRadius` (rayon de l'ouverture en unités
 de scène, 0 par défaut), `focusDistance` (distance positive en unités de scène, 5 par défaut),
-`bokehBlades` (0 pour une ouverture circulaire, sinon entier de 3 à 16) et `bokehRotation`
-(degrés). Une ouverture non nulle échantillonne physiquement l'objectif et converge vers le plan
+`bokehBlades` (0 pour une ouverture circulaire, sinon entier de 3 à 16), `bokehRotation`
+(degrés), ainsi que `bloomStrength` et `bloomThreshold` comme `ImageShader`. Une ouverture non nulle échantillonne physiquement l'objectif et converge vers le plan
 de mise au point de la caméra perspective ou orthographique. Les projections angulaires utilisent
 une sphère de mise au point centrée sur la caméra. Le fisheye équidistant couvre 180° dans le
 cercle inscrit, noir à l'extérieur ; l'équirectangulaire couvre 360° horizontalement et 180°
@@ -683,13 +742,13 @@ await postprocess(toon.out);
 | `await converge(secondes = 600)` | `stats()` | Attend l'arrêt du path tracer ; demande `render.backend = "pathtracing"` et `render.stopOnConvergence = true` ou un `render.timeBudget`. |
 | `await capture("x.png", { samples })` | — | Rendu path tracing de `samples` échantillons enregistré en PNG (indépendant de l'accumulation affichée). |
 | `await capture("x.png", { samples, shutter: [t0, t1], steps })` | — | Idem avec flou de mouvement sur l'intervalle de temps `[t0, t1]`, réparti sur `steps` sous-images (16 par défaut). |
-| `await video("x.mp4", { start, end, fps, samples, shutter, steps })` | — | Rend l'intervalle animé dans une vidéo MP4 ou WebM ; la progression en pourcentage apparaît dans la barre d'état et la tâche du script. |
+| `await video("x.mp4", { start, end, fps, samples, shutter, steps, denoise })` | — | Rend l'intervalle animé dans une vidéo MP4 ou WebM ; la progression en pourcentage apparaît dans la barre d'état et la tâche du script. |
 | `stats()` | objet | État du rendu (ci-dessous). |
 
 `video` capture `[start, end[` en codes temporels USD. `fps` est la cadence de
 la vidéo (24 par défaut, au plus 120) ; la cadence USD sert à convertir les
-codes temporels en secondes (24 si la scène n'en définit pas). Au plus 4 500
-images sont encodées, soit trois minutes à 25 images/s. L'encodage reste en
+codes temporels en secondes (24 si la scène n'en définit pas). Au plus 10 800
+images sont encodées, soit trois minutes à 60 images/s. L'encodage reste en
 mémoire ; le temps et la mémoire augmentent avec la durée, la résolution et
 les échantillons. En path tracing, `samples` (1 par défaut) donne les
 échantillons par image et `shutter: [ouverture, fermeture]` donne des décalages
@@ -699,7 +758,10 @@ en charge. En path tracing, l'obturateur réévalue réellement la scène à plu
 instants pendant chaque image et produit un flou de mouvement ; augmenter `samples`
 améliore cette intégration au prix du temps de rendu. L'instant initial est
 restauré après l'export ; la lecture est mise en pause. L'encodage nécessite
-WebCodecs et le codec du format choisi.
+WebCodecs et le codec du format choisi. En path tracing, `denoise: true` applique le
+débruiteur neuronal du viewer à chaque image, comme en interactif : sur l'image tone-mappée,
+avant le shader d'image ou d'objectif (bloom, vignettage…). Il demande la vue `beauty` ; le
+raster le refuse.
 
 `stats()` retourne :
 
@@ -719,7 +781,7 @@ WebCodecs et le codec du format choisi.
 | Paramètre | Valeurs |
 |---|---|
 | `backend` | `"raster"`, `"pathtracing"`, `"disney"` |
-| `resolution` | `128`, `256`, `512`, `1024`, `"1024x768"` |
+| `resolution` | `128`, `256`, `512`, `1024`, `"1024x768"`, `"1280x720"`, `"1920x1080"` |
 | `depth` | profondeur du path tracing, entier 0–64 |
 | `quality` | qualité raster : `"interactive"`, `"reference"` |
 | `environment` | éclairage par l'environnement (booléen) |

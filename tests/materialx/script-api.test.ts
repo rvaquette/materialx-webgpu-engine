@@ -689,6 +689,34 @@ describe('runScript', () => {
       .rejects.toThrow(/enough slots/);
   });
 
+  it('builds Extrusion and Tube meshes from script data and keys light translations', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      ring = new Extrusion({ shapes: [[[0, 0, 1, 0, 1, 1, 0, 1], [0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75]]],
+        width: 2, length: 2, depth: 0.1 });
+      path = new Tube({ points: [[0, 0, 0], [1, 0.5, 0], [2, 0, 0]], radius: 0.05, resolution: 6 });
+      path.visibilityKeyframes = [{ time: 0, visible: false }, { time: 12, visible: true }];
+      glow = new SphereLight({ radius: 0.1 });
+      glow.translateKeyframes = [{ time: 0, translate: [0, 1, 0] }, { time: 24, translate: [2, 1, 0] }];
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('shapes.usda', { reader: { read: async () => stages.at(-1)! } });
+    const ring = scene.prims.get('/World/ring')!;
+    expect(ring.attributes.get('engine:primitive')?.value).toBe('extrusion');
+    const points = ring.attributes.get('points')?.value as readonly number[];
+    expect(Math.max(...points.filter((_, i) => i % 3 === 1))).toBeCloseTo(0.1);
+    expect(Math.min(...points.filter((_, i) => i % 3 === 0))).toBeCloseTo(-1);
+    expect(scene.prims.get('/World/path')?.attributes.get('engine:primitive')?.value).toBe('tube');
+    expect(scene.prims.get('/World/path')?.attributes.get('visibility')?.timeSamples?.length).toBe(2);
+    expect(scene.prims.get('/World/glow')?.xformOps[0]?.timeSamples).toHaveLength(2);
+    await expect(runScript('bad = new Extrusion({ shapes: [[[0, 0, 1, 0]]] }); await render(1);', LIBRARY, { host }))
+      .rejects.toThrow(/no triangles/);
+    await expect(runScript('bad = new Tube({ resolution: 2 });', LIBRARY, { host })).rejects.toThrow(/resolution/);
+    await expect(runScript('bad = new DistantLight(); bad.translateKeyframes = [];', LIBRARY, { host }))
+      .rejects.toThrow(/no property "translateKeyframes"/);
+  });
+
   it('creates a script-defined SDF surface and writes its extracted mesh and bounds to USD', async () => {
     const stages: string[] = [];
     const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
@@ -1488,9 +1516,14 @@ lazy = new Noise3d("float");
       { time: 0, duration: 0.5, midi: 60 },
       { time: 0, duration: 0.5, midi: 64 }
     ] }, { waveform: "triangle" });`, EXPRESSIONS, { host });
-    expect(scores).toEqual([{ waveform: 'triangle', notes: [
+    expect(scores).toEqual([{ waveform: 'triangle', reverb: 0, notes: [
       { time: 0, duration: 0.5, midi: 60, velocity: 1 }, { time: 0, duration: 0.5, midi: 64, velocity: 1 },
     ] }]);
+    await runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "piano", reverb: 0.3 });',
+      EXPRESSIONS, { host });
+    expect(scores.at(-1)).toMatchObject({ waveform: 'piano', reverb: 0.3 });
+    await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { reverb: 2 });', EXPRESSIONS, { host }))
+      .rejects.toThrow(/reverb must be a number from 0 to 1/);
     await expect(runScript('await scoreAudio({ notes: [] });', EXPRESSIONS, { host }))
       .rejects.toThrow(/between 1 and 100000 notes/);
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 128 }] });', EXPRESSIONS, { host }))
@@ -1498,7 +1531,7 @@ lazy = new Noise3d("float");
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60, velocity: 1.1 }] });', EXPRESSIONS, { host }))
       .rejects.toThrow(/normalized velocity/);
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "sawtooth" });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/waveform must be sine, triangle or square/);
+      .rejects.toThrow(/waveform must be sine, triangle, square or piano/);
   });
 
   it('drives the viewer through the host, in order, and only validates without one', async () => {

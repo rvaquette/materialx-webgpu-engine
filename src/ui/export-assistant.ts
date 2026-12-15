@@ -1,5 +1,5 @@
 export type ExportKind = 'image' | 'video' | 'scene';
-export const MAX_VIDEO_FRAMES = 4500;
+export const MAX_VIDEO_FRAMES = 10_800;
 export interface ExportContext {
   backend: string;
   width: number;
@@ -74,7 +74,7 @@ export interface ExportAssistantHost {
   tasks?: TaskCenter;
   openButton?: HTMLButtonElement;
   context(): ExportContext;
-  resize(size: number | '1024x768'): Promise<void>;
+  resize(size: ViewerResolution): Promise<void>;
   codec(format: string, width: number, height: number, fps: number): Promise<boolean>;
   run(request: ExportRequest, signal: AbortSignal): Promise<void>;
 }
@@ -122,7 +122,7 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
     samples.disabled = running || get('export-samples-label').hidden;
     kind.disabled = format.disabled = name.disabled = running;
     get('export-resolution-label').hidden = value.kind !== 'image' && value.kind !== 'video';
-    resolution.value = context.width === 1024 && context.height === 768 ? '1024x768' : String(context.width);
+    resolution.value = String(resolutionOf(context.width, context.height));
     resolution.disabled = running || get('export-resolution-label').hidden || context.busy;
     const details = value.kind === 'video'
       ? `Backend ${context.backend}. Video without audio, ${value.format === 'mp4' ? 'AVC/H.264' : 'VP9'}, fixed 8 Mbit/s bitrate; in-memory encoding, maximum ${MAX_VIDEO_FRAMES} frames. Times use ${context.timeline?.fps ?? 24} codes/s.`
@@ -162,7 +162,7 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
   form.addEventListener('input', event => { if (event.target !== resolution) void refresh(); });
   resolution.addEventListener('change', () => {
     if (running) return;
-    const size = resolution.value === '1024x768' ? '1024x768' : Number(resolution.value);
+    const size = parseResolution(resolution.value) ?? 128;
     void (async () => {
       running = true;
       resizing = true;
@@ -264,4 +264,5 @@ export function bindExportAssistant(host: ExportAssistantHost): (message: string
   };
 }
 import type { TaskCenter, TaskHandle } from './tasks.ts';
+import { parseResolution, resolutionOf, type ViewerResolution } from '../render/resolutions.ts';
 

@@ -49,6 +49,8 @@ export const ENGINE_SHADER_LIBRARY_XML = `<materialx version="1.39">
     <input name="toonLevels" type="integer" value="4" uimin="2" uimax="16" doc="Number of luminance bands when toon shading is enabled." />
     <input name="outlineStrength" type="float" value="0" uimin="0" uimax="1" doc="Strength of screen-space outlines detected from color contrast." />
     <input name="outlineThreshold" type="float" value="0.12" uimin="0.01" uimax="0.5" doc="Minimum neighboring-pixel color contrast for an outline." />
+    <input name="bloomStrength" type="float" value="0" uimin="0" uimax="2" doc="Bloom strength; zero disables bloom." />
+    <input name="bloomThreshold" type="float" value="1" uimin="0" uimax="4" doc="Bloom threshold mapped to display brightness as threshold / (1 + threshold)." />
     <output name="out" type="engine_image_shader" />
   </nodedef>
   <typedef name="engine_aov_shader" semantic="shader" context="aov" />

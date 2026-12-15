@@ -9,6 +9,7 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { androidDevice, openAndroidTab } from '../tests/playwright/android.ts';
 import { root } from './export-browser-session.mjs';
+import { startStaticServer } from './remote-render-server.mjs';
 
 const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'];
 const GPU_ARGS = { 'high-performance': ['--force_high_performance_gpu'], 'low-power': ['--force_low_power_gpu'], default: [] };
@@ -18,18 +19,20 @@ async function main() {
     allowPositionals: true,
     options: {
       out: { type: 'string', default: '.' }, xml: { type: 'string' }, headed: { type: 'boolean' },
-      timeout: { type: 'string', default: '600000' }, gpu: { type: 'string', default: 'high-performance' },
+      timeout: { type: 'string', default: '600000' }, gpu: { type: 'string', default: 'high-performance' }, static: { type: 'string' },
       android: { type: 'boolean' }, device: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help || positionals.length === 0) {
     console.log('Usage: npm run script -- <script.js|folder> [script2.js ...] [--out dossier] [--xml material.mtlx] [--timeout ms]\n' +
-      '         [--gpu high-performance|low-power|default] [--headed] [--android [--device serial]]\n' +
+      '         [--gpu high-performance|low-power|default] [--headed] [--android [--device serial]] [--static dist]\n' +
       'Runs material scripts with WebGPU, each in a freshly loaded page. save("render.png") and\n' +
       'save("material.mtlx", surface) write into --out (into --out/<script name> with several scripts);\n' +
       '--xml (one script only) also writes the script material. --timeout applies to each script.\n' +
       '--gpu selects the desktop adapter (discrete GPU by default, like bench:engine). --android runs the scripts\n' +
-      'in Chrome on the connected Android device (adb: MX_ADB or D:\\platform-tools\\adb.exe; keep it unlocked).');
+      'in Chrome on the connected Android device (adb: MX_ADB or D:\\platform-tools\\adb.exe; keep it unlocked).\n' +
+      '--static serves a built app (npm run build:static) instead of the Vite dev server: no on-the-fly\n' +
+      'dependency optimization during long renders.');
     return;
   }
   const gpuArgs = GPU_ARGS[values.gpu];
@@ -45,7 +48,7 @@ async function main() {
   if (values.xml && scripts.length > 1) throw new Error('--xml needs a single script.');
   const codes = await Promise.all(scripts.map(file => readFile(file, 'utf8')));
 
-  const server = await createServer({
+  const server = values.static !== undefined ? await staticServer(resolve(values.static || 'dist')) : await createServer({
     root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, open: false, hmr: false, watch: null, forwardConsole: false },
   });
   let target;
@@ -74,6 +77,13 @@ async function main() {
     await server.close();
   }
   if (failures.length) throw new Error(`${failures.length} script(s) failed: ${failures.join(', ')}`);
+}
+
+/** The built app behind the Vite server's listen/httpServer/close surface used by main(). */
+async function staticServer(dist) {
+  const app = await startStaticServer(dist);
+  const port = Number(new URL(app.origin).port);
+  return { listen: async () => {}, httpServer: { address: () => ({ port }) }, close: app.close };
 }
 
 /** Headless (or headed) desktop Chrome; one new page per script. */

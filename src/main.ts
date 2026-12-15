@@ -5,6 +5,7 @@ import { resolveSceneAssetEntry, scriptSceneAssetPath, SCENE_ASSET_BASE_URL } fr
 import { setMaterialGraphPresenter, showMaterialGraph } from './material-graph-diagram.ts';
 import { bindMaterialLibrary } from './material-library.ts';
 import { sceneDeviceDescriptor } from './gpu/device.ts';
+import { parseResolution, resolutionSize, VIEWER_RESOLUTIONS, type ViewerResolution } from './render/resolutions.ts';
 import type { ViewerUiState, ViewerUiActions } from './viewer-ui.ts';
 import type { LocalGltfScene } from './scene/local-gltf.ts';
 import { downloadDisplayedAovPng, downloadPathTraceAovPfm, encodePathTraceAovPfm } from './render/aov-export.ts';
@@ -616,7 +617,7 @@ async function main(): Promise<void> {
   const initialEntry = params.get('entry') ?? (SCENE_CATALOG[0] ?? SOURCE_SCENE_CATALOG[0]!).entry;
   const initialBackend = params.get('backend') ?? 'raster';
   const resolutionParam = params.get('res') ?? '128';
-  const initialResolution = resolutionParam === '1024x768' ? resolutionParam : Number(resolutionParam);
+  const initialResolution = parseResolution(resolutionParam);
   const initialSceneUrl = new URL(initialEntry, document.baseURI);
   const scenePath = initialSceneUrl.pathname;
   const isPackagedScene = SCENE_ASSET_BASE_URL &&
@@ -627,7 +628,7 @@ async function main(): Promise<void> {
     throw new Error('Invalid scene entry: expected USD, glTF, GLB or scene.json under /scenes/.');
   }
   if (initialBackend !== 'raster' && initialBackend !== 'pathtracing' && initialBackend !== 'disney') throw new Error('Unsupported backend.');
-  if (initialResolution !== '1024x768' && ![128, 256, 512, 1024].includes(initialResolution)) throw new Error('Interactive resolution must be 128, 256, 512, 1024 or 1024x768.');
+  if (initialResolution === undefined) throw new Error(`Interactive resolution must be one of ${VIEWER_RESOLUTIONS.join(', ')}.`);
   if (!('gpu' in navigator)) { setStatus('WebGPU is not available in this browser.'); return; }
   const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> =>
     Promise.race([promise, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ms))]);
@@ -709,8 +710,7 @@ async function main(): Promise<void> {
     setStatus(`WebGPU : ${message}`);
   };
   device.addEventListener('uncapturederror', reportGpuError);
-  canvas.width = initialResolution === '1024x768' ? 1024 : initialResolution;
-  canvas.height = initialResolution === '1024x768' ? 768 : initialResolution;
+  [canvas.width, canvas.height] = resolutionSize(initialResolution);
   const context = canvas.getContext('webgpu');
   if (!context) throw new Error('No WebGPU canvas context.');
   const outputFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -1545,9 +1545,9 @@ async function main(): Promise<void> {
       refreshAnimation();
     });
   }
-  async function resizeViewer(size: number | '1024x768'): Promise<void> {
+  async function resizeViewer(size: ViewerResolution): Promise<void> {
     forgetHistory();
-    await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
+    await viewer.resize(...resolutionSize(size));
     state.resolution = size;
   }
   const actions: ViewerUiActions = {
@@ -2126,7 +2126,7 @@ async function main(): Promise<void> {
               }]));
               const size = project.resolution;
               sceneRevision++;
-              await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
+              await viewer.resize(...resolutionSize(size));
               await viewer.setMemoryBudget(project.memoryBudget ?? undefined);
               await viewer.setEnvironmentShader(project.shaders.environment);
               viewer.setImageShader(undefined);
@@ -2225,7 +2225,7 @@ async function main(): Promise<void> {
       }
       else if (name === 'resolution') {
         const size = value as ViewerUiState['resolution'];
-        await viewer.resize(size === '1024x768' ? 1024 : size, size === '1024x768' ? 768 : size);
+        await viewer.resize(...resolutionSize(size));
         state.resolution = size;
       } else if (name === 'depth') { viewer.setPathTracingDepth(value as number); state.pathTracingDepth = viewer.pathTracingDepth; }
       else if (name === 'quality') { await viewer.setRasterQuality(value as ViewerUiState['rasterQuality']); state.rasterQuality = value as ViewerUiState['rasterQuality']; }
@@ -2375,6 +2375,7 @@ async function main(): Promise<void> {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
       if (viewer.backend !== 'raster' && viewer.backend !== 'pathtracing') throw new Error('La vidéo demande le moteur raster ou path tracing.');
       if (viewer.backend !== 'pathtracing' && options.shutter) throw new Error('Le flou de mouvement vidéo demande le path tracing.');
+      if (viewer.backend !== 'pathtracing' && options.denoise) throw new Error('Le débruitage vidéo demande le path tracing.');
       if (outputFormat !== 'rgba8unorm' && outputFormat !== 'bgra8unorm') throw new Error(`Format de sortie non pris en charge : ${outputFormat}.`);
       await stopCameraTimeline();
       const target = viewer;
@@ -2440,7 +2441,7 @@ async function main(): Promise<void> {
             };
             const image = await captureRgba(currentGpu.device, canvas.width, canvas.height, backend === 'raster'
               ? { raster: view => target.renderRasterTo(view) }
-              : { pathTrace: view => target.renderPathTraceTo(view, options.samples, shutter, check) }, check, outputFormat);
+              : { pathTrace: view => target.renderPathTraceTo(view, options.samples, shutter, check, options.denoise) }, check, outputFormat);
             context.putImageData(new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0);
             await source.add(frame / options.fps, 1 / options.fps);
           }

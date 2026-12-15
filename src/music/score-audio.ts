@@ -1,4 +1,5 @@
-export type ScoreAudioWaveform = 'sine' | 'triangle' | 'square';
+export type ScoreAudioWaveform = 'sine' | 'triangle' | 'square' | 'piano';
+export const SCORE_AUDIO_WAVEFORMS: readonly ScoreAudioWaveform[] = ['sine', 'triangle', 'square', 'piano'];
 
 export interface ScoreAudioNote {
   time: number;
@@ -10,14 +11,19 @@ export interface ScoreAudioNote {
 export interface ScoreAudioDefinition {
   notes: ScoreAudioNote[];
   waveform: ScoreAudioWaveform;
+  /** Wet level of the synthetic room reverberation, from 0 (dry) to 1. */
+  reverb: number;
 }
 
 const SAMPLE_RATE = 48_000;
 const MAX_DURATION_SECONDS = 180;
 
-export function createScoreAudioDefinition(animation: unknown, waveform: unknown = 'sine'): ScoreAudioDefinition {
-  if (waveform !== 'sine' && waveform !== 'triangle' && waveform !== 'square') {
-    throw new Error('waveform must be sine, triangle or square.');
+export function createScoreAudioDefinition(animation: unknown, waveform: unknown = 'sine', reverb: unknown = 0): ScoreAudioDefinition {
+  if (!SCORE_AUDIO_WAVEFORMS.includes(waveform as ScoreAudioWaveform)) {
+    throw new Error('waveform must be sine, triangle, square or piano.');
+  }
+  if (typeof reverb !== 'number' || !Number.isFinite(reverb) || reverb < 0 || reverb > 1) {
+    throw new Error('reverb must be a number from 0 to 1.');
   }
   if (typeof animation !== 'object' || animation === null || Array.isArray(animation)) {
     throw new Error('scoreAudio expects animation data returned by scoreImage(..., { animation: true }).');
@@ -42,7 +48,25 @@ export function createScoreAudioDefinition(animation: unknown, waveform: unknown
     return { time, duration, midi, velocity };
   });
   events.sort((a, b) => a.time - b.time || a.midi - b.midi);
-  return { notes: events, waveform };
+  return { notes: events, waveform: waveform as ScoreAudioWaveform, reverb };
+}
+
+const PIANO_PARTIALS = [0, 1, 0.55, 0.32, 0.22, 0.14, 0.1, 0.07, 0.05, 0.035, 0.025, 0.018, 0.012];
+
+/** Deterministic stereo room impulse: decaying noise, so exported audio is reproducible. */
+function roomImpulse(context: BaseAudioContext, seconds = 1.8): AudioBuffer {
+  const length = Math.ceil(seconds * context.sampleRate);
+  const impulse = context.createBuffer(2, length, context.sampleRate);
+  let seed = 0x2f6b4a1d;
+  for (let channel = 0; channel < 2; channel++) {
+    const data = impulse.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const t = i / context.sampleRate;
+      data[i] = (seed / 0x100000000 * 2 - 1) * Math.exp(-t * 3.2) * Math.min(1, t / 0.004);
+    }
+  }
+  return impulse;
 }
 
 function scheduleNotes(
@@ -55,6 +79,19 @@ function scheduleNotes(
   const master = context.createGain();
   master.gain.value = 0.22;
   master.connect(context.destination);
+  if (score.reverb > 0) {
+    const room = context.createConvolver();
+    room.normalize = true;
+    room.buffer = roomImpulse(context);
+    const wet = context.createGain();
+    wet.gain.value = score.reverb;
+    master.connect(room);
+    room.connect(wet);
+    wet.connect(context.destination);
+  }
+  const piano = score.waveform === 'piano'
+    ? context.createPeriodicWave(new Float32Array(PIANO_PARTIALS.length), Float32Array.from(PIANO_PARTIALS))
+    : undefined;
   const voices: Array<{ oscillator: OscillatorNode; endTime: number }> = [];
   for (const note of score.notes) {
     const noteEnd = Math.min(note.time + note.duration, scoreEnd);
@@ -62,22 +99,41 @@ function scheduleNotes(
     const startTime = baseTime + Math.max(note.time, scoreStart) - scoreStart;
     const endTime = baseTime + noteEnd - scoreStart;
     const duration = endTime - startTime;
-    const attack = Math.min(0.012, duration * 0.25);
-    const release = Math.min(0.045, duration * 0.5);
+    const frequency = 440 * 2 ** ((note.midi - 69) / 12);
     const oscillator = context.createOscillator();
     const envelope = context.createGain();
-    oscillator.type = score.waveform;
-    oscillator.frequency.setValueAtTime(440 * 2 ** ((note.midi - 69) / 12), startTime);
+    oscillator.frequency.setValueAtTime(frequency, startTime);
     envelope.gain.setValueAtTime(0, startTime);
-    const peak = 0.28 * note.velocity;
-    envelope.gain.linearRampToValueAtTime(peak, startTime + attack);
-    envelope.gain.setValueAtTime(peak, endTime - release);
-    envelope.gain.linearRampToValueAtTime(0, endTime);
-    oscillator.connect(envelope);
+    let stopTime = endTime;
+    if (piano) {
+      // Struck string: fast attack, pitch-dependent decay, damped at the written end, darker as it rings.
+      oscillator.setPeriodicWave(piano);
+      const peak = 0.32 * note.velocity;
+      const decay = Math.min(2.5, Math.max(0.35, 1.1 * 2 ** (-(note.midi - 60) / 18)));
+      envelope.gain.linearRampToValueAtTime(peak, startTime + 0.004);
+      envelope.gain.setTargetAtTime(0, startTime + 0.004, decay);
+      envelope.gain.setTargetAtTime(0, endTime, 0.06);
+      stopTime = endTime + 0.4;
+      const tone = context.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.setValueAtTime(Math.min(16_000, frequency * 10), startTime);
+      tone.frequency.setTargetAtTime(Math.min(16_000, frequency * 3), startTime, 0.25);
+      oscillator.connect(tone);
+      tone.connect(envelope);
+    } else {
+      const attack = Math.min(0.012, duration * 0.25);
+      const release = Math.min(0.045, duration * 0.5);
+      oscillator.type = score.waveform as OscillatorType;
+      const peak = 0.28 * note.velocity;
+      envelope.gain.linearRampToValueAtTime(peak, startTime + attack);
+      envelope.gain.setValueAtTime(peak, endTime - release);
+      envelope.gain.linearRampToValueAtTime(0, endTime);
+      oscillator.connect(envelope);
+    }
     envelope.connect(master);
     oscillator.start(startTime);
-    oscillator.stop(endTime);
-    voices.push({ oscillator, endTime });
+    oscillator.stop(stopTime);
+    voices.push({ oscillator, endTime: stopTime });
   }
   return { master, voices };
 }
@@ -147,9 +203,12 @@ export class ScoreAudioPlayback {
     if (!context) return;
     const now = context.currentTime;
     if (this.#master) {
-      this.#master.gain.cancelScheduledValues(now);
-      this.#master.gain.setValueAtTime(this.#master.gain.value, now);
-      this.#master.gain.linearRampToValueAtTime(0, now + 0.012);
+      const master = this.#master;
+      master.gain.cancelScheduledValues(now);
+      master.gain.setValueAtTime(master.gain.value, now);
+      master.gain.linearRampToValueAtTime(0, now + 0.012);
+      // Lets the reverberation tail fade, then frees this playback's audio graph.
+      setTimeout(() => master.disconnect(), 2500);
       this.#master = undefined;
     }
     for (const voice of this.#voices) {

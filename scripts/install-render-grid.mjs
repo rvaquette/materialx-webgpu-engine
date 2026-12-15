@@ -40,10 +40,17 @@ export function installationSettings(values) {
   if (!['high-performance', 'low-power', 'default'].includes(gpu)) throw new Error('Invalid GPU preference.');
   const adapterLuid = values.adapterLuid ?? values['adapter-luid'];
   if (adapterLuid !== undefined && (platform() !== 'win32' || !/^-?\d+,\d+$/.test(adapterLuid))) throw new Error('Invalid Windows adapter LUID.');
+  const android = values.android === true;
+  const device = values.device;
+  if (device !== undefined && (!android || typeof device !== 'string' || !/^[\w.:-]+$/.test(device))) {
+    throw new Error('--device requires --android and an adb serial.');
+  }
+  if (android && (adapterLuid !== undefined || gpu === 'low-power')) throw new Error('--android uses the device GPU: no --adapter-luid or low-power.');
   const assetBase = values.assetBaseUrl ?? values['asset-base-url'];
   const assetCache = values.assetCache ?? values['asset-cache'];
   return {
     url: url.href, port, origin, dist: resolve(values.dist), gpu, ...(adapterLuid ? { adapterLuid } : {}),
+    ...(android ? { android } : {}), ...(device ? { device } : {}),
     ...(assetBase ? { assetBaseUrl: normalizeAssetBaseUrl(assetBase) } : {}),
     ...(assetCache ? { assetCache: resolve(assetCache) } : {}),
   };
@@ -56,11 +63,12 @@ async function main() {
     dist: { type: 'string', default: 'dist' }, out: { type: 'string' },
     gpu: { type: 'string', default: 'high-performance' }, 'adapter-luid': { type: 'string' },
     'asset-base-url': { type: 'string' }, 'asset-cache': { type: 'string' },
+    android: { type: 'boolean' }, device: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
     console.log('Usage: node scripts/install-render-grid.mjs --url https://render.example/ [--port 8787] [--origin https://rvaquette.github.io] [--dist dist] [--out folder]\n' +
-      '  [--gpu high-performance|low-power|default] [--adapter-luid high,low (Windows)]\n' +
+      '  [--gpu high-performance|low-power|default] [--adapter-luid high,low (Windows)] [--android [--device serial]]\n' +
       '  [--asset-base-url https://account.blob.core.windows.net/container/versions/version] [--asset-cache folder]\n' +
       'Windows/Linux. Installs missing Node/browser dependencies, generates a private token and launchers,\n' +
       'checks GPU/grid readiness, then writes connection.json for import in the viewer. Requires an identical built dist and GPU drivers.\n' +

@@ -632,7 +632,7 @@ Dans le viewer, `save` et `video` téléchargent le fichier. En ligne de command
 dans le dossier `--out` :
 
 ```bash
-npm run script -- mon-script.js|dossier [autre.js ...] --out sortie [--xml materiau.mtlx] [--timeout ms] [--gpu high-performance|low-power|default] [--headed]
+npm run script -- mon-script.js|dossier [autre.js ...] --out sortie [--xml materiau.mtlx] [--timeout ms] [--gpu high-performance|low-power|default] [--headed] [--static dist]
 ```
 
 Le script s'exécute dans Chrome/Edge avec WebGPU (`MX_CHROME` désigne
@@ -641,6 +641,9 @@ script. Avec plusieurs scripts, chacun s'exécute dans une page neuve et écrit
 dans `sortie/<nom du script>` ; la commande échoue si l'un d'eux échoue. `--gpu`
 choisit l'adaptateur : le GPU dédié par défaut, comme `npm run bench:engine`. Sur la
 machine de mesure, le path tracing y est 4,5 à 8 fois plus rapide que sur l'iGPU Intel.
+`--static dist` sert l'application compilée (`npm run build:static`) au lieu du serveur
+Vite : à préférer pour les longs rendus vidéo, que Vite peut interrompre en réoptimisant
+une dépendance chargée à la demande.
 
 Un script qui n'utilise aucune de ces fonctions garde le comportement simple :
 **Appliquer** affecte son matériau à l'objet sélectionné.

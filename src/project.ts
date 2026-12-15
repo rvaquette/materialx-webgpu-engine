@@ -1,4 +1,5 @@
 import { OrbitCamera } from './scene/orbit-camera.ts';
+import { VIEWER_RESOLUTIONS, type ViewerResolution } from './render/resolutions.ts';
 import type { ViewerSnapshot } from './render/viewer.ts';
 import { isStoredMaterialVariant, type StoredMaterialVariant } from './render/material-variant-snapshot.ts';
 import {
@@ -34,7 +35,7 @@ export interface Project {
   };
   settings: ViewerSnapshot['settings'];
   shaders: { environment?: EnvironmentShaderSettings; image?: ImageShaderSettings };
-  resolution: number | '1024x768';
+  resolution: ViewerResolution;
   memoryBudget: number | null;
   objectPath: string;
 }
@@ -157,7 +158,7 @@ export function validateProject(project: unknown): asserts project is Project {
     || (s.exposure !== undefined && !finite(s.exposure)) || !finite(s.temporalHistory)
     || typeof l.stopOnConvergence !== 'boolean' || !finite(l.timeBudgetSeconds) || l.timeBudgetSeconds < 0
     || !finite(l.targetRelativeError) || l.targetRelativeError <= 0) fail('réglages de rendu invalides.');
-  if (!oneOf(project.resolution, ['1024x768', 128, 256, 512, 1024])) fail('résolution invalide.');
+  if (!oneOf(project.resolution, VIEWER_RESOLUTIONS)) fail('résolution invalide.');
   if (project.memoryBudget !== null && (!finite(project.memoryBudget) || project.memoryBudget <= 0)) fail('budget mémoire invalide.');
   if (!record(project.shaders)) fail('shaders invalides.');
   const env = project.shaders.environment;

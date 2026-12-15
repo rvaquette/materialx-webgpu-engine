@@ -3,11 +3,12 @@ import type { RasterQuality } from './render/raster/ir-forward.ts';
 import type { PathTraceView } from './render/pathtracing/display.ts';
 import type { LightingPreset, LightingSource } from './render/lighting-presets.ts';
 import type { TurntableTarget } from './render/turntable.ts';
+import type { ViewerResolution } from './render/resolutions.ts';
 
 export interface ViewerUiState {
   entry: string;
   scenes: Array<{ label: string; entry: string }>;
-  resolution: number | '1024x768';
+  resolution: ViewerResolution;
   pathTracingDepth: number;
   rasterQuality: RasterQuality;
   backend: BackendKind;
@@ -44,7 +45,7 @@ export interface ViewerUiActions {
   undo?: () => void;
   redo?: () => void;
   scene: (entry: string) => void;
-  resolution: (size: number | '1024x768') => void;
+  resolution: (size: ViewerResolution) => void;
   pathTracingDepth: (depth: number) => void;
   quality: (quality: RasterQuality) => void;
   backend: (backend: BackendKind) => void;

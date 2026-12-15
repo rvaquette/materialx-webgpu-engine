@@ -24,6 +24,8 @@ const HELP = `Usage: npm run render:remote -- [--port 8787] [--origin https://rv
 --timeout counts rendering time only; a job paused longer than --max-pause seconds is cancelled.
 --grid-worker enables HDR sample batches; --adapter-luid high,low selects a Windows DXGI adapter.
 --require-hardware-gpu verifies real GPU compute/readback at startup and refuses software adapters.
+--android [--device serial] renders in Chrome on a USB Android device (adb, MX_ADB) instead of this PC's GPU;
+the server still runs here, serves dist/ to the device through adb reverse and routes its requests.
 Azure scene assets use dist/scene-assets.json or --asset-base-url (MX_REMOTE_ASSET_BASE_URL).
 
 Authentication (at least one; both are checked when set):
@@ -209,6 +211,124 @@ async function runJob({ browser, appOrigin, assets, script, grid, stream, signal
   }
 }
 
+/**
+ * Android worker: the job runs in one Chrome tab of the USB device, driven over DevTools
+ * (tests/playwright/android.ts). The tab reloads the built app for each job; the static server port
+ * is reversed to the device. Unlike desktop jobs, network requests are not confined by routing.
+ */
+async function runAndroidJob({ android, appOrigin, script, grid, stream, signal, timeoutMs, maxPauseMs, frameIntervalMs, job }) {
+  const { tab } = android;
+  android.stream = stream;
+  let outputBytes = 0;
+  android.save = (name, base64) => {
+    const file = basename(String(name)).slice(0, 200) || 'output.bin';
+    outputBytes += base64.length * 3 / 4;
+    if (outputBytes > MAX_OUTPUT_BYTES) throw new Error('Remote output limit exceeded (256 MiB).');
+    stream.send('file', { name: file, data: base64 });
+  };
+  const abort = () => { void tab.navigate('about:blank').catch(() => {}); };
+  signal.addEventListener('abort', abort, { once: true });
+  let finished = false;
+  try {
+    stream.send('status', { stage: 'loading' });
+    await tab.navigate(`${appOrigin}/?job=${Date.now()}`);
+    for (const end = Date.now() + 120_000; ; await sleep(500)) {
+      if (signal.aborted) throw new Error('Cancelled by the client.');
+      if (await tab.evaluate("typeof globalThis.__mxRunScript === 'function'").catch(() => false)) break;
+      if (Date.now() > end) throw new Error('The viewer did not start on the Android device (keep it unlocked).');
+    }
+    job.control = action => tab.evaluate(`globalThis.__mxControl?.(${JSON.stringify(action)})`);
+    stream.send('status', { stage: 'running' });
+    const progress = (async () => {
+      let last = '';
+      while (!finished && stream.open) {
+        await sleep(frameIntervalMs);
+        if (finished) break;
+        try {
+          const value = await tab.evaluate('globalThis.__mxProgress?.()');
+          const json = JSON.stringify(value ?? {});
+          if (json !== last) { last = json; stream.send('progress', value ?? {}); }
+        } catch { /* busy or reloading: next tick */ }
+      }
+    })();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      let active = 0;
+      let last = performance.now();
+      timer = setInterval(() => {
+        const now = performance.now();
+        if (!job.paused) active += now - last;
+        last = now;
+        if (active > timeoutMs) reject(new Error(`Script timed out after ${timeoutMs / 1000} s of rendering.`));
+        else if (job.paused && now - job.pausedSince > maxPauseMs) reject(new Error(`Paused for more than ${maxPauseMs / 1000} s: cancelled.`));
+      }, 1000);
+    });
+    let result;
+    try {
+      // CDP needs its own deadline: the job timeout counts active time only, so allow pauses on top.
+      const deadline = timeoutMs + maxPauseMs + 60_000;
+      result = await Promise.race([
+        grid ? tab.evaluate(`globalThis.__mxRunGrid(${JSON.stringify(grid)})`, deadline)
+          : tab.evaluate(`globalThis.__mxRunScript(${JSON.stringify(script)})`, deadline),
+        timeout,
+      ]);
+    } finally {
+      clearInterval(timer);
+      job.control = undefined;
+      finished = true;
+      await progress;
+    }
+    if (grid) {
+      const bytes = Buffer.from(result.data, 'base64');
+      if (bytes.length !== grid.width * grid.height * 16 || bytes.length > MAX_OUTPUT_BYTES) throw new Error('Invalid grid contribution size.');
+      stream.send('contribution', { ...result, width: grid.width, height: grid.height, samples: grid.samples, sampleOffset: grid.sampleOffset });
+      return { ok: true };
+    }
+    stream.send('progress', await tab.evaluate('globalThis.__mxProgress?.()').catch(() => ({})) ?? {});
+    return result;
+  } finally {
+    finished = true;
+    signal.removeEventListener('abort', abort);
+    android.stream = undefined;
+    android.save = undefined;
+  }
+}
+
+/** Opens the Android device's worker tab and wires its console and file bindings to the current job. */
+async function openAndroidWorker(appOrigin, serial) {
+  if (serial) process.env.MX_ANDROID_SERIAL = serial;
+  const { androidDevice, openAndroidTab } = await import('../tests/playwright/android.ts');
+  const device = await androidDevice();
+  if (!device) throw new Error('No single authorized Android device (adb devices; MX_ADB, --device serial).');
+  const port = Number(new URL(appOrigin).port);
+  const tab = await openAndroidTab(device, `http://localhost:${port}/?worker=${Date.now()}`, port);
+  const android = { device, tab, origin: `http://localhost:${port}`, stream: undefined, save: undefined };
+  tab.onConsole((type, text) => {
+    if (!android.stream) return;
+    if (text.startsWith('[script]')) android.stream.send('log', { message: text.slice(9) });
+    else if (type === 'error') android.stream.send('log', { level: 'error', message: text.slice(0, 2000) });
+  });
+  await tab.bind('__mxSaveFileBinding', payload => {
+    try {
+      const { name, data } = JSON.parse(payload);
+      android.save?.(name, data);
+    } catch (error) { android.stream?.send('log', { level: 'error', message: error.message }); }
+  });
+  await tab.addInitScript([
+    "for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) {",
+    '  Object.defineProperty(globalThis, name, { value: undefined, configurable: false, writable: false });',
+    '}',
+    'globalThis.__mxSaveFile = async (name, data) => { globalThis.__mxSaveFileBinding(JSON.stringify({ name, data })); };',
+  ].join('\n'));
+  log(`Android worker: ${device.label}`);
+  return android;
+}
+
+/** probeRenderGpu's page interface over the Android tab (functions are sent as source). */
+const androidProbePage = tab => ({
+  evaluate: (fn, argument) => tab.evaluate(`(${fn.toString()})(${JSON.stringify(argument)})`, 60_000),
+});
+
 /** The viewer canvas as a WebP data URL (runs in the page). */
 async function captureView() {
   const canvas = document.getElementById('view');
@@ -231,7 +351,7 @@ async function main() {
     gpu: { type: 'string', default: 'high-performance' }, headed: { type: 'boolean' }, 'grid-worker': { type: 'boolean' },
     'adapter-luid': { type: 'string' },
     'asset-base-url': { type: 'string' }, 'asset-cache': { type: 'string', default: '.cache/remote-assets' },
-    'require-hardware-gpu': { type: 'boolean' },
+    'require-hardware-gpu': { type: 'boolean' }, android: { type: 'boolean' }, device: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) { console.log(HELP); return; }
@@ -247,6 +367,10 @@ async function main() {
   const maxQueue = integer('max-queue', 0);
   const gpuArgs = GPU_ARGS[values.gpu];
   if (!gpuArgs) throw new Error('--gpu must be high-performance, low-power or default.');
+  if (values.android && (values.headed || values['adapter-luid'] || values.gpu === 'low-power')) {
+    throw new Error('--android drives the device GPU: --headed, --adapter-luid and --gpu low-power do not apply.');
+  }
+  if (values.device && !values.android) throw new Error('--device requires --android.');
   if (values['adapter-luid']) {
     if (process.platform !== 'win32' || !/^-?\d+,\d+$/.test(values['adapter-luid'])) throw new Error('--adapter-luid requires a Windows DXGI high,low identifier.');
   }
@@ -284,25 +408,46 @@ async function main() {
       ...(env.MX_CHROME_ARGS ?? '').split(/\s+/).filter(Boolean)],
     ...(env.MX_CHROME ? { executablePath: env.MX_CHROME } : { channel: 'chrome' }),
   });
-  let browser = await launch();
+  let android;
+  let browser;
+  try {
+    if (values.android) {
+      android = await openAndroidWorker(app.origin, values.device);
+      await android.tab.route(route => routeRenderRequest(route, {
+        appOrigin: android.origin, assets, onError: error => log(error.message),
+      }));
+    } else browser = await launch();
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  const closeBrowser = async () => {
+    await browser?.close().catch(() => {});
+    await android?.tab.close().catch(() => {});
+  };
   let gridCapability;
   let verifiedGpu;
   if (values['grid-worker'] || values['require-hardware-gpu']) {
     try {
       log('checking GPU and hashing the render build for grid compatibility');
-      const probe = await browser.newPage();
-      await probe.route('**/*', route => routeRenderRequest(route, { appOrigin: app.origin, assets, onError: error => log(error.message) }));
       let gpu;
-      try {
-        await probe.goto(app.origin);
-        gpu = await probeRenderGpu(probe, values.gpu === 'low-power' ? 'low-power' : 'high-performance', !!values['require-hardware-gpu']);
-      } finally { await probe.close(); }
+      if (android) {
+        await android.tab.navigate(`${android.origin}/?probe=${Date.now()}`);
+        gpu = await probeRenderGpu(androidProbePage(android.tab), 'high-performance', !!values['require-hardware-gpu']);
+      } else {
+        const probe = await browser.newPage();
+        await probe.route('**/*', route => routeRenderRequest(route, { appOrigin: app.origin, assets, onError: error => log(error.message) }));
+        try {
+          await probe.goto(app.origin);
+          gpu = await probeRenderGpu(probe, values.gpu === 'low-power' ? 'low-power' : 'high-performance', !!values['require-hardware-gpu']);
+        } finally { await probe.close(); }
+      }
       verifiedGpu = gpu;
       if (values['grid-worker']) {
         gridCapability = { protocol: GRID_PROTOCOL, buildHash: await hashRenderBuild(resolve(root, values.dist), assetBaseUrl), gpu, maxDimension: 2048 };
       }
     } catch (error) {
-      await browser.close();
+      await closeBrowser();
       await app.close();
       throw error;
     }
@@ -403,10 +548,13 @@ async function main() {
       running = { user: user.email };
       log(`job ${id} by ${user.email}: ${body.script.length} bytes`);
       try {
-        if (!browser.isConnected()) browser = await launch();
-        const result = await runJob({
-          browser, appOrigin: app.origin, assets, script: body.script, grid, stream, signal: controller.signal, timeoutMs, maxPauseMs, frameIntervalMs, job: entry,
-        });
+        const options = { script: body.script, grid, stream, signal: controller.signal, timeoutMs, maxPauseMs, frameIntervalMs, job: entry };
+        let result;
+        if (android) result = await runAndroidJob({ ...options, android, appOrigin: android.origin });
+        else {
+          if (!browser.isConnected()) browser = await launch();
+          result = await runJob({ ...options, browser, appOrigin: app.origin, assets });
+        }
         stream.send('done', result);
         log(`job ${id} by ${user.email}: ${result.ok ? 'ok' : `failed (${result.message})`} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
       } catch (error) {
@@ -423,11 +571,11 @@ async function main() {
   });
   try { await new Promise((done, reject) => server.once('error', reject).listen(port, '127.0.0.1', done)); }
   catch (error) {
-    await browser.close();
+    await closeBrowser();
     await app.close();
     throw error;
   }
-  log(`listening on http://127.0.0.1:${port} for ${origins.join(', ')}; app ${app.origin}; GPU ${values.gpu}`);
+  log(`listening on http://127.0.0.1:${port} for ${origins.join(', ')}; app ${app.origin}; GPU ${android ? android.device.label : values.gpu}`);
 
   let shuttingDown = false;
   const shutdown = async () => {
@@ -436,7 +584,7 @@ async function main() {
     log('stopping');
     server.close();
     server.closeAllConnections();
-    await browser.close().catch(() => {});
+    await closeBrowser();
     await app.close();
     process.exit(0);
   };

@@ -370,7 +370,7 @@ interface SceneRender {
   renderPathTrace: (targetView: GPUTextureView, tiled: boolean, accumulate: boolean, includeSelection?: boolean) => void;
   capturePathTrace: (
     targetView: GPUTextureView | undefined, samples: number, check?: () => void,
-    options?: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void },
+    options?: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void; denoise?: boolean },
   ) => Promise<void>;
   readLinearPathTrace: () => Promise<Float32Array>;
   /** Moves, hides, deforms or relights the scene without reloading it. */
@@ -1818,7 +1818,11 @@ export class InteractiveViewer {
   }
 
   async resize(width: number, height = width): Promise<void> {
-    if (!(width === height && [128, 256, 512, 1024].includes(width)) && !(width === 1024 && height === 768)) throw new Error('Unsupported render resolution.');
+    // Any size the GPU can hold: the UI offers VIEWER_RESOLUTIONS, the render grid 1–2048 per axis.
+    const maxDimension = this.#device.limits?.maxTextureDimension2D ?? 8192;
+    if (![width, height].every(size => Number.isInteger(size) && size >= 1 && size <= maxDimension)) {
+      throw new Error(`Unsupported render resolution ${width}×${height} (1–${maxDimension} pixels per axis on this GPU).`);
+    }
     if (width === this.#width && height === this.#height) return;
     await this.#current?.resize(width, height);
     this.#width = width;
@@ -2832,13 +2836,15 @@ export class InteractiveViewer {
    */
   async renderPathTraceTo(
     targetView: GPUTextureView, samples: number, shutter?: { open: number; close: number; steps?: number }, check?: () => void,
+    denoise = false,
   ): Promise<void> {
     const current = this.#current;
     if (!current) throw new Error('A loaded scene is required.');
+    if (denoise && this.#pathTracingView !== 'beauty') throw new Error('Denoised captures require the beauty view.');
     // On a canvas, the interactive loop is suspended and its accumulation restarts afterwards.
     this.#capturing++;
     try {
-      await this.#capturePathTrace(current, targetView, samples, shutter, check);
+      await this.#capturePathTrace(current, targetView, samples, shutter, check, denoise);
     } finally {
       this.#capturing--;
       if (this.#context && current === this.#current) {
@@ -2879,9 +2885,10 @@ export class InteractiveViewer {
 
   async #capturePathTrace(
     current: SceneRender, targetView: GPUTextureView, samples: number, shutter?: { open: number; close: number; steps?: number }, check?: () => void,
+    denoise = false,
   ): Promise<void> {
     if (!shutter) {
-      await current.capturePathTrace(targetView, samples, check);
+      await current.capturePathTrace(targetView, samples, check, { denoise });
       return;
     }
     if (!Number.isFinite(shutter.open) || !Number.isFinite(shutter.close) || shutter.close < shutter.open) {
@@ -2898,7 +2905,10 @@ export class InteractiveViewer {
         await this.#updateGpuDeformations(this.#time);
         await this.#updateGpuParticles(this.#time);
         this.#applyDynamicState(step > 0);
-        if (share > 0) await current.capturePathTrace(step === steps - 1 ? targetView : undefined, share, undefined, { reset: step === 0 });
+        if (share > 0) {
+          const last = step === steps - 1;
+          await current.capturePathTrace(last ? targetView : undefined, share, undefined, { reset: step === 0, denoise: last && denoise });
+        }
       }
     } finally {
       this.#time = time;
@@ -4370,6 +4380,9 @@ export class InteractiveViewer {
       });
       let ptDisplayBindGroup = displayGroup(accumBuffer, previewBuffer, neuralTexture);
       let neuralReady = false;
+      /** Set by a denoised capture: its target displays the neural result whatever the interactive setting. */
+      let captureDenoised = false;
+      let lastDisplayInfo: ArrayBuffer | undefined;
       let denoiserBusy = false;
       let denoiserRevision = 0;
       let lastDenoisedSample = 0;
@@ -4411,6 +4424,7 @@ export class InteractiveViewer {
       const resetPathTrace = (): void => {
         stopping.reset();
         timedBatch = false;
+        captureDenoised = false;
         invalidateDenoise();
         invalidateConvergence();
         ptBackend.resetAccumulation();
@@ -4551,14 +4565,15 @@ export class InteractiveViewer {
         const ints = new Uint32Array(info);
         ints.set([ptWidth, ptHeight], 0);
         floats[2] = currentExposure;
-        ints[3] = this.#pathTracingDenoise && neuralReady ? 1 : 0;
+        ints[3] = (this.#pathTracingDenoise || captureDenoised) && neuralReady ? 1 : 0;
         ints.set([previewWidth, previewHeight, width, height], 4);
         floats.set(backgroundInvViewProj, 8);
         floats.set([...cameraEye, pathTraceViewIndex(this.#pathTracingView)], 24);
         floats.set(envTint.map((v) => frame.environment.enabled === false ? 0 : v * envIntensity * envRadianceScale), 28);
-        floats[31] = this.#pathTracingDenoiserComparison && neuralReady ? 0.5 : 0;
+        floats[31] = this.#pathTracingDenoiserComparison && neuralReady && !captureDenoised ? 0.5 : 0;
         floats.set([...rasterBackground(), tonemapIndex(currentTonemap)], 32);
         device.queue.writeBuffer(ptInfo, 0, info);
+        lastDisplayInfo = info;
         lastPreview = accumulate && !tiled;
         timedBatch = accumulate && pixelScale === 1;
         if (accumulate) {
@@ -4731,59 +4746,64 @@ export class InteractiveViewer {
           texture.destroy();
         }
       };
+      /** Tone-mapped beauty of the accumulation, without denoising or image shader. */
+      const readRawDisplay = async (displayInfo: ArrayBuffer, own: <T extends { destroy(): void }>(resource: T) => T): Promise<ImageData> => {
+        const w = width;
+        const h = height;
+        const source = own(device.createTexture({
+          size: [w, h], format: outputFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        }));
+        const stride = Math.ceil(w * 4 / 256) * 256;
+        const readback = own(device.createBuffer({ size: stride * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }));
+        const rawInfo = own(device.createBuffer({ size: PT_DISPLAY_INFO_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+        const data = displayInfo.slice(0);
+        new Uint32Array(data)[3] = 0;
+        new Float32Array(data)[27] = 0;
+        new Float32Array(data)[31] = 0;
+        device.queue.writeBuffer(rawInfo, 0, data);
+        const rawGroup = displayGroup(accumBuffer, previewBuffer, neuralTexture, rawInfo);
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [{ view: source.createView(), loadOp: 'clear', storeOp: 'store' }],
+        });
+        pass.setPipeline(ptDisplayPipeline);
+        pass.setBindGroup(0, rawGroup);
+        pass.draw(3);
+        pass.end();
+        encoder.copyTextureToBuffer({ texture: source }, { buffer: readback, bytesPerRow: stride }, [w, h]);
+        device.queue.submit([encoder.finish()]);
+        await readback.mapAsync(GPUMapMode.READ);
+        const rgba = new Uint8ClampedArray(w * h * 4);
+        try {
+          const bytes = new Uint8Array(readback.getMappedRange());
+          const bgra = outputFormat.startsWith('bgra');
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const src = y * stride + x * 4;
+              const dst = (y * w + x) * 4;
+              rgba[dst] = bytes[src + (bgra ? 2 : 0)]!;
+              rgba[dst + 1] = bytes[src + 1]!;
+              rgba[dst + 2] = bytes[src + (bgra ? 0 : 2)]!;
+              rgba[dst + 3] = 255;
+            }
+          }
+        } finally { readback.unmap(); }
+        return new ImageData(rgba, w, h);
+      };
       const runDenoise = async (displayInfo: ArrayBuffer, samples: number): Promise<void> => {
         denoiserBusy = true;
         denoiserStatus = { state: 'running' };
         lastDenoisedSample = samples;
         const revision = denoiserRevision;
-        const w = width;
-        const h = height;
         const jobTrash: Array<{ destroy(): void }> = [];
         const own = <T extends { destroy(): void }>(resource: T): T => { jobTrash.push(resource); return resource; };
         this.#emitStatus();
         try {
-          const source = own(device.createTexture({
-            size: [w, h], format: outputFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
-          }));
-          const stride = Math.ceil(w * 4 / 256) * 256;
-          const readback = own(device.createBuffer({ size: stride * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }));
-          const rawInfo = own(device.createBuffer({ size: PT_DISPLAY_INFO_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-          const data = displayInfo.slice(0);
-          new Uint32Array(data)[3] = 0;
-          new Float32Array(data)[27] = 0;
-          new Float32Array(data)[31] = 0;
-          device.queue.writeBuffer(rawInfo, 0, data);
-          const rawGroup = displayGroup(accumBuffer, previewBuffer, neuralTexture, rawInfo);
-          const encoder = device.createCommandEncoder();
-          const pass = encoder.beginRenderPass({
-            colorAttachments: [{ view: source.createView(), loadOp: 'clear', storeOp: 'store' }],
-          });
-          pass.setPipeline(ptDisplayPipeline);
-          pass.setBindGroup(0, rawGroup);
-          pass.draw(3);
-          pass.end();
-          encoder.copyTextureToBuffer({ texture: source }, { buffer: readback, bytesPerRow: stride }, [w, h]);
-          device.queue.submit([encoder.finish()]);
-          await readback.mapAsync(GPUMapMode.READ);
-          const rgba = new Uint8ClampedArray(w * h * 4);
-          try {
-            const bytes = new Uint8Array(readback.getMappedRange());
-            const bgra = outputFormat.startsWith('bgra');
-            for (let y = 0; y < h; y++) {
-              for (let x = 0; x < w; x++) {
-                const src = y * stride + x * 4;
-                const dst = (y * w + x) * 4;
-                rgba[dst] = bytes[src + (bgra ? 2 : 0)]!;
-                rgba[dst + 1] = bytes[src + 1]!;
-                rgba[dst + 2] = bytes[src + (bgra ? 0 : 2)]!;
-                rgba[dst + 3] = 255;
-              }
-            }
-          } finally { readback.unmap(); }
+          const raw = await readRawDisplay(displayInfo, own);
           if (disposed || revision !== denoiserRevision || !this.#pathTracingDenoise) return;
-          const result = await this.#jsDenoiser.run(new ImageData(rgba, w, h));
+          const result = await this.#jsDenoiser.run(raw);
           if (disposed || revision !== denoiserRevision || !this.#pathTracingDenoise) return;
-          device.queue.writeTexture({ texture: neuralTexture }, result.data, { bytesPerRow: w * 4 }, [w, h]);
+          device.queue.writeTexture({ texture: neuralTexture }, result.data, { bytesPerRow: result.width * 4 }, [result.width, result.height]);
           neuralReady = true;
           denoiserStatus = { state: 'ready' };
         } catch (error) {
@@ -4800,6 +4820,33 @@ export class InteractiveViewer {
             this.#ptDisplayDirty = true;
             this.#emitStatus();
           }
+        }
+      };
+      /**
+       * Denoises a capture's accumulation like the interactive loop: the raw tone-mapped beauty is
+       * denoised before the image shader, which the next display pass applies on top.
+       */
+      const denoiseCapture = async (check: () => void): Promise<void> => {
+        if (!lastDisplayInfo) throw new Error('The path tracer has not accumulated any samples.');
+        const jobTrash: Array<{ destroy(): void }> = [];
+        const own = <T extends { destroy(): void }>(resource: T): T => { jobTrash.push(resource); return resource; };
+        try {
+          const raw = await readRawDisplay(lastDisplayInfo, own);
+          let result: ImageData | undefined;
+          while (!result) {
+            check();
+            if (this.#jsDenoiser.busy) {
+              await new Promise(resolve => setTimeout(resolve, 10));
+              continue;
+            }
+            result = await this.#jsDenoiser.run(raw);
+          }
+          check();
+          device.queue.writeTexture({ texture: neuralTexture }, result.data, { bytesPerRow: result.width * 4 }, [result.width, result.height]);
+          neuralReady = true;
+          captureDenoised = true;
+        } finally {
+          for (const resource of jobTrash) resource.destroy();
         }
       };
       const reportFrameTime = (milliseconds: number): void => {
@@ -4821,7 +4868,7 @@ export class InteractiveViewer {
         }
       };
       return {
-        scene: ptScene, uploadParameters, renderPathTrace, reportFrameTime, resetPathTrace, invalidateDenoise,
+        scene: ptScene, uploadParameters, renderPathTrace, reportFrameTime, resetPathTrace, invalidateDenoise, denoiseCapture,
         tileBudget: (): number => tileBudget, adaptTileBudget,
         applyGeometry, writeLights, ageAccumulation,
         denoiserStatus: (): DenoiserStatus => this.#pathTracingDenoise ? denoiserStatus : { state: 'off' },
@@ -5121,7 +5168,7 @@ export class InteractiveViewer {
     let gridSampleOffset = 0;
     const capturePathTrace = async (
       targetView: GPUTextureView | undefined, samples: number, check?: () => void,
-      options: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void } = {},
+      options: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void; denoise?: boolean } = {},
     ): Promise<void> => {
       const build = startPathTracer();
       const revision = pathTraceBuildRevision;
@@ -5132,7 +5179,7 @@ export class InteractiveViewer {
       await build;
       checkCapture();
       if (!pathTracer) throw pathTraceBuildError ?? new Error('Path tracer preparation failed.');
-      const { renderPathTrace, resetPathTrace, tileBudget, adaptTileBudget } = pathTracer;
+      const { renderPathTrace, resetPathTrace, tileBudget, adaptTileBudget, denoiseCapture } = pathTracer;
       if (options.reset !== false) resetPathTrace();
       gridSampleOffset = options.sampleOffset ?? 0;
       let remaining = samples * pathTraceTileCount(width, height);
@@ -5147,6 +5194,7 @@ export class InteractiveViewer {
         checkCapture();
         remaining -= tiles;
       }
+      if (targetView && options.denoise) await denoiseCapture(checkCapture);
       if (targetView) await withGpuValidation(device, () => renderPathTrace(targetView, true, false, 0, false));
       checkCapture();
     };

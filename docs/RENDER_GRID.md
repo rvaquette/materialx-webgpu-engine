@@ -89,6 +89,39 @@ Pour une installation manuelle existante :
 npm run render:remote -- --grid-worker
 ```
 
+## Worker Android (GPU d'un téléphone)
+
+Un téléphone ne fait pas tourner de serveur Node : le serveur de la grille
+s'exécute sur le PC auquel le téléphone est relié en USB, et fait calculer chaque
+lot par Chrome sur le téléphone. Il sert le même `dist` à l'appareil par
+`adb reverse` et pilote un onglet par le protocole DevTools. Toutes les requêtes
+de cet onglet passent par le même routage que celles d'un worker PC : seul le
+`dist` local et les ressources du pack Azure configuré (téléchargées et mises en
+cache sur le PC) sont accessibles ; toute autre requête est bloquée. Le worker
+vérifie le GPU du téléphone (calcul et relecture WebGPU) et annonce la même
+empreinte de build que les autres serveurs.
+
+Prérequis : options développeur et débogage USB activés, appareil autorisé
+(`adb devices`), Chrome Android avec WebGPU, écran déverrouillé pendant le rendu.
+`adb` est cherché dans `MX_ADB` (défaut `D:\platform-tools\adb.exe`).
+
+```powershell
+node scripts/install-render-grid.mjs --url https://render-mobile.example/ --port 8788 --android
+```
+
+`--device série` choisit l'appareil lorsque plusieurs sont branchés. Pour une
+installation manuelle : `npm run render:remote -- --grid-worker --android --port 8788`.
+Un worker Android par téléphone et par port ; il s'ajoute à la liste des
+connexions comme n'importe quel serveur. `--headed`, `--adapter-luid` et
+`--gpu low-power` ne s'appliquent pas.
+
+La taille d'image accepte toute valeur de 1 à 2048 pixels par axe, dans la limite
+de texture du GPU (`maxTextureDimension2D`) ; un GPU qui ne peut pas la tenir
+refuse le lot explicitement et la grille le réattribue. Le path tracer adapte
+la taille de ses soumissions aux GPU mobiles pour éviter les pertes de
+périphérique ; une perte de périphérique ou un onglet gelé fait échouer le lot,
+qui est lui aussi réattribué.
+
 ## Lancer depuis le viewer
 
 1. Ouvrir **Script → Scripts → Priorité 39** pour charger la scène d'exemple.
@@ -198,6 +231,18 @@ Les [mesures brutes](images/p39/validation.json) sont reproductibles avec la
 commande ci-dessus ; ce résultat ne démontre pas une accélération.
 
 ![Image assemblée depuis les deux GPU](images/p39/p39-grille-rendu.png)
+
+Validation PC + mobile : un worker NVIDIA T500 (port 8787) et un worker Android
+**Samsung Galaxy Z Flip5 (SM-F731B, Qualcomm Adreno 7xx, Chrome 158)** relié en
+USB (port 8788) ont rendu chacun 16 des 32 spp de la scène p39 à 256×256. Les
+deux GPU ont été vérifiés comme matériels et réellement utilisés, avec la même
+empreinte de build et de scène. L'image assemblée diffère de **0,004 %** (erreur
+HDR relative) du rendu des mêmes 32 spp sur le PC seul. Temps du lot : 32,7 s
+sur le PC (compilation comprise) et 13,4 s sur le téléphone, contre 28,7 s pour
+les 32 spp sur le PC seul : sur ce petit cas, la distribution ne fait pas encore
+gagner de temps.
+
+![Image assemblée depuis le PC et le téléphone](images/p39/p39-grille-pc-mobile.png)
 
 Deux machines physiques sur réseau, le proxy HTTPS public et l'exécution Linux
 n'ont pas été testés dans cet environnement. Ces validations d'exploitation

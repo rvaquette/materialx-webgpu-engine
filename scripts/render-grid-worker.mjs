@@ -23,7 +23,8 @@ async function main() {
     '--port', String(settings.port), '--origin', settings.origin, '--dist', settings.dist, '--gpu', settings.gpu,
     ...(settings.assetBaseUrl ? ['--asset-base-url', settings.assetBaseUrl] : []),
     ...(settings.assetCache ? ['--asset-cache', settings.assetCache] : []),
-    ...(settings.adapterLuid ? ['--adapter-luid', settings.adapterLuid] : [])], {
+    ...(settings.adapterLuid ? ['--adapter-luid', settings.adapterLuid] : []),
+    ...(settings.android ? ['--android'] : []), ...(settings.device ? ['--device', settings.device] : [])], {
     cwd: root, stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
     env: { ...process.env, MX_REMOTE_TOKEN: config.token, MX_CHROME: config.chrome,
       ...(config.serviceId ? { MX_REMOTE_SERVICE_ID: config.serviceId } : {}) },

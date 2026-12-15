@@ -25,9 +25,12 @@ import { compileDeformerField, type FieldSource } from './deformer-field.ts';
 import { loadNanoVdbVector, type NanoVdbVectorGrid } from '../assets/nanovdb.ts';
 import { customAovView, type CustomAovKind, type PathTraceView } from '../render/pathtracing/display.ts';
 import {
-  OBJECT_PROPERTIES, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES, isScriptLight, stageObjectShape, writeStageUsda,
+  OBJECT_PROPERTIES, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES, SHAPE_DEFAULTS, TRANSLATE_KEYED, VISIBILITY_KEYED,
+  checkShapeSetting, isScriptLight, stageObjectShape, writeStageUsda,
   type BooleanOperation, type PrimitiveParameter, type StageInstancer, type StageMaterial, type StageObject,
 } from './script-scene.ts';
+import { extrusionMesh, tubeMesh, type ExtrusionSettings, type TubeSettings } from '../scene/shape-mesh.ts';
+import { VIEWER_RESOLUTIONS } from '../render/resolutions.ts';
 import { checkPrimitiveShape, deformMesh, primitiveMesh, type PrimitiveAxis, type PrimitiveShape, type VertexDeformer } from '../scene/primitives.ts';
 import { DEFORMER_DEFAULTS, deformerAtTime, deformerKeyframes, deformPosition, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
 import type { RawMesh } from '../geometry/prepare.ts';
@@ -35,7 +38,9 @@ import { booleanMesh, transformRawMesh } from '../scene/boolean.ts';
 import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
 import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
-import { createScoreAudioDefinition, type ScoreAudioDefinition } from '../music/score-audio.ts';
+import {
+  createScoreAudioDefinition, SCORE_AUDIO_WAVEFORMS, type ScoreAudioDefinition, type ScoreAudioWaveform,
+} from '../music/score-audio.ts';
 import {
   DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
   type SdfBounds, type SdfDistanceFunction,
@@ -690,7 +695,8 @@ export interface RenderSetting {
 /** Render settings scripts can read and write through `render.<name>`, with their allowed values. */
 export const RENDER_SETTINGS: Readonly<Record<string, RenderSetting>> = {
   backend: { doc: 'Moteur de rendu', values: ['raster', 'pathtracing', 'disney'] },
-  resolution: { doc: 'Résolution du rendu', values: [128, 256, 512, 1024, '1024x768'] },
+  // Read on access: a module-load reference is undefined when static chunks initialize in a cycle.
+  resolution: { doc: 'Résolution du rendu', get values() { return VIEWER_RESOLUTIONS; } },
   depth: { doc: 'Profondeur du path tracing (0 à 64)', kind: 'integer', min: 0, max: 64 },
   quality: { doc: 'Qualité raster', values: ['interactive', 'reference'] },
   environment: { doc: 'Éclairage par l’environnement', kind: 'boolean' },
@@ -846,6 +852,8 @@ export interface ScriptVideoOptions {
   fps: number;
   samples: number;
   shutter?: { open: number; close: number; steps?: number };
+  /** Path tracing: runs the neural denoiser on every frame before encoding. */
+  denoise?: boolean;
 }
 
 /** Viewer operations available to scripts; without a host, `runScript` only validates them. */
@@ -1457,7 +1465,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       outlineStrength: terminalFloat(node, 'outlineStrength'),
       outlineThreshold: terminalFloat(node, 'outlineThreshold'),
     };
-    if (node.def.category === 'image_shader') {
+    if (node.def.category === 'image_shader' || node.def.category === 'lens_shader') {
       settings.bloomStrength = terminalFloat(node, 'bloomStrength');
       settings.bloomThreshold = terminalFloat(node, 'bloomThreshold');
     }
@@ -1744,6 +1752,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     visible: boolean;
     material?: unknown;
     baseMesh?: RawMesh;
+    /** `Extrusion` / `Tube` parameters; their mesh is rebuilt lazily into `baseMesh`. */
+    shapeSettings?: Record<string, unknown>;
     emitter?: ScriptObject;
     hairSettings?: HairSettings;
     deform?: VertexDeformer;
@@ -2219,6 +2229,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const light = isScriptLight(primitive);
     const isHair = object.hairSettings !== undefined;
     const isSdf = object.className === 'Sdf';
+    const isShape = Object.hasOwn(SHAPE_DEFAULTS, object.className);
     const parameters = primitive ? Object.keys(primitive.defaults) as PrimitiveParameter[] : [];
     const objectProperties = light
       ? OBJECT_PROPERTIES.filter(property => ['translate', 'rotate', 'visible'].includes(property.name))
@@ -2231,8 +2242,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...objectProperties
         .filter(property => !isSdf || !['deform', 'deformers'].includes(property.name))
         .map(property => property.name),
-      ...(object.className === 'Sphere' ? ['translateKeyframes'] : []),
-      ...(object.className === 'Sphere' || object.className === 'Cylinder' ? ['visibilityKeyframes'] : []),
+      ...(isShape ? Object.keys(SHAPE_DEFAULTS[object.className]!) : []),
+      ...(TRANSLATE_KEYED.has(object.className) ? ['translateKeyframes'] : []),
+      ...(VISIBILITY_KEYED.has(object.className) ? ['visibilityKeyframes'] : []),
       ...(light ? ['color'] : []),
     ];
     const label = (key: string): string => `${object.name ?? object.className}.${key}`;
@@ -2269,10 +2281,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1]))];
         if (primitive?.usdType === 'DomeLight' && key === 'texture') return object.texture ?? '';
         if (key === 'translate' || key === 'rotate' || key === 'scale') return [...object[key]];
-        if (key === 'translateKeyframes' && object.className === 'Sphere') {
+        if (isShape && Object.hasOwn(SHAPE_DEFAULTS[object.className]!, key)) return structuredClone(object.shapeSettings![key]);
+        if (key === 'translateKeyframes' && TRANSLATE_KEYED.has(object.className)) {
           return (object.translateKeyframes ?? []).map(frame => ({ time: frame.time, translate: [...frame.translate] }));
         }
-        if (key === 'visibilityKeyframes' && (object.className === 'Sphere' || object.className === 'Cylinder')) {
+        if (key === 'visibilityKeyframes' && VISIBILITY_KEYED.has(object.className)) {
           return (object.visibilityKeyframes ?? []).map(frame => ({ ...frame }));
         }
         if (key === 'visible') return object.visible;
@@ -2352,8 +2365,15 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
           }
           object.parameters[parameter] = value as number | PrimitiveAxis;
-        } else if ((key === 'translateKeyframes' && object.className === 'Sphere')
-          || (key === 'visibilityKeyframes' && (object.className === 'Sphere' || object.className === 'Cylinder'))) {
+        } else if (isShape && Object.hasOwn(SHAPE_DEFAULTS[object.className]!, key)) {
+          try {
+            object.shapeSettings![key] = checkShapeSetting(object.className, key, value);
+          } catch (error) {
+            throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          shapeMeshes.delete(object);
+        } else if ((key === 'translateKeyframes' && TRANSLATE_KEYED.has(object.className))
+          || (key === 'visibilityKeyframes' && VISIBILITY_KEYED.has(object.className))) {
           if (!Array.isArray(value) || (value.length !== 0 && (value.length < 2 || value.length > 10000))) {
             throw new ScriptError(`${label(key)} expects an empty array or 2 to 10000 keyframes.`);
           }
@@ -2434,6 +2454,38 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       (viewer['log'] as (text: string) => void)(`Warning: the ${className} primitive hides the MaterialX node of the same class name.`);
     }
     const object: ScriptObject = { className, parameters: {}, translate: [0, 0, 0], rotate: [0, 0, 0], scale: [1, 1, 1], visible: true, removed: false };
+    stageObjects.push(object);
+    stageDirty = true;
+    const handle = objectHandle(object);
+    if (init !== undefined) {
+      if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError(`new ${className}(properties) expects an object.`);
+      for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
+    }
+    return handle;
+  };
+  const shapeMeshes = new WeakMap<ScriptObject, RawMesh>();
+  const createShape = (className: string, init: unknown): object => {
+    const object: ScriptObject = {
+      className, parameters: {}, translate: [0, 0, 0], rotate: [0, 0, 0], scale: [1, 1, 1], visible: true, removed: false,
+      shapeSettings: structuredClone({ ...SHAPE_DEFAULTS[className]! }),
+    };
+    Object.defineProperty(object, 'baseMesh', {
+      get: (): RawMesh => {
+        let mesh = shapeMeshes.get(object);
+        if (!mesh) {
+          const settings = object.shapeSettings!;
+          try {
+            mesh = className === 'Extrusion'
+              ? extrusionMesh(settings as unknown as ExtrusionSettings)
+              : tubeMesh(settings as unknown as TubeSettings);
+          } catch (error) {
+            throw new ScriptError(`${object.name ?? className}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          shapeMeshes.set(object, mesh);
+        }
+        return mesh;
+      },
+    });
     stageObjects.push(object);
     stageDirty = true;
     const handle = objectHandle(object);
@@ -2654,19 +2706,27 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         throw new ScriptError('scoreImage(url) expects a .musicxml or .mxl URL.');
       }
       if (scoreOptions !== undefined && (typeof scoreOptions !== 'object' || scoreOptions === null || Array.isArray(scoreOptions))) {
-        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: string, midi?: string }.');
+        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, excerptMeasures?: number, vector?: boolean, paperTexture?: string, midi?: string }.');
       }
-      const { animation = false, excerptSeconds, paperTexture, midi, ...extra } = (scoreOptions ?? {}) as Record<string, unknown>;
-      if (Object.keys(extra).length || typeof animation !== 'boolean'
+      const { animation = false, excerptSeconds, excerptMeasures, vector = false, paperTexture, midi, ...extra } = (scoreOptions ?? {}) as Record<string, unknown>;
+      if (Object.keys(extra).length || typeof animation !== 'boolean' || typeof vector !== 'boolean'
         || (excerptSeconds !== undefined && (typeof excerptSeconds !== 'number' || !Number.isFinite(excerptSeconds)
           || excerptSeconds <= 0 || excerptSeconds > 180))
+        || (excerptMeasures !== undefined && (typeof excerptMeasures !== 'number' || !Number.isInteger(excerptMeasures)
+          || excerptMeasures < 1))
         || (paperTexture !== undefined && (typeof paperTexture !== 'string'
           || !/\.(?:png|jpe?g|webp)(?:[?#]|$)/i.test(paperTexture)))
         || (midi !== undefined && (typeof midi !== 'string' || !/\.(?:mid|midi)(?:[?#]|$)/i.test(midi)))) {
-        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, paperTexture?: image URL, midi?: MIDI URL }.');
+        throw new ScriptError('scoreImage options must be { animation?: boolean, excerptSeconds?: number, excerptMeasures?: integer, vector?: boolean, paperTexture?: image URL, midi?: MIDI URL }.');
       }
       if (excerptSeconds !== undefined && !animation) {
         throw new ScriptError('scoreImage excerptSeconds requires animation: true.');
+      }
+      if (excerptMeasures !== undefined && (!animation || excerptSeconds !== undefined)) {
+        throw new ScriptError('scoreImage excerptMeasures requires animation: true and excludes excerptSeconds.');
+      }
+      if (vector && !animation) {
+        throw new ScriptError('scoreImage vector requires animation: true.');
       }
       if (paperTexture !== undefined && !animation) {
         throw new ScriptError('scoreImage paperTexture requires animation: true.');
@@ -2675,7 +2735,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         throw new ScriptError('scoreImage midi requires animation: true.');
       }
       if (options.dryRun) return { image: '', width: 1024, height: 512,
-        ...(animation ? { animation: { tempo: 120, tempoDefault: true, staffLines: [], notes: [] } } : {}) };
+        ...(animation ? { animation: { tempo: 120, tempoDefault: true, staffLines: [], notes: [], ...(vector ? { glyphs: [] } : {}) } } : {}) };
       const response = await fetch(resolveUrl(url), { ...(signal ? { signal } : {}) });
       if (!response.ok) throw new ScriptError(`HTTP ${response.status}: ${url}`);
       const [{ decodeMxlMusicXml, renderScoreImage }, { parseMidiFile }] = await Promise.all([
@@ -2692,18 +2752,23 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       }
       return renderScoreImage(xml, animation, {
         ...(excerptSeconds === undefined ? {} : { excerptSeconds }),
+        ...(excerptMeasures === undefined ? {} : { excerptMeasures }),
+        ...(vector ? { vector: true } : {}),
         ...(paperTexture === undefined ? {} : { paperTextureUrl: resolveUrl(paperTexture) }),
         ...(midiFile === undefined ? {} : { midi: midiFile }),
       });
     },
     scoreAudio: (animation: unknown, audioOptions?: unknown): PromiseLike<void> => {
       if (audioOptions !== undefined && (typeof audioOptions !== 'object' || audioOptions === null || Array.isArray(audioOptions))) {
-        throw new ScriptError('scoreAudio options must be { waveform: "sine" | "triangle" | "square" }.');
+        throw new ScriptError('scoreAudio options must be { waveform?: "sine" | "triangle" | "square" | "piano", reverb?: number }.');
       }
-      const { waveform = 'sine', ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
+      const { waveform = 'sine', reverb = 0, ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
       if (Object.keys(extra).length) throw new ScriptError(`scoreAudio: unknown options ${Object.keys(extra).join(', ')}.`);
-      if (waveform !== 'sine' && waveform !== 'triangle' && waveform !== 'square') {
-        throw new ScriptError('scoreAudio waveform must be sine, triangle or square.');
+      if (!SCORE_AUDIO_WAVEFORMS.includes(waveform as ScoreAudioWaveform)) {
+        throw new ScriptError('scoreAudio waveform must be sine, triangle, square or piano.');
+      }
+      if (typeof reverb !== 'number' || !Number.isFinite(reverb) || reverb < 0 || reverb > 1) {
+        throw new ScriptError('scoreAudio reverb must be a number from 0 to 1.');
       }
       if (options.dryRun && typeof animation === 'object' && animation !== null
         && Array.isArray((animation as { notes?: unknown }).notes) && (animation as { notes: unknown[] }).notes.length === 0) {
@@ -2711,7 +2776,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       }
       let score: ScoreAudioDefinition;
       try {
-        score = createScoreAudioDefinition(animation, waveform);
+        score = createScoreAudioDefinition(animation, waveform, reverb);
       } catch (error) {
         throw new ScriptError(error instanceof Error ? error.message : String(error));
       }
@@ -3019,8 +3084,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (typeof options !== 'object' || options === null || Array.isArray(options)) {
         throw new ScriptError('video(name, options) expects an options object with start and end.');
       }
-      const { start, end, fps = 24, samples = 1, shutter, steps, ...extra } = options as Record<string, unknown>;
+      const { start, end, fps = 24, samples = 1, shutter, steps, denoise = false, ...extra } = options as Record<string, unknown>;
       if (Object.keys(extra).length) throw new ScriptError(`video: unknown options ${Object.keys(extra).join(', ')}.`);
+      if (typeof denoise !== 'boolean') throw new ScriptError('video denoise expects a boolean.');
       if (typeof start !== 'number' || typeof end !== 'number' || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
         throw new ScriptError('video start and end must be finite time codes with start < end.');
       }
@@ -3035,7 +3101,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       } else if (steps !== undefined) throw new ScriptError('video steps needs a shutter.');
       command();
       await queue;
-      await host?.video(name, { start, end, fps, samples, ...(interval ? { shutter: interval } : {}) }, signal);
+      await host?.video(name, { start, end, fps, samples, ...(interval ? { shutter: interval } : {}), ...(denoise ? { denoise } : {}) }, signal);
     },
     diagnostics: (): { level: string; code?: string; message: string }[] =>
       (queries?.diagnostics() ?? []).map(record => ({ ...record })),
@@ -3346,6 +3412,14 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const create = function (this: unknown, properties?: unknown): object {
         if (!new.target) throw new ScriptError('Use "new Sdf()".');
         return createSdf(properties);
+      };
+      classes.set(identifier, create);
+      return create;
+    }
+    if (Object.hasOwn(SHAPE_DEFAULTS, identifier)) {
+      const create = function (this: unknown, properties?: unknown): object {
+        if (!new.target) throw new ScriptError(`Use "new ${identifier}()".`);
+        return createShape(identifier, properties);
       };
       classes.set(identifier, create);
       return create;
