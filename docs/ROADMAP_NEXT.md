@@ -186,12 +186,12 @@ vidéo.
 
 **Réalisation :** [script](../examples/scripts/p42-korobeiniki.js),
 [partition](../public/examples/music/korobeiniki-piano.musicxml),
-[image](images/p42/p42-korobeiniki.png) et
-[vidéo path tracing 720p60 avec son](images/p42/p42-korobeiniki.mp4).
+[image](images/p42/p42-korobeiniki-10s-1024x768.png) et
+[vidéo path tracing 1024×768, 60 i/s, 16 échantillons, 10 s avec son](images/p42/p42-korobeiniki-10s-1024x768.mp4).
 Le script s'ouvre en aperçu raster ; `MODE = "final"` puis les exports
 décommentés produisent le rendu final.
 
-![Balle lumineuse et traînée sur la partition en relief](images/p42/p42-korobeiniki.png)
+![Formes lumineuses violette (main droite) et verte (main gauche) sur la partition en relief](images/p42/p42-korobeiniki-10s-1024x768.png)
 
 Choix retenus, validés au fil de la priorité :
 

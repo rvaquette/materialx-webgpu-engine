@@ -151,11 +151,29 @@ async function openAndroid(port, serial) {
   };
 }
 
-/** Prints the page's render progress (__mxProgress, main.ts) every 20 s while a script runs. */
+/** Formats a duration in seconds as `1 h 02 min`, `3 min 05 s` or `42 s`. */
+function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, '0')} min`;
+  if (s >= 60) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+  return `${s} s`;
+}
+
+/** Prints the page's render progress (__mxProgress, main.ts) every 10 s while a script runs. */
 function watchProgress(evaluate) {
   let last = '';
   const timer = setInterval(async () => {
     const s = await evaluate('globalThis.__mxProgress?.()').catch(() => undefined);
+    if (s?.video) {
+      const { name, frame, count, elapsedSeconds } = s.video;
+      const perFrame = frame > 0 ? elapsedSeconds / frame : undefined;
+      const line = `${name} : image ${frame + 1} / ${count} (${(frame * 100 / count).toFixed(1)} %)` +
+        (perFrame ? `, ${perFrame.toFixed(2)} s/image, écoulé ${formatDuration(elapsedSeconds)}, ` +
+          `reste ~${formatDuration(perFrame * (count - frame))}` : '');
+      if (line !== last) console.log(`  [progression] ${line}`);
+      last = line;
+      return;
+    }
     if (!s || !s.backend || !s.entry) return;
     const scene = String(s.entry ?? '').split('/').at(-1);
     const percent = value => value === undefined ? '-' : `${(value * 100).toFixed(1)} %`;
@@ -165,7 +183,7 @@ function watchProgress(evaluate) {
         `bruit ${percent(s.noise)} (max ${percent(s.maxNoise)})${s.remaining !== undefined ? `, cible dans ~${Math.round(s.remaining)} s` : ''}`;
     if (line !== last) console.log(`  [progression] ${line}`);
     last = line;
-  }, 20_000);
+  }, 10_000);
   return () => clearInterval(timer);
 }
 

@@ -644,6 +644,9 @@ machine de mesure, le path tracing y est 4,5 à 8 fois plus rapide que sur l'iGP
 `--static dist` sert l'application compilée (`npm run build:static`) au lieu du serveur
 Vite : à préférer pour les longs rendus vidéo, que Vite peut interrompre en réoptimisant
 une dépendance chargée à la demande.
+Toutes les 10 s, la commande affiche la progression : pendant `video()`, l'image en
+cours sur le total, le temps par image, le temps écoulé et le temps restant estimé
+(`[progression] p42.mp4 : image 120 / 600 (19.8 %), 2.41 s/image, écoulé 4 min 47 s, reste ~19 min 17 s`).
 
 Un script qui n'utilise aucune de ces fonctions garde le comportement simple :
 **Appliquer** affecte son matériau à l'objet sélectionné.

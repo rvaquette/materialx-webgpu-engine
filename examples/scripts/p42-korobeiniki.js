@@ -243,7 +243,7 @@ await postprocess(grade.out);
 render.tonemap = "acesFilmic";
 render.denoise = pathTraced;
 if (pathTraced) render.depth = DEPTH;
-render.resolution = 512;
+render.resolution = "1024x768";
 await setTime(41.2 * TC);
 await setCameraTime(41.2 * TC);
 await render(MODE === "raster" ? 1 : MODE === "still" ? 64 : 256);

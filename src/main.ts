@@ -57,6 +57,8 @@ let viewStatusOutput: HTMLElement | undefined;
 let cameraStatusOutput: HTMLOutputElement | undefined;
 let exportProgress: ((message: string) => void) | undefined;
 let scriptVideoTask: TaskHandle | undefined;
+/** Frame being encoded by the script `video()` command, reported to the runner through __mxProgress. */
+let videoProgress: { name: string; frame: number; count: number; elapsedSeconds: number } | undefined;
 
 function setDiagnostics(kind: 'shader' | 'import', text: string): void {
   const messages = document.getElementById(`${kind}-messages`);
@@ -2422,10 +2424,12 @@ async function main(): Promise<void> {
           : undefined;
         if (audioSource) output.addAudioTrack(audioSource);
         let finalized = false;
+        const videoStarted = performance.now();
         try {
           await output.start();
           for (let frame = 0; frame < count; frame++) {
             check();
+            videoProgress = { name, frame, count, elapsedSeconds: (performance.now() - videoStarted) / 1000 };
             const progress = Math.round((frame + 1) * 100 / count);
             setBusyMessage(`Vidéo : ${progress} % (${frame + 1} / ${count} images)...`);
             const time = options.start + frame * timeCodesPerSecond / options.fps;
@@ -2457,6 +2461,7 @@ async function main(): Promise<void> {
           if (!buffer.buffer) throw new Error('La vidéo encodée est vide.');
           await saveScriptFile(name, new Blob([buffer.buffer], { type: mp4 ? 'video/mp4' : 'video/webm' }));
         } finally {
+          videoProgress = undefined;
           if (!finalized) await output.cancel();
         }
       } finally {
@@ -2758,7 +2763,7 @@ async function main(): Promise<void> {
   const initialScene = new Promise<void>(resolve => { initialSceneLoaded = resolve; });
   // Polled by the runner to show the progress of long renders.
   (globalThis as { __mxProgress?: unknown }).__mxProgress = () => ({
-    ...viewerHost?.stats(), entry: hasLoadedScene ? state.entry : undefined, held: Boolean(held),
+    ...viewerHost?.stats(), entry: hasLoadedScene ? state.entry : undefined, held: Boolean(held), video: videoProgress,
   });
   (globalThis as { __mxControl?: unknown }).__mxControl = (action: 'pause' | 'resume'): boolean =>
     action === 'pause' ? scriptControl.pause() : scriptControl.resume();
