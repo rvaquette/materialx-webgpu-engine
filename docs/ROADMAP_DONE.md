@@ -3,6 +3,227 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 42 : reproduction fidèle de la visualisation de référence
+
+Produire l'animation la plus proche possible de
+[Melody Visualization Experiment: Tetris Theme (Korobeiniki)](https://www.youtube.com/watch?v=It9DOTaFA7Q)
+(Polyfjord, 62 s, 4K60 HDR, Blender Cycles, papier Paper001 d'ambientCG).
+La démonstration Korobeiniki de la priorité 41 en reprend le principe en
+raster ; cette priorité comble les écarts visuels, sonores et de production.
+L'apparence est recréée avec les moyens du moteur, sans copier d'images de la
+vidéo.
+
+**Réalisation :** [script](../examples/scripts/p42-korobeiniki.js),
+[partition](../public/examples/music/korobeiniki-piano.musicxml),
+[image](images/p42/p42-korobeiniki-10s-1024x768.png) et
+[vidéo path tracing 1024×768, 60 i/s, 16 échantillons, 10 s avec son](images/p42/p42-korobeiniki-10s-1024x768.mp4).
+Le script s'ouvre en aperçu raster ; `MODE = "final"` puis les exports
+décommentés produisent le rendu final, par segments de la plage `VIDEO`.
+
+![Formes lumineuses violette (main droite) et verte (main gauche) sur la partition en relief](images/p42/p42-korobeiniki-10s-1024x768.png)
+
+Choix retenus, validés au fil de la priorité :
+
+- **Partition :** l'arrangement pour piano « Korobeiniki Tetris Theme Russian
+  Folk Song » fourni (MuseScore, déclaré dans le domaine public), en entier :
+  89 mesures, 1 023 notes jouées, environ 150 s.
+- **Interprétation :** les notes sont celles de l'exécution, lues par
+  l'itérateur de lecture d'OpenSheetMusicDisplay : reprises, fins
+  alternatives, D.C./D.S./coda, changements de tempo, liaisons, point d'orgue
+  (note doublée, au plus 3 s), arpèges roulés, notes d'agrément, ornements,
+  transposition, mesures répétées. Les nuances de chaque portée (`<sound
+  dynamics>`, nuances écrites, soufflets) donnent la `velocity` des notes.
+- **Gravure vectorielle :** `scoreImage(…, { vector: true })` grave la
+  partition en SVG, sans la limite de 8 192 pixels, et retourne les contours de
+  chaque élément dans les coordonnées des notes. La primitive `Extrusion` les met
+  en relief en encre noire satinée.
+- **Papier :** Paper001 clair avec couleur, normale et rugosité (cartes 1K,
+  CC0), éclairé en lumière rasante.
+- **Formes lumineuses :** une par voix (main droite violette, main gauche
+  verte) : tête sphérique émissive prolongée par un `Tube` de même rayon dont
+  le matériau ne garde que les dernières fractions de seconde et l'affine vers
+  l'arrière. Une `SphereLight` confondue avec la tête (`translateKeyframes`)
+  éclaire le papier et projette des ombres. Les têtes des notes frappées
+  s'allument de la couleur de leur voix.
+- **Caméra :** elle vise le milieu des deux voix et recule selon leur écart,
+  pour garder les deux portées dans le cadre ; la distance constante garde la
+  mise au point de la profondeur de champ (`LensShader`).
+- **Son :** timbre `piano` avec réverbération de salle déterministe, en
+  lecture comme dans la vidéo exportée, au volume des nuances.
+- **Rendu :** path tracing (résolutions `"1024x768"`, `"1280x720"`,
+  `"1920x1080"` ou libres), débruitage de chaque image
+  (`video(…, { denoise: true })`), tone mapping ACES. Les longs rendus se
+  lancent sur l'application compilée (`npm run build:static`, puis
+  `npm run script -- … --static dist`), qui affiche la progression en images
+  et le temps restant. Le rendu vidéo peut être réparti par plages de temps,
+  y compris sur la grille avec un téléphone Android
+  ([RENDER_GRID.md](RENDER_GRID.md)) ; sur NVIDIA T500, 1024×768 à 16
+  échantillons demande environ 5,3 s par image.
+
+### Améliorations de l'impact visuel
+
+Sept améliorations cumulatives, activées par `const STEPS = n;` dans le script
+(0 : rendu de base). Chaque étape est illustrée par une vidéo path tracing de
+5 s en 256 × 256 à 60 i/s avec le son (16 échantillons, 48 à l'étape 7).
+
+| Étape | Effet | Vidéo |
+|---|---|---|
+| 0 | Rendu de base | ![étape 0](images/p42/p42-etape0.png) [vidéo](images/p42/p42-etape0.mp4) |
+| 1 | Ambiance sombre : ciel froid faible, lumière chaude rasante, voix éclairant le papier | ![étape 1](images/p42/p42-etape1.png) [vidéo](images/p42/p42-etape1.mp4) |
+| 2 | Impact : flash de la tête de note, onde lumineuse qui s'élargit, écrasement de la forme | ![étape 2](images/p42/p42-etape2.png) [vidéo](images/p42/p42-etape2.mp4) |
+| 3 | Arcs selon l'intervalle et la durée, traînée de 0,8 s, flou de mouvement (obturateur ½ image, 4 sous-images) | ![étape 3](images/p42/p42-etape3.png) [vidéo](images/p42/p42-etape3.mp4) |
+| 4 | Caméra : plus rasante, oscillation lente de ±10°, cadre resserré sur les notes longues, tremblement sur les basses, recul final | ![étape 4](images/p42/p42-etape4.png) [vidéo](images/p42/p42-etape4.mp4) |
+| 5 | Nuances : la vélocité MusicXML règle flash, onde, écrasement et tremblement | ![étape 5](images/p42/p42-etape5.png) [vidéo](images/p42/p42-etape5.mp4) |
+| 6 | Post-traitement : bloom large, vignettage, contraste, saturation, légère aberration chromatique | ![étape 6](images/p42/p42-etape6.png) [vidéo](images/p42/p42-etape6.mp4) |
+| 7 | Qualité finale : 48 échantillons, 3 rebonds (1920 × 1080 dans le script) | ![étape 7](images/p42/p42-etape7.png) [vidéo](images/p42/p42-etape7.mp4) |
+
+Évolutions du moteur apportées par la priorité : gravure vectorielle et
+interprétation complète des partitions, primitives `Extrusion` et `Tube`,
+`translateKeyframes` sur les lumières, `visibilityKeyframes` et
+`scaleKeyframes`, timbre piano et réverbération, débruitage des vidéos,
+résolutions libres, bloom du `LensShader`, progression des rendus vidéo et
+worker Android de la grille de rendu.
+
+Écarts restants avec la référence :
+
+- pas de vidéo finale de toute la partition en haute qualité : en
+  1920 × 1080 à 48 échantillons, 10 s demandent une dizaine d'heures sur un
+  seul GPU ; les rendus publiés sont des extraits ;
+- rendu SDR 8 bits au lieu de 4K HDR ;
+- quelques échantillons débruités par image au lieu d'un rendu Cycles convergé ;
+- flou de mouvement limité à 4 sous-images par image ;
+- le post-traitement n'offre ni grain ni température de couleur : la teinte
+  chaude/froide vient des lumières ;
+- le path tracer compile les paramètres de matériau par objet (au plus
+  environ 500 objets) : les têtes allumées ne sont créées que dans la plage
+  rendue, d'où un rendu par segments ;
+- la lumière portée par les voix reste discrète quand la caméra recule pour
+  cadrer les deux portées.
+
+## Priorité 41 : visualisation musicale sur partition
+
+Créer une animation inspirée des visualisations de mélodies : une partition
+sur un plan, des balles lumineuses qui rebondissent de note en note et jouent
+la mélodie au moment de chaque impact. Réaliser d'abord une démonstration
+complète, puis faire évoluer les éléments nécessaires en fonctionnalité
+réutilisable dans le viewer.
+
+À la fin de chaque étape du chantier, réaliser une animation de 10 secondes
+illustrant les fonctionnalités disponibles et référencer la vidéo dans le suivi
+de la priorité. Utiliser le rendu raster à 512p et 25 images/s ; inclure le son
+dès qu'il est disponible.
+
+**Étape 1 — partition :** [script](../examples/scripts/p41-partition.js),
+[image](images/p41/p41-etape-1.png) et
+[animation muette de 10 secondes](images/p41/p41-etape-1.mp4). Le fichier
+MusicXML fourni est gravé sur une texture ; la caméra se déplace sur la
+partition. Les coordonnées des notes, les balles et le son restent à réaliser.
+
+**Étape 2 — rebonds :** [script](../examples/scripts/p41-rebonds.js),
+[image](images/p41/p41-etape-2.png) et
+[animation muette de 10 secondes](images/p41/p41-etape-2.mp4).
+Les positions et temps des notes MusicXML pilotent les trajectoires USD des
+balles, y compris les notes simultanées d'un accord ; la caméra suit la
+partition. La partition est en 4/4 ; comme elle ne donne pas de tempo
+(battements par minute), le défaut de 120 noires/minute est signalé et utilisé.
+La gravure animable utilise une portée horizontale par instrument et limite
+l'image à 8 192 pixels par dimension. Le sous-ensemble et les exclusions sont
+décrits dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md). Les traînées et le
+son restent à réaliser.
+
+![Balles sur la partition, étape 2](images/p41/p41-etape-2.png)
+
+**Étape 3 — traînées :** [script](../examples/scripts/p41-trainees.js),
+[image](images/p41/p41-etape-3.png) et
+[animation muette de 10 secondes](images/p41/p41-etape-3.mp4).
+Les traînées sont des segments cylindriques placés le long des trajectoires :
+chaque forme apparaît au passage de la balle, puis disparaît après 8 codes
+temporels. Une texture émissive leur donne leur aspect lumineux ; les balles
+d'accord utilisent le même mécanisme. L'effet est déterministe, sans flou
+d'obturateur ni sphères fantômes.
+
+![Traînée derrière une balle, étape 3](images/p41/p41-etape-3.png)
+
+**Étape 4 — synthèse audio :** [script cumulatif](../examples/scripts/p41-trainees.js),
+[image](images/p41/p41-etape-4.png) et
+[animation de 10 secondes avec son](images/p41/p41-etape-4.mp4).
+Le bouton « Play with sound » de la timeline démarre, après clic, les notes
+MusicXML en Web Audio ; pause, reprise et déplacement restent liés à l'horloge
+audio. Le timbre synthétique est réglable (`sine`, `triangle` ou `square`).
+`video()` rend les images déterministes et ajoute la même synthèse dans une
+piste audio AAC/Opus. L'export est plafonné à 4 500 images (180 secondes à
+25 images/s) ; le rendu raster est encodé en mémoire.
+
+![Visualisation musicale avec son, étape 4](images/p41/p41-etape-4.png)
+
+**Étape 5 — finition visuelle :** [script cumulatif](../examples/scripts/p41-trainees.js),
+[image](images/p41/p41-etape-5.png) et
+[animation de 10 secondes avec son](images/p41/p41-etape-5.mp4).
+La partition est rendue sur fond sombre texturé avec Paper001 ; les lignes de
+portée sont des cylindres métalliques éclairés et les têtes/hampes de notes
+sont des pièces métalliques 3D. La gravure plate des lignes de portée est
+retirée de la texture pour que les cylindres soient réellement visibles ; les
+reflets sont renforcés par deux éclairages colorés. La priorité est rendue en
+raster à 512p, avec un bloom temps réel optionnel et les segments de traînée
+texturés ; le path tracer n'est pas utilisé.
+
+![Traînées lumineuses et portée métallique, étape 5](images/p41/p41-etape-5.png)
+
+**Korobeiniki :** [script](../examples/scripts/p41-korobeiniki.js),
+[partition](../public/examples/music/korobeiniki.musicxml),
+[image](images/p41/p41-korobeiniki.png) et
+[animation d'environ 23,3 secondes avec son](images/p41/p41-korobeiniki.mp4).
+La partition suit la mélodie traditionnelle russe en 4/4 à 144 BPM : les
+quatre mesures d'ouverture sont suivies de la section suivante deux fois et
+d'une reprise de deux mesures de cadence. Ces quatorze mesures complètes durent
+environ 23,3 secondes ; l'export suit les mesures écrites et n'est pas tronqué
+à une durée fixe.
+Elle n'emploie pas l'arrangement sonore spécifique au jeu Tetris. La partition
+MusicXML fournit les notes et leurs positions ; le script applique la texture Paper001
+d'ambientCG au papier sombre (licence CC0) et dessine lui-même les lignes et les
+notes. Les lignes de portée sont une encre sombre mate, comme dans la vidéo de
+référence, plutôt que des cylindres métalliques émissifs. Elles restent très
+fines et sont espacées quatre fois plus que dans la gravure originale. Les
+têtes conservent l'échelle de la gravure sur les
+deux axes du plan malgré cet étirement vertical : pleines pour les noires et les
+croches, évidées pour les blanches ; hampes et drapeaux rendent les durées
+reconnaissables. Avant leur frappe, les notes
+restent noires et plastiques ; ensuite, elles deviennent très lumineuses et le
+restent. La trace est un trait chaud à cœur blanc, renforcé par le bloom raster.
+La caméra reste derrière la balle, près du papier, et vise la note suivante avec
+un mouvement lissé.
+
+![Extrait Korobeiniki sur papier sombre à portée encrée](images/p41/p41-korobeiniki.png)
+
+### Démonstration initiale
+
+- Importer une partition MusicXML comme source unique des notes et de leur
+  représentation. Générer la partition sur un plan et associer chaque note à
+  sa position. Limiter le premier périmètre aux notes, silences, accords et
+  mesures simples ; documenter le sous-ensemble accepté (la priorité 42 l'a
+  depuis étendu à toute la notation interprétée).
+- Calculer les trajectoires depuis les événements musicaux, sans dépendre des
+  collisions de particules. Utiliser une balle par voix et, pour les accords,
+  des balles supplémentaires pour les notes simultanées. Faire suivre la
+  partition par la caméra, sans mouvement cinématographique complexe.
+- Utiliser des sphères émissives et des traînées animées. Jouer les notes avec
+  Web Audio API après interaction utilisateur, avec quelques timbres synthétiques
+  intégrés et sans fichiers d'instruments externes.
+- Partager une chronologie entre les impacts et l'audio, y compris pour la
+  lecture, la pause et la reprise. Exporter directement depuis le viewer une
+  vidéo avec son synchronisé, avec un rendu déterministe image par image.
+- Valider d'abord un extrait court à 512p raster et 25 images/s, comprenant
+  plusieurs durées de notes, voix et accords. Vérifier les impacts et le son en
+  lecture et dans la vidéo exportée ; fournir un script d'exemple et son rendu.
+
+### Évolutions ultérieures
+
+Réalisées par la [priorité 42](#priorité-42--reproduction-fidèle-de-la-visualisation-de-référence) :
+import MIDI avec partition MusicXML (tempo, temps, durées et vélocités
+appariés, avec diagnostics), interprétation complète de la notation (reprises,
+sauts, changements de tempo, liaisons, point d'orgue, arpèges, agréments,
+ornements, transposition, nuances), timbre `piano` avec réverbération et
+caméra cadrant plusieurs voix.
 ## Priorité 39 : rendu distribué sur plusieurs machines (grille de rendu)
 
 Le viewer répartit des plages indépendantes d'échantillons du path tracer

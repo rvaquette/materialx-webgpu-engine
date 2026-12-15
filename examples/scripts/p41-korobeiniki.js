@@ -290,6 +290,7 @@ await render();
 await scoreAudio(music, { waveform: "sine" });
 await setTime(24);
 await render();
-await save("p41-korobeiniki.png");
-await setTime(0);
-await video("p41-korobeiniki.mp4", { start: 0, end, fps: 25 });
+// Exports (décommenter) : image à 1 s, puis vidéo complète avec le son.
+// await save("p41-korobeiniki.png");
+// await setTime(0);
+// await video("p41-korobeiniki.mp4", { start: 0, end, fps: 25 });
