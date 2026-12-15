@@ -210,7 +210,7 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
 | `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
-| `await scoreAudio(score.animation, { waveform: "sine", reverb: 0 })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"`, `"square"` ou `"piano"` (corde frappée : attaque brève, extinction selon la hauteur, timbre qui s'assombrit). `reverb` (0 à 1, 0 par défaut) ajoute une réverbération de salle synthétique et déterministe. L'export `video()` ajoute automatiquement cette bande-son. |
+| `await scoreAudio(score.animation, { waveform: "sine", reverb: 0 })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"`, `"square"`, `"piano"` (corde frappée : attaque brève, extinction selon la hauteur, timbre qui s'assombrit) ou `"organ"` (jeux de fonds d'orgue 8', 4', 2 2/3', 2'… : attaque de tuyau, son tenu jusqu'au relâchement). `reverb` (0 à 1, 0 par défaut) ajoute une réverbération de salle synthétique et déterministe. L'export `video()` ajoute automatiquement cette bande-son. |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
@@ -312,9 +312,12 @@ Pour une `Sphere`, une `PointLight` ou une `SphereLight`,
 `translateKeyframes = [{ time: 0, translate: [0, 0, 0] }, { time: 24, translate: [1, 0, 0] }]`
 anime la translation, et
 `visibilityKeyframes = [{ time: 0, visible: true }, { time: 24, visible: false }]`
-anime la visibilité d'une sphère, d'un cylindre, d'une extrusion ou d'un tube, et
-`scaleKeyframes = [{ time: 0, scale: 0.1 }, { time: 24, scale: [3, 1, 3] }]` leur
-échelle (un facteur ou trois), appliquée après la translation. Les temps sont des codes USD
+anime la visibilité d'une sphère, d'un cylindre, d'une extrusion, d'un tube ou d'un
+`Volume` (feu, fumée…), et
+`scaleKeyframes = [{ time: 0, scale: 0.1 }, { time: 24, scale: [3, 1, 3] }]`
+l'échelle des sphères, cylindres, extrusions et tubes (un facteur ou trois),
+appliquée après la translation ; le champ d'un volume reste à sa place et à sa
+taille d'origine. Les temps sont des codes USD
 (24 par seconde par défaut), strictement croissants ; chaque tableau comporte
 de 2 à 10 000 clés, ou est vide pour supprimer l'animation. La translation
 et l'échelle sont interpolées linéairement, la visibilité change par paliers. Une sphère animée ne
@@ -551,7 +554,8 @@ supprime le système. Ses données `engine:particles` sont propres au moteur.
 | `prototype` | Objet de surface scripté ; son matériau s'applique à toutes les particules. |
 | `preset` | `"waterfall"`, `"mist"`, `"sparks"`, `"rain"` ou `"snow"` ; initialise forces et dimensions, modifiables ensuite. |
 | `count`, `seed` | Nombre maximal d'instances et graine entière non signée 32 bits. |
-| `emission`, `rate`, `lifetime` | `"continuous"` ou `"burst"` ; débit par seconde et durée de vie en secondes. En continu, `count >= rate * lifetime`. L'impulsion se produit à l'instant zéro. |
+| `emission`, `rate`, `lifetime` | `"continuous"` ou `"burst"` ; débit par seconde et durée de vie en secondes. En continu, `count >= rate * lifetime`. Sans `bursts`, l'impulsion se produit à l'instant zéro. |
+| `bursts` | Instants des salves en secondes (au plus `count`), par exemple aux notes d'une partition ; passe l'émission en `"burst"`. La salve k émet les particules d'indice `i % bursts.length == k`, soit `count / bursts.length` chacune ; `[]` revient à une impulsion unique à zéro. |
 | `origin`, `positionSpread` | Centre et demi-étendue de la boîte d'émission, en unités de scène. |
 | `velocity`, `velocitySpread` | Vitesse initiale et amplitude de variation par axe. |
 | `gravity`, `wind`, `turbulence` | Accélérations et amplitude du bruit procédural. |
@@ -559,6 +563,7 @@ supprime le système. Ses données `engine:particles` sont propres au moteur.
 | `ground` | Hauteur du plan horizontal de collision ; `null` désactive le plan. |
 | `sphere`, `collider` | Collision sphérique : `{ center: [x,y,z], radius }`, ou objet `Sphere` scripté à échelle uniforme. `null` désactive la propriété ; `collider` prend priorité sur `sphere`. |
 | `size`, `trail` | Échelle uniforme ou largeur de traînée, et durée de la traînée en secondes (`0` la désactive). Pour une traînée, utiliser un prototype de hauteur 1 orienté suivant Y. |
+| `fade` | Part de la largeur perdue au fil de la vie, de 0 (constante, défaut) à 1 : la particule s'amincit jusqu'à disparaître au bout de `lifetime`. |
 | `duration` | Fin de la timeline en codes temporels USD ; 24 codes correspondent par défaut à une seconde. |
 
 La simulation repose sur un pas borné : des objets rapides peuvent traverser

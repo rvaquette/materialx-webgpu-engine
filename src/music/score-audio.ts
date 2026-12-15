@@ -1,5 +1,5 @@
-export type ScoreAudioWaveform = 'sine' | 'triangle' | 'square' | 'piano';
-export const SCORE_AUDIO_WAVEFORMS: readonly ScoreAudioWaveform[] = ['sine', 'triangle', 'square', 'piano'];
+export type ScoreAudioWaveform = 'sine' | 'triangle' | 'square' | 'piano' | 'organ';
+export const SCORE_AUDIO_WAVEFORMS: readonly ScoreAudioWaveform[] = ['sine', 'triangle', 'square', 'piano', 'organ'];
 
 export interface ScoreAudioNote {
   time: number;
@@ -20,7 +20,7 @@ const MAX_DURATION_SECONDS = 180;
 
 export function createScoreAudioDefinition(animation: unknown, waveform: unknown = 'sine', reverb: unknown = 0): ScoreAudioDefinition {
   if (!SCORE_AUDIO_WAVEFORMS.includes(waveform as ScoreAudioWaveform)) {
-    throw new Error('waveform must be sine, triangle, square or piano.');
+    throw new Error('waveform must be sine, triangle, square, piano or organ.');
   }
   if (typeof reverb !== 'number' || !Number.isFinite(reverb) || reverb < 0 || reverb > 1) {
     throw new Error('reverb must be a number from 0 to 1.');
@@ -52,6 +52,8 @@ export function createScoreAudioDefinition(animation: unknown, waveform: unknown
 }
 
 const PIANO_PARTIALS = [0, 1, 0.55, 0.32, 0.22, 0.14, 0.1, 0.07, 0.05, 0.035, 0.025, 0.018, 0.012];
+/** Pipe organ principal registration: 8' + 4' + 2 2/3' + 2' + 1 3/5' + 1' ranks. */
+const ORGAN_PARTIALS = [0, 1, 0.62, 0.34, 0.42, 0.12, 0.2, 0, 0.16];
 
 /** Deterministic stereo room impulse: decaying noise, so exported audio is reproducible. */
 function roomImpulse(context: BaseAudioContext, seconds = 1.8): AudioBuffer {
@@ -92,6 +94,9 @@ function scheduleNotes(
   const piano = score.waveform === 'piano'
     ? context.createPeriodicWave(new Float32Array(PIANO_PARTIALS.length), Float32Array.from(PIANO_PARTIALS))
     : undefined;
+  const organ = score.waveform === 'organ'
+    ? context.createPeriodicWave(new Float32Array(ORGAN_PARTIALS.length), Float32Array.from(ORGAN_PARTIALS))
+    : undefined;
   const voices: Array<{ oscillator: OscillatorNode; endTime: number }> = [];
   for (const note of score.notes) {
     const noteEnd = Math.min(note.time + note.duration, scoreEnd);
@@ -121,9 +126,11 @@ function scheduleNotes(
       oscillator.connect(tone);
       tone.connect(envelope);
     } else {
-      const attack = Math.min(0.012, duration * 0.25);
-      const release = Math.min(0.045, duration * 0.5);
-      oscillator.type = score.waveform as OscillatorType;
+      // Organ pipes speak more slowly than a plucked oscillator and sustain until released.
+      const attack = Math.min(organ ? 0.035 : 0.012, duration * 0.25);
+      const release = Math.min(organ ? 0.08 : 0.045, duration * 0.5);
+      if (organ) oscillator.setPeriodicWave(organ);
+      else oscillator.type = score.waveform as OscillatorType;
       const peak = 0.28 * note.velocity;
       envelope.gain.linearRampToValueAtTime(peak, startTime + attack);
       envelope.gain.setValueAtTime(peak, endTime - release);

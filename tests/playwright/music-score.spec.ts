@@ -334,11 +334,18 @@ test('Piano timbre with room reverberation renders a decaying tail after the not
     const note = { notes: [{ time: 0, duration: 0.2, midi: 60 }] };
     const dry = (await renderScoreAudio(createScoreAudioDefinition(note, 'piano'), 0, 1)).getChannelData(0);
     const wet = (await renderScoreAudio(createScoreAudioDefinition(note, 'piano', 0.5), 0, 1)).getChannelData(0);
-    return { attack: peak(dry, 0, 0.05), sustain: peak(dry, 0.15, 0.2), dryTail: peak(dry, 0.6, 0.9), wetTail: peak(wet, 0.6, 0.9) };
+    return { attack: peak(dry, 0, 0.05), sustain: peak(dry, 0.15, 0.2), dryTail: peak(dry, 0.6, 0.9), wetTail: peak(wet, 0.6, 0.9),
+      organ: await (async () => {
+        const held = (await renderScoreAudio(createScoreAudioDefinition({ notes: [{ time: 0, duration: 1, midi: 60 }] }, 'organ'), 0, 1.3)).getChannelData(0);
+        return { early: peak(held, 0.1, 0.2), late: peak(held, 0.8, 0.9), after: peak(held, 1.15, 1.3) };
+      })() };
   });
   expect(result.attack).toBeGreaterThan(0.02);
   expect(result.sustain).toBeLessThan(result.attack);
   expect(result.wetTail).toBeGreaterThan(result.dryTail * 4);
+  // An organ pipe holds its level until released, then stops.
+  expect(result.organ.late).toBeGreaterThan(result.organ.early * 0.9);
+  expect(result.organ.after).toBeLessThan(result.organ.late * 0.05);
 });
 
 test('MusicXML notes render a non-silent audio buffer at the requested duration', async ({ page }) => {

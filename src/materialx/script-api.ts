@@ -1786,6 +1786,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     rate: number;
     size: number;
     trail: number;
+    fade: number;
     duration: number;
     preset?: string;
     removed: boolean;
@@ -2067,8 +2068,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (particle.settings.count > 512) throw new ScriptError(`${particle.name}: at most 512 particle instances are supported.`);
       if (!(Number.isFinite(particle.size) && particle.size >= 0.000001 && particle.size <= 10000)
           || !(Number.isFinite(particle.trail) && particle.trail >= 0 && particle.trail <= 10)
+          || !(Number.isFinite(particle.fade) && particle.fade >= 0 && particle.fade <= 1)
           || !(Number.isFinite(particle.duration) && particle.duration > 0 && particle.duration <= 2400000)) {
-        throw new ScriptError(`${particle.name}: invalid size, trail or duration.`);
+        throw new ScriptError(`${particle.name}: invalid size, trail, fade or duration.`);
       }
       const settings = structuredClone(particle.settings);
       if (particle.collider) {
@@ -2088,7 +2090,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         positions: Array(particle.settings.count * 3).fill(0),
         orientations: Array.from({ length: particle.settings.count }, () => [1, 0, 0, 0]).flat(),
         scales: Array(particle.settings.count * 3).fill(1),
-        particles: { settings, size: particle.size, trail: particle.trail, duration: particle.duration },
+        particles: { settings, size: particle.size, trail: particle.trail, fade: particle.fade, duration: particle.duration },
       });
     }
     return { objects, instancers, documents, urls };
@@ -2777,12 +2779,12 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     },
     scoreAudio: (animation: unknown, audioOptions?: unknown): PromiseLike<void> => {
       if (audioOptions !== undefined && (typeof audioOptions !== 'object' || audioOptions === null || Array.isArray(audioOptions))) {
-        throw new ScriptError('scoreAudio options must be { waveform?: "sine" | "triangle" | "square" | "piano", reverb?: number }.');
+        throw new ScriptError('scoreAudio options must be { waveform?: "sine" | "triangle" | "square" | "piano" | "organ", reverb?: number }.');
       }
       const { waveform = 'sine', reverb = 0, ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
       if (Object.keys(extra).length) throw new ScriptError(`scoreAudio: unknown options ${Object.keys(extra).join(', ')}.`);
       if (!SCORE_AUDIO_WAVEFORMS.includes(waveform as ScoreAudioWaveform)) {
-        throw new ScriptError('scoreAudio waveform must be sine, triangle, square or piano.');
+        throw new ScriptError('scoreAudio waveform must be sine, triangle, square, piano or organ.');
       }
       if (typeof reverb !== 'number' || !Number.isFinite(reverb) || reverb < 0 || reverb > 1) {
         throw new ScriptError('scoreAudio reverb must be a number from 0 to 1.');
@@ -3263,7 +3265,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         for (let i = 2; objectNames.has(name); i++) name = `particles_${i}`;
         objectNames.add(name);
         const system: ScriptParticles = {
-          name, rate: 64, size: 0.05, trail: 0, duration: 72, removed: false,
+          name, rate: 64, size: 0.05, trail: 0, fade: 0, duration: 72, removed: false,
           settings: {
             count: 128, seed: 1, emission: { kind: 'continuous', rate: 64 }, lifetime: 2,
             origin: [0, 1, 0], positionSpread: [0, 0, 0], velocity: [0, 0, 0], velocitySpread: [0, 0, 0],
@@ -3277,8 +3279,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (key === 'prototype') return system.prototype && objectReferences.get(system.prototype);
             if (key === 'collider') return system.collider && objectReferences.get(system.collider);
             if (key === 'preset') return system.preset;
-            if (key === 'rate' || key === 'size' || key === 'trail' || key === 'duration') return system[key];
+            if (key === 'rate' || key === 'size' || key === 'trail' || key === 'fade' || key === 'duration') return system[key];
             if (key === 'emission') return system.settings.emission.kind;
+            if (key === 'bursts') return system.settings.emission.kind === 'burst' ? [...system.settings.emission.times ?? []] : [];
             if (key === 'sphere') return system.settings.sphere && structuredClone(system.settings.sphere);
             if (typeof key !== 'string' || !(key in system.settings)) return undefined;
             const value = system.settings[key as keyof ParticleSimulation];
@@ -3315,7 +3318,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             } else if (key === 'emission') {
               if (value !== 'continuous' && value !== 'burst') throw new ScriptError('ParticleSystem.emission expects "continuous" or "burst".');
               system.settings.emission = value === 'burst' ? { kind: 'burst' } : { kind: 'continuous', rate: system.rate };
-            } else if (key === 'rate' || key === 'size' || key === 'trail' || key === 'duration') {
+            } else if (key === 'bursts') {
+              if (!Array.isArray(value) || value.length > 512) throw new ScriptError('ParticleSystem.bursts expects an array of at most 512 times in seconds.');
+              const times = finiteNumbers(value, value.length, 'ParticleSystem.bursts');
+              system.settings.emission = times.length ? { kind: 'burst', times } : { kind: 'burst' };
+            } else if (key === 'rate' || key === 'size' || key === 'trail' || key === 'fade' || key === 'duration') {
               if (typeof value !== 'number' || !Number.isFinite(value)) throw new ScriptError(`ParticleSystem.${key} expects a finite number.`);
               system[key] = value;
               if (key === 'rate' && system.settings.emission.kind === 'continuous') system.settings.emission = { kind: 'continuous', rate: value };

@@ -52,8 +52,19 @@ const mx_volume_domains: array<vec3u, ${count}> = array<vec3u, ${count}>(
 );
 fn mx_volume_domain_inside(domain: vec3u, point: vec3f) -> u32 {
   let direction = normalize(vec3f(0.739, 0.521, 0.427));
-  var origin = point;
   var count = 0i;
+  // Small closed meshes (a Volume box has 12 triangles): count the signed crossings of every triangle
+  // directly; traversing the whole BVH per domain made many volumes quadratic and hung the raster pass.
+  if (domain.z - domain.y <= 64u) {
+    for (var tri = domain.y; tri < domain.z; tri++) {
+      if (intersect_tri_min(tri, point, direction, 1e30, 0.0).w > 0.5) {
+        let normal = cross(tri_vertex(tri, 1u) - tri_vertex(tri, 0u), tri_vertex(tri, 2u) - tri_vertex(tri, 0u));
+        count += select(-1i, 1i, dot(direction, normal) > 0.0);
+      }
+    }
+    return u32(max(count, 0));
+  }
+  var origin = point;
   for (var crossing = 0u; crossing <= domain.z - domain.y; crossing++) {
     // The point is already off any surface: a ray epsilon here would miss a face just ahead of it.
     let hit = traverse_range(origin, direction, 1e30, false, 0.0, domain.y, domain.z);
@@ -284,6 +295,32 @@ export function bakeVolumeGrid(
   return finishVolumeGrid(data, size, bounds, extent);
 }
 
+const volumeBakePipelines = new WeakMap<GPUDevice, Map<string, GPUComputePipeline>>();
+const VOLUME_BAKE_PIPELINE_CACHE = 64;
+
+/**
+ * Bake pipelines by shader code: animated volumes are re-baked every frame with new uniform values
+ * but the same code, and recompiling each one dominated video frames with many volumes.
+ */
+function volumeBakePipeline(device: GPUDevice, code: string): GPUComputePipeline {
+  let cache = volumeBakePipelines.get(device);
+  if (!cache) volumeBakePipelines.set(device, cache = new Map());
+  let pipeline = cache.get(code);
+  if (pipeline) {
+    cache.delete(code);
+  } else {
+    const started = performance.now();
+    pipeline = device.createComputePipeline({
+      layout: 'auto',
+      compute: { module: device.createShaderModule({ code }), entryPoint: 'mx_bake' },
+    });
+    performance.measure('volume:bake-compile', { start: started, end: performance.now() });
+    if (cache.size >= VOLUME_BAKE_PIPELINE_CACHE) cache.delete(cache.keys().next().value!);
+  }
+  cache.set(code, pipeline);
+  return pipeline;
+}
+
 /** Bake procedural volume expressions with the same IR used by raster and CPU reference paths. */
 export async function bakeVolumeGridGpu(
   device: GPUDevice,
@@ -402,10 +439,7 @@ fn mx_bake(@builtin(global_invocation_id) global_id: vec3u) {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     if (uniform && uniformData) device.queue.writeBuffer(uniform, 0, uniformData);
-    const pipeline = device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: device.createShaderModule({ code: shader }), entryPoint: 'mx_bake' },
-    });
+    const pipeline = volumeBakePipeline(device, shader);
     const entries: GPUBindGroupEntry[] = [{ binding: outputBinding, resource: { buffer: storage } }];
     if (uniform) entries.push({ binding: 0, resource: { buffer: uniform } });
     const bindGroup = device.createBindGroup({

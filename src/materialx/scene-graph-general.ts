@@ -907,11 +907,12 @@ function runtimeDiagnostics(graph: GeneralSceneGraph): GeneralSceneDiagnostic[] 
         };
         if (!('preset' in snapshot.values)) validateParticleSimulation({
           ...values,
-          emission: values.emission === 'continuous' ? { kind: 'continuous', rate: values.rate } : { kind: values.emission },
+          emission: values.emission === 'continuous' ? { kind: 'continuous', rate: values.rate }
+            : { kind: values.emission, ...(Array.isArray(values.bursts) && values.bursts.length ? { times: values.bursts } : {}) },
         } as unknown as ParticleSimulation);
-        const { size, trail, duration } = values as { size: number; trail: number; duration: number };
-        if (!(size >= 0.000001 && size <= 10000 && trail >= 0 && trail <= 10 && duration > 0 && duration <= 2400000)) {
-          reject('ParticleSystem: invalid size, trail or duration.');
+        const { size, trail, fade, duration } = values as { size: number; trail: number; fade: number; duration: number };
+        if (!(size >= 0.000001 && size <= 10000 && trail >= 0 && trail <= 10 && fade >= 0 && fade <= 1 && duration > 0 && duration <= 2400000)) {
+          reject('ParticleSystem: invalid size, trail, fade or duration.');
         }
       } catch (error) { report(snapshot.last, error); }
     }

@@ -1531,7 +1531,7 @@ lazy = new Noise3d("float");
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60, velocity: 1.1 }] });', EXPRESSIONS, { host }))
       .rejects.toThrow(/normalized velocity/);
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "sawtooth" });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/waveform must be sine, triangle, square or piano/);
+      .rejects.toThrow(/waveform must be sine, triangle, square, piano or organ/);
   });
 
   it('drives the viewer through the host, in order, and only validates without one', async () => {
@@ -2013,6 +2013,30 @@ describe('scripted primitives', () => {
     await expect(runScript(`ring = new Tube({ points: [[0,0,0], [1,0,0]] });
       ring.scaleKeyframes = [{ time: 0, scale: [1, 1] }, { time: 1, scale: 2 }];`, LIBRARY)).rejects.toThrow(/scaleKeyframes/);
   });
+
+  it('exports dated particle bursts and animated volume visibility', async () => {
+    const calls: Call[] = [];
+    await runScript(`
+      streak = new Cylinder();
+      sparks = new ParticleSystem({ prototype: streak, preset: "sparks", count: 8 });
+      sparks.emission = "burst";
+      sparks.bursts = [0.5, 1.25];
+      sparks.fade = 0.8;
+      flame = new Volume({ width: 1, height: 2, length: 1 });
+      flame.visibilityKeyframes = [{ time: 0, visible: false }, { time: 12, visible: true }];
+      await render();
+    `, LIBRARY, { host: recorder(calls) });
+    const usda = calls[0]![1] as string;
+    expect(usda).toContain('\\"times\\":[0.5,1.25]');
+    expect(usda).toContain('\\"fade\\":0.8');
+    const { importUsdaLayer } = await import('../../src/render/usd-scene-assets.ts');
+    const imported = await importUsdaLayer('mem:/scene.usda', usda, new Map());
+    expect(evaluateSceneAt(imported.scene, 6).prims.get('/World/flame')?.attributes.get('visibility')?.value).toBe('invisible');
+    expect(evaluateSceneAt(imported.scene, 12).prims.get('/World/flame')?.attributes.get('visibility')?.value).toBe('inherited');
+    await expect(runScript('s = new ParticleSystem(); s.bursts = [0, "x"];', LIBRARY)).rejects.toThrow(/bursts/);
+    await expect(runScript('c = new Cylinder(); s = new ParticleSystem({ prototype: c }); s.fade = 2; await render();', LIBRARY,
+      { host: recorder([]) })).rejects.toThrow(/fade/);
+  }, 15000);
 
   it('rejects invalid sphere keyframes and animated boolean operands', async () => {
     for (const frames of [

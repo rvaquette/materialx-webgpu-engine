@@ -384,6 +384,7 @@ it('wires spatial sampling and emission into both GPU backends', () => {
   const raster = rasterVolumeWgsl(true,true);
   expect(raster).toContain('radiance+tr*background.xyz');
   expect(raster).toContain('source = m.emission');
-  expect(raster).toContain('source += m.scattering*single_scattering');
+  expect(raster).toContain('lightCache = single_scattering(p,rd,mediumIndex');
+  expect(raster).toContain('source += m.scattering*lightCache');
   expect(raster).toContain('shadow_volume');
 });

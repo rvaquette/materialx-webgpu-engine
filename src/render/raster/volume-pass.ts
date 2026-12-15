@@ -86,6 +86,10 @@ ${domains ? `    if (volume_boundary(index)) { activeVolumeCount = mx_update_vol
 // (albedo/2)^i. It vanishes in thin or absorbing media; deep inside a conservative medium the
 // octaves sum to 3x single scattering, the diffusion limit (E/pi against E/(4 pi) isotropic).
 const MS_GAIN = 3.0 / 0.875;
+// In-scattered light varies slowly along a view ray: its shadow rays (each a BVH traversal per
+// light) are traced every LIGHT_STRIDE march steps and reused in between, which kept many emissive
+// volumes from exceeding the GPU watchdog; emission and extinction are still sampled at every step.
+const LIGHT_STRIDE = 8u;
 fn volume_albedo(m: VolumeField) -> f32 {
   let extinction = m.absorption + m.scattering;
   return max(m.scattering.x, max(m.scattering.y, m.scattering.z)) / max(max(extinction.x, max(extinction.y, extinction.z)), 1e-30);
@@ -157,6 +161,9 @@ ${domains ? `  var activeVolumes: array<u32, ${domains.length}>;
 ${domains ? '      for (var domain = 0u; domain < MX_VOLUME_DOMAIN_COUNT; domain++) { mx_march_volumes[domain] = activeVolumes[domain]; }' : ''}
       let count = u32(V.settings.z);
       let ds = hit.t/f32(count);
+${domains ? `      var lightCache: array<vec3f, ${domains.length + 1}>;
+      var lightStep: array<u32, ${domains.length + 1}>;` : `      var lightCache = vec3f(0.0);
+      var lightStep = 0u;`}
       for (var i=0u;i<count;i++) {
         let p = ro+rd*(f32(i)+0.5)*ds;
 ${domains ? `        var extinction = vec3f(0.0);
@@ -174,7 +181,11 @@ ${domains ? `        var extinction = vec3f(0.0);
             extinction += scale * (m.absorption+m.scattering);
             source += scale * m.emission;
             if (max(m.scattering.x,max(m.scattering.y,m.scattering.z)) > 0.0) {
-              source += scale * m.scattering * single_scattering(p,rd,fieldIndex,m.anisotropy,volume_albedo(m));
+              if (lightStep[domain] == 0u || i + 1u >= lightStep[domain] + LIGHT_STRIDE) {
+                lightCache[domain] = single_scattering(p,rd,fieldIndex,m.anisotropy,volume_albedo(m));
+                lightStep[domain] = i + 1u;
+              }
+              source += scale * m.scattering * lightCache[domain];
             }
           }
         }` : `
@@ -187,7 +198,11 @@ ${domains ? `        var extinction = vec3f(0.0);
         }
 ${domains ? '' : `        var source = m.emission;
         if (max(m.scattering.x,max(m.scattering.y,m.scattering.z)) > 0.0) {
-          source += m.scattering*single_scattering(p,rd,mediumIndex,m.anisotropy,volume_albedo(m));
+          if (lightStep == 0u || i + 1u >= lightStep + LIGHT_STRIDE) {
+            lightCache = single_scattering(p,rd,mediumIndex,m.anisotropy,volume_albedo(m));
+            lightStep = i + 1u;
+          }
+          source += m.scattering*lightCache;
         }`}
         radiance += tr*source*integral;
         tr *= stepTr;

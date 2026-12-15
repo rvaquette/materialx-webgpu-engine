@@ -140,6 +140,9 @@ function describeObjects(
 /** Preview fill + framing shared with the capture harness so the live view matches. */
 const PREVIEW_ENV: Vec3 = [0.65, 0.68, 0.72];
 const RASTER_BAND_PIXELS = 256 * 256;
+/** The raster volume pass marches and shadows every pixel: separate bands keep each GPU submission
+ * under the Windows watchdog when many emissive volumes (flames) fill the view. */
+const RASTER_VOLUME_BAND_PIXELS = 256 * 128;
 const RASTER_UNUSED_VARIANT_LIMIT = 16;
 const PATH_TRACE_TILES_PER_REFRESH = 4;
 const PATH_TRACE_MAX_TILES_PER_REFRESH = 16;
@@ -1450,52 +1453,69 @@ export class InteractiveViewer {
   }
 
   async #setObjectParameters(path: string, changes: ReadonlyMap<string, readonly number[]>, resetAccumulation: boolean): Promise<void> {
+    await this.#setManyObjectParameters([[path, changes]], resetAccumulation);
+  }
+
+  /**
+   * Applies parameter changes to several objects; those needing new resources (volumes, shader
+   * changes) share a single rebuild: animated volume materials otherwise rebuilt the scene once each.
+   */
+  async #setManyObjectParameters(
+    entries: Iterable<readonly [string, ReadonlyMap<string, readonly number[]>]>, resetAccumulation: boolean,
+  ): Promise<void> {
     const loaded = this.#loaded;
-    const source = loaded?.parameterResources;
-    const key = source?.instances.find(instance => instance.primPath === path)?.materialKey;
-    const material = key ? source?.materials.get(key) : undefined;
-    if (!loaded || !source || !key || !material || !this.#current) throw new Error(`Unknown editable object: ${path}`);
-    changes = new Map([...changes].filter(([id, value]) => {
-      const current = material.parameters?.find(parameter => parameter.id === id);
-      return !current || value.length !== current.value.length || value.some((component, i) => component !== current.value[i]);
-    }));
-    if (changes.size === 0) return;
-    let updated = changeMaterialParameters(material, changes);
-    const uniformOnly = material.volumeIr === undefined && [...changes.keys()].every(id =>
-      material.parameters?.find(parameter => parameter.id === id)?.update === 'uniform');
-    let rebuild = false;
-    if (!uniformOnly) {
-      const compiled = compileEditableMaterial(updated);
-      const before = buildSceneFrame(source, { surfaceFor: loaded.mtlx.surfaceFor }).draws.find(draw => draw.materialKey === key);
-      const probeMaterials = new Map(source.materials);
-      probeMaterials.set(key, compiled);
-      const after = buildSceneFrame({ ...source, materials: probeMaterials }, { surfaceFor: loaded.mtlx.surfaceFor })
-        .draws.find(draw => draw.materialKey === key);
-      rebuild = material.volumeIr !== undefined || material.parameters?.some(parameter => changes.has(parameter.id) && parameter.update === 'rebuild')
-        || compiled.sceneShader?.code !== material.sceneShader?.code || before?.pass !== after?.pass;
-      if (rebuild) updated = compiled;
-    }
-    const materials = new Map(source.materials);
-    materials.set(key, updated);
-    const parameterResources = { ...source, materials };
-    if (!rebuild) {
-      // Keep baked geometry metadata; source materials retain displacement for future rebuilds.
-      const baked = { ...loaded.resources.materials.get(key)!, parameters: updated.parameters!,
-        surfaceGraph: updated.surfaceGraph!, resolvedSurface: updated.resolvedSurface! };
-      this.#current.updateMaterial(key, baked);
-      const bakedMaterials = new Map(loaded.resources.materials);
-      bakedMaterials.set(key, baked);
-      loaded.resources = { ...loaded.resources, materials: bakedMaterials };
-      loaded.parameterResources = parameterResources;
-      this.#rasterDirty = true;
-      this.#ptDisplayDirty = true;
-      if (resetAccumulation) {
-        this.#current.resetPathTrace();
-        this.#emitStatus();
+    let rebuildMaterials: Map<string, MaterialResource> | undefined;
+    for (const [path, requested] of entries) {
+      const source = loaded?.parameterResources;
+      const key = source?.instances.find(instance => instance.primPath === path)?.materialKey;
+      const material = key ? (rebuildMaterials ?? source?.materials)?.get(key) : undefined;
+      if (!loaded || !source || !key || !material || !this.#current) throw new Error(`Unknown editable object: ${path}`);
+      const changes = new Map([...requested].filter(([id, value]) => {
+        const current = material.parameters?.find(parameter => parameter.id === id);
+        return !current || value.length !== current.value.length || value.some((component, i) => component !== current.value[i]);
+      }));
+      if (changes.size === 0) continue;
+      let updated = changeMaterialParameters(material, changes);
+      const uniformOnly = material.volumeIr === undefined && [...changes.keys()].every(id =>
+        material.parameters?.find(parameter => parameter.id === id)?.update === 'uniform');
+      let rebuild = false;
+      if (!uniformOnly) {
+        const compiled = compileEditableMaterial(updated);
+        const before = buildSceneFrame(source, { surfaceFor: loaded.mtlx.surfaceFor }).draws.find(draw => draw.materialKey === key);
+        const probeMaterials = new Map(source.materials);
+        probeMaterials.set(key, compiled);
+        const after = buildSceneFrame({ ...source, materials: probeMaterials }, { surfaceFor: loaded.mtlx.surfaceFor })
+          .draws.find(draw => draw.materialKey === key);
+        rebuild = material.volumeIr !== undefined || material.parameters?.some(parameter => changes.has(parameter.id) && parameter.update === 'rebuild')
+          || compiled.sceneShader?.code !== material.sceneShader?.code || before?.pass !== after?.pass;
+        if (rebuild) updated = compiled;
       }
-      return;
+      const materials = new Map(source.materials);
+      materials.set(key, updated);
+      const parameterResources = { ...source, materials };
+      if (!rebuild && !rebuildMaterials) {
+        // Keep baked geometry metadata; source materials retain displacement for future rebuilds.
+        const baked = { ...loaded.resources.materials.get(key)!, parameters: updated.parameters!,
+          surfaceGraph: updated.surfaceGraph!, resolvedSurface: updated.resolvedSurface! };
+        this.#current.updateMaterial(key, baked);
+        const bakedMaterials = new Map(loaded.resources.materials);
+        bakedMaterials.set(key, baked);
+        loaded.resources = { ...loaded.resources, materials: bakedMaterials };
+        loaded.parameterResources = parameterResources;
+        this.#rasterDirty = true;
+        this.#ptDisplayDirty = true;
+        if (resetAccumulation) {
+          this.#current.resetPathTrace();
+          this.#emitStatus();
+        }
+        continue;
+      }
+      rebuildMaterials ??= new Map(source.materials);
+      rebuildMaterials.set(key, updated);
     }
-    await this.#rebuildMaterialResources(loaded, parameterResources);
+    if (loaded?.parameterResources && rebuildMaterials) {
+      await this.#rebuildMaterialResources(loaded, { ...loaded.parameterResources, materials: rebuildMaterials });
+    }
   }
 
   async #rebuildMaterialResources(loaded: LoadedUsdScene, parameterResources: SceneResources): Promise<void> {
@@ -2375,9 +2395,10 @@ export class InteractiveViewer {
     try {
       do {
         this.#materialAnimationPending = false;
-        for (const [path, changes] of this.#animatedMaterialChanges()) {
+        const animated = this.#animatedMaterialChanges();
+        if (animated.size) {
           changed = true;
-          await this.#setObjectParameters(path, changes, false);
+          await this.#setManyObjectParameters(animated, false);
         }
       } while (this.#materialAnimationPending && !this.#disposed);
     } finally {
@@ -3602,11 +3623,14 @@ export class InteractiveViewer {
       let volumeScene: PathTraceScene | undefined;
       const volumeBuffers = new Map<number, GPUBuffer>();
       if ([...resources.materials.values()].some(material => material.volumeIr)) {
-        volumeScene = loaded.compiled?.pathTrace ?? await buildCachedPathTraceScene(resources, {
+        const volumeOptions = {
           lights: loaded.lights, surfaceFor: loaded.mtlx.surfaceFor,
           frameCamera: { viewProj: cameraViewProj, eye: cameraEye, exposure },
           environment: frame.environment, settings: pathTraceSettings(loaded.scene),
-        });
+        };
+        // Procedural fields are baked on the GPU like the path tracer's; the CPU interpreter is far slower.
+        volumeScene = loaded.compiled?.pathTrace ?? await buildCachedPathTraceScene(resources, volumeOptions, undefined,
+          await bakePathTraceVolumeGridsGpu(device, resources, volumeOptions));
         const hasVolumeGrid = volumeScene.volumeData !== undefined;
         const volumeDomains = pathTraceVolumeDomains(volumeScene);
         const [compiled] = await compileShaderBatch(device, [{
@@ -3836,11 +3860,19 @@ export class InteractiveViewer {
         }
         if (volumePipeline && targets.volumeView && targets.volumeBindGroup && volumeUniform) {
           device.queue.writeBuffer(volumeUniform,112,new Float32Array([...rasterBackground(),0,width,height,64,(frame.analyticLights?.length ?? 0)/28]));
-          const pass = encoder.beginRenderPass({ colorAttachments: [{ view: targets.volumeView,loadOp:'clear',storeOp:'store' }] });
-          pass.setPipeline(volumePipeline);
-          pass.setBindGroup(0,targets.volumeBindGroup);
-          pass.draw(3);
-          pass.end();
+          const volumeRows = Math.max(1, Math.floor(RASTER_VOLUME_BAND_PIXELS / width));
+          for (let y = 0; y < height; y += volumeRows) {
+            const pass = encoder.beginRenderPass({ colorAttachments: [{ view: targets.volumeView, loadOp: y === 0 ? 'clear' : 'load', storeOp: 'store' }] });
+            pass.setPipeline(volumePipeline);
+            pass.setBindGroup(0,targets.volumeBindGroup);
+            pass.setScissorRect(0, y, width, Math.min(volumeRows, height - y));
+            pass.draw(3);
+            pass.end();
+            if (y + volumeRows < height) {
+              device.queue.submit([encoder.finish()]);
+              encoder = device.createCommandEncoder();
+            }
+          }
         }
         device.queue.writeBuffer(resolveUniform, 0, new Float32Array([currentExposure, tonemapIndex(currentTonemap)]));
         const displayTarget = imageShader.targetView(width, height, targetView);

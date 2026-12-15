@@ -95,8 +95,8 @@ export const SHAPE_DEFAULTS: Readonly<Record<string, Readonly<Record<string, unk
 
 /** Classes accepting `translateKeyframes`, `visibilityKeyframes` and `scaleKeyframes`. */
 export const TRANSLATE_KEYED: ReadonlySet<string> = new Set(['Sphere', 'PointLight', 'SphereLight']);
-export const VISIBILITY_KEYED: ReadonlySet<string> = new Set(['Sphere', 'Cylinder', 'Extrusion', 'Tube']);
-export const SCALE_KEYED: ReadonlySet<string> = VISIBILITY_KEYED;
+export const VISIBILITY_KEYED: ReadonlySet<string> = new Set(['Sphere', 'Cylinder', 'Extrusion', 'Tube', 'Volume']);
+export const SCALE_KEYED: ReadonlySet<string> = new Set(['Sphere', 'Cylinder', 'Extrusion', 'Tube']);
 
 const TRANSLATE_KEYFRAMES_DEF: ScriptPortDef = {
   name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD',
@@ -282,6 +282,7 @@ export function particleSystemScriptDef(className: string): ScriptNodeDef | unde
       { name: 'count', type: 'integer', default: 128, min: 1, max: 512 },
       { name: 'seed', type: 'integer', default: 1 },
       { name: 'emission', type: 'string', default: 'continuous', enum: ['continuous', 'burst'] },
+      { name: 'bursts', type: 'array', doc: 'Instants des salves en secondes (émission "burst") ; chaque salve reçoit sa part des particules.' },
       { name: 'rate', type: 'float', default: 64, doc: 'Particules par seconde.' },
       { name: 'lifetime', type: 'float', default: 2, doc: 'Durée de vie en secondes.' },
       { name: 'origin', type: 'vector3', default: [0, 1, 0] },
@@ -298,6 +299,7 @@ export function particleSystemScriptDef(className: string): ScriptNodeDef | unde
       { name: 'collider', type: 'object', doc: 'Sphère de scène de taille uniforme utilisée comme collision.' },
       { name: 'size', type: 'float', default: 0.05 },
       { name: 'trail', type: 'float', default: 0, doc: 'Longueur temporelle de la traînée, en secondes.' },
+      { name: 'fade', type: 'float', default: 0, min: 0, max: 1, doc: 'Largeur perdue au fil de la vie : 0 constante, 1 s\'éteint à la fin de la durée de vie.' },
       { name: 'duration', type: 'float', default: 72, doc: 'Fin de la timeline en codes de temps.' },
     ],
     outputs: [],
@@ -374,7 +376,7 @@ export interface StageInstancer {
   positions: readonly number[];
   orientations: readonly number[];
   scales: readonly number[];
-  particles?: { settings: import('../render/particle-compute.ts').ParticleSimulation; size: number; trail: number; duration: number };
+  particles?: { settings: import('../render/particle-compute.ts').ParticleSimulation; size: number; trail: number; fade: number; duration: number };
 }
 
 function volumePrimitiveMesh(width: number, height: number, length: number): RawMesh {
@@ -556,7 +558,7 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
       `        quath[] orientations = ${tuples(instancer.orientations, 4)}`,
       `        float3[] scales = ${tuples(instancer.scales, 3)}`,
       ...(instancer.particles ? [
-        `        custom string engine:particles = ${JSON.stringify(JSON.stringify({ settings: instancer.particles.settings, size: instancer.particles.size, trail: instancer.particles.trail }))}`,
+        `        custom string engine:particles = ${JSON.stringify(JSON.stringify({ settings: instancer.particles.settings, size: instancer.particles.size, trail: instancer.particles.trail, fade: instancer.particles.fade }))}`,
         `        custom float engine:particleClock.timeSamples = { 0: 0, ${number(instancer.particles.duration)}: ${number(instancer.particles.duration)} }`,
       ] : []),
       ...body.replace(`"${instancer.prototype.name}"`, '"Prototype"').split('\n').filter(Boolean).map(line => `    ${line}`),

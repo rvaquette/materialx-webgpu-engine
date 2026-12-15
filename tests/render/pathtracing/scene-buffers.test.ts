@@ -7,6 +7,7 @@ import {
   readLayeredClosure,
   PT_TRIANGLE_FLOATS,
   PT_MATERIAL_FLOATS,
+  volumeGridSizeFor,
   type PathTraceScene,
   type PreparedPathTraceGeometry,
 } from '../../../src/render/pathtracing/scene-buffers.ts';
@@ -1011,5 +1012,13 @@ describe('interior medium oracle wiring', () => {
     const bs = sampler.sampleBsdf(hit, [0, 0, 1], createPcg32(7))!;
     expect(bs).not.toBeNull();
     expect(bs.transmission).toBe(false);
+  });
+});
+
+describe('volumeGridSizeFor', () => {
+  it('keeps the full grid for a few volumes and coarsens many so they fit the volume atlas', () => {
+    expect(volumeGridSizeFor(1)).toBe(64);
+    expect(volumeGridSizeFor(18)).toBe(40);
+    for (const count of [1, 5, 6, 18, 100]) expect(count * volumeGridSizeFor(count) ** 3 * 11).toBeLessThanOrEqual(2 ** 24);
   });
 });

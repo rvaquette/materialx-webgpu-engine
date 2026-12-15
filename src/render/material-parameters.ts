@@ -979,13 +979,15 @@ function parameterizeMaterial(material: MaterialResource, policy: ParameterPolic
     const reachable = reachableRebuildNodes(material);
     for (const [nodeId, node] of nodes) {
       if (!CLOCK_CATEGORIES.has(node.category) || !reachable.has(nodeId)) continue;
+      // A uniform clock keeps the bake shader identical from frame to frame: only its value changes.
+      const uniform = `parameter_${parameters.length}`;
       parameters.push({
         id: `clock:${nodeId}`, label: `${nodeId} / time code`, type: 'float', value: [0], initial: [0],
-        update: 'rebuild', nodeId, input: CLOCK_INPUT, clock: true,
+        update: 'rebuild', uniform, nodeId, input: CLOCK_INPUT, clock: true,
       });
       nodes.set(nodeId, { ...node, inputs: [
         ...node.inputs.filter(input => input.name !== CLOCK_INPUT),
-        { name: CLOCK_INPUT, type: 'float', source: { kind: 'value', type: 'float', value: '0' },
+        { name: CLOCK_INPUT, type: 'float', source: { kind: 'value', type: 'float', value: '0' }, parameter: uniform,
           provenance: { namePath: `${nodeId}/${CLOCK_INPUT}` } },
       ] });
     }

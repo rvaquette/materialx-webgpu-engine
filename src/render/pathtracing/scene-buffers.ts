@@ -21,7 +21,7 @@ import type { SceneResources } from '../scene-resources.ts';
 import type { VolumeMedium } from '../../compiler/volume-ir.ts';
 import {
   bakeVolumeGrid, bakeVolumeGridGpu, sampleVolumeGrid, sampleVolumeEmitter, volumeTransmittance,
-  VOLUME_FIELD_GRID_SIZE, type BakedVolumeGrid, type VolumeField,
+  VOLUME_FIELD_GRID_SIZE, VOLUME_GPU_GRID_SIZE, VOLUME_VOXEL_FLOATS, type BakedVolumeGrid, type VolumeField,
 } from '../volume-field.ts';
 import {
   buildSceneFrame,
@@ -194,14 +194,28 @@ export async function bakePathTraceVolumeGridsGpu(
   device: GPUDevice, resources: SceneResources, options: BuildPathTraceSceneOptions = {},
 ): Promise<Map<string, BakedVolumeGrid>> {
   const grids = new Map<string, BakedVolumeGrid>();
-  const domains = collectVolumeBakeDomains(resources, options);
-  for (const [materialKey, domain] of domains) {
+  const domains = [...collectVolumeBakeDomains(resources, options)].filter(([materialKey, domain]) => {
     const material = resources.materials.get(materialKey);
-    if (!material?.volumeIr || material.volumeMedium || domain.sources.length) continue;
-    const grid = await bakeVolumeGridGpu(device, material.volumeIr, domain.bounds, material.parameters ?? []);
+    return material?.volumeIr && !material.volumeMedium && !domain.sources.length;
+  });
+  const size = volumeGridSizeFor(domains.length);
+  const started = performance.now();
+  for (const [materialKey, domain] of domains) {
+    const material = resources.materials.get(materialKey)!;
+    const grid = await bakeVolumeGridGpu(device, material.volumeIr!, domain.bounds, material.parameters ?? [], size);
     if (grid) grids.set(materialKey, grid);
   }
+  performance.measure('pathtracing:volume-bake', { start: started, end: performance.now(), detail: { volumes: domains.length, size } });
   return grids;
+}
+
+/**
+ * Largest GPU grid resolution whose voxels (and emission CDF) for `count` volumes fit the 2^24-float
+ * volume atlas, so many procedural volumes share a coarser grid instead of falling back to the CPU bake.
+ */
+export function volumeGridSizeFor(count: number): number {
+  const fits = (size: number): boolean => count * size ** 3 * (VOLUME_VOXEL_FLOATS + 1) <= 2 ** 24;
+  return [VOLUME_GPU_GRID_SIZE, 56, 48, 40, 32, 24].find(fits) ?? 16;
 }
 
 // --- packing -----------------------------------------------------------------

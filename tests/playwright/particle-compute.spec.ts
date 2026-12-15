@@ -23,7 +23,7 @@ test('particle GPU samples are deterministic across seeks and retain previous po
         };
         const sample = async (time: number, previous: number, input = settings) => {
           const value = await computeParticleSamples(device, input, time, previous);
-          return { positions: [...value.positions], previous: [...value.previousPositions] };
+          return { positions: [...value.positions], previous: [...value.previousPositions], ages: [...value.ages] };
         };
         const first = await sample(0.75, 0.25);
         await sample(1.75, 1.5);
@@ -44,7 +44,10 @@ test('particle GPU samples are deterministic across seeks and retain previous po
           ...withoutGround, emission: { kind: 'burst' }, origin: [0, 2, 0], velocity: [0, -2, 0],
           velocitySpread: [0, 0, 0], sphere: { center: [0, 0, 0], radius: 1.5 },
         });
-        return { first, again, other, bounced, reused, burst, spread, continuousSpread, sphere };
+        // Bursts at 0 and 1 s: slots 0 and 2 belong to the first, 1 and 3 to the second.
+        const timed = await sample(0.5, 0.25, { ...settings, emission: { kind: 'burst', times: [0, 1] } });
+        const timedLater = await sample(1.5, 1.25, { ...settings, emission: { kind: 'burst', times: [0, 1] } });
+        return { first, again, other, bounced, reused, burst, spread, continuousSpread, sphere, timed, timedLater };
       } finally {
         device.destroy();
       }
@@ -63,6 +66,11 @@ test('particle GPU samples are deterministic across seeks and retain previous po
     expect(Math.abs(result.spread.positions[0]!)).toBeLessThanOrEqual(1);
     expect(result.continuousSpread.positions[0]).not.toBe(result.continuousSpread.positions[4]);
     expect(result.sphere.positions[1]).toBeGreaterThanOrEqual(1.5);
+    expect(result.timed.positions.filter((_value, index) => index % 4 === 3)).toEqual([1, 0, 1, 0]);
+    expect(result.timedLater.positions.filter((_value, index) => index % 4 === 3)).toEqual([1, 1, 1, 1]);
+    expect(result.timedLater.positions[5]).toBeCloseTo(result.timed.positions[1]!, 5);
+    // Lifetime 2 s: the burst at 0 is a quarter through its life at 0.5 s; dead slots report 0.
+    expect(result.timed.ages).toEqual([0.25, 0, 0.25, 0]);
   } finally {
     await browser.close();
   }
