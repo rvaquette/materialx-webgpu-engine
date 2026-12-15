@@ -25,7 +25,7 @@ import { compileDeformerField, type FieldSource } from './deformer-field.ts';
 import { loadNanoVdbVector, type NanoVdbVectorGrid } from '../assets/nanovdb.ts';
 import { customAovView, type CustomAovKind, type PathTraceView } from '../render/pathtracing/display.ts';
 import {
-  OBJECT_PROPERTIES, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES, SHAPE_DEFAULTS, TRANSLATE_KEYED, VISIBILITY_KEYED,
+  OBJECT_PROPERTIES, SCRIPT_BOOLEAN_OPERATIONS, SCRIPT_PRIMITIVES, SHAPE_DEFAULTS, TRANSLATE_KEYED, VISIBILITY_KEYED, SCALE_KEYED,
   checkShapeSetting, isScriptLight, stageObjectShape, writeStageUsda,
   type BooleanOperation, type PrimitiveParameter, type StageInstancer, type StageMaterial, type StageObject,
 } from './script-scene.ts';
@@ -1747,6 +1747,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     translate: number[];
     translateKeyframes?: { time: number; translate: number[] }[];
     visibilityKeyframes?: { time: number; visible: boolean }[];
+    scaleKeyframes?: { time: number; scale: number[] }[];
     rotate: number[];
     scale: number[];
     visible: boolean;
@@ -1931,7 +1932,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       for (const [name, operand] of [['base', object.base], ['tool', object.tool]] as const) {
         if (!operand) throw new ScriptError(`${object.name ?? object.className}.${name} must reference a scripted scene object.`);
         if (!activeSet.has(operand)) throw new ScriptError(`${object.name ?? object.className}.${name} references a removed scene object.`);
-        if (operand.translateKeyframes?.length || operand.visibilityKeyframes?.length) {
+        if (operand.translateKeyframes?.length || operand.visibilityKeyframes?.length || operand.scaleKeyframes?.length) {
           throw new ScriptError(`${object.name ?? object.className}.${name} cannot use animated translation or visibility.`);
         }
         operands.add(operand);
@@ -1958,7 +1959,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (!emitter || emitter.removed || emitter.operation) {
           throw new ScriptError(`${object.name!}.emitter must reference a live, non-boolean scripted surface.`);
         }
-        if (emitter.translateKeyframes?.length || emitter.visibilityKeyframes?.length) {
+        if (emitter.translateKeyframes?.length || emitter.visibilityKeyframes?.length || emitter.scaleKeyframes?.length) {
           throw new ScriptError(`${object.name!}.emitter cannot use animated translation or visibility.`);
         }
         const emitterPrimitive = SCRIPT_PRIMITIVES[emitter.className];
@@ -2024,6 +2025,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           time: frame.time, translate: [...frame.translate],
         })) } : {}),
         ...(object.visibilityKeyframes?.length ? { visibilityKeyframes: object.visibilityKeyframes.map(frame => ({ ...frame })) } : {}),
+        ...(object.scaleKeyframes?.length ? { scaleKeyframes: object.scaleKeyframes.map(frame => ({ time: frame.time, scale: [...frame.scale] })) } : {}),
         ...(object.operation ? {
           booleanOperation: object.operation,
           base: pathOf(object.base!),
@@ -2048,7 +2050,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const prototype = byObject.get(instancer.prototype);
       if (!prototype) throw new ScriptError(`Scatter prototype for ${instancer.name} was removed.`);
       if (operands.has(instancer.prototype)) throw new ScriptError(`Scatter prototype for ${instancer.name} is a boolean operand.`);
-      if (prototype.translateKeyframes?.length || prototype.visibilityKeyframes?.length) {
+      if (prototype.translateKeyframes?.length || prototype.visibilityKeyframes?.length || prototype.scaleKeyframes?.length) {
         throw new ScriptError(`Scatter prototype for ${instancer.name} cannot use animated translation or visibility.`);
       }
       return { ...instancer, prototype };
@@ -2056,7 +2058,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     for (const particle of stageParticles.filter(system => !system.removed)) {
       const prototype = particle.prototype && byObject.get(particle.prototype);
       if (!prototype || operands.has(particle.prototype!)) throw new ScriptError(`${particle.name}: prototype must be a live non-boolean scene object.`);
-      if (prototype.translateKeyframes?.length || prototype.visibilityKeyframes?.length) {
+      if (prototype.translateKeyframes?.length || prototype.visibilityKeyframes?.length || prototype.scaleKeyframes?.length) {
         throw new ScriptError(`${particle.name}: prototype cannot use animated translation or visibility.`);
       }
       if (SCRIPT_PRIMITIVES[prototype.className]?.usdType === 'Volume' || isScriptLight(SCRIPT_PRIMITIVES[prototype.className])) {
@@ -2159,7 +2161,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       texts.set(url, text);
     }
     const usda = writeStageUsda(snapshot.objects, materials, { instancers: snapshot.instancers });
-    const structure = `${writeStageUsda(snapshot.objects, materials, { transforms: false, instancers: snapshot.instancers })}\n${[...texts].map(([path, text]) => `${path}\n${text}`).join('\n')}\n${JSON.stringify(snapshot.objects.map(object => [object.translateKeyframes ?? null, object.visibilityKeyframes ?? null]))}`;
+    const structure = `${writeStageUsda(snapshot.objects, materials, { transforms: false, instancers: snapshot.instancers })}\n${[...texts].map(([path, text]) => `${path}\n${text}`).join('\n')}\n${JSON.stringify(snapshot.objects.map(object => [object.translateKeyframes ?? null, object.visibilityKeyframes ?? null, object.scaleKeyframes ?? null]))}`;
     const placements = new Map(snapshot.objects.map(object => [`/World/${object.name}`,
       JSON.stringify([object.translate, object.rotate, object.scale, object.visible])]));
     return { usda, materials: texts, structure, placements, written };
@@ -2179,7 +2181,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const target = host;
     queue = queue.then(async () => {
       const built = await buildStage(snapshot);
-      const animatedPlacementChanged = snapshot.objects.some(object => (object.translateKeyframes?.length || object.visibilityKeyframes?.length)
+      const animatedPlacementChanged = snapshot.objects.some(object => (object.translateKeyframes?.length || object.visibilityKeyframes?.length || object.scaleKeyframes?.length)
         && synced?.placements.get(`/World/${object.name}`) !== built.placements.get(`/World/${object.name}`));
       if (synced?.structure === built.structure && !animatedPlacementChanged) {
         for (const object of snapshot.objects) {
@@ -2245,6 +2247,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...(isShape ? Object.keys(SHAPE_DEFAULTS[object.className]!) : []),
       ...(TRANSLATE_KEYED.has(object.className) ? ['translateKeyframes'] : []),
       ...(VISIBILITY_KEYED.has(object.className) ? ['visibilityKeyframes'] : []),
+      ...(SCALE_KEYED.has(object.className) ? ['scaleKeyframes'] : []),
       ...(light ? ['color'] : []),
     ];
     const label = (key: string): string => `${object.name ?? object.className}.${key}`;
@@ -2287,6 +2290,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         }
         if (key === 'visibilityKeyframes' && VISIBILITY_KEYED.has(object.className)) {
           return (object.visibilityKeyframes ?? []).map(frame => ({ ...frame }));
+        }
+        if (key === 'scaleKeyframes' && SCALE_KEYED.has(object.className)) {
+          return (object.scaleKeyframes ?? []).map(frame => ({ time: frame.time, scale: [...frame.scale] }));
         }
         if (key === 'visible') return object.visible;
         if (key === 'material') return object.material;
@@ -2373,7 +2379,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           }
           shapeMeshes.delete(object);
         } else if ((key === 'translateKeyframes' && TRANSLATE_KEYED.has(object.className))
-          || (key === 'visibilityKeyframes' && VISIBILITY_KEYED.has(object.className))) {
+          || (key === 'visibilityKeyframes' && VISIBILITY_KEYED.has(object.className))
+          || (key === 'scaleKeyframes' && SCALE_KEYED.has(object.className))) {
           if (!Array.isArray(value) || (value.length !== 0 && (value.length < 2 || value.length > 10000))) {
             throw new ScriptError(`${label(key)} expects an empty array or 2 to 10000 keyframes.`);
           }
@@ -2389,6 +2396,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
               if (!Object.hasOwn(extra, 'translate')) throw new ScriptError(`${label(key)}[${index}] expects translate.`);
               return { time, translate: finiteNumbers(extra.translate, 3, `${label(key)}[${index}].translate`) };
             }
+            if (key === 'scaleKeyframes') {
+              if (!Object.hasOwn(extra, 'scale')) throw new ScriptError(`${label(key)}[${index}] expects scale.`);
+              const scale = typeof extra.scale === 'number' ? [extra.scale, extra.scale, extra.scale] : extra.scale;
+              return { time, scale: finiteNumbers(scale, 3, `${label(key)}[${index}].scale`) };
+            }
             if (typeof extra.visible !== 'boolean') throw new ScriptError(`${label(key)}[${index}] expects visible as a boolean.`);
             return { time, visible: extra.visible };
           });
@@ -2399,6 +2411,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             object.translateKeyframes = frames.map(frame => {
               if (!('translate' in frame)) throw new ScriptError(`${label(key)} expects translations.`);
               return { time: frame.time, translate: frame.translate };
+            });
+          } else if (key === 'scaleKeyframes') {
+            object.scaleKeyframes = frames.map(frame => {
+              if (!('scale' in frame)) throw new ScriptError(`${label(key)} expects scales.`);
+              return { time: frame.time, scale: frame.scale };
             });
           } else {
             object.visibilityKeyframes = frames.map(frame => {

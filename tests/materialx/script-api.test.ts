@@ -1997,6 +1997,23 @@ describe('scripted primitives', () => {
     expect(evaluateSceneAt(imported.scene, 18).prims.get('/World/segment')?.attributes.get('visibility')?.value).toBe('invisible');
   });
 
+  it('animates the scale of a tube ring after its translation', async () => {
+    const calls: Call[] = [];
+    await runScript(`
+      ring = new Tube({ points: [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]] });
+      ring.translate = [2, 0, 0];
+      ring.scaleKeyframes = [{ time: 0, scale: 0.1 }, { time: 24, scale: [3, 1, 3] }];
+      await render();
+    `, LIBRARY, { host: recorder(calls) });
+    const { importUsdaLayer } = await import('../../src/render/usd-scene-assets.ts');
+    const imported = await importUsdaLayer('mem:/scene.usda', calls[0]![1] as string, new Map());
+    const ops = evaluateSceneAt(imported.scene, 12).prims.get('/World/ring')!.xformOps;
+    expect(ops.map(op => op.op)).toEqual(['xformOp:translate', 'xformOp:scale']);
+    expect(ops[1]!.value).toEqual([1.55, 0.55, 1.55].map(value => expect.closeTo(value, 6)));
+    await expect(runScript(`ring = new Tube({ points: [[0,0,0], [1,0,0]] });
+      ring.scaleKeyframes = [{ time: 0, scale: [1, 1] }, { time: 1, scale: 2 }];`, LIBRARY)).rejects.toThrow(/scaleKeyframes/);
+  });
+
   it('rejects invalid sphere keyframes and animated boolean operands', async () => {
     for (const frames of [
       '[{ time: 0, translate: [0,0,0] }]',

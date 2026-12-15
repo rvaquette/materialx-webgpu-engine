@@ -193,6 +193,29 @@ décommentés produisent le rendu final.
 
 ![Formes lumineuses violette (main droite) et verte (main gauche) sur la partition en relief](images/p42/p42-korobeiniki-10s-1024x768.png)
 
+### Améliorations de l'impact visuel
+
+Sept améliorations cumulatives, activées par `const STEPS = n;` dans le script
+(0 : rendu de base). Chaque étape est illustrée par une vidéo path tracing de
+5 s en 256 × 256 à 60 i/s avec le son (16 échantillons, 48 à l'étape 7).
+
+| Étape | Effet | Vidéo |
+|---|---|---|
+| 0 | Rendu de base | ![étape 0](images/p42/p42-etape0.png) [vidéo](images/p42/p42-etape0.mp4) |
+| 1 | Ambiance sombre : ciel froid faible, lumière chaude rasante, voix éclairant le papier | ![étape 1](images/p42/p42-etape1.png) [vidéo](images/p42/p42-etape1.mp4) |
+| 2 | Impact : flash de la tête de note, onde lumineuse qui s'élargit, écrasement de la forme | ![étape 2](images/p42/p42-etape2.png) [vidéo](images/p42/p42-etape2.mp4) |
+| 3 | Arcs selon l'intervalle et la durée, traînée de 0,8 s, flou de mouvement (obturateur ½ image, 4 sous-images) | ![étape 3](images/p42/p42-etape3.png) [vidéo](images/p42/p42-etape3.mp4) |
+| 4 | Caméra : plus rasante, oscillation lente de ±10°, cadre resserré sur les notes longues, tremblement sur les basses, recul final | ![étape 4](images/p42/p42-etape4.png) [vidéo](images/p42/p42-etape4.mp4) |
+| 5 | Nuances : la vélocité MusicXML règle flash, onde, écrasement et tremblement | ![étape 5](images/p42/p42-etape5.png) [vidéo](images/p42/p42-etape5.mp4) |
+| 6 | Post-traitement : bloom large, vignettage, contraste, saturation, légère aberration chromatique | ![étape 6](images/p42/p42-etape6.png) [vidéo](images/p42/p42-etape6.mp4) |
+| 7 | Qualité finale : 48 échantillons, 3 rebonds (1920 × 1080 dans le script) | ![étape 7](images/p42/p42-etape7.png) [vidéo](images/p42/p42-etape7.mp4) |
+
+Évolutions du moteur nécessaires : `scaleKeyframes` (échelle animée des
+sphères, cylindres, extrusions et tubes) pour l'onde et l'écrasement, et
+`velocity` des notes MusicXML tirée des nuances de chaque portée (`<sound
+dynamics>`, nuances écrites, soufflets). Le post-traitement n'offre ni grain
+ni température de couleur : la teinte chaude/froide vient des lumières.
+
 Choix retenus, validés au fil de la priorité :
 
 - **Partition :** l'arrangement pour piano « Korobeiniki Tetris Theme Russian
@@ -236,8 +259,8 @@ Choix retenus, validés au fil de la priorité :
 - rendu SDR en 720p au lieu de 4K HDR : l'export vidéo encode en 8 bits ;
 - 2 échantillons débruités par image au lieu d'un rendu Cycles convergé :
   quelques artefacts du débruiteur restent visibles sur les zones sombres ;
-- pas de flou de mouvement dans la vidéo : avec l'obturateur, le temps de rendu
-  serait multiplié par le nombre de sous-images ;
+- flou de mouvement limité à 4 sous-images par image (étape 3), pour garder
+  un temps de rendu raisonnable ;
 - extrait de 56 s : la partition complète (environ 149 s) comporte des
   arpèges, un point d'orgue et des liaisons, qu'il faut interpréter
   par l'animation ;

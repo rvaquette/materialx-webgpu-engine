@@ -93,15 +93,19 @@ export const SHAPE_DEFAULTS: Readonly<Record<string, Readonly<Record<string, unk
   Tube: { points: [], radius: 0.01, resolution: 8 },
 };
 
-/** Classes accepting `translateKeyframes` and `visibilityKeyframes`. */
+/** Classes accepting `translateKeyframes`, `visibilityKeyframes` and `scaleKeyframes`. */
 export const TRANSLATE_KEYED: ReadonlySet<string> = new Set(['Sphere', 'PointLight', 'SphereLight']);
 export const VISIBILITY_KEYED: ReadonlySet<string> = new Set(['Sphere', 'Cylinder', 'Extrusion', 'Tube']);
+export const SCALE_KEYED: ReadonlySet<string> = VISIBILITY_KEYED;
 
 const TRANSLATE_KEYFRAMES_DEF: ScriptPortDef = {
   name: 'translateKeyframes', type: 'array', doc: 'Translations échantillonnées : [{ time, translate }] en codes temporels USD',
 };
 const VISIBILITY_KEYFRAMES_DEF: ScriptPortDef = {
   name: 'visibilityKeyframes', type: 'array', doc: 'Visibilité échantillonnée : [{ time, visible }] en codes temporels USD',
+};
+const SCALE_KEYFRAMES_DEF: ScriptPortDef = {
+  name: 'scaleKeyframes', type: 'array', doc: 'Échelle interpolée : [{ time, scale }] (3 facteurs) en codes temporels USD',
 };
 
 /** Validated copy of an `Extrusion` or `Tube` setting; the geometry itself is checked when meshed. */
@@ -131,7 +135,7 @@ export function shapeScriptDef(className: string): ScriptNodeDef | undefined {
         { name: 'width', type: 'float', default: 1, min: 0, doc: 'Taille en x du carré unité : x = (u − ½) × width' },
         { name: 'length', type: 'float', default: 1, min: 0, doc: 'Taille en z du carré unité : z = (v − ½) × length' },
         { name: 'depth', type: 'float', default: 0.01, min: 0, doc: 'Hauteur d’extrusion selon +Y' },
-        ...OBJECT_PROPERTIES, VISIBILITY_KEYFRAMES_DEF,
+        ...OBJECT_PROPERTIES, VISIBILITY_KEYFRAMES_DEF, SCALE_KEYFRAMES_DEF,
       ],
       outputs: [],
     };
@@ -144,7 +148,7 @@ export function shapeScriptDef(className: string): ScriptNodeDef | undefined {
         { name: 'points', type: 'array', doc: 'Points [[x, y, z], …] du chemin en espace objet' },
         { name: 'radius', type: 'float', default: 0.01, min: 0, doc: 'Rayon du tube' },
         { name: 'resolution', type: 'integer', default: 8, min: 3, max: 64, doc: 'Segments autour du chemin' },
-        ...OBJECT_PROPERTIES, VISIBILITY_KEYFRAMES_DEF,
+        ...OBJECT_PROPERTIES, VISIBILITY_KEYFRAMES_DEF, SCALE_KEYFRAMES_DEF,
       ],
       outputs: [],
     };
@@ -214,7 +218,8 @@ export function primitiveScriptDef(className: string): ScriptNodeDef | undefined
   return { name: `primitive ${className}`, category: className, className, doc: primitive.doc,
     inputs: [...parameters, ...properties,
       ...(TRANSLATE_KEYED.has(className) ? [TRANSLATE_KEYFRAMES_DEF] : []),
-      ...(VISIBILITY_KEYED.has(className) ? [VISIBILITY_KEYFRAMES_DEF] : [])],
+      ...(VISIBILITY_KEYED.has(className) ? [VISIBILITY_KEYFRAMES_DEF] : []),
+      ...(SCALE_KEYED.has(className) ? [SCALE_KEYFRAMES_DEF] : [])],
     outputs: [] };
 }
 
@@ -333,6 +338,7 @@ export interface StageObject {
   translate: readonly number[];
   translateKeyframes?: readonly { time: number; translate: readonly number[] }[];
   visibilityKeyframes?: readonly { time: number; visible: boolean }[];
+  scaleKeyframes?: readonly { time: number; scale: readonly number[] }[];
   rotate: readonly number[];
   scale: readonly number[];
   visible: boolean;
@@ -521,8 +527,12 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
         body.push(`float xformOp:rotate${axis} = ${number(object.rotate[index]!)}`);
         ops.push(`xformOp:rotate${axis}`);
       }
-      if (object.scale.some(value => value !== 1)) {
+      if (object.scale.some(value => value !== 1) || object.scaleKeyframes?.length) {
         body.push(`float3 xformOp:scale = ${tuple(object.scale)}`);
+        if (object.scaleKeyframes?.length) {
+          body.push('float3 xformOp:scale.timeSamples = {',
+            ...object.scaleKeyframes.map(frame => `    ${String(frame.time)}: ${tuple(frame.scale)},`), '}');
+        }
         ops.push('xformOp:scale');
       }
       if (ops.length) body.push(`uniform token[] xformOpOrder = [${ops.map(op => `"${op}"`).join(', ')}]`);

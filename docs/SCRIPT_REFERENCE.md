@@ -216,8 +216,12 @@ Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
 (ordonnées normalisées des lignes de portée) et `notes`.
 Chaque note contient `x` et `y` normalisés sur l'image, `time` et `duration`
-en secondes, `midi`, `part` et `voice`. Avec MIDI, les notes appariées ont aussi
-une `velocity` normalisée entre 0 et 1 ; les notes simultanées restent distinctes.
+en secondes, `midi`, `part` et `voice`. Les nuances MusicXML de la portée de la
+voix donnent une `velocity` normalisée entre 0 et 1 : `<sound dynamics>` (pourcentage
+de la vélocité forte 90), sinon la nuance écrite (p 0,42 ; mf 0,66 ; f 0,78…) ;
+les soufflets crescendo/diminuendo interpolent jusqu'à la nuance suivante, ou de
+±0,15 sans elle. Avec MIDI, les notes appariées prennent la vélocité MIDI ; les
+notes simultanées restent distinctes.
 Les pistes MIDI sont associées aux parties par nom/id, puis par ordre lorsque
 leurs nombres correspondent. Les notes sont appariées par hauteur et ordre
 d'occurrence. En cas d'ambiguïté de partie, l'appariement global par hauteur et
@@ -288,30 +292,32 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 
 | Classe | Propriétés (valeurs par défaut) |
 |---|---|
-| `Sphere` | `radius` (0,5), `resolution` (48), `translateKeyframes`, `visibilityKeyframes` |
+| `Sphere` | `radius` (0,5), `resolution` (48), `translateKeyframes`, `visibilityKeyframes`, `scaleKeyframes` |
 | `PointLight` | `color` (ambre), `intensity` (20), `exposure` (0), `radius` (0,1), `translate` |
 | `DistantLight` | `color` (blanc), `intensity` (1), `exposure` (0), `rotate` ; rayons parallèles suivant l'axe local −Z, position sans effet |
 | `SpotLight` | `intensity`, `exposure`, `color`, `decayRate`, `innerAngle`, `outerAngle` (demi-angles en degrés), `translate`, `rotate` |
 | `SphereLight`, `RectLight`, `DiskLight`, `CylinderLight` | Sources physiques UsdLux ; `intensity`, `exposure`, `color`, `translate`, `rotate`, dimensions `radius`, `width`, `height` ou `length` suivant la forme |
 | `DomeLight` | Environnement uniforme ou carte latlong `texture`, avec `color`, `intensity`, `exposure`, `rotate` |
 | `Cube` | `size` (1), `resolution` (1) |
-| `Cylinder`, `Cone` | `radius` (0,5), `height` (1), `axis` (`"Y"`), `resolution` (48) ; `visibilityKeyframes` sur les cylindres ; sommet du cône vers +`axis` |
+| `Cylinder`, `Cone` | `radius` (0,5), `height` (1), `axis` (`"Y"`), `resolution` (48) ; `visibilityKeyframes` et `scaleKeyframes` sur les cylindres ; sommet du cône vers +`axis` |
 | `Capsule` | `radius` (0,25), `height` (0,5 : partie cylindrique), `axis`, `resolution` (48) |
 | `Torus` | `radius` (0,5), `minorRadius` (0,15), `axis`, `resolution` (48) |
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
-| `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes` ; contours plans extrudés selon +Y |
-| `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes` ; tube ouvert le long d'une polyligne |
+| `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes`, `scaleKeyframes` ; contours plans extrudés selon +Y |
+| `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes`, `scaleKeyframes` ; tube ouvert le long d'une polyligne |
 
 Pour une `Sphere`, une `PointLight` ou une `SphereLight`,
 `translateKeyframes = [{ time: 0, translate: [0, 0, 0] }, { time: 24, translate: [1, 0, 0] }]`
 anime la translation, et
 `visibilityKeyframes = [{ time: 0, visible: true }, { time: 24, visible: false }]`
-anime la visibilité d'une sphère, d'un cylindre, d'une extrusion ou d'un tube. Les temps sont des codes USD
+anime la visibilité d'une sphère, d'un cylindre, d'une extrusion ou d'un tube, et
+`scaleKeyframes = [{ time: 0, scale: 0.1 }, { time: 24, scale: [3, 1, 3] }]` leur
+échelle (un facteur ou trois), appliquée après la translation. Les temps sont des codes USD
 (24 par seconde par défaut), strictement croissants ; chaque tableau comporte
-de 2 à 10 000 clés, ou est vide pour supprimer l'animation. La translation est
-interpolée linéairement, la visibilité change par paliers. Une sphère animée ne
+de 2 à 10 000 clés, ou est vide pour supprimer l'animation. La translation
+et l'échelle sont interpolées linéairement, la visibilité change par paliers. Une sphère animée ne
 peut pas servir d'opérande booléen, de prototype scatter/particules ou
 d'émetteur de cheveux.
 

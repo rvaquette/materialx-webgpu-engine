@@ -296,7 +296,7 @@ test('Full piano score interprets tempo changes, ties, rolled chords and the fer
     const modulePath = '/src/music/score-image.ts';
     const { renderScoreImage } = await import(/* @vite-ignore */ modulePath);
     const xml = await (await fetch('/examples/music/korobeiniki-piano.musicxml')).text();
-    const notes = (await renderScoreImage(xml, true, { vector: true })).animation!.notes as { time: number; duration: number; midi: number; voice: number }[];
+    const notes = (await renderScoreImage(xml, true, { vector: true })).animation!.notes as { time: number; duration: number; midi: number; voice: number; velocity?: number }[];
     const noFermata = (await renderScoreImage(xml.replaceAll('<fermata', '<fermata-off').replaceAll('</fermata>', '</fermata-off>'), true, { vector: true })).animation!.notes as { time: number }[];
     const onsets = new Map<string, number[]>();
     for (const note of notes) {
@@ -309,12 +309,15 @@ test('Full piano score interprets tempo changes, ties, rolled chords and the fer
       endWithoutFermata: Math.max(...noFermata.map(note => note.time)),
       lastOnset: Math.max(...notes.map(note => note.time)),
       rolled,
+      velocities: [notes[0]!.velocity, notes.at(-1)!.velocity, notes.every(note => note.velocity! > 0 && note.velocity! <= 1)],
     };
   });
   expect(result.end).toBeGreaterThan(148);
   expect(result.end).toBeLessThan(160);
   expect(result.lastOnset - result.endWithoutFermata).toBeGreaterThan(0.5);
   expect(result.rolled).toBeGreaterThan(0);
+  // f (sound dynamics 106.67) at the start, p (71.11) after the closing diminuendo.
+  expect(result.velocities).toEqual([expect.closeTo(0.756, 2), expect.closeTo(0.504, 2), true]);
 });
 
 test('Piano timbre with room reverberation renders a decaying tail after the note', async ({ page }) => {

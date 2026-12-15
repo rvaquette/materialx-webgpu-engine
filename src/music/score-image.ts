@@ -85,6 +85,8 @@ interface TempoEvent {
 interface MeasureTiming {
   quarters: number;
   tempoEvents: TempoEvent[];
+  /** Direction elements with their written position in quarters. */
+  directions: { quarter: number; element: Element }[];
 }
 
 function tempoFromElement(element: Element): number | undefined {
@@ -114,6 +116,7 @@ function measureTiming(
   let cursor = 0;
   let furthest = 0;
   const tempoEvents: TempoEvent[] = [];
+  const directions: MeasureTiming['directions'] = [];
   for (const element of elementChildren(measure)) {
     if (element.localName === 'attributes') {
       const value = Number(firstChild(element, 'divisions')?.textContent);
@@ -123,6 +126,7 @@ function measureTiming(
     if (element.localName === 'direction') {
       const offset = Number(firstChild(element, 'offset')?.textContent ?? 0);
       if (!Number.isFinite(offset)) throw new Error('MusicXML excerpt : décalage de direction invalide.');
+      directions.push({ quarter: startQuarter + (cursor + offset) / divisions.value, element });
       for (const mark of [...element.getElementsByTagName('*')]) {
         const bpm = tempoFromElement(mark);
         if (bpm !== undefined) tempoEvents.push({ quarter: startQuarter + (cursor + offset) / divisions.value, bpm, explicit: true });
@@ -147,7 +151,76 @@ function measureTiming(
     furthest = Math.max(furthest, cursor);
   }
   if (!divisions.value) throw new Error('MusicXML excerpt : divisions MusicXML absentes.');
-  return { quarters: furthest / divisions.value, tempoEvents };
+  return { quarters: furthest / divisions.value, tempoEvents, directions };
+}
+
+/** MIDI velocities (0 to 1) of the standard dynamic marks. */
+const DYNAMIC_MARKS: Readonly<Record<string, number>> = {
+  pppppp: 0.05, ppppp: 0.08, pppp: 0.12, ppp: 0.2, pp: 0.3, p: 0.42, mp: 0.54, mf: 0.66,
+  f: 0.78, ff: 0.88, fff: 0.95, ffff: 1, fffff: 1, ffffff: 1, sf: 0.88, sfz: 0.88, fz: 0.88, rf: 0.78,
+};
+
+/**
+ * Velocity of a voice of a part at a written position, from the dynamic marks of its staff
+ * (`<sound dynamics>` first: percent of the forte velocity 90; marks without `<staff>` apply to
+ * every staff) and crescendo/diminuendo wedges, interpolated up to the next mark or by ±0.15
+ * without one. Undefined for a part without dynamics.
+ */
+function dynamicsOf(part: Element): ((voice: number, quarter: number) => number) | undefined {
+  type Mark = { quarter: number; velocity: number; staff: number | undefined };
+  const marks: Mark[] = [];
+  const wedges: { start: number; stop: number; sign: number; staff: number | undefined }[] = [];
+  const open = new Map<number | undefined, { start: number; sign: number }>();
+  const staffOfVoice = new Map<number, number>();
+  const divisions = { value: 0 };
+  let startQuarter = 0;
+  for (const measure of elementChildren(part).filter(child => child.localName === 'measure')) {
+    const timing = measureTiming(measure, divisions, startQuarter);
+    for (const { quarter, element } of timing.directions) {
+      const staffText = firstChild(element, 'staff')?.textContent;
+      const staff = staffText ? Number(staffText) : undefined;
+      const soundText = firstChild(element, 'sound')?.getAttribute('dynamics');
+      const sound = soundText ? Number(soundText) : NaN;
+      const mark = element.querySelector('dynamics > *')?.localName;
+      const velocity = Number.isFinite(sound) && sound >= 0 ? Math.min(1, sound * 0.9 / 127) : mark ? DYNAMIC_MARKS[mark] : undefined;
+      if (velocity !== undefined) marks.push({ quarter, velocity, staff });
+      for (const wedge of element.getElementsByTagName('wedge')) {
+        const type = wedge.getAttribute('type');
+        if (type === 'crescendo' || type === 'diminuendo') open.set(staff, { start: quarter, sign: type === 'crescendo' ? 1 : -1 });
+        else if (type === 'stop' && open.has(staff)) {
+          const started = open.get(staff)!;
+          wedges.push({ ...started, staff, stop: Math.max(quarter, started.start + 1e-6) });
+          open.delete(staff);
+        }
+      }
+    }
+    for (const note of elementChildren(measure).filter(child => child.localName === 'note')) {
+      const voice = Number(firstChild(note, 'voice')?.textContent ?? 1);
+      const staff = Number(firstChild(note, 'staff')?.textContent ?? 1);
+      if (!staffOfVoice.has(voice)) staffOfVoice.set(voice, staff);
+    }
+    startQuarter += timing.quarters;
+  }
+  if (!marks.length) return undefined;
+  marks.sort((a, b) => a.quarter - b.quarter);
+  return (voice, quarter) => {
+    const staff = staffOfVoice.get(voice) ?? 1;
+    const own = marks.filter(mark => mark.staff === undefined || mark.staff === staff);
+    if (!own.length) return marks[0]!.velocity;
+    const markAt = (at: number): Mark => own.filter(mark => mark.quarter <= at + 1e-9).at(-1) ?? own[0]!;
+    const latest = markAt(quarter);
+    let velocity = latest.velocity;
+    for (const wedge of wedges) {
+      if (wedge.staff !== undefined && wedge.staff !== staff) continue;
+      // A mark written after the start of the wedge overrides it.
+      if (quarter < wedge.start || (latest.quarter <= quarter + 1e-9 && latest.quarter > wedge.start + 1e-9)) continue;
+      const from = markAt(wedge.start).velocity;
+      const next = own.find(mark => mark.quarter > wedge.start + 1e-9 && mark.quarter <= wedge.stop + 2);
+      const to = Math.min(1, Math.max(0.05, next?.velocity ?? from + 0.15 * wedge.sign));
+      velocity = quarter <= wedge.stop ? from + (to - from) * (quarter - wedge.start) / (wedge.stop - wedge.start) : to;
+    }
+    return velocity;
+  };
 }
 
 function tempoMapForExcerpt(parts: Element[], fallbackTempo: number): TempoEvent[] {
@@ -681,9 +754,18 @@ function performedNotes(
   const firstPass = new Map<string, number>();
   const lastPosition = new Map<string, { x: number; y: number }>();
   const replayed = new Set<string>();
+  const dynamics = new Map([...document.getElementsByTagName('part')].map(part => [part.getAttribute('id') ?? '', dynamicsOf(part)]));
+  /** Events of the current entry receive the velocity of its written position. */
+  let tagged = 0;
+  let velocity: number | undefined;
+  const tag = (): void => {
+    for (; tagged < events.length; tagged++) if (velocity !== undefined) events[tagged]!.velocity = velocity;
+  };
   for (const step of steps) {
     for (const entry of step.entries) {
       const part = entry.ParentVoice.Parent.IdString;
+      tag();
+      velocity = dynamics.get(part)?.(entry.ParentVoice.VoiceId, step.written);
       const voice = entry.ParentVoice.VoiceId;
       const repeatOf = repeats.get(part)?.get(step.measure);
       if (repeatOf !== undefined) {
@@ -789,6 +871,7 @@ function performedNotes(
       }
     }
   }
+  tag();
   const notes: ScoreNote[] = [];
   for (const { start, end, ...note } of events) {
     if (excerptSeconds !== undefined && start >= excerptSeconds) continue;

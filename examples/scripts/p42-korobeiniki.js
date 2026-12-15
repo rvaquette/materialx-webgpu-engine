@@ -1,12 +1,16 @@
 // Priorité 42 : visualisation de Korobeiniki proche de la vidéo de référence de Polyfjord.
 // Partition MusicXML gravée en vecteurs et extrudée sur papier Paper001 en relief, formes
 // lumineuses arrondies à l'avant qui sautent de note en note en laissant une traînée, caméra rasante et son.
-const MODE = "raster";      // "raster" : aperçu rapide ; "still" : images path tracing ; "final" : vidéo 512 px à 60 i/s (heures)
+const MODE = "raster";      // "raster" : aperçu rapide ; "still" : images path tracing ; "final" : vidéo à 60 i/s (heures)
+// Améliorations actives (cumulatives) : 0 rendu de base ; 1 ambiance sombre éclairée par les voix ;
+// 2 flash, onde et écrasement à l'impact ; 3 arcs selon l'intervalle, traînée longue, flou de
+// mouvement ; 4 caméra cinématographique ; 5 nuances → intensité ; 6 post-traitement ; 7 qualité finale.
+const STEPS = 7;
 const MEASURES = 0;           // 0 : partition complète (89 mesures, environ 152 s) ; sinon les N premières
 const FPS = 60;
 const VIDEO = [0, 20];        // plage rendue par la vidéo, en secondes (segments : ≤ 60 s)
-const SAMPLES = 2;            // échantillons par image de la vidéo finale, débruitée image par image
-const DEPTH = 2;              // rebonds du path tracer : l'éclairage direct des formes lumineuses domine
+const SAMPLES = STEPS >= 7 ? 48 : 16; // échantillons par image de la vidéo finale, débruitée image par image
+const DEPTH = STEPS >= 7 ? 3 : 2;     // rebonds du path tracer : l'éclairage direct des formes lumineuses domine
 const TC = 24;                // codes temporels USD par seconde
 const OFFSET = [-0.62, 0.36, 0.52]; // caméra : décalage constant depuis le point suivi
 
@@ -84,7 +88,12 @@ for (const [key, onsets] of voices) {
   }
 }
 log(`Voix : ${[...voices.keys()].join(", ")} ; ${lanes.length} formes lumineuses.`);
-const hop = flight => 0.06 + 0.45 * Math.min(flight, 0.5);
+// Nuance de la note (vélocité MusicXML) à partir de l'étape 5, sinon une intensité moyenne.
+const loudness = note => STEPS >= 5 ? note.velocity ?? 0.7 : 0.7;
+// Hauteur du saut : selon la durée du vol, et à partir de l'étape 3 selon l'intervalle franchi.
+const hop = (flight, from, to) => STEPS >= 3
+  ? (0.03 + 0.3 * Math.min(flight, 0.6)) * (0.55 + 0.09 * Math.min(Math.abs(to.midi - from.midi), 12))
+  : 0.06 + 0.45 * Math.min(flight, 0.5);
 const positionAt = (hits, t) => {
   if (t <= hits[0].time) return point(hits[0].note);
   for (let k = 1; k < hits.length; k++) {
@@ -93,7 +102,7 @@ const positionAt = (hits, t) => {
     const progress = (t - hitFrom.time) / (hitTo.time - hitFrom.time);
     const start = point(hitFrom.note), stop = point(hitTo.note);
     return [start[0] + (stop[0] - start[0]) * progress,
-      start[1] + hop(hitTo.time - hitFrom.time) * 4 * progress * (1 - progress),
+      start[1] + hop(hitTo.time - hitFrom.time, hitFrom.note, hitTo.note) * 4 * progress * (1 - progress),
       start[2] + (stop[2] - start[2]) * progress];
   }
   return point(hits[hits.length - 1].note);
@@ -108,7 +117,7 @@ const samples = Array.from({ length: frames + 1 }, (_, i) => i / FPS);
 // V étant la direction de la caméra,
 // ce qui réduit sa largeur apparente à k fois le rayon.
 const RADIUS = 0.015;
-const TRAIL = 0.45;
+const TRAIL = STEPS >= 3 ? 0.8 : 0.45;
 // Une couleur par voix (main droite violette, main gauche verte), comme les captures de référence.
 // Couleurs saturées et émission modérée : au-delà, le tone mapping blanchit toutes les voix.
 const COLORS = [[0.55, 0.12, 1], [0.08, 1, 0.22], [1, 0.42, 0.05], [0.1, 0.5, 1]];
@@ -158,22 +167,42 @@ const trailOf = color => {
   return surface;
 };
 
+// À partir de l'étape 1, la scène est sombre : la lumière des voix éclaire le papier autour d'elles.
+const HEAD_LIGHT = STEPS >= 1 ? 350 : 6;
 for (const lane of lanes) {
   const color = colorOf(lane.key);
   const keys = samples.map(t => ({ time: t * TC, translate: positionAt(lane.hits, t) }));
   const front = new Sphere({ radius: RADIUS, resolution: 24, material: emissive(color, 2.2) });
   front.translateKeyframes = keys;
+  if (STEPS >= 2) {
+    // Écrasement à l'impact, d'autant plus marqué que la note est forte ; ignoré entre notes trop
+    // rapprochées (arpèges, ornements).
+    const squash = [];
+    lane.hits.forEach((hit, k) => {
+      const before = k ? hit.time - lane.hits[k - 1].time : Infinity;
+      const after = k + 1 < lane.hits.length ? lane.hits[k + 1].time - hit.time : Infinity;
+      if (hit.time < 0.05 || before < 0.14 || after < 0.14) return;
+      const v = loudness(hit.note);
+      squash.push({ time: (hit.time - 0.04) * TC, scale: 1 },
+        { time: hit.time * TC, scale: [1 + 0.6 * v, 1 - 0.5 * v, 1 + 0.6 * v] },
+        { time: (hit.time + 0.09) * TC, scale: 1 });
+    });
+    if (squash.length >= 2) front.scaleKeyframes = squash;
+  }
   // Le path tracer éclaire par une sphère lumineuse confondue avec la tête ; le raster par un point.
   const light = MODE === "raster"
-    ? new PointLight({ radius: RADIUS, intensity: 2, color })
-    : new SphereLight({ radius: RADIUS * 1.02, intensity: 6, color });
+    ? new PointLight({ radius: RADIUS, intensity: HEAD_LIGHT / 3, color })
+    : new SphereLight({ radius: RADIUS * 1.02, intensity: HEAD_LIGHT, color });
   light.translateKeyframes = keys;
   new Tube({ points: keys.map(key => key.translate), radius: RADIUS, resolution: 12, material: trailOf(color) });
 }
 
 // Notes frappées : leur tête, en relief au-dessus de l'encre, s'allume de la couleur de la voix
-// pendant LIT secondes. Chaque note retrouve sa tête gravée par sa position.
+// pendant LIT secondes. Chaque note retrouve sa tête gravée par sa position. À partir de l'étape 2,
+// la frappe jaillit en flash (FLASH secondes) et une onde lumineuse s'élargit autour de la note.
 const LIT = 1.5;
+const FLASH = 0.12;
+const RIPPLE = 0.45;
 const heads = music.glyphs.filter(glyph => glyph.kind === "notehead").map(glyph => {
   const xs = glyph.contours.flatMap(contour => contour.filter((_, i) => i % 2 === 0));
   const ys = glyph.contours.flatMap(contour => contour.filter((_, i) => i % 2 === 1));
@@ -182,25 +211,50 @@ const heads = music.glyphs.filter(glyph => glyph.kind === "notehead").map(glyph 
 // Les notes frappées au même instant dans une voix forment un seul objet, et seules celles de la
 // plage VIDEO sont créées : le path tracer compile les paramètres de matériau par objet, dans une
 // limite de 16 383 membres WGSL (environ 500 objets). Rendre une longue vidéo par segments.
-const litMaterials = new Map([...voices.keys()].map(key => [key, emissive(colorOf(key), 1.6)]));
+// Les matériaux sont partagés par voix et par palier de nuance.
+const litMaterials = new Map();
+const litMaterial = (voice, level, v) => {
+  const bucket = v < 0.55 ? 0 : v < 0.72 ? 1 : 2;
+  const key = `${voice}:${level}:${bucket}`;
+  if (!litMaterials.has(key)) {
+    const scale = [0.6, 1, 1.5][bucket];
+    litMaterials.set(key, emissive(colorOf(voice), { sustain: 1.6, flash: 7, ripple: 1.8 }[level] * scale));
+  }
+  return litMaterials.get(key);
+};
 const litGroups = new Map();
 for (const note of music.notes) {
   if (note.time + LIT < VIDEO[0] || note.time > VIDEO[1]) continue;
   const match = heads.find(head => Math.abs(head.x - note.x) < 0.002 && Math.abs(head.y - note.y) < 0.02);
   if (!match) continue;
   const key = `${note.part}:${note.voice}:${note.time}`;
-  if (!litGroups.has(key)) litGroups.set(key, { voice: `${note.part}:${note.voice}`, time: note.time, shapes: [] });
+  if (!litGroups.has(key)) litGroups.set(key, { voice: `${note.part}:${note.voice}`, time: note.time, notes: [], shapes: [] });
   litGroups.get(key).shapes.push(match.glyph.contours);
+  litGroups.get(key).notes.push(note);
 }
+const ring = Array.from({ length: 33 }, (_, i) => [Math.cos(i * Math.PI / 16), 0, Math.sin(i * Math.PI / 16)]);
 for (const group of litGroups.values()) {
-  const lit = new Extrusion({ shapes: group.shapes, width, length, depth: INK * 1.15, material: litMaterials.get(group.voice) });
-  lit.visibilityKeyframes = [{ time: 0, visible: false }, { time: Math.max(1e-3, group.time) * TC, visible: true },
+  const v = Math.max(...group.notes.map(loudness));
+  const at = Math.max(1e-3, group.time) * TC;
+  const lit = new Extrusion({ shapes: group.shapes, width, length, depth: INK * 1.15, material: litMaterial(group.voice, "sustain", v) });
+  lit.visibilityKeyframes = [{ time: 0, visible: false }, { time: at + (STEPS >= 2 ? FLASH * TC : 0), visible: true },
     { time: (group.time + LIT) * TC, visible: false }];
+  if (STEPS < 2) continue;
+  const flash = new Extrusion({ shapes: group.shapes, width, length, depth: INK * 1.25, material: litMaterial(group.voice, "flash", v) });
+  flash.visibilityKeyframes = [{ time: 0, visible: false }, { time: at, visible: true }, { time: at + FLASH * TC, visible: false }];
+  for (const note of group.notes) {
+    const wave = new Tube({ points: ring, radius: 0.02, resolution: 6, material: litMaterial(group.voice, "ripple", v) });
+    wave.translate = point(note, -0.012);
+    wave.visibilityKeyframes = [{ time: 0, visible: false }, { time: at, visible: true }, { time: at + RIPPLE * TC, visible: false }];
+    wave.scaleKeyframes = [{ time: at, scale: RADIUS * 1.2 }, { time: at + RIPPLE * TC, scale: 0.05 + 0.09 * v }];
+  }
 }
 log(`${litGroups.size} groupes de têtes s'allument à la frappe entre ${VIDEO[0]} et ${VIDEO[1]} s.`);
 // --- Éclairage d'ambiance et caméra rasante -----------------------------------------------------
-new DomeLight({ intensity: 0.1, color: [0.9, 0.9, 1] });
-new DistantLight({ intensity: 0.45, rotate: [-14, -70, 0], color: [1, 0.82, 0.62] });
+// Étape 1 : ciel froid très faible et lumière chaude rasante qui révèle le relief du papier.
+new DomeLight(STEPS >= 1 ? { intensity: 0.07, color: [0.6, 0.7, 1] } : { intensity: 0.1, color: [0.9, 0.9, 1] });
+new DistantLight(STEPS >= 1 ? { intensity: 0.3, rotate: [-7, -70, 0], color: [1, 0.75, 0.5] }
+  : { intensity: 0.45, rotate: [-14, -70, 0], color: [1, 0.82, 0.62] });
 
 const lead = lanes[0];
 const bass = lanes[lanes.length - 1];
@@ -214,17 +268,47 @@ const SPREAD = voiceGaps[Math.floor(voiceGaps.length * 0.9)] ?? 0;
 const CAMERA_SCALE = Math.max(1, SPREAD * 1.9 / Math.hypot(...OFFSET));
 const DISTANCE = Math.hypot(...OFFSET) * CAMERA_SCALE;
 log(`Écart des portées : ${SPREAD.toFixed(2)} ; recul de la caméra × ${CAMERA_SCALE.toFixed(2)}.`);
-let smoothed;
-for (let i = 0; i < samples.length; i += 5) {
-  const t = samples[i];
+// Étape 4 : caméra plus rasante qui oscille lentement autour de la partition, resserre le cadre
+// sur les notes longues (point d'orgue), tremble sur les basses fortes et recule à la fin.
+const strongBass = STEPS >= 4 ? bass.hits.filter(hit => hit.note.duration >= 0.2 && loudness(hit.note) >= 0.6) : [];
+const shakeAt = t => {
+  let jolt = 0;
+  for (const hit of strongBass) {
+    const age = t - hit.time;
+    if (age < 0 || age > 0.4) continue;
+    jolt += (loudness(hit.note) / 0.7) ** 2 * Math.exp(-age / 0.08) * Math.sin(age * 2 * Math.PI * 22);
+  }
+  return jolt * 0.004 * CAMERA_SCALE;
+};
+let smoothed, fov = 40;
+let previous = -Infinity;
+for (const t of samples) {
+  // Une clé par image dans la plage rendue (tremblement), une toutes les 5 images ailleurs.
+  const inside = t >= VIDEO[0] - 1 && t <= VIDEO[1] + 1;
+  if (!inside && t - previous < 5 / FPS - 1e-9) continue;
+  const dt = Number.isFinite(previous) ? t - previous : 0;
+  previous = t;
   const a = positionAt(lead.hits, t + 0.15), b = positionAt(bass.hits, t + 0.15);
   const desired = [(a[0] + b[0]) / 2, 0.08, (a[2] + b[2]) / 2];
-  const alpha = smoothed ? 1 - Math.exp(-(5 / FPS) / 0.45) : 1;
+  const alpha = smoothed ? 1 - Math.exp(-dt / 0.45) : 1;
   smoothed = smoothed ? smoothed.map((value, axis) => value + (desired[axis] - value) * alpha) : desired;
-  setCamera({ eye: smoothed.map((value, axis) => value + OFFSET[axis] * CAMERA_SCALE), target: smoothed, fov: 40, near: 0.02, far: 200 });
+  let camOffset = OFFSET.map(value => value * CAMERA_SCALE);
+  let target = smoothed;
+  if (STEPS >= 4) {
+    const yaw = 10 * Math.PI / 180 * Math.sin(2 * Math.PI * t / 14);
+    const ending = Math.min(1, Math.max(0, (t - (end - 5)) / 5));
+    const away = 1 + 0.6 * ending * ending * (3 - 2 * ending);
+    camOffset = [(camOffset[0] * Math.cos(yaw) - camOffset[2] * Math.sin(yaw)) * away, camOffset[1] * 0.85 * away,
+      (camOffset[0] * Math.sin(yaw) + camOffset[2] * Math.cos(yaw)) * away];
+    const current = lead.hits.filter(hit => hit.time <= t).at(-1);
+    const held = current && current.note.duration >= 0.9 && t - current.time < current.note.duration ? 1 : 0;
+    fov += ((40 - 9 * held) - fov) * (1 - Math.exp(-dt / 0.6));
+    const shake = shakeAt(t);
+    target = [smoothed[0] + shake * 0.6, smoothed[1] + shake, smoothed[2]];
+  }
+  setCamera({ eye: target.map((value, axis) => value + camOffset[axis]), target, fov, near: 0.02, far: 200 });
   await addCameraKeyframe(t * TC);
-}
-await setCameraTime(0);
+}await setCameraTime(0);
 
 await scoreAudio(music, { waveform: "piano", reverb: 0.3 });
 
@@ -232,9 +316,15 @@ await scoreAudio(music, { waveform: "piano", reverb: 0.3 });
 const pathTraced = MODE !== "raster";
 render.backend = pathTraced ? "pathtracing" : "raster";
 grade = pathTraced ? new LensShader() : new ImageShader();
-grade.bloomStrength = 0.9;
-grade.bloomThreshold = 1.2;
-grade.vignette = 0.35;
+// Étape 6 : halo plus large, vignettage marqué, contraste et saturation renforcés, légère aberration.
+grade.bloomStrength = STEPS >= 6 ? 1.4 : 0.9;
+grade.bloomThreshold = STEPS >= 6 ? 0.7 : 1.2;
+grade.vignette = STEPS >= 6 ? 0.55 : 0.35;
+if (STEPS >= 6) {
+  grade.contrast = 1.12;
+  grade.saturation = 1.2;
+  grade.chromaticAberration = 0.003;
+}
 if (pathTraced) {
   grade.apertureRadius = 0.018;
   grade.focusDistance = DISTANCE;
@@ -243,10 +333,12 @@ await postprocess(grade.out);
 render.tonemap = "acesFilmic";
 render.denoise = pathTraced;
 if (pathTraced) render.depth = DEPTH;
-render.resolution = "1024x768";
+render.resolution = STEPS >= 7 ? "1920x1080" : "1024x768";
 await setTime(41.2 * TC);
 await setCameraTime(41.2 * TC);
 await render(MODE === "raster" ? 1 : MODE === "still" ? 64 : 256);
 // Exports (décommenter) : image de l'instant courant, puis vidéo complète avec le son du piano.
 // await save(`p42-${MODE}.png`);
-// await video("p42-korobeiniki.mp4", { start: VIDEO[0] * TC, end: VIDEO[1] * TC, fps: FPS, samples: SAMPLES, denoise: true });
+// Étape 3 : flou de mouvement sur une demi-image, en 4 sous-images.
+// await video("p42-korobeiniki.mp4", { start: VIDEO[0] * TC, end: VIDEO[1] * TC, fps: FPS, samples: SAMPLES, denoise: true,
+//   ...(STEPS >= 3 ? { shutter: [0, TC / FPS / 2], steps: 4 } : {}) });
