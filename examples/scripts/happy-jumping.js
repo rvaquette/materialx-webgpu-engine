@@ -217,6 +217,115 @@ fn attributes(p: vec3f, time: f32) -> vec4f {
   }
   return vec4f(col, ks);
 }
+
+// ---- Raster only: iq's render() and post-processing, verbatim (the path tracer ignores them) ----
+fn iqMap(p: vec3f, time: f32) -> f32 { return happyMap(p, (time - 2.6) * 0.9, time).res.x; }
+fn calcSoftshadow(ro: vec3f, rd: vec3f, time: f32) -> f32 {
+  var res = 1.0;
+  var tmax = 12.0;
+  let tp = (3.5 - ro.y) / rd.y;
+  if (tp > 0.0) { tmax = min(tmax, tp); }
+  var t = 0.02;
+  for (var i = 0; i < 50; i++) {
+    let h = iqMap(ro + rd * t, time);
+    res = min(res, 16.0 * h / t);
+    t += clamp(h, 0.05, 0.40);
+    if (res < 0.005 || t > tmax) { break; }
+  }
+  return clamp(res, 0.0, 1.0);
+}
+fn calcOcclusion(pos: vec3f, nor: vec3f, time: f32) -> f32 {
+  var occ = 0.0;
+  var sca = 1.0;
+  for (var i = 0; i < 5; i++) {
+    let h = 0.01 + 0.11 * f32(i) / 4.0;
+    occ += (h - iqMap(pos + h * nor, time)) * sca;
+    sca *= 0.95;
+  }
+  return clamp(1.0 - 2.0 * occ, 0.0, 1.0);
+}
+fn skyColor(rd: vec3f) -> vec3f {
+  var col = vec3f(0.5, 0.8, 0.9) - max(rd.y, 0.0) * 0.5;
+  var uv = 1.5 * rd.xz / rd.y;
+  var cl = 1.0 * (sin(uv.x) + sin(uv.y));
+  uv = 2.1 * vec2f(0.8 * uv.x + 0.6 * uv.y, -0.6 * uv.x + 0.8 * uv.y);
+  cl += 0.5 * (sin(uv.x) + sin(uv.y));
+  col += 0.1 * (-1.0 + 2.0 * smoothstep(-0.1, 0.1, cl - 0.4));
+  return mix(col, vec3f(0.5, 0.7, 0.9), exp(-10.0 * max(rd.y, 0.0)));
+}
+// Gamma, grading and vignetting of mainImage(), returned as the linear value the
+// engine's sRGB encoder turns back into iq's display value (render.tonemap = "none").
+fn iqDisplay(col: vec3f, q: vec2f) -> vec3f {
+  var tot = pow(max(col, vec3f(0.0)), vec3f(0.4545));
+  tot = clamp(tot * vec3f(1.05, 0.95, 0.9), vec3f(0.0), vec3f(1.0));
+  tot = tot * 0.5 + 0.5 * tot * tot * (3.0 - 2.0 * tot);
+  tot *= 0.5 + 0.5 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.25);
+  return select(pow((tot + 0.055) / 1.055, vec3f(2.4)), tot / 12.92, tot <= vec3f(0.04045));
+}
+fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return iqDisplay(skyColor(rd), uv); }
+fn shade(pos: vec3f, nor: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f {
+  // castRay() stops at tmax = 20: farther hits are sky.
+  if (t > 20.0) { return sky(rd, time, uv); }
+  let atime = (time - 2.6) * 0.9;
+  let m = happyMap(pos, atime, time);
+  let res = m.res;
+  let refl = reflect(rd, nor);
+  var focc = res.w;
+  var col = vec3f(0.2);
+  var ks = 1.0;
+  if (res.y > 4.5) {
+    col = vec3f(0.07, 0.024, 0.0);
+    let id = floor(5.0 * pos.xz + 0.5);
+    col += 0.018 * cos((id.x * 11.1 + id.y * 37.341) + vec3f(0.0, 1.0, 2.0));
+    col = max(col, vec3f(0.0));
+    focc = clamp(4.0 * res.z, 0.0, 1.0);
+  } else if (res.y > 3.5) {
+    col = vec3f(0.0);
+  } else if (res.y > 2.5) {
+    col = vec3f(0.2);
+  } else if (res.y > 1.5) {
+    col = mix(vec3f(0.08, 0.05, 0.002) * 0.9, vec3f(0.18, 0.05, 0.02), res.z * res.z);
+    col = mix(col, vec3f(0.14, 0.09, 0.06), (1.0 - res.z) * smoothstep(-0.15, 0.15, -m.href));
+  } else {
+    col = vec3f(0.023, 0.040, 0.009) * 1.08;
+    let f = 0.2 * (-1.0 + 2.0 * smoothstep(-0.2, 0.2, sin(18.0 * pos.x) + sin(18.0 * pos.y) + sin(18.0 * pos.z)));
+    col += f * vec3f(0.03, 0.03, 0.01);
+    ks = 0.5 + pos.y * 0.15;
+    let mp = vec2f(pos.x - 0.5 * (gmod(floor(pos.z + 0.5), 2.0) * 2.0 - 1.0), fract(pos.z + 0.5) - 0.5);
+    var mark = 1.0 - smoothstep(0.1, 0.5, length(mp));
+    mark *= smoothstep(0.0, 0.1, floor(atime) - floor(pos.z + 0.5));
+    col *= mix(vec3f(1.0), vec3f(0.5, 0.5, 0.4), mark);
+    ks *= 1.0 - 0.5 * mark;
+  }
+
+  // lighting (sun, sky, bounce, back, sss)
+  let occ = calcOcclusion(pos, nor, time) * focc;
+  let fre = clamp(1.0 + dot(nor, rd), 0.0, 1.0);
+  let sun_lig = normalize(vec3f(0.6, 0.35, 0.5));
+  let sun_dif = clamp(dot(nor, sun_lig), 0.0, 1.0);
+  let sun_hal = normalize(sun_lig - rd);
+  let sun_sha = calcSoftshadow(pos, sun_lig, time);
+  let sun_spe = ks * pow(clamp(dot(nor, sun_hal), 0.0, 1.0), 8.0) * sun_dif
+    * (0.04 + 0.96 * pow(clamp(1.0 + dot(sun_hal, rd), 0.0, 1.0), 5.0));
+  let sky_dif = sqrt(clamp(0.5 + 0.5 * nor.y, 0.0, 1.0));
+  let sky_spe = ks * smoothstep(0.0, 0.5, refl.y) * (0.04 + 0.96 * pow(fre, 4.0));
+  let bou_dif = sqrt(clamp(0.1 - 0.9 * nor.y, 0.0, 1.0)) * clamp(1.0 - 0.1 * pos.y, 0.0, 1.0);
+  let bac_dif = clamp(0.1 + 0.9 * dot(nor, normalize(vec3f(-sun_lig.x, 0.0, -sun_lig.z))), 0.0, 1.0);
+  let sss_dif = fre * sky_dif * (0.25 + 0.75 * sun_dif * sun_sha);
+  var lin = vec3f(0.0);
+  lin += 12.00 * sun_dif * vec3f(1.35, 1.00, 0.70) * vec3f(sun_sha, sun_sha * sun_sha * 0.5 + 0.5 * sun_sha, sun_sha * sun_sha);
+  lin += 2.00 * sky_dif * vec3f(0.50, 0.70, 1.00) * occ;
+  lin += 2.00 * bou_dif * vec3f(0.20, 0.70, 0.10) * occ;
+  lin += 2.00 * bac_dif * vec3f(0.45, 0.35, 0.25) * occ;
+  lin += 4.50 * sss_dif * vec3f(1.30, 1.10, 1.00) * occ;
+  col = col * lin;
+  col += 9.00 * sun_spe * vec3f(1.10, 0.90, 0.70) * sun_sha;
+  col += 0.50 * sky_spe * vec3f(0.40, 0.60, 1.30) * occ * occ;
+  col = pow(col, vec3f(0.8, 0.9, 1.0));
+  // fog
+  col = mix(col, vec3f(0.5, 0.7, 0.9), 1.0 - exp(-0.0001 * t * t * t));
+  return iqDisplay(col, uv);
+}
 `;
 
 // One shader for every iq material: albedo and specular weight come from attributes().
@@ -306,18 +415,12 @@ const cameraAt = t => {
   const edge = Math.min(1, Math.max(0, (Math.abs(bounce) - 0.85) / 0.15));
   const shake = 0.06 * edge * edge * (3 - 2 * edge);
   [0, 2, 4].forEach((phase, axis) => { eye[axis] += shake * Math.sin(time * 12 + phase); });
-  return { eye, target, fov: 2 * Math.atan(1 / 1.8) * 180 / Math.PI };
+  return { eye, target, fov: 2 * Math.atan(1 / 1.8) * 180 / Math.PI, projection: "perspective" };
 };
 for (let frame = START * FPS; frame <= END * FPS; frame++) {
   setCamera(cameraAt(frame / FPS));
   await addCameraKeyframe(frame);
 }
-
-// Approximation of iq's grading: S-curve contrast and vignetting.
-const grade = new ImageShader();
-grade.contrast = 1.1;
-grade.vignette = 0.35;
-await postprocess(grade.out);
 
 render.resolution = "1280x720";
 render.environment = true;
@@ -325,12 +428,21 @@ render.tonemap = "none";
 await setTime(STILL * FPS);
 await setCameraTime(STILL * FPS);
 
+// Raster: iq's own shading and post-processing through shade()/sky(), no engine grading.
 render.backend = "raster";
 await render(1);
 // await save("happy-jumping-raster.png");
+// await video("happy-jumping-raster.mp4", { start: START * FPS, end: END * FPS, fps: FPS });
 
+// Path tracing: physical lighting, with an approximation of iq's grading
+// (warm saturation, S-curve contrast and vignetting).
+const grade = new ImageShader();
+grade.contrast = 1.1;
+grade.saturation = 1.25;
+grade.vignette = 0.2;
+await postprocess(grade.out);
 render.backend = "pathtracing";
 render.depth = 4;
 await render(256);
 // await save("happy-jumping-pathtracing.png");
-// await video("happy-jumping.mp4", { start: START * FPS, end: END * FPS, fps: FPS, samples: 64, denoise: true });
+// await video("happy-jumping-pathtracing.mp4", { start: START * FPS, end: END * FPS, fps: FPS, samples: 64, denoise: true });

@@ -195,7 +195,7 @@ struct Uniforms {
   lens : vec4<f32>, // projection, aperture radius, focus distance, blade count
   lensExtra : vec4<f32>, // blade rotation in radians, custom AOV parameter${implicit ? `
   implicitHeader : vec4<f32>, // x = scene time (s), y = implicit instance count
-  implicit : array<vec4<f32>, ${MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4}>, // worldToObject rows, objectToWorld rows, bounds/settings` : ''}
+  implicit : array<vec4<f32>, ${MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4}>, // worldToObject rows, reserved, bounds/settings` : ''}
 };
 
 @group(0) @binding(0) var<uniform> U : Uniforms;
@@ -1891,16 +1891,20 @@ export interface PathTraceComputeOptions {
 /** Path-tracer side of implicit surfaces: world ray -> object ray, box clip, shared trace. */
 function implicitHitWgsl(programs: readonly ImplicitProgram[]): string {
   return /* wgsl */ `${implicitLibraryWgsl(programs)}
-struct MxImplicitRayHit { t: f32, normal: vec3f, position: vec3f, objectNormal: vec3f };
+struct MxImplicitRayHit { t: f32, normal: vec3f, position: vec3f, objectNormal: vec3f, tri: u32 };
+// s.w is the instance's first proxy triangle: material/transform lookups, and its tag
+// disappears while the instance is hidden (dynamic-geometry.ts).
 fn mx_implicit_hit(proxy: u32, ro: vec3f, rd: vec3f, tMin: f32, tMax: f32, anyHit: bool) -> MxImplicitRayHit {
-  var out = MxImplicitRayHit(-1.0, vec3f(0.0), vec3f(0.0), vec3f(0.0));
+  var out = MxImplicitRayHit(-1.0, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0u);
   let b = proxy * ${IMPLICIT_RECORD_VEC4}u;
+  let s = U.implicit[b + 8u];
+  out.tri = u32(s.w);
+  if (!mx_implicit_proxy(out.tri)) { return out; }
   let r0 = U.implicit[b];
   let r1 = U.implicit[b + 1u];
   let r2 = U.implicit[b + 2u];
   let lo = U.implicit[b + 6u];
   let hi = U.implicit[b + 7u];
-  let s = U.implicit[b + 8u];
   let o = vec3f(dot(r0, vec4f(ro, 1.0)), dot(r1, vec4f(ro, 1.0)), dot(r2, vec4f(ro, 1.0)));
   let d = vec3f(dot(r0.xyz, rd), dot(r1.xyz, rd), dot(r2.xyz, rd));
   let span = mx_implicit_box(o, d, lo.xyz, hi.xyz);

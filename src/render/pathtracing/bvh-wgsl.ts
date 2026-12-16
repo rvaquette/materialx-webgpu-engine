@@ -20,10 +20,11 @@ export const BVH_TRI_STRIDE = 19;
 /** Traversal + Moller-Trumbore triangle test over the packed buffers. `anyHit`
  *  returns at the first intersection (shadow/occlusion rays); otherwise the
  *  closest hit is kept. With `implicit`, triangles tagged as implicit-surface
- *  proxies (IMPLICIT_PROXY_SENTINEL in their first normal slot) are not hit
- *  themselves: the first leaf visit of each proxy sphere-traces its field through
- *  `mx_implicit_hit` (declared by the caller), which reports the surface point,
- *  its world normal and object-space position/gradient in the Hit. */
+ *  proxies (IMPLICIT_PROXY_SENTINEL in their first normal slot) are skipped by the
+ *  triangle traversal; `traverse_min` then sphere-traces each implicit instance
+ *  through `mx_implicit_hit` (declared by the caller) up to the triangle hit, once
+ *  the traversal stack is dead, and reports the surface point, its world normal and
+ *  object-space position/gradient in the Hit. */
 export function bvhTraversalWgsl(ranges = false, implicit = false): string {
   return /* wgsl */ `
 struct Hit { t : f32, tri : u32, u : f32, v : f32, hitAny : bool${implicit
@@ -92,16 +93,36 @@ fn traverse(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool) -> Hit {
   return traverse_min(ro,rd,tMax,anyHit,RAY_EPS);
 }
 ${bvhTraverseFunction(false, implicit)}
-${ranges ? bvhTraverseFunction(true) : ''}
+${ranges ? bvhTraverseFunction(true) : ''}${implicit ? `
+fn traverse_min(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32) -> Hit {
+  var result = traverse_tris_min(ro, rd, tMax, anyHit, tMin);
+  if (anyHit && result.hitAny) { return result; }
+  // One field call site: every instance is marched by the same loop, clipped to the triangle hit.
+  for (var proxy = 0u; proxy < u32(U.implicitHeader.y); proxy++) {
+    let ih = mx_implicit_hit(proxy, ro, rd, tMin, result.t, anyHit);
+    if (ih.t > 0.0) {
+      result.hitAny = true;
+      result.t = ih.t;
+      result.tri = ih.tri;
+      if (anyHit) { return result; }
+      result.u = 0.0;
+      result.v = 0.0;
+      result.implicitNormal = ih.normal;
+      result.implicitPosition = ih.position;
+      result.implicitObjectNormal = ih.objectNormal;
+    }
+  }
+  return result;
+}` : ''}
 `;
 }
 
 function bvhTraverseFunction(range: boolean, implicit = false): string {
   return /* wgsl */ `
-fn ${range ? 'traverse_range' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32${range ? ', firstTri: u32, endTri: u32' : ''}) -> Hit {
+fn ${range ? 'traverse_range' : implicit ? 'traverse_tris_min' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32${range ? ', firstTri: u32, endTri: u32' : ''}) -> Hit {
   var result : Hit;
   result.t = tMax;
-  result.hitAny = false;${implicit ? '\n  var implicitSeen = 0u;' : ''}
+  result.hitAny = false;
   let invDir = vec3<f32>(1.0 / select(rd.x, 1.0e-20, rd.x == 0.0),
                          1.0 / select(rd.y, 1.0e-20, rd.y == 0.0),
                          1.0 / select(rd.z, 1.0e-20, rd.z == 0.0));
@@ -118,25 +139,7 @@ fn ${range ? 'traverse_range' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, 
       for (var i = 0u; i < count; i = i + 1u) {
         let tri = triOrder[start + i];
 ${range ? '        if (tri < firstTri || tri >= endTri) { continue; }' : ''}${implicit ? `
-        if (mx_implicit_proxy(tri)) {
-          let proxy = u32(tris[tri * TRI_STRIDE + 10u]);
-          if ((implicitSeen & (1u << proxy)) != 0u) { continue; }
-          implicitSeen = implicitSeen | (1u << proxy);
-          let ih = mx_implicit_hit(proxy, ro, rd, tMin, closest, anyHit);
-          if (ih.t > 0.0) {
-            result.hitAny = true;
-            result.t = ih.t;
-            result.tri = tri;
-            if (anyHit) { return result; }
-            closest = ih.t;
-            result.u = 0.0;
-            result.v = 0.0;
-            result.implicitNormal = ih.normal;
-            result.implicitPosition = ih.position;
-            result.implicitObjectNormal = ih.objectNormal;
-          }
-          continue;
-        }` : ''}
+        if (mx_implicit_proxy(tri)) { continue; }` : ''}
         let h = intersect_tri_min(tri, ro, rd, closest,tMin);
         if (h.w > 0.5) {
           if (anyHit) {

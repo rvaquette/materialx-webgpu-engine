@@ -552,6 +552,8 @@ function implicitRanges(resources: SceneResources, ranges: readonly PathTraceTra
   if (result.length > MAX_IMPLICIT_INSTANCES) {
     throw new Error(`The path tracer supports at most ${MAX_IMPLICIT_INSTANCES} implicit surface instances (${result.length} in the scene).`);
   }
+  // The uniform record stores the first proxy triangle as an exact f32.
+  if (result.some(range => range.firstTriangle >= 2 ** 24)) throw new Error('Implicit surface proxies must start below 2^24 triangles.');
   return result;
 }
 
@@ -589,7 +591,9 @@ function pathTraceImplicits(resources: SceneResources, ranges: readonly PathTrac
   return { programs, instances, time: 0 };
 }
 
-/** Packs the implicit records at PT_IMPLICIT_UNIFORM_OFFSET (see compute.ts Uniforms.implicit). */
+/** Packs the implicit records at PT_IMPLICIT_UNIFORM_OFFSET (see compute.ts Uniforms.implicit): per instance,
+ *  worldToObject rows (3 vec4), 3 reserved vec4, (bounds min, maxSteps),
+ *  (bounds max, precision), (stepScale, normalEpsilon, program, first proxy triangle). */
 export function packPathTraceImplicits(implicit: PathTraceImplicits, out: Float32Array, offset: number): void {
   out[offset] = implicit.time;
   out[offset + 1] = implicit.instances.length;
@@ -597,13 +601,11 @@ export function packPathTraceImplicits(implicit: PathTraceImplicits, out: Float3
     const base = offset + 4 + index * IMPLICIT_RECORD_VEC4 * 4;
     const toObject = inverse4(instance.range.model);
     for (let row = 0; row < 3; row++) {
-      for (let column = 0; column < 4; column++) {
-        out[base + row * 4 + column] = toObject[column * 4 + row]!;
-        out[base + 12 + row * 4 + column] = instance.range.model[column * 4 + row]!;
-      }
+      for (let column = 0; column < 4; column++) out[base + row * 4 + column] = toObject[column * 4 + row]!;
     }
     const { bounds, maxSteps, precision, stepScale, normalEpsilon } = instance.settings;
-    out.set([...bounds.min, maxSteps, ...bounds.max, precision, stepScale, normalEpsilon, instance.program, 0], base + 24);
+    out.set([...bounds.min, maxSteps, ...bounds.max, precision, stepScale, normalEpsilon, instance.program,
+      instance.range.firstTriangle], base + 24);
   });
 }
 

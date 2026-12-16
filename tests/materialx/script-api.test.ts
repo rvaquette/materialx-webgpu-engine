@@ -16,6 +16,7 @@ import { particleSystems } from '../../src/render/particle-animation.ts';
 import { evaluateSceneAt, sceneTimeline } from '../../src/scene/time.ts';
 import type { SceneResources } from '../../src/render/scene-resources.ts';
 import { resolveSceneAssetEntry, scriptSceneAssetPath } from '../../src/scene/scene-asset-url.ts';
+import { sceneImplicits } from '../../src/scene/implicit.ts';
 
 /** A host whose operations do nothing; tests override what they observe. */
 function idleHost(): ScriptHost {
@@ -755,6 +756,34 @@ describe('runScript', () => {
       resolution: 100
     });`, LIBRARY, { host }))
       .rejects.toThrow(/resolution/);
+  });
+
+  it('writes a GPU ImplicitSurface as a bounding-box proxy whose settings round-trip through USD', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      blob = new ImplicitSurface({
+        sdf: "fn r(t: f32) -> f32 { return 0.5 + 0.1 * sin(t); }\\nfn sdf(p: vec3f, time: f32) -> f32 { return length(p) - r(time); }",
+        bounds: { min: [-1, -1, -1], max: [1, 2, 1] },
+        maxSteps: 128
+      });
+      blob.precision = 0.001;
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('implicit.usda', { reader: { read: async () => stages[0]! } });
+    const prim = scene.prims.get('/World/blob')!;
+    expect(prim.attributes.get('engine:primitive')?.value).toBe('implicit');
+    expect(Math.max(...(prim.attributes.get('points')?.value as readonly number[]).filter((_, i) => i % 3 === 1))).toBe(2);
+    expect(sceneImplicits(scene).get('/World/blob')).toMatchObject({
+      bounds: { min: [-1, -1, -1], max: [1, 2, 1] }, maxSteps: 128, precision: 0.001, stepScale: 1,
+      code: expect.stringContaining('\nfn sdf('),
+    });
+    await expect(runScript('bad = new ImplicitSurface({ sdf: "fn f() {}", bounds: { min: [-1, -1, -1], max: [1, 1, 1] } });', LIBRARY, { host }))
+      .rejects.toThrow(/fn sdf/);
+    await expect(runScript('bad = new ImplicitSurface({ sdf: "@group(0) @binding(0) var<storage> b: array<f32>; fn sdf(p: vec3f, t: f32) -> f32 { return 1.0; }" });', LIBRARY, { host }))
+      .rejects.toThrow(/attributes/);
+    await expect(runScript('bad = new ImplicitSurface({ sdf: "fn sdf(p: vec3f, t: f32) -> f32 { return 1.0; }" }); await render(1);', LIBRARY, { host }))
+      .rejects.toThrow(/bounds/);
   });
 
   it('uses presets and a scripted sphere as a particle collider', async () => {

@@ -305,6 +305,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
+| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
 | `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes`, `scaleKeyframes` ; contours plans extrudés selon +Y |
 | `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes`, `scaleKeyframes` ; tube ouvert le long d'une polyligne |
 
@@ -431,6 +432,65 @@ blobs = new Sdf({
   bounds: { min: [-1, -0.8, -0.8], max: [1, 0.8, 0.8] }
 });
 ```
+
+### Surfaces implicites GPU animées (`ImplicitSurface`)
+
+`new ImplicitSurface({ sdf, bounds, material })` reçoit un champ de distance signée écrit en
+**WGSL**, évalué par sphere tracing sur GPU à chaque image, par le raster comme par le path
+tracer MaterialX : aucune extraction de maillage, la forme est exacte à tout instant et peut
+changer de topologie (fusions lissées, creusements, apparitions). Le code doit déclarer :
+
+- `fn sdf(p: vec3f, time: f32) -> f32` : distance en espace objet ; `time` est le temps de la
+  scène en **secondes** (code temporel / `timeCodesPerSecond`, 24 par défaut) ;
+- en option `fn attributes(p: vec3f, time: f32) -> vec4f` : valeurs lues par le matériau au
+  point touché avec `geompropvalue` de nom `sdf` (`vector4`, ou `float`/`vector2`/`vector3`/
+  `color3`/`color4` pour les premières composantes ; zéro sur les autres objets).
+
+Les autres fonctions, structures et constantes du code sont libres : leurs noms sont isolés du
+reste du shader. Les attributs WGSL (`@group`, `@binding`, points d'entrée), directives et
+variables de ressources sont refusés. `bounds` (obligatoire) borne la marche en espace objet ;
+la boîte sert de géométrie proxy. `maxSteps` limite les pas par rayon ; `precision` est la
+tolérance de contact relative à la distance parcourue (`|d| < precision × t`) ; `stepScale` < 1
+raccourcit les pas d'un champ non lipschitzien ; `normalEpsilon` règle les sondes du gradient
+(normale tétraédrique). La transformation de l'objet s'applique au champ.
+
+Limites : 8 instances au plus par scène en path tracing ; pas d'ombre portée dans les shadow
+maps du raster (le path tracer calcule les ombres) ; non pris en charge par le moteur Disney, les
+booléens et les déformeurs. USD enregistre la boîte proxy et le code dans
+`engine:implicit` ; le script reste la source du champ. Les caméras perspectives doivent être
+demandées par `setCamera({ ..., projection: "perspective" })`, la caméra du viewer étant
+orthographique par défaut.
+
+```js
+blob = new ImplicitSurface({
+  bounds: { min: [-1, -0.6, -0.6], max: [1, 0.6, 0.6] },
+  sdf: `
+    fn smin(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.0); return min(a, b) - h * h * 0.25 / k; }
+    fn sdf(p: vec3f, time: f32) -> f32 {
+      let x = 0.35 * sin(3.0 * time);
+      return smin(length(p - vec3f(x, 0.0, 0.0)) - 0.3, length(p + vec3f(x, 0.0, 0.0)) - 0.3, 0.25);
+    }
+    fn attributes(p: vec3f, time: f32) -> vec4f { return vec4f(0.5 + 0.5 * p.x, 0.3, 0.8, 1.0); }`,
+});
+attr = new Geompropvalue("vector4"); attr.geomprop = "sdf";
+tint = new Convert("ND_convert_vector4_color3"); tint.in = attr.out;
+surface = new StandardSurface(); surface.base_color = tint.out;
+blob.material = surface;
+```
+
+`examples/scripts/happy-jumping.js` porte intégralement « Happy Jumping » d'Inigo Quilez
+([Shadertoy 3lsSzf](https://www.shadertoy.com/view/3lsSzf), CC BY-NC-SA 3.0) : sa fonction
+`map()` (créature, sol, ondes d'atterrissage, bulles, bonbons) est reprise telle quelle en un seul
+`ImplicitSurface`, `attributes()` fournit ses couleurs et son poids spéculaire, son ciel est
+calculé direction par direction dans un `DomeLight` HDR et sa caméra est posée par clés sur
+chaque image. La géométrie et l'animation sont identiques à l'original ; l'éclairage est
+physique (soleil et ciel) au lieu de l'éclairage empirique d'iq, sans son brouillard en `t³`.
+
+| Shadertoy (original) | Raster | Path tracing (256 échantillons) |
+|---|---|---|
+| ![Original](images/happy-jumping/happy-jumping-shadertoy.png) | ![Raster](images/happy-jumping/happy-jumping-raster.png) | ![Path tracing](images/happy-jumping/happy-jumping-pathtracing.png) |
+
+Animation complète de 10 s en raster : [happy-jumping-raster.mp4](images/happy-jumping/happy-jumping-raster.mp4).
 
 ### Poils et cheveux (`HairSystem`)
 

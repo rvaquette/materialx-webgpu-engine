@@ -3083,7 +3083,7 @@ export class InteractiveViewer {
     // Implicit proxies get their own raster variant (field code + march entry) per material.
     const implicitProgramOf = (draw: SceneFramePlan['draws'][number]): ImplicitProgram | undefined => {
       const settings = resources.implicits?.get(draw.prototypeId);
-      return settings ? { code: settings.code, hasAttributes: validateImplicitCode(settings.code).hasAttributes } : undefined;
+      return settings ? validateImplicitCode(settings.code) : undefined;
     };
     const rasterKeyOf = (draw: SceneFramePlan['draws'][number], material: MaterialResource): string => {
       const program = implicitProgramOf(draw);

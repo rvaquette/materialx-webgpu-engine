@@ -35,6 +35,9 @@ const MAX_CODE_LENGTH = 65536;
 
 const SDF_SIGNATURE = /\bfn\s+sdf\s*\(\s*\w+\s*:\s*vec3(?:f|<f32>)\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*f32\b/;
 const ATTRIBUTES_SIGNATURE = /\bfn\s+attributes\s*\(\s*\w+\s*:\s*vec3(?:f|<f32>)\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec4(?:f|<f32>)/;
+const V3 = String.raw`\w+\s*:\s*vec3(?:f|<f32>)`, F = String.raw`\w+\s*:\s*f32`, V2 = String.raw`\w+\s*:\s*vec2(?:f|<f32>)`;
+const SHADE_SIGNATURE = new RegExp(String.raw`\bfn\s+shade\s*\(\s*${V3}\s*,\s*${V3}\s*,\s*${V3}\s*,\s*${F}\s*,\s*${F}\s*,\s*${V2}\s*\)\s*->\s*vec3(?:f|<f32>)`);
+const SKY_SIGNATURE = new RegExp(String.raw`\bfn\s+sky\s*\(\s*${V3}\s*,\s*${F}\s*,\s*${V2}\s*\)\s*->\s*vec3(?:f|<f32>)`);
 
 function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
@@ -52,8 +55,8 @@ function topLevelDeclarations(code: string): string[] {
   return names;
 }
 
-/** Checks the field source and reports whether it declares `attributes`. */
-export function validateImplicitCode(value: unknown): { code: string; hasAttributes: boolean } {
+/** Checks the field source and reports which optional hooks it declares. */
+export function validateImplicitCode(value: unknown): { code: string } & Omit<ImplicitProgram, 'code'> {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError('sdf must be a WGSL source string.');
   if (value.length > MAX_CODE_LENGTH) throw new RangeError(`sdf WGSL exceeds ${MAX_CODE_LENGTH} characters.`);
   const code = stripComments(value);
@@ -75,7 +78,14 @@ export function validateImplicitCode(value: unknown): { code: string; hasAttribu
   if (hasAttributes && !ATTRIBUTES_SIGNATURE.test(code)) {
     throw new SyntaxError('attributes must be declared as fn attributes(p: vec3f, time: f32) -> vec4f.');
   }
-  return { code: value, hasAttributes };
+  const hasShade = names.includes('shade');
+  if (hasShade && !SHADE_SIGNATURE.test(code)) {
+    throw new SyntaxError('shade must be declared as fn shade(p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f.');
+  }
+  const hasSky = names.includes('sky');
+  if (hasSky && !SKY_SIGNATURE.test(code)) throw new SyntaxError('sky must be declared as fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f.');
+  if (hasSky && !hasShade) throw new SyntaxError('sky requires a shade function.');
+  return { code: value, hasAttributes, hasShade, hasSky };
 }
 
 function positive(value: unknown, name: string, max: number): number {
@@ -142,19 +152,28 @@ export function prefixImplicitCode(code: string, prefix: string): string {
 export interface ImplicitProgram {
   code: string;
   hasAttributes: boolean;
+  /** Raster custom shading `shade(p, n, rd, t, time, uv)` replacing the MaterialX lighting. */
+  hasShade?: boolean;
+  /** Raster colour `sky(rd, time, uv)` of eye rays that leave the bounds without a hit. */
+  hasSky?: boolean;
 }
 
 /**
  * WGSL shared by both backends: the prefixed user fields, `mx_implicit_sdf` /
- * `mx_implicit_attributes` dispatchers and `mx_implicit_trace`. The field is called
- * from a single site; the four gradient probes reuse the marching loop so drivers
- * that inline every call do not duplicate the user code.
+ * `mx_implicit_attributes` (and raster `mx_implicit_shade` / `mx_implicit_sky`)
+ * dispatchers and `mx_implicit_trace`. The field is called from a single site; the
+ * four gradient probes reuse the marching loop so drivers that inline every call do
+ * not duplicate the user code.
  */
 export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): string {
   const user = programs.map((program, index) => prefixImplicitCode(program.code, `mxi${index}_`));
   const cases = programs.map((_, index) => `    case ${index}u: { return mxi${index}_sdf(p, time); }`);
   const attributeCases = programs.flatMap((program, index) => program.hasAttributes
     ? [`    case ${index}u: { return mxi${index}_attributes(p, time); }`] : []);
+  const shadeCases = programs.flatMap((program, index) => program.hasShade
+    ? [`    case ${index}u: { return mxi${index}_shade(p, n, rd, t, time, uv); }`] : []);
+  const skyCases = programs.flatMap((program, index) => program.hasSky
+    ? [`    case ${index}u: { return mxi${index}_sky(rd, time, uv); }`] : []);
   return /* wgsl */ `${user.join('\n')}
 fn mx_implicit_sdf(index: u32, p: vec3f, time: f32) -> f32 {
   switch index {
@@ -166,6 +185,18 @@ fn mx_implicit_attributes(index: u32, p: vec3f, time: f32) -> vec4f {
   switch index {
 ${attributeCases.join('\n')}
     default: { return vec4f(0.0); }
+  }
+}
+fn mx_implicit_shade(index: u32, p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f {
+  switch index {
+${shadeCases.join('\n')}
+    default: { return vec3f(0.0); }
+  }
+}
+fn mx_implicit_sky(index: u32, rd: vec3f, time: f32, uv: vec2f) -> vec3f {
+  switch index {
+${skyCases.join('\n')}
+    default: { return vec3f(0.0); }
   }
 }
 struct MxImplicitHit { t: f32, normal: vec3f };
@@ -206,13 +237,17 @@ fn mx_implicit_trace(index: u32, ro: vec3f, rd: vec3f, t0: f32, t1: f32, armedAt
       continue;
     }
     if (i >= maxSteps) { break; }
-    if (d < max(settings.y * t * len, 1e-6)) {
-      if (armed) {
-        hitT = t;
-        if (!wantNormal) { result.t = t; return result; }
-        probe = 1u;
-        continue;
-      }
+    let threshold = max(settings.y * t * len, 1e-6);
+    if (armed && (abs(d) < threshold || (d < 0.0 && t <= t0))) {
+      hitT = t;
+      if (!wantNormal) { result.t = t; return result; }
+      probe = 1u;
+      continue;
+    }
+    if (armed) {
+      // Inside a non-exact field after an overshoot, d < 0 steps back towards the surface.
+      t = max(t + d * settings.z / len, t0);
+    } else if (d < threshold) {
       t += max(abs(d), 1e-4) / len;
     } else {
       armed = true;

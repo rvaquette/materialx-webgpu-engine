@@ -405,7 +405,8 @@ ${position ? '  out.objectPos = localPos;\n' : ''}${normal ? '  out.objectNormal
  *  `implicit`, the proxy box fragment sphere-traces the field from the eye, discards
  *  misses and shades the surface point (its object position, gradient normal and
  *  `attributes` primvar) with the same body, writing its depth. */
-function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicit = false): string {
+function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicitProgram?: ImplicitProgram): string {
+  const implicit = implicitProgram !== undefined;
   const reference = quality === 'reference';
   const samples = reference ? 64 : 16;
   // Feed the MxVaryings primvar fields the surface fn reads. 'st' is the default
@@ -451,13 +452,21 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
   let roObject = (fu.inverseModel * vec4f(roWorld, 1.0)).xyz;
   let rdObject = (fu.inverseModel * vec4f(rdWorld, 0.0)).xyz;
   let span = mx_implicit_box(roObject, rdObject, fu.implicitLow.xyz, fu.implicitHigh.xyz);
-  let traced = mx_implicit_trace(0u, roObject, rdObject, max(span.x, 0.0), span.y, true, true,
-    fu.implicitSettings.z, vec4f(fu.implicitLow.w, fu.implicitHigh.w, fu.implicitSettings.x, fu.implicitSettings.y));
-  let dbgIndex = u32(proxy.clip.x / 80.0) % 16u;
-  let dbgValue = fu.viewProj[dbgIndex / 4u][dbgIndex % 4u] * 0.25;
-  return MxImplicitFragment(vec4f(max(dbgValue, 0.0), max(-dbgValue, 0.0), 0.0, 1.0), 0.5); // DEBUG-IMPLICIT
-  if (traced.t < 0.0) { return MxImplicitFragment(vec4f(0.0, clamp(span.x / 10.0, 0.0, 1.0), clamp(span.y / 40.0, 0.0, 1.0), 1.0), 0.5); }
-  return MxImplicitFragment(vec4f(1.0, clamp(span.x / 10.0, 0.0, 1.0), clamp(traced.t / 10.0, 0.0, 1.0), 1.0), 0.5); // DEBUG-IMPLICIT
+  let traced = mx_implicit_trace(0u, roObject, rdObject, max(span.x, 0.0), span.y, span.x > 0.0, true,
+    fu.implicitSettings.z, vec4f(fu.implicitLow.w, fu.implicitHigh.w, fu.implicitSettings.x, fu.implicitSettings.y));${implicitProgram?.hasShade ? `
+  // Custom shading: the field's shade()/sky() return the radiance, bypassing MaterialX lighting.
+  let implicitClipProxy = fu.viewProj * vec4f(proxy.worldPos, 1.0);
+  let implicitUv = implicitClipProxy.xy / implicitClipProxy.w * 0.5 + 0.5;
+  if (traced.t < 0.0) {
+    ${implicitProgram.hasSky
+      ? 'return MxImplicitFragment(vec4f(mx_implicit_sky(0u, normalize(rdObject), fu.implicitSettings.z, implicitUv), 1.0), 0.9999999);'
+      : 'discard;'}
+  }
+  let shadedPos = roObject + rdObject * traced.t;
+  let shadedClip = fu.viewProj * (fu.model * vec4f(shadedPos, 1.0));
+  return MxImplicitFragment(vec4f(mx_implicit_shade(0u, shadedPos, normalize(traced.normal), normalize(rdObject), traced.t,
+    fu.implicitSettings.z, implicitUv), 1.0), clamp(shadedClip.z / shadedClip.w, 0.0, 1.0));` : ''}
+  if (traced.t < 0.0) { discard; }
   let implicitObjectPos = roObject + rdObject * traced.t;
   var fin = proxy;
   fin.worldPos = (fu.model * vec4f(implicitObjectPos, 1.0)).xyz;
@@ -629,7 +638,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),
     basisHelper(),
     vertexStage(displacement, [...surface.extraInputs.keys()]),
-    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, implicit),
+    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, options.implicit),
   ].join('\n\n') + '\n';
   return {
     code,
@@ -639,4 +648,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     frameBinding: IR_FORWARD_FRAME_BINDING,
     rasterQuality,
     ...(options.shadows ? { shadows: true } : {}),
-    ...(options.analyticLights ? { analyticLights: true } : {}),
+    ...(options.analyticLights ? { analyticLights: true } : {}),
+    ...(displacement ? { displacementGroup: IR_FORWARD_DISP_GROUP } : {}),
+  };
+}
