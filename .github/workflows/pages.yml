@@ -121,6 +121,17 @@ jobs:
         with:
           path: dist
 
+      - name: Package render server
+        run: npm run package:render-server
+
+      - name: Upload render server package
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-server
+          path: render-server
+          retention-days: 30
+          if-no-files-found: error
+
   deploy:
     permissions:
       pages: write

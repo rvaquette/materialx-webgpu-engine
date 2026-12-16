@@ -21,6 +21,7 @@
     "render:remote": "node scripts/remote-render-server.mjs",
     "render:service": "node scripts/windows-render-service.mjs",
     "grid:install": "node scripts/install-render-grid.mjs",
+    "package:render-server": "node scripts/package-render-server.mjs",
     "test:grid": "node scripts/validate-render-grid.mjs",
     "bench:engine": "node scripts/bench-engine.mjs",
     "preview": "vite preview",

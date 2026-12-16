@@ -13,8 +13,10 @@ Pour démarrer automatiquement sous Windows sans session utilisateur, utiliser
 le [mode service Windows](WINDOWS_RENDER_SERVICE.md) après préparation du worker.
 Un service peut être installé par GPU/port ; le service du tunnel est indépendant.
 
-Prérequis : Node.js ≥ 20, npm, pilotes GPU compatibles WebGPU et une copie du
-dépôt. Copier sur chaque machine **le même dossier `dist` complet**, produit par
+Prérequis : Node.js ≥ 20, npm, pilotes GPU compatibles WebGPU et, au choix, le
+[paquet serveur sans code source](#paquet-serveur-sans-code-source) (recommandé)
+ou une copie du dépôt. Dans ce second cas, copier sur chaque machine **le même
+dossier `dist` complet**, produit par
 `npm run build:static` sur la machine de préparation. Ne pas reconstruire
 indépendamment les ressources sur chaque serveur : leur empreinte doit être
 identique. Le script installe les dépendances Node manquantes et Chromium
@@ -23,7 +25,33 @@ Avec un build utilisant les packs Azure, conserver `dist/scene-assets.json` :
 les ressources de ce pack sont téléchargées à la demande et mises en cache
 sur chaque machine, sans copier les textures ni les maillages dans `dist/`.
 
-Depuis le dépôt :
+### Paquet serveur sans code source
+
+Chaque déploiement GitHub Pages publie aussi l'artifact `render-server`
+(conservé 30 jours), construit par `npm run package:render-server` à partir du
+`dist` déployé. Il contient uniquement ce `dist`, les scripts du serveur, du
+worker de grille et du service Windows, et un `package.json` dont la seule
+dépendance est Playwright. Les sources de l'application et ses dépendances de
+développement n'y figurent pas ; les scènes du pack Azure sont téléchargées à la
+demande. Tous les serveurs qui prennent l'artifact du même déploiement ont la
+même empreinte, identique au viewer publié.
+
+Sur chaque serveur (`gh auth login` préalable ; prendre le même run partout) :
+
+```powershell
+$run = (gh run list -R rvaquette/materialx-webgpu-engine --workflow pages.yml -L 1 --json databaseId | ConvertFrom-Json)[0].databaseId
+gh run download $run -R rvaquette/materialx-webgpu-engine -n render-server -D materialx-render-server
+cd materialx-render-server
+node scripts/install-render-grid.mjs --url https://render.example.com/
+```
+
+Les commandes suivantes s'exécutent depuis ce dossier, comme depuis le dépôt.
+Après un nouveau déploiement, télécharger le nouveau paquet dans un autre
+dossier sur tous les serveurs, puis réinstaller les workers.
+
+### Installation
+
+Depuis le dépôt ou le dossier du paquet :
 
 ```powershell
 node scripts/install-render-grid.mjs --url https://render.example.com/

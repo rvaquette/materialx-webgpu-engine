@@ -19,7 +19,9 @@ résultats à conserver.
 
 - Windows x64, .NET Framework 4.6.1 ou ultérieur, Node.js 20 ou ultérieur,
   Chromium/Chrome et pilote GPU matériel compatible WebGPU.
-- Une copie stable du dépôt, de ses dépendances et du même `dist/` que les autres
+- Une copie stable du dépôt et de ses dépendances, ou du
+  [paquet serveur sans code source](RENDER_GRID.md#paquet-serveur-sans-code-source),
+  avec le même `dist/` que les autres
   workers. Utiliser un chemin lisible par LocalService, hors d'un profil
   utilisateur privé ; ne pas élargir les permissions de son dossier personnel.
 - Un fichier privé `worker.json`, produit par

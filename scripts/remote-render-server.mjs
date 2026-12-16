@@ -6,16 +6,18 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { corsHeaders, createAuthenticator } from './remote-render-auth.mjs';
-import { root } from './export-browser-session.mjs';
 import { GRID_PROTOCOL, hashRenderBuild, validateGridRequest } from './render-grid-protocol.mjs';
 import { createRemoteAssetCache, renderAssetBaseUrl, routeRenderRequest } from './remote-render-assets.mjs';
 import { probeRenderGpu } from './render-gpu-probe.mjs';
+
+// Also the root of the standalone render-server package (scripts/package-render-server.mjs).
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const HELP = `Usage: npm run render:remote -- [--port 8787] [--origin https://rvaquette.github.io ...] [--dist dist]
   [--timeout 1800] [--max-pause 1800] [--frame-interval 1000] [--max-queue 4] [--gpu high-performance|low-power|default] [--headed] [--grid-worker]
