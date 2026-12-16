@@ -1,8 +1,9 @@
 // "Happy Jumping" (Inigo Quilez, 2019, https://www.shadertoy.com/view/3lsSzf, CC BY-NC-SA 3.0)
 // ported to a GPU ImplicitSurface: iq's map() runs unchanged in WGSL and is sphere-traced
 // every frame by the raster and the path tracer, so the creature, the ground ripples, the
-// rising bubbles and the candies animate exactly as in the original. The engine lights it
-// physically (sun + iq's sky as an environment) instead of iq's hand-tuned lighting.
+// rising bubbles and the candies animate exactly as in the original. In raster, shade() and
+// sky() are iq's render() and post-processing verbatim (real time, matching the original);
+// the path tracer ignores them and lights the scene physically (sun + iq's sky).
 // npm run script -- examples/scripts/happy-jumping.js --out docs/images/happy-jumping
 
 // Shadertoy iTime in seconds = timeline code / 24 (the default 0-240 timeline covers 10 s).

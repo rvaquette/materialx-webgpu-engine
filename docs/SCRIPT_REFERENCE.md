@@ -444,13 +444,28 @@ changer de topologie (fusions lissées, creusements, apparitions). Le code doit 
   scène en **secondes** (code temporel / `timeCodesPerSecond`, 24 par défaut) ;
 - en option `fn attributes(p: vec3f, time: f32) -> vec4f` : valeurs lues par le matériau au
   point touché avec `geompropvalue` de nom `sdf` (`vector4`, ou `float`/`vector2`/`vector3`/
-  `color3`/`color4` pour les premières composantes ; zéro sur les autres objets).
+  `color3`/`color4` pour les premières composantes ; zéro sur les autres objets) ;
+- en option, **raster seulement**, `fn shade(p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32,
+  uv: vec2f) -> vec3f` : radiance linéaire du point touché, qui remplace l'éclairage MaterialX
+  (ombrage personnalisé, à la manière d'un shader Shadertoy). `p`, `n` et `rd` sont en espace
+  objet (normale et direction normalisées), `t` est la distance depuis l'œil et `uv` la position
+  dans le viewport (0 à 1, origine en bas à gauche comme `fragCoord / iResolution`). Le code peut
+  rappeler ses propres fonctions de champ pour des ombres douces ou de l'occlusion ;
+- en option avec `shade`, `fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f` : couleur des rayons
+  de l'œil qui sortent des bornes sans contact. Avec la caméra à l'intérieur des bornes, tout
+  l'écran passe alors par `shade`/`sky`.
+
+Le path tracer ignore `shade` et `sky` et éclaire la surface physiquement avec son matériau.
+La valeur rendue passe encore par l'exposition, le tone mapping et l'encodage sRGB : avec
+`render.tonemap = "none"`, retourner `srgb⁻¹(couleur affichée)` reproduit exactement un
+affichage calculé dans le code.
 
 Les autres fonctions, structures et constantes du code sont libres : leurs noms sont isolés du
 reste du shader. Les attributs WGSL (`@group`, `@binding`, points d'entrée), directives et
 variables de ressources sont refusés. `bounds` (obligatoire) borne la marche en espace objet ;
 la boîte sert de géométrie proxy. `maxSteps` limite les pas par rayon ; `precision` est la
-tolérance de contact relative à la distance parcourue (`|d| < precision × t`) ; `stepScale` < 1
+tolérance de contact relative à la distance parcourue (`|d| < precision × t` ; après un
+dépassement dans un champ non exact, un `d` négatif fait reculer la marche) ; `stepScale` < 1
 raccourcit les pas d'un champ non lipschitzien ; `normalEpsilon` règle les sondes du gradient
 (normale tétraédrique). La transformation de l'objet s'applique au champ.
 
@@ -481,12 +496,14 @@ blob.material = surface;
 `examples/scripts/happy-jumping.js` porte intégralement « Happy Jumping » d'Inigo Quilez
 ([Shadertoy 3lsSzf](https://www.shadertoy.com/view/3lsSzf), CC BY-NC-SA 3.0) : sa fonction
 `map()` (créature, sol, ondes d'atterrissage, bulles, bonbons) est reprise telle quelle en un seul
-`ImplicitSurface`, `attributes()` fournit ses couleurs et son poids spéculaire, son ciel est
-calculé direction par direction dans un `DomeLight` HDR et sa caméra est posée par clés sur
-chaque image. La géométrie et l'animation sont identiques à l'original ; l'éclairage est
-physique (soleil et ciel) au lieu de l'éclairage empirique d'iq, sans son brouillard en `t³`.
+`ImplicitSurface`, et sa caméra est posée par clés sur chaque image. En raster, `shade()`/`sky()`
+reprennent mot pour mot son `render()` (matériaux, ombres douces, occlusion, éclairage, brouillard,
+étalonnage et vignettage) : l'image est pratiquement identique à l'original (écart moyen
+2,2/255) et s'anime en temps réel. En path tracing, `attributes()` fournit ses couleurs et son
+poids spéculaire, son ciel est calculé direction par direction dans un `DomeLight` HDR et
+l'éclairage est physique (soleil et ciel), avec un étalonnage approché.
 
-| Shadertoy (original) | Raster | Path tracing (256 échantillons) |
+| Shadertoy (original) | Raster (`shade` d'iq) | Path tracing (512 échantillons) |
 |---|---|---|
 | ![Original](images/happy-jumping/happy-jumping-shadertoy.png) | ![Raster](images/happy-jumping/happy-jumping-raster.png) | ![Path tracing](images/happy-jumping/happy-jumping-pathtracing.png) |
 

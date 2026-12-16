@@ -265,7 +265,7 @@ export function implicitSurfaceScriptDef(): ScriptNodeDef {
     className: 'ImplicitSurface',
     doc: 'Surface implicite animée, évaluée par sphere tracing sur GPU en raster et en path tracing.',
     inputs: [
-      { name: 'sdf', type: 'string', doc: 'Code WGSL déclarant fn sdf(p: vec3f, time: f32) -> f32 et, en option, fn attributes(p: vec3f, time: f32) -> vec4f.' },
+      { name: 'sdf', type: 'string', doc: 'Code WGSL déclarant fn sdf(p: vec3f, time: f32) -> f32 ; en option attributes(p, time) -> vec4f, et en raster shade(p, n, rd, t, time, uv) -> vec3f et sky(rd, time, uv) -> vec3f.' },
       { name: 'bounds', type: 'object', doc: 'Bornes locales { min: [x, y, z], max: [x, y, z] } du domaine de marche.' },
       { name: 'maxSteps', type: 'integer', default: IMPLICIT_DEFAULTS.maxSteps, min: 1, max: 4096, doc: 'Pas de marche maximum par rayon.' },
       { name: 'precision', type: 'float', default: IMPLICIT_DEFAULTS.precision, doc: 'Tolérance de contact relative à la distance parcourue.' },
