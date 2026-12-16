@@ -527,6 +527,21 @@ seuls les noms déclarés au niveau supérieur sont isolés.
 
 Survol de 10 s en raster : [foret-tropicale-raster.mp4](images/foret-tropicale/foret-tropicale-raster.mp4).
 
+`examples/scripts/iq-clouds.js` porte « Clouds » d'Inigo Quilez
+([Shadertoy XslGRr](https://www.shadertoy.com/view/XslGRr), CC BY-NC-SA 3.0). Le champ
+`sdf()` ne touche jamais : la caméra est dans les bornes et tout l'écran passe par `sky()`, qui
+reprend son `render()` (ciel, marche volumétrique avec les LOD à 5/4/3/2 octaves, éclairage par
+dérivée directionnelle vers le soleil, brouillard, halo) et le roulis de sa caméra. Les
+constantes `LOOK` (0 coucher de soleil, 1 lumineux) et `TURBULENCE` reprennent ses `#define`,
+`MOUSE` sa position `iMouse` ; ses lectures de texture de bruit deviennent un bruit de valeur 3D
+haché et le bruit bleu de dithering un hachage par pixel. Le path tracer ignore `sky()` : il
+rend une couche `Clouds` physique (cumulus dont les dômes tiennent sous l'œil) sous son ciel
+linéarisé et son soleil rasant.
+
+| Raster (`render()` d'iq) | Path tracing (128 échantillons débruités) |
+|---|---|
+| ![Raster](images/iq-clouds/iq-clouds-raster.png) | ![Path tracing](images/iq-clouds/iq-clouds-pathtracing.png) |
+
 `examples/scripts/mer-de-nuages.js` (scène originale) fait émerger des sommets « ridged »
 (`ImplicitSurface` + `attributes`) d'une seule couche `Clouds` (stratus, `radius` 26). Le
 champ retourne une borne bon marché au-dessus du relief (avec une marge, sinon la marche s'arrête
