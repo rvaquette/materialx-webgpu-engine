@@ -48,16 +48,6 @@ Le service du tunnel HTTPS ne remplace pas celui du serveur de rendu.
   par GPU dans le guide de grille. Valider un rendu distant de bout en bout
   après redémarrage de Windows, puis les commandes d'arrêt et de reprise.
 
-## Priorité 43 : démonstrations vitrines
-
-Dans la lignée de la [priorité 42](ROADMAP_DONE.md#priorité-42--reproduction-fidèle-de-la-visualisation-de-référence), produire des animations originales et
-spectaculaires qui montrent la puissance du moteur local en combinant
-plusieurs fonctionnalités dans une même scène. Chaque démonstration fait
-l'objet d'un script `examples/scripts/p43-*.js`, d'une image et d'une vidéo
-référencées ici. Les manques découverts en chemin (primitives, nœuds, API de
-script) sont traités comme des évolutions réutilisables du moteur, pas comme
-des contournements propres à la démonstration.
-
 ## Vérifications d'exploitation de la grille de rendu
 
 La priorité 39 est implémentée ; son historique et son rendu sont dans
