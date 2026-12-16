@@ -140,13 +140,18 @@ export function implicitProxyMesh({ min, max }: SdfBounds): RawMesh {
   };
 }
 
-/** Renames every top-level declaration so several fields coexist with the engine WGSL. */
+/** Renames every top-level declaration so several fields coexist with the engine WGSL.
+ *  Struct member names (accessed as `.name`) keep their spelling inside struct bodies. */
 export function prefixImplicitCode(code: string, prefix: string): string {
   const source = stripComments(code);
   const names = topLevelDeclarations(source);
   if (names.length === 0) return source;
   const pattern = new RegExp(`(?<![.\\w])(${names.join('|')})\\b`, 'g');
-  return source.replace(pattern, name => `${prefix}${name}`);
+  const member = new RegExp(`(?<![.\\w])(${names.join('|')})\\b(?!\\s*:)`, 'g');
+  return source.replace(/(\bstruct\s+\w+\s*\{)([^}]*)(\})|[^]+?(?=\bstruct\s+\w+\s*\{|$)/g,
+    (chunk: string, head?: string, body?: string, tail?: string) => head !== undefined
+      ? `${head.replace(pattern, name => `${prefix}${name}`)}${body!.replace(member, name => `${prefix}${name}`)}${tail}`
+      : chunk.replace(pattern, name => `${prefix}${name}`));
 }
 
 export interface ImplicitProgram {

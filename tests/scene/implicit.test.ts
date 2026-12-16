@@ -5,21 +5,23 @@ import { multiply4, rotationAxis4, scaling4, translation4 } from '../../src/scen
 
 describe('GPU implicit surfaces', () => {
   it('isolates top-level field declarations without renaming members or locals', () => {
-    const code = `struct S { r: f32 };
+    const code = `struct S { r: f32, shade: f32 };
 fn r(p: vec3f) -> f32 { return length(p); } // fn sdf(
-fn sdf(p: vec3f, time: f32) -> f32 { let s = S(r(p)); return s.r - time; }`;
+fn sdf(p: vec3f, time: f32) -> f32 { let s = S(r(p), 1.0); return s.r - time + s.shade; }
+fn shade(p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f { return n; }`;
     const prefixed = prefixImplicitCode(code, 'mxi0_');
-    expect(prefixed).toContain('struct mxi0_S');
+    expect(prefixed).toContain('struct mxi0_S { r: f32, shade: f32 }');
     expect(prefixed).toContain('fn mxi0_r(p: vec3f)');
-    expect(prefixed).toContain('mxi0_S(mxi0_r(p))');
-    expect(prefixed).toContain('s.r - time');
-    expect(validateImplicitCode(code).hasAttributes).toBe(false);
+    expect(prefixed).toContain('fn mxi0_shade(p: vec3f');
+    expect(prefixed).toContain('mxi0_S(mxi0_r(p), 1.0)');
+    expect(prefixed).toContain('s.r - time + s.shade');
+    expect(validateImplicitCode(code)).toMatchObject({ hasAttributes: false, hasShade: true, hasSky: false });
+    const field = 'fn sdf(p: vec3f, time: f32) -> f32 { return length(p) - 1.0; }';
     const shaded = `${code}
-fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }
-fn shade(p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f { return n * t; }`;
+fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }`;
     expect(validateImplicitCode(shaded)).toMatchObject({ hasShade: true, hasSky: true });
-    expect(() => validateImplicitCode(`${code}\nfn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }`)).toThrow(/requires a shade/);
-    expect(() => validateImplicitCode(`${code}\nfn shade(p: vec3f) -> vec3f { return p; }`)).toThrow(/shade must be declared/);
+    expect(() => validateImplicitCode(`${field}\nfn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }`)).toThrow(/requires a shade/);
+    expect(() => validateImplicitCode(`${field}\nfn shade(p: vec3f) -> vec3f { return p; }`)).toThrow(/shade must be declared/);
     expect(implicitLibraryWgsl([{ code: shaded, hasAttributes: false, hasShade: true, hasSky: true }]))
       .toContain('case 0u: { return mxi0_shade(p, n, rd, t, time, uv); }');
     const library = implicitLibraryWgsl([{ code, hasAttributes: false }, { code, hasAttributes: false }]);

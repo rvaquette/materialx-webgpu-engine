@@ -509,6 +509,21 @@ l'éclairage est physique (soleil et ciel), avec un étalonnage approché.
 
 Animation complète de 10 s en raster : [happy-jumping-raster.mp4](images/happy-jumping/happy-jumping-raster.mp4).
 
+`examples/scripts/foret-tropicale.js` est une scène originale construite de la même façon : une
+vallée fluviale au soleil couchant (relief en bruit fractal, rivière, canopée d'ellipsoïdes bruités
+posés sur une grille perturbée), survolée au ras de l'eau. En raster, `shade()` ajoute ombres
+douces, occlusion, brume de vallée intégrée le long du rayon et reflets de la forêt dans la
+rivière (marche du rayon réfléchi dans le code du champ) ; le path tracer reprend les albédos
+d'`attributes()` sous le même ciel (`DomeLight` HDR calculé par le script) et le même soleil, sans
+brume. Une structure du code peut avoir un membre homonyme d'une fonction du champ (`shade`) :
+seuls les noms déclarés au niveau supérieur sont isolés.
+
+| Raster (`shade`) | Path tracing (512 échantillons) |
+|---|---|
+| ![Raster](images/foret-tropicale/foret-tropicale-raster.png) | ![Path tracing](images/foret-tropicale/foret-tropicale-pathtracing.png) |
+
+Survol de 10 s en raster : [foret-tropicale-raster.mp4](images/foret-tropicale/foret-tropicale-raster.mp4).
+
 ### Poils et cheveux (`HairSystem`)
 
 `new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la
