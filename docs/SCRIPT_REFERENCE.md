@@ -593,6 +593,20 @@ s'annulerait au bord des cellules serait prise pour un contact (`|d| < precision
 |---|
 | ![Raster](images/colonnes-sonores/colonnes-sonores.png) |
 
+`examples/scripts/silver-tilings.js` porte « silver tilings » de florian berger (flockaroo, 2017,
+CC BY-NC-SA 3.0) et montre un matériau `.mtlx` affecté à un `ImplicitSurface`. Le champ
+`sdf()` reprend son `dist()` : un motif de Truchet en segments de tores posé sur un icosaèdre
+subdivisé trois fois sur la sphère unité. Ses lectures de texture deviennent un bruit de valeur
+périodique 64×64 (`iChannel2`) et un hachage par triangle (`iChannel0`) ; `inverse(mat3)` devient
+les cofacteurs (produits vectoriels), et l'orbite de sa caméra fait tourner le champ. Le motif
+reçoit `await load("./examples/materials/filaments-emissifs.mtlx")` (argent poli émissif orange,
+dans `public/examples/materials/`) ; son noyau, le `distSphere(pos, .88)` du champ d'origine, est
+une `Sphere` séparée en argent sombre, que le path tracer éclaire par la lumière des filaments.
+
+| Raster | Path tracing (64 échantillons débruités) |
+|---|---|
+| ![Raster](images/silver-tilings/silver-tilings-raster.png) | ![Path tracing](images/silver-tilings/silver-tilings-pathtracing.png) |
+
 ### Poils et cheveux (`HairSystem`)
 
 `new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la
