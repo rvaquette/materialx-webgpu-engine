@@ -542,6 +542,21 @@ linéarisé et son soleil rasant.
 |---|---|
 | ![Raster](images/iq-clouds/iq-clouds-raster.png) | ![Path tracing](images/iq-clouds/iq-clouds-pathtracing.png) |
 
+`examples/scripts/iq-snail.js` porte « Snail » d'Inigo Quilez
+([Shadertoy ld3Gz2](https://www.shadertoy.com/view/ld3Gz2), CC BY-NC-SA 3.0), en raster
+seulement. Le champ `sdf()` est son `mapOpaque()` (feuille, tige, corps aux antennes animées,
+coquille en spirale logarithmique) et `shade()`/`sky()` reprennent son `render()` : matériaux,
+occlusion, terme de diffusion sous-surfacique, ombres douces, étalonnage et vignettage. Les gouttes
+d'eau transparentes ne font pas partie du champ : comme dans son `intersectTransparent()`, elles
+sont marchées le long du rayon de l'œil jusqu'au contact opaque (ou jusqu'à sa distance maximale
+de 4), y compris pour les rayons qui sortent des bornes. Ses lectures de texture (`iChannel2`,
+`iChannel3`) deviennent un bruit de valeur périodique, et `text1()` son propre repli voronoï
+(`USE_TEXTURES 0`). Le fond « bokeh » garde son flou en spirale de 200 `smax`.
+
+| Raster (`render()` d'iq) |
+|---|
+| ![Raster](images/iq-snail/iq-snail-raster.png) |
+
 `examples/scripts/mer-de-nuages.js` (scène originale) fait émerger des sommets « ridged »
 (`ImplicitSurface` + `attributes`) d'une seule couche `Clouds` (stratus, `radius` 26). Le
 champ retourne une borne bon marché au-dessus du relief (avec une marge, sinon la marche s'arrête
