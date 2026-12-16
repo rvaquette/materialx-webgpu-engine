@@ -18,9 +18,11 @@ export interface ImplicitSurfaceSettings {
   stepScale: number;
   /** Object-space offset of the tetrahedral gradient probes. */
   normalEpsilon: number;
+  /** Recentre the marching box (object XZ) under the camera: the field stays put, so it reads as unbounded. */
+  follow?: boolean;
 }
 
-export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005 } as const;
+export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005, follow: false } as const;
 /** Implicit instances per scene the path tracer uniform can describe. */
 export const MAX_IMPLICIT_INSTANCES = 8;
 /** Primvar name exposing `attributes(p, time)` to MaterialX (`geompropvalue` vector4). */
@@ -102,6 +104,8 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
   if (!Number.isInteger(maxSteps) || (maxSteps as number) < 1 || (maxSteps as number) > 4096) {
     throw new RangeError('maxSteps must be an integer from 1 to 4096.');
   }
+  const follow = value.follow ?? false;
+  if (typeof follow !== 'boolean') throw new TypeError('follow must be a boolean.');
   return {
     code,
     bounds: validateSdfBounds(value.bounds),
@@ -109,7 +113,21 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
     precision: positive(value.precision ?? IMPLICIT_DEFAULTS.precision, 'precision', 0.1),
     stepScale: positive(value.stepScale ?? IMPLICIT_DEFAULTS.stepScale, 'stepScale', 1),
     normalEpsilon: positive(value.normalEpsilon ?? IMPLICIT_DEFAULTS.normalEpsilon, 'normalEpsilon', 1),
+    ...(follow ? { follow } : {}),
   };
+}
+
+/**
+ * Object-space shift of the marching box for ollow surfaces: the box centre tracks the camera eye in
+ * object X/Z (worldToObject column-major). Zero otherwise.
+ */
+export function implicitFollowOffset(settings: ImplicitSurfaceSettings, worldToObject: ArrayLike<number>, eye: ArrayLike<number>): [number, number, number] {
+  if (!settings.follow) return [0, 0, 0];
+  const m = worldToObject;
+  const x = m[0]! * eye[0]! + m[4]! * eye[1]! + m[8]! * eye[2]! + m[12]!;
+  const z = m[2]! * eye[0]! + m[6]! * eye[1]! + m[10]! * eye[2]! + m[14]!;
+  const { min, max } = settings.bounds;
+  return [x - (min[0] + max[0]) / 2, 0, z - (min[2] + max[2]) / 2];
 }
 
 /** Implicit-surface settings of every proxy Mesh, by prim path (the prototype id of its geometry). */

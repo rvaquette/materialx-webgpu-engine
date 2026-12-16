@@ -1888,8 +1888,9 @@ export interface PathTraceComputeOptions {
     implicit?: readonly ImplicitProgram[];
 }
 
-/** Path-tracer side of implicit surfaces: world ray -> object ray, box clip, shared trace. */
-function implicitHitWgsl(programs: readonly ImplicitProgram[]): string {
+/** Ray-tracing side of implicit surfaces (path tracer, raster volume pass): world ray -> object ray,
+ *  box clip, shared trace. Callers declare `U.implicitHeader` / `U.implicit` (PT_IMPLICIT_UNIFORM_OFFSET layout). */
+export function implicitHitWgsl(programs: readonly ImplicitProgram[]): string {
   return /* wgsl */ `${implicitLibraryWgsl(programs)}
 struct MxImplicitRayHit { t: f32, normal: vec3f, position: vec3f, objectNormal: vec3f, tri: u32 };
 // s.w is the instance's first proxy triangle: material/transform lookups, and its tag
@@ -2085,7 +2086,7 @@ export function buildPathTraceUniform(
     lens?.apertureRadius ?? 0, lens?.focusDistance ?? 5, lens?.bokehBlades ?? 0], 104);
   d[108] = (lens?.bokehRotation ?? 0) * Math.PI / 180;
   d[109] = parseCustomAov(pathTracingView)?.parameter ?? 0;
-  if (scene.implicit) packPathTraceImplicits(scene.implicit, d, PT_IMPLICIT_UNIFORM_OFFSET);
+  if (scene.implicit) packPathTraceImplicits(scene.implicit, d, PT_IMPLICIT_UNIFORM_OFFSET, scene.camera.eye);
   return d;
 }
 

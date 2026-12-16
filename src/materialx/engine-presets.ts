@@ -298,6 +298,7 @@ ${WATER_WAVES_XML}
     <input name="profile" type="integer" value="0" uimin="0" uimax="2" doc="0 cumulus, 1 stratus, 2 cirrus" />
     <input name="baseHeight" type="float" value="3.5" doc="Altitude of the volume's lower bound in world space." />
     <input name="center" type="vector3" value="0, 0, 0" doc="World-space XZ center of the cloud layer." />
+    <input name="radius" type="float" value="5" uimin="0.5" uimax="500" doc="World-space radius of the layer's disc around center, faded over its outer half." />
     <input name="wind" type="vector3" value="1, 0, 0.2" />
     <input name="color" type="color3" value="0.92, 0.95, 1" />
     <input name="anisotropy" type="float" value="0.68" uimin="0" uimax="0.9" />
@@ -330,7 +331,7 @@ ${WATER_WAVES_XML}
     <multiply name="cloudZ2" type="float"><input name="in1" type="float" nodename="relativeCloudZ" /><input name="in2" type="float" nodename="relativeCloudZ" /></multiply>
     <add name="cloudRadius2" type="float"><input name="in1" type="float" nodename="cloudX2" /><input name="in2" type="float" nodename="cloudZ2" /></add>
     <sqrt name="cloudRadius" type="float"><input name="in" type="float" nodename="cloudRadius2" /></sqrt>
-    <divide name="normalizedCloudRadius" type="float"><input name="in1" type="float" nodename="cloudRadius" /><input name="in2" type="float" value="5" /></divide>
+    <divide name="normalizedCloudRadius" type="float"><input name="in1" type="float" nodename="cloudRadius" /><input name="in2" type="float" interfacename="radius" /></divide>
     <subtract name="insideCloud" type="float"><input name="in1" type="float" value="1" /><input name="in2" type="float" nodename="normalizedCloudRadius" /></subtract>
     <smoothstep name="cloudBoundary" type="float"><input name="in" type="float" nodename="insideCloud" /><input name="low" type="float" value="0.02" /><input name="high" type="float" value="0.45" /></smoothstep>
     <noise3d name="cloudNoise" type="float" nodedef="ND_noise3d_float"><input name="position" type="vector3" nodename="scaledPosition" /><input name="amplitude" type="float" value="1" /><input name="pivot" type="float" value="0" /></noise3d>

@@ -55,7 +55,7 @@ import type {
 } from './integrator.ts';
 import { createPcg32 } from './integrator.ts';
 import {
-  IMPLICIT_PROXY_SENTINEL, IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES, validateImplicitCode,
+  IMPLICIT_PROXY_SENTINEL, IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES, implicitFollowOffset, validateImplicitCode,
   type ImplicitProgram, type ImplicitSurfaceSettings,
 } from '../../scene/implicit.ts';
 
@@ -594,7 +594,7 @@ function pathTraceImplicits(resources: SceneResources, ranges: readonly PathTrac
 /** Packs the implicit records at PT_IMPLICIT_UNIFORM_OFFSET (see compute.ts Uniforms.implicit): per instance,
  *  worldToObject rows (3 vec4), 3 reserved vec4, (bounds min, maxSteps),
  *  (bounds max, precision), (stepScale, normalEpsilon, program, first proxy triangle). */
-export function packPathTraceImplicits(implicit: PathTraceImplicits, out: Float32Array, offset: number): void {
+export function packPathTraceImplicits(implicit: PathTraceImplicits, out: Float32Array, offset: number, eye?: ArrayLike<number>): void {
   out[offset] = implicit.time;
   out[offset + 1] = implicit.instances.length;
   implicit.instances.forEach((instance, index) => {
@@ -604,7 +604,10 @@ export function packPathTraceImplicits(implicit: PathTraceImplicits, out: Float3
       for (let column = 0; column < 4; column++) out[base + row * 4 + column] = toObject[column * 4 + row]!;
     }
     const { bounds, maxSteps, precision, stepScale, normalEpsilon } = instance.settings;
-    out.set([...bounds.min, maxSteps, ...bounds.max, precision, stepScale, normalEpsilon, instance.program,
+    // Following boxes slide over the field: only the marching domain moves, not the object space.
+    const [sx, sy, sz] = eye ? implicitFollowOffset(instance.settings, toObject, eye) : [0, 0, 0];
+    out.set([bounds.min[0] + sx, bounds.min[1] + sy, bounds.min[2] + sz, maxSteps,
+      bounds.max[0] + sx, bounds.max[1] + sy, bounds.max[2] + sz, precision, stepScale, normalEpsilon, instance.program,
       instance.range.firstTriangle], base + 24);
   });
 }

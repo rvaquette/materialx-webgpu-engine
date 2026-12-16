@@ -17,8 +17,8 @@ export const RESOLVE_UNIFORM_SIZE = 16;
  * model matrix. Kept in sync with the IR forward shader's Frame struct
  * (ir-forward.ts) and buildSceneFrameUniform in scene-frame.ts.
  */
-export const SCENE_FRAME_UNIFORM_SIZE = 480;
-/** Byte offset of the implicit-surface block (bounds/settings/time, 3 vec4) that only the
+export const SCENE_FRAME_UNIFORM_SIZE = 496;
+/** Byte offset of the implicit-surface block (bounds/settings/time/follow offset, 4 vec4) that only the
  *  implicit forward variant declares (ir-forward.ts `implicit` option). */
 export const SCENE_FRAME_IMPLICIT_OFFSET = 432;
 /**

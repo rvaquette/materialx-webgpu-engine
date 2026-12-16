@@ -128,6 +128,17 @@ export class OrbitCamera {
     this.target[2] += direction[2] * distance;
   }
 
+  /** Fly: move eye and target together, `forward` along the view, `right` horizontally, `up` along world Y. */
+  fly(forward: number, right: number, up: number): void {
+    if (![forward, right, up].every(Number.isFinite)) throw new RangeError('Camera movement must be finite.');
+    const cp = Math.cos(this.pitch);
+    const f: Vec3 = [-cp * Math.sin(this.yaw), -Math.sin(this.pitch), -cp * Math.cos(this.yaw)];
+    const rl = Math.hypot(f[0], f[2]) || 1;
+    const r: Vec3 = [-f[2] / rl, 0, f[0] / rl];
+    this.target[0] += f[0] * forward + r[0] * right;
+    this.target[1] += f[1] * forward + up;
+    this.target[2] += f[2] * forward + r[2] * right;
+  }
   /** Slide the target in the camera plane; deltas are in pixels. */
   pan(dxPixels: number, dyPixels: number, viewportHeight: number): void {
     const eye = this.eye;
@@ -223,5 +234,97 @@ export function attachOrbitControls(
     canvas.removeEventListener('lostpointercapture', onPointerUp);
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContextMenu);
+  };
+}
+
+/** A keyboard event over the view, as handed to scripts (`code` is the physical key: KeyW is Z on AZERTY). */
+export interface ViewKeyEvent {
+  type: 'down' | 'up';
+  key: string;
+  code: string;
+  repeat: boolean;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  meta: boolean;
+}
+
+/** Physical keys of the fly mode: [forward, right, up] per key (WASD = ZQSD on AZERTY). */
+const FLY_KEYS: Readonly<Record<string, readonly [number, number, number]>> = {
+  KeyW: [1, 0, 0], ArrowUp: [1, 0, 0], KeyS: [-1, 0, 0], ArrowDown: [-1, 0, 0],
+  KeyD: [0, 1, 0], ArrowRight: [0, 1, 0], KeyA: [0, -1, 0], ArrowLeft: [0, -1, 0],
+  KeyE: [0, 0, 1], PageUp: [0, 0, 1], Space: [0, 0, 1], KeyQ: [0, 0, -1], PageDown: [0, 0, -1], KeyC: [0, 0, -1],
+};
+/** Fly speed in view distances per second; Shift multiplies it. */
+const FLY_SPEED = 0.6;
+const FLY_BOOST = 4;
+
+export interface FlyControls {
+  /** Advance the held fly keys by `seconds`; true when the camera moved. */
+  step(seconds: number): boolean;
+  /** Physical codes of the keys currently held over the view. */
+  held(): ReadonlySet<string>;
+  dispose(): void;
+}
+
+/**
+ * Keyboard fly mode on a focusable canvas (clicking the view focuses it). `intercept` sees every key
+ * first (scripts' onKey): returning true keeps that key away from the fly mode.
+ */
+export function attachFlyControls(
+  canvas: HTMLCanvasElement,
+  camera: () => OrbitCamera,
+  intercept: (event: ViewKeyEvent) => boolean,
+): FlyControls {
+  const held = new Set<string>();
+  const flying = new Set<string>();
+  let boost = false;
+  if (canvas.tabIndex < 0) canvas.tabIndex = 0;
+  const view = (e: KeyboardEvent, type: ViewKeyEvent['type']): ViewKeyEvent => ({
+    type, key: e.key, code: e.code, repeat: e.repeat, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey,
+  });
+  const onKeyDown = (e: KeyboardEvent): void => {
+    boost = e.shiftKey;
+    held.add(e.code);
+    const consumed = intercept(view(e, 'down'));
+    if (consumed) e.preventDefault();
+    if (consumed || e.ctrlKey || e.metaKey || e.altKey || !FLY_KEYS[e.code]) return;
+    e.preventDefault();
+    flying.add(e.code);
+  };
+  const onKeyUp = (e: KeyboardEvent): void => {
+    boost = e.shiftKey;
+    held.delete(e.code);
+    flying.delete(e.code);
+    if (intercept(view(e, 'up'))) e.preventDefault();
+  };
+  const onBlur = (): void => {
+    held.clear();
+    flying.clear();
+  };
+  const onPointerDown = (): void => canvas.focus({ preventScroll: true });
+  canvas.addEventListener('keydown', onKeyDown);
+  canvas.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('blur', onBlur);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  return {
+    step: seconds => {
+      if (!flying.size || !(seconds > 0)) return false;
+      const move = [0, 0, 0];
+      for (const code of flying) FLY_KEYS[code]!.forEach((value, axis) => { move[axis]! += value; });
+      if (!move.some(Boolean)) return false;
+      const orbit = camera();
+      const speed = Math.max(orbit.distance, orbit.near * 100) * FLY_SPEED * (boost ? FLY_BOOST : 1) * Math.min(seconds, 0.1);
+      orbit.fly(move[0]! * speed, move[1]! * speed, move[2]! * speed);
+      return true;
+    },
+    held: () => held,
+    dispose: () => {
+      onBlur();
+      canvas.removeEventListener('keydown', onKeyDown);
+      canvas.removeEventListener('keyup', onKeyUp);
+      canvas.removeEventListener('blur', onBlur);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+    },
   };
 }

@@ -34,6 +34,7 @@ import { VIEWER_RESOLUTIONS } from '../render/resolutions.ts';
 import { checkPrimitiveShape, deformMesh, primitiveMesh, type PrimitiveAxis, type PrimitiveShape, type VertexDeformer } from '../scene/primitives.ts';
 import { DEFORMER_DEFAULTS, deformerAtTime, deformerKeyframes, deformPosition, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
 import type { RawMesh } from '../geometry/prepare.ts';
+import type { ViewKeyEvent } from '../scene/orbit-camera.ts';
 import { booleanMesh, transformRawMesh } from '../scene/boolean.ts';
 import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
@@ -49,7 +50,7 @@ import {
   IMPLICIT_DEFAULTS, implicitProxyMesh, validateImplicitCode, validateImplicitSettings, type ImplicitSurfaceSettings,
 } from '../scene/implicit.ts';
 
-const IMPLICIT_NUMERIC_PROPERTIES = ['maxSteps', 'precision', 'stepScale', 'normalEpsilon'] as const;
+const IMPLICIT_SETTING_PROPERTIES = ['maxSteps', 'precision', 'stepScale', 'normalEpsilon', 'follow'] as const;
 
 export type ScriptValue = number | boolean | string | readonly number[];
 
@@ -894,7 +895,7 @@ export interface ScriptHost {
   /** Resolve once the path tracer stops on convergence or on its time budget. */
   waitForStop(timeoutSeconds: number): Promise<void>;
   /** Render `samples` path-traced samples, spread over a shutter interval when given, and save them as a PNG. */
-  capture(name: string, options: { samples: number; shutter?: { open: number; close: number; steps?: number } }): Promise<void>;
+  capture(name: string, options: { samples: number; shutter?: { open: number; close: number; steps?: number }; denoise?: boolean }): Promise<void>;
   /** Associate synthesized score audio with the current animation timeline. */
   setScoreAudio?(score: ScoreAudioDefinition): Promise<void>;
   /** Render a time interval to a single encoded video. */
@@ -931,7 +932,32 @@ export interface ScriptHost {
   setVariant(path: string, set: string, variant: string): Promise<void>;
   materialParameters(objectPath: string): readonly { id: string; label: string; type: string; value: readonly number[]; min?: readonly number[]; max?: readonly number[] }[];
   setMaterialParameters(objectPath: string, values: ReadonlyMap<string, readonly number[]>): Promise<void>;
+  /** Current viewpoint (fov in degrees). */
+  camera?(): ScriptCameraPose | undefined;
+  /**
+   * Interactive viewers: once the script body ends, call `session.frame` every animation frame (never
+   * overlapping) and route view keys to `session.key` until `signal` aborts; rejects when a frame fails.
+   */
+  interact?(session: ScriptInteraction, signal: AbortSignal): Promise<void>;
   log?(message: string): void;
+}
+
+export interface ScriptCameraPose {
+  eye: number[];
+  target: number[];
+  fov: number;
+  near: number;
+  far: number;
+  distance: number;
+  projection: 'perspective' | 'orthographic';
+}
+
+/** Live callbacks registered by `onFrame` / `onKey`. */
+export interface ScriptInteraction {
+  /** `keys`: physical codes (KeyboardEvent.code) held over the view. */
+  frame(seconds: number, keys: ReadonlySet<string>): Promise<void>;
+  /** True when a handler called `preventDefault()`: the viewer's fly mode then ignores the key. */
+  key(event: ViewKeyEvent): boolean;
 }
 
 export interface RunScriptOptions {
@@ -996,7 +1022,7 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
-  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'scoreAudio']);
+  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'scoreAudio', 'cameraPose', 'onFrame', 'onKey']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
@@ -1375,6 +1401,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
 
   // --- Viewer -----------------------------------------------------------------
   let queue: Promise<void> = Promise.resolve();
+  // Interactive callbacks (onFrame / onKey), run by the host after the script body.
+  const frameHandlers: Array<(frame: unknown) => unknown> = [];
+  const keyHandlers: Array<(event: unknown) => unknown> = [];
   const settings = new Map<string, unknown>();
   const command = (): void => {
     flushStage();
@@ -2263,7 +2292,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...(object.operation ? ['base', 'tool'] : []),
       ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
       ...(isSdf ? ['field', 'bounds', 'resolution'] : []),
-      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_NUMERIC_PROPERTIES] : []),
+      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_SETTING_PROPERTIES] : []),
       ...parameters,
       ...objectProperties
         .filter(property => !(isSdf || isImplicit) || !['deform', 'deformers'].includes(property.name))
@@ -2309,8 +2338,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           const bounds = object.implicitSettings?.bounds;
           return bounds && { min: [...bounds.min], max: [...bounds.max] };
         }
-        if (isImplicit && (IMPLICIT_NUMERIC_PROPERTIES as readonly string[]).includes(key)) {
-          const name = key as typeof IMPLICIT_NUMERIC_PROPERTIES[number];
+        if (isImplicit && (IMPLICIT_SETTING_PROPERTIES as readonly string[]).includes(key)) {
+          const name = key as typeof IMPLICIT_SETTING_PROPERTIES[number];
           return object.implicitSettings?.[name] ?? IMPLICIT_DEFAULTS[name];
         }
         if (primitive && (parameters as string[]).includes(key)) return object.parameters[key as PrimitiveParameter] ?? primitive.defaults[key as PrimitiveParameter];
@@ -2336,13 +2365,13 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       set: (_target, key, value) => {
         if (typeof key !== 'string') return false;
         if (object.removed) throw new ScriptError(`${label(key)}: the scene object was removed.`);
-        if (isImplicit && (key === 'sdf' || key === 'bounds' || (IMPLICIT_NUMERIC_PROPERTIES as readonly string[]).includes(key))) {
+        if (isImplicit && (key === 'sdf' || key === 'bounds' || (IMPLICIT_SETTING_PROPERTIES as readonly string[]).includes(key))) {
           const settings = { ...object.implicitSettings };
           try {
             if (key === 'sdf') settings.code = validateImplicitCode(value).code;
             else if (key === 'bounds') settings.bounds = validateSdfBounds(value);
             else {
-              const { [key as typeof IMPLICIT_NUMERIC_PROPERTIES[number]]: checked } = validateImplicitSettings({
+              const { [key as typeof IMPLICIT_SETTING_PROPERTIES[number]]: checked } = validateImplicitSettings({
                 code: 'fn sdf(p: vec3f, time: f32) -> f32 { return 1.0; }',
                 bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, [key]: value,
               });
@@ -3129,8 +3158,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (typeof name !== 'string' || !/\.png$/i.test(name) || /(^|[\\/])\.\.([\\/]|$)/.test(name)) {
         throw new ScriptError('capture(name, { samples }) expects a .png file name.');
       }
-      const { samples, shutter, steps, ...extra } = (options ?? {}) as Record<string, unknown>;
-      if (Object.keys(extra).length) throw new ScriptError(`capture: unknown options ${Object.keys(extra).join(', ')}. Options: samples, shutter, steps.`);
+      const { samples, shutter, steps, denoise = false, ...extra } = (options ?? {}) as Record<string, unknown>;
+      if (Object.keys(extra).length) throw new ScriptError(`capture: unknown options ${Object.keys(extra).join(', ')}. Options: samples, shutter, steps, denoise.`);
+      if (typeof denoise !== 'boolean') throw new ScriptError('capture denoise expects a boolean.');
       if (!(Number.isInteger(samples) && (samples as number) > 0)) throw new ScriptError('capture(name, { samples }) expects a positive integer of samples.');
       let interval: { open: number; close: number; steps?: number } | undefined;
       if (shutter !== undefined) {
@@ -3141,7 +3171,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       } else if (steps !== undefined) throw new ScriptError('capture steps needs a shutter.');
       command();
       await queue;
-      await host?.capture(name, { samples: samples as number, ...(interval ? { shutter: interval } : {}) });
+      await host?.capture(name, { samples: samples as number, ...(interval ? { shutter: interval } : {}), ...(denoise ? { denoise } : {}) });
     },
     video: async (name: unknown, options: unknown): Promise<void> => {
       if (typeof name !== 'string' || !/\.(mp4|webm)$/i.test(name) || /(^|[\\/])\.\.([\\/]|$)/.test(name)) {
@@ -3215,6 +3245,18 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         ...(distance !== undefined ? { distance: distance as number } : {}),
         ...(projection !== undefined ? { projection: projection as 'perspective' | 'orthographic' } : {}) };
       return action(target => target.setCamera(placed));
+    },
+    cameraPose: (): ScriptCameraPose | undefined => {
+      const pose = sceneQueries()?.camera?.();
+      return pose && { ...pose, eye: [...pose.eye], target: [...pose.target] };
+    },
+    onFrame: (handler: unknown): void => {
+      if (typeof handler !== 'function') throw new ScriptError('onFrame(handler) expects a function receiving { dt, elapsed, keys }.');
+      frameHandlers.push(handler as (frame: unknown) => unknown);
+    },
+    onKey: (handler: unknown): void => {
+      if (typeof handler !== 'function') throw new ScriptError('onKey(handler) expects a function receiving a key event.');
+      keyHandlers.push(handler as (event: unknown) => unknown);
     },
     sceneCameras: () => (sceneQueries()?.sceneCameras?.() ?? []).map(camera => ({ ...camera })),
     selectSceneCamera: (path: unknown): PromiseLike<void> => {
@@ -3563,13 +3605,47 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     // Primitive changes after the last viewer command are shown once the script ends.
     flushStage();
     await abortable(queue);
+    const interact = options.host?.interact;
+    if ((frameHandlers.length || keyHandlers.length) && interact && signal && !options.dryRun && !signal.aborted) {
+      options.host!.log?.('Script interactif : onFrame/onKey actifs jusqu’à l’arrêt du script.');
+      let keyFailure: unknown;
+      let elapsed = 0;
+      const settle = (result: unknown): void => {
+        if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+          (result as PromiseLike<unknown>).then(undefined, (error: unknown) => { keyFailure ??= error; });
+        }
+      };
+      try {
+        await interact.call(options.host, {
+          frame: async (seconds, keys) => {
+            if (keyFailure !== undefined) throw keyFailure;
+            elapsed += seconds;
+            for (const handler of frameHandlers) await handler({ dt: seconds, elapsed, keys: new Set(keys) });
+            flushStage();
+            await abortable(queue);
+          },
+          key: event => {
+            let consumed = false;
+            const scripted = { ...event, preventDefault: () => { consumed = true; } };
+            for (const handler of keyHandlers) {
+              try { settle(handler(scripted)); } catch (error) { keyFailure ??= error; }
+            }
+            return consumed;
+          },
+        }, signal);
+      } catch (error) {
+        // Stopping the script ends the session; only a failing callback is an error.
+        if (!signal.aborted) throw error;
+      }
+    }
   } catch (error) {
     if (error instanceof ScriptError && error.line !== undefined) throw error;
     throw new ScriptError(error instanceof Error ? error.message : String(error), errorLine(error) ?? (currentLine || undefined));
   }
   for (const node of [...pending]) nameNode(node, node.def.category);
   exposedParameters();
-  boundSceneRevision = host?.sceneRevision();
+  // Unwrapped: an interactive session ends by aborting the signal, which the host proxy rejects.
+  boundSceneRevision = host ? options.host!.sceneRevision() : undefined;
   return graph;
 }
 

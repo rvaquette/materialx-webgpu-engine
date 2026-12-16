@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { OrbitCamera, attachOrbitControls } from '../../src/scene/orbit-camera.ts';
+import { OrbitCamera, attachFlyControls, attachOrbitControls } from '../../src/scene/orbit-camera.ts';
 import { inverse4, transformPoint } from '../../src/scene/transforms.ts';
 
 describe('orbit camera clipping', () => {
@@ -170,5 +170,38 @@ describe('orbit controls', () => {
     pointer('pointermove', 2, 120, 100);
     expect(camera.yaw).toBe(0);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('fly controls', () => {
+  it('moves eye and target together along the view, sideways and up', () => {
+    const camera = OrbitCamera.fromEyeTarget([0, 0, 5], [0, 0, 0], 1);
+    camera.fly(2, 1, 0.5);
+    expect(camera.target.map(value => Number(value.toFixed(9)))).toEqual([1, 0.5, -2]);
+    expect(camera.eye.map(value => Number(value.toFixed(9)))).toEqual([1, 0.5, 3]);
+  });
+
+  it('flies while physical keys are held unless a key handler consumes them', () => {
+    const canvas = new EventTarget() as unknown as HTMLCanvasElement;
+    const camera = OrbitCamera.fromEyeTarget([0, 0, 5], [0, 0, 0], 1);
+    const consumed = new Set(['KeyR']);
+    const seen: string[] = [];
+    const fly = attachFlyControls(canvas, () => camera, event => { seen.push(`${event.type}:${event.code}`); return consumed.has(event.code); });
+    const key = (type: string, code: string) => {
+      const event = Object.assign(new Event(type, { cancelable: true }), { code, key: code, repeat: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+      canvas.dispatchEvent(event);
+      return event;
+    };
+    expect(key('keydown', 'KeyW').defaultPrevented).toBe(true);
+    expect(key('keydown', 'KeyR').defaultPrevented).toBe(true);
+    expect([...fly.held()].sort()).toEqual(['KeyR', 'KeyW']);
+    expect(fly.step(0.1)).toBe(true);
+    expect(camera.target[2]).toBeCloseTo(-5 * 0.6 * 0.1);
+    key('keyup', 'KeyW');
+    expect(fly.step(0.1)).toBe(false);
+    expect(seen).toEqual(['down:KeyW', 'down:KeyR', 'up:KeyW']);
+    fly.dispose();
+    key('keydown', 'KeyS');
+    expect(fly.step(0.1)).toBe(false);
   });
 });

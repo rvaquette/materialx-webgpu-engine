@@ -47,4 +47,18 @@ fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }`;
     expect([...out.slice(4 + 24, 4 + 36)].map(value => Number(value.toFixed(4))))
       .toEqual([-1, -1, -1, 64, 1, 1, 1, 0.001, 0.5, 0.002, 0, 0]);
   });
+
+  it('slides a following box under the camera while the field keeps its object space', () => {
+    const model = translation4(10, 0, 0);
+    const range = { firstTriangle: 0, triangleCount: 12, materialIndex: 0, instanceId: 'a', model } as PathTraceTransformRange;
+    const settings = { code: '', bounds: { min: [-1, -1, -1], max: [1, 1, 1] } as const, maxSteps: 64, precision: 0.001, stepScale: 1, normalEpsilon: 0.002 };
+    const implicit: PathTraceImplicits = { programs: [], time: 0, instances: [{ program: 0, range, settings: { ...settings, follow: true } }] };
+    const out = new Float32Array(4 + 9 * 4);
+    packPathTraceImplicits(implicit, out, 0, [15, 3, -4]);
+    expect([...out.slice(4, 8)]).toEqual([1, 0, 0, -10]);
+    expect([...out.slice(28, 35)]).toEqual([4, -1, -5, 64, 6, 1, -3]);
+    implicit.instances[0]!.settings = settings;
+    packPathTraceImplicits(implicit, out, 0, [15, 3, -4]);
+    expect([...out.slice(28, 35)]).toEqual([-1, -1, -1, 64, 1, 1, 1]);
+  });
 });

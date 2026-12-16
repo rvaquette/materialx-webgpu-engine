@@ -124,6 +124,8 @@ async function main(): Promise<void> {
   let applyScriptMaterial: ((xml: string) => Promise<void>) | undefined;
   let selectedMaterial: (() => { graph: ResolvedGraph; name: string }) | undefined;
   let viewerHost: ScriptHost | undefined;
+  /** Interactive script sessions (onFrame/onKey) in progress. */
+  let scriptInteractive = 0;
   let loadedSceneGraphHost: LoadedSceneGraphHost | undefined;
   let refreshLoadedSceneGraph = (): void => {};
   let namedCameraViews: CameraView[] = [];
@@ -222,6 +224,8 @@ async function main(): Promise<void> {
     setVariant: (path, set, variant) => readyHost().setVariant(path, set, variant),
     materialParameters: object => viewerHost?.materialParameters(object) ?? [],
     setMaterialParameters: (object, values) => readyHost().setMaterialParameters(object, values),
+    camera: () => viewerHost?.camera?.(),
+    interact: (session, signal) => readyHost().interact?.(session, signal) ?? Promise.resolve(),
     log: message => console.info(`[script] ${message}`),
   };
   const scriptLibrary = loadScriptLibrary(new URL(`${import.meta.env.BASE_URL}materialx/libraries`, document.baseURI).href);
@@ -2361,10 +2365,10 @@ async function main(): Promise<void> {
       if (outputFormat !== 'rgba8unorm' && outputFormat !== 'bgra8unorm') throw new Error(`Format de sortie non pris en charge : ${outputFormat}.`);
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
       const target = viewer;
-      setBusy(true, `Capture de ${options.samples} échantillons${options.shutter ? ' avec flou de mouvement' : ''}...`);
+      setBusy(true, `Capture de ${options.samples} échantillons${options.shutter ? ' avec flou de mouvement' : ''}${options.denoise ? ' débruitée' : ''}...`);
       try {
         const image = await captureRgba(currentGpu.device, canvas!.width, canvas!.height, {
-          pathTrace: view => target.renderPathTraceTo(view, options.samples, options.shutter),
+          pathTrace: view => target.renderPathTraceTo(view, options.samples, options.shutter, undefined, options.denoise),
         }, () => { if (deviceLost || viewer !== target) throw new Error('Périphérique WebGPU perdu pendant la capture.'); }, outputFormat);
         const offscreen = new OffscreenCanvas(image.width, image.height);
         offscreen.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0);
@@ -2536,8 +2540,47 @@ async function main(): Promise<void> {
         if (Object.keys(rest).length) viewer.setLight(from, rest);
       }
     },
+    camera() {
+      const orbit = viewer.snapshotState().scene?.orbit;
+      if (!orbit) return undefined;
+      const pose = cameraPose(orbit);
+      return { eye: pose.eye, target: pose.target, fov: pose.fovY * 180 / Math.PI, near: pose.near, far: pose.far,
+        distance: pose.distance, projection: pose.projection };
+    },
+    interact(session, signal) {
+      const target = viewer;
+      return new Promise<void>((resolve, reject) => {
+        let frame = 0;
+        let last: number | undefined;
+        let busy = false;
+        const finish = (error?: unknown): void => {
+          cancelAnimationFrame(frame);
+          target.setKeyHandler(undefined);
+          scriptInteractive--;
+          signal.removeEventListener('abort', onAbort);
+          if (error === undefined) resolve();
+          else reject(error);
+        };
+        const onAbort = (): void => finish();
+        const tick = (now: number): void => {
+          frame = requestAnimationFrame(tick);
+          if (busy) return;
+          const seconds = last === undefined ? 0 : (now - last) / 1000;
+          last = now;
+          busy = true;
+          session.frame(seconds, target.heldKeys()).then(() => { busy = false; }, finish);
+        };
+        scriptInteractive++;
+        signal.addEventListener('abort', onAbort, { once: true });
+        target.setKeyHandler(event => session.key(event));
+        frame = requestAnimationFrame(tick);
+        if (signal.aborted) finish();
+      });
+    },
     async setCamera(camera) {
-      await editCamera('Modification de caméra', () => viewer.setCamera({
+      // Interactive scripts move the camera every frame: no undo entry, playback keeps running.
+      const edit = scriptInteractive > 0 ? (_label: string, run: () => Promise<void>) => run() : editCamera;
+      await edit('Modification de caméra', () => viewer.setCamera({
         eye: camera.eye, target: camera.target,
         ...(camera.fov !== undefined ? { fovY: camera.fov * Math.PI / 180 } : {}),
         ...(camera.near !== undefined ? { near: camera.near } : {}),

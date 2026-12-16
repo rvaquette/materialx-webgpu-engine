@@ -21,7 +21,7 @@ import {
   type ScenePassKind,
   type SceneDrawCall,
 } from './raster/backend.ts';
-import { validateImplicitCode, type ImplicitProgram } from '../scene/implicit.ts';
+import { implicitFollowOffset, validateImplicitCode, type ImplicitProgram } from '../scene/implicit.ts';
 import { hashString } from '../compiler/cache.ts';
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
@@ -29,7 +29,7 @@ import { transformAabb, type Aabb } from '../geometry/bvh.ts';
 import { createScenePicker } from './scene-picking.ts';
 import { buildEnvCdf } from '../assets/environment-cdf.ts';
 import {
-  bakePathTraceVolumeGridsGpu, buildCachedPathTraceScene, buildPathTraceScene,
+  bakePathTraceVolumeGridsGpu, buildCachedPathTraceScene, buildPathTraceScene, packPathTraceImplicits,
   PT_NODE_FLOATS, PT_TRIANGLE_FLOATS, type PathTraceScene, type PathTraceTransformRange,
 } from './pathtracing/scene-buffers.ts';
 import { PathTraceDynamics, type DynamicInstanceSource, type DynamicUpload } from './pathtracing/dynamic-geometry.ts';
@@ -56,9 +56,9 @@ import { StreamingImages } from '../assets/streaming-images.ts';
 import { captureRgba, type RgbaCapture } from '../gpu/capture.ts';
 import { uploadMaterialImage, uploadMaterialImageArray } from '../gpu/material-texture.ts';
 import { packPtTextureArrays } from './pathtracing/texture-arrays.ts';
-import { OrbitCamera, attachOrbitControls } from '../scene/orbit-camera.ts';
+import { OrbitCamera, attachFlyControls, attachOrbitControls, type FlyControls, type ViewKeyEvent } from '../scene/orbit-camera.ts';
 import { isStoredMaterialVariant, type StoredMaterialVariant } from './material-variant-snapshot.ts';
-import { inverse4, lookAt4, multiply4, perspective4, transformDirection, type Mat4, type Vec3 } from '../scene/transforms.ts';
+import { inverse4, lookAt4, multiply4, perspective4, transformDirection, translation4, type Mat4, type Vec3 } from '../scene/transforms.ts';
 import { gprimToMesh, primitiveShapeOf } from '../scene/primitives.ts';
 import type { DiagnosticSink } from '../core/diagnostics.ts';
 import {
@@ -76,7 +76,7 @@ import { DisplayImageShader } from './image-shader.ts';
 import { SelectionOutlineRenderer } from './selection-outline.ts';
 import { assembleIrForwardShader, type RasterQuality } from './raster/ir-forward.ts';
 import { SHADOW_DEPTH_WGSL, SHADOW_SIZE, shadowMatrix } from './raster/shadows.ts';
-import { rasterVolumeWgsl, RASTER_VOLUME_UNIFORM_BYTES } from './raster/volume-pass.ts';
+import { rasterVolumeWgsl, RASTER_VOLUME_IMPLICIT_BYTES, RASTER_VOLUME_UNIFORM_BYTES } from './raster/volume-pass.ts';
 import {
   pathTraceDisplayWgsl, pathTraceStorageBytesPerPixel, pathTraceViewIndex, pathTraceViewStoresAov, previewScale, unpackPathTraceAov,
   PT_DISPLAY_INFO_BYTES, PT_DISPLAY_PIXEL_BYTES, PT_SURFACE_AOV_PIXEL_BYTES, type PathTraceAovData, type PathTraceView,
@@ -448,6 +448,9 @@ export class InteractiveViewer {
   #lastCameraChange = -Infinity;
   readonly #orbitControls: boolean;
   #detachControls: () => void;
+  readonly #fly: FlyControls | undefined;
+  #keyHandler: ((event: ViewKeyEvent) => boolean) | undefined;
+  #lastLoopTime: number | undefined;
   #onStatus: ((s: ViewerStatus) => void) | undefined;
   #onShaderErrors: ((errors: readonly ShaderCompilationError[]) => void) | undefined;
   #onDiagnostic: DiagnosticSink | undefined;
@@ -520,6 +523,9 @@ export class InteractiveViewer {
     this.#orbitControls = 'canvas' in opts && opts.orbitControls !== false;
     this.#orbit = OrbitCamera.fromEyeTarget([0, 0.3 + 0.438 * 7, 0], [0, 0.3, 0], this.#width / this.#height);
     this.#detachControls = this.#bindOrbitControls();
+    this.#fly = this.#orbitControls && this.#canvas
+      ? attachFlyControls(this.#canvas, () => this.#orbit, event => this.#keyHandler?.(event) === true)
+      : undefined;
     if (this.#context) this.#loop();
   }
 
@@ -1832,6 +1838,7 @@ export class InteractiveViewer {
     if (this.#adaptiveCameraTimer !== undefined) clearTimeout(this.#adaptiveCameraTimer);
     this.#disposed = true;
     this.#detachControls();
+    this.#fly?.dispose();
     this.#current?.dispose();
     this.#current = null;
     this.#memory.dispose();
@@ -2609,6 +2616,16 @@ export class InteractiveViewer {
     await this.#updateCameraAdaptiveSubdivision();
   }
 
+  /** Keyboard events over the view go to handler first; returning true keeps the key from the fly mode. */
+  setKeyHandler(handler: ((event: ViewKeyEvent) => boolean) | undefined): void {
+    this.#keyHandler = handler;
+  }
+
+  /** Physical codes (KeyboardEvent.code) of the keys held over the focused view. */
+  heldKeys(): ReadonlySet<string> {
+    return this.#fly?.held() ?? new Set();
+  }
+
   async moveCamera(distance: number): Promise<void> {
     this.#orbit.moveForward(distance);
     this.#onCameraChanged();
@@ -2840,6 +2857,12 @@ export class InteractiveViewer {
 
   #loop = (): void => {
     if (this.#disposed) return;
+    const now = performance.now();
+    if (this.#fly?.step(this.#lastLoopTime === undefined ? 0 : (now - this.#lastLoopTime) / 1000)) {
+      this.#onCameraChanged();
+      this.#scheduleCameraAdaptiveSubdivision();
+    }
+    this.#lastLoopTime = now;
     this.#renderNextFrame();
     requestAnimationFrame(this.#loop);
   };
@@ -3073,12 +3096,31 @@ export class InteractiveViewer {
     const hiddenInstances = new Set<string>();
     const callInstance = new WeakMap<SceneDrawCall, string>();
     const implicitCalls = new WeakSet<SceneDrawCall>();
-    // Bounds/settings/time block of implicit draws' frame uniforms (SCENE_FRAME_IMPLICIT_OFFSET).
+    // Bounds/settings/time/follow-offset block of implicit draws' frame uniforms (SCENE_FRAME_IMPLICIT_OFFSET).
+    // A following box is drawn shifted (model · T(offset)) and the fragment adds the offset back.
+    const implicitFollowShift = (draw: SceneFramePlan['draws'][number]): [number, number, number] | undefined => {
+      const settings = resources.implicits?.get(draw.prototypeId);
+      return settings?.follow ? implicitFollowOffset(settings, inverse4(draw.model), cameraEye) : undefined;
+    };
     const implicitFrameData = (draw: SceneFramePlan['draws'][number]): Float32Array | undefined => {
       const settings = resources.implicits?.get(draw.prototypeId);
       if (!settings) return undefined;
+      const [sx, sy, sz] = implicitFollowShift(draw) ?? [0, 0, 0];
       return new Float32Array([...settings.bounds.min, settings.maxSteps, ...settings.bounds.max, settings.precision,
-        settings.stepScale, settings.normalEpsilon, implicitSeconds, 0]);
+        settings.stepScale, settings.normalEpsilon, implicitSeconds, 0, sx, sy, sz, 0]);
+    };
+    const drawModel = (draw: SceneFramePlan['draws'][number]): Mat4 => {
+      const shift = implicitFollowShift(draw);
+      return shift ? multiply4(draw.model, translation4(shift[0], shift[1], shift[2])) : draw.model;
+    };
+    const writeImplicitDraw = (buffer: GPUBuffer, draw: SceneFramePlan['draws'][number]): void => {
+      const data = implicitFrameData(draw);
+      if (!data) return;
+      device.queue.writeBuffer(buffer, SCENE_FRAME_IMPLICIT_OFFSET, data);
+      if (!implicitFollowShift(draw)) return;
+      const model = drawModel(draw);
+      device.queue.writeBuffer(buffer, 0, new Float32Array(model));
+      device.queue.writeBuffer(buffer, 92 * 4, new Float32Array(inverse4(model, true)));
     };
     // Implicit proxies get their own raster variant (field code + march entry) per material.
     const implicitProgramOf = (draw: SceneFramePlan['draws'][number]): ImplicitProgram | undefined => {
@@ -3460,8 +3502,7 @@ export class InteractiveViewer {
             zeroTangents.set(draw.prototypeId, tangent);
           }
           device.queue.writeBuffer(frameUniform, 0, buildSceneFrameUniform(frame, draw));
-          const implicitData = implicitFrameData(draw);
-          if (implicitData) device.queue.writeBuffer(frameUniform, SCENE_FRAME_IMPLICIT_OFFSET, implicitData);
+          writeImplicitDraw(frameUniform, draw);
           const frameEntry = { buffer: frameUniform, draw };
           frameUniforms.push(frameEntry);
           const materialData = material.parameters ? materialUniformData(material) : buildSceneMaterialUniform(draw);
@@ -3679,6 +3720,7 @@ export class InteractiveViewer {
       device.queue.writeBuffer(resolveUniform, 0, new Float32Array([currentExposure, tonemapIndex(currentTonemap)]));
       const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
       let volumePipeline: GPURenderPipeline | undefined;
+      let volumeImplicitUniform: GPUBuffer | undefined;
       const volumeEntries: GPUBindGroupEntry[] = [];
       let volumeScene: PathTraceScene | undefined;
       const volumeBuffers = new Map<number, GPUBuffer>();
@@ -3696,7 +3738,7 @@ export class InteractiveViewer {
         const [compiled] = await compileShaderBatch(device, [{
           label: 'Raster volume',
           code: () => rasterVolumeWgsl(hasVolumeGrid, rasterLights !== undefined,
-            volumeDomains.length > 0 ? volumeDomains : undefined),
+            volumeDomains.length > 0 ? volumeDomains : undefined, volumeScene?.implicit?.programs),
         }]);
         if (!compiled) throw new Error('Raster volume shader compilation produced no result.');
         rasterErrors = compiled.errors;
@@ -3721,6 +3763,10 @@ export class InteractiveViewer {
         volumeUniform = track(device.createBuffer({ size: RASTER_VOLUME_UNIFORM_BYTES,usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST }));
         volumeEntries.push({ binding: 5,resource: { buffer: volumeUniform } });
         if (rasterLights) volumeEntries.push({ binding: 9,resource: { buffer: rasterLights } });
+        if (volumeScene.implicit) {
+          volumeImplicitUniform = track(device.createBuffer({ size: RASTER_VOLUME_IMPLICIT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+          volumeEntries.push({ binding: 11, resource: { buffer: volumeImplicitUniform } });
+        }
       }
       // The volume pass traces its own copy of the scene: moves, hidden objects and
       // deformations are refitted into it like the path tracer's (volume domains stay as loaded).
@@ -3921,6 +3967,13 @@ export class InteractiveViewer {
         }
         if (volumePipeline && targets.volumeView && targets.volumeBindGroup && volumeUniform) {
           device.queue.writeBuffer(volumeUniform,112,new Float32Array([...rasterBackground(),0,width,height,64,(frame.analyticLights?.length ?? 0)/28]));
+          if (volumeImplicitUniform && volumeScene?.implicit) {
+            // Scene time and moved instances (refitted ranges) follow the current frame.
+            volumeScene.implicit.time = implicitSeconds;
+            const records = new Float32Array(RASTER_VOLUME_IMPLICIT_BYTES / 4);
+            packPathTraceImplicits(volumeScene.implicit, records, 0, cameraEye);
+            device.queue.writeBuffer(volumeImplicitUniform, 0, records);
+          }
           const volumeRows = Math.max(1, Math.floor(RASTER_VOLUME_BAND_PIXELS / width));
           for (let y = 0; y < height; y += volumeRows) {
             const pass = encoder.beginRenderPass({ colorAttachments: [{ view: targets.volumeView, loadOp: y === 0 ? 'clear' : 'load', storeOp: 'store' }] });
@@ -5360,6 +5413,7 @@ export class InteractiveViewer {
         if (!changed.has(draw.instanceId)) continue;
         device.queue.writeBuffer(buffer, 0, new Float32Array(draw.model));
         if (draw.needsInverse) device.queue.writeBuffer(buffer, 92 * 4, new Float32Array(inverse4(draw.model, true)));
+        writeImplicitDraw(buffer, draw);
       }
       let lightsChanged = false;
       if (update.lights && JSON.stringify(update.lights) !== JSON.stringify(currentLights)) {
@@ -5411,9 +5465,10 @@ export class InteractiveViewer {
       selectionOutline.invalidate();
       const viewProjArray = new Float32Array(viewProj);
       const eyeArray = new Float32Array([eye[0], eye[1], eye[2], 0]);
-      for (const { buffer: buf } of frameUniforms) {
+      for (const { buffer: buf, draw } of frameUniforms) {
         device.queue.writeBuffer(buf, 16 * 4, viewProjArray);
         device.queue.writeBuffer(buf, 32 * 4, eyeArray);
+        if (implicitFollowShift(draw)) writeImplicitDraw(buf, draw);
       }
       const invViewProj = inverse4(viewProj);
       if (volumeUniform) {
@@ -5549,10 +5604,7 @@ export class InteractiveViewer {
         if (seconds === implicitSeconds || !resources.implicits?.size) return;
         implicitSeconds = seconds;
         if (pathTraceScene?.implicit) pathTraceScene.implicit.time = seconds;
-        for (const { buffer, draw } of frameUniforms) {
-          const data = implicitFrameData(draw);
-          if (data) device.queue.writeBuffer(buffer, SCENE_FRAME_IMPLICIT_OFFSET, data);
-        }
+        for (const { buffer, draw } of frameUniforms) writeImplicitDraw(buffer, draw);
         if (pathTracer && !keepAccumulation) {
           if (this.#pathTracingTemporalHistory > 0) pathTracer.ageAccumulation(this.#pathTracingTemporalHistory);
           else pathTracer.resetPathTrace();

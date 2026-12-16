@@ -62,13 +62,13 @@ Leurs entrées sont validées et complétées automatiquement, comme celles des 
 | `Lava` | `speed`, `scale`, `crustColor`, `temperature`, `emission`, `relief` |
 | `Fire` | `density`, `scale`, `speed`, `temperature`, `emission`, `radius`, `centerHeight`, `center` |
 | `Smoke` | `density`, `scale`, `speed`, `wind`, `spread`, `albedo`, `color`, `anisotropy`, `center` |
-| `Clouds` | `coverage`, `density`, `scale`, `speed`, `profile`, `baseHeight`, `center`, `wind`, `color`, `anisotropy` |
+| `Clouds` | `coverage`, `density`, `scale`, `speed`, `profile`, `baseHeight`, `center`, `radius`, `wind`, `color`, `anisotropy` |
 | `Ice` | `color`, `roughness`, `depth`, `inclusionScale` |
 | `Mud`, `WetSand` | `color`, `wetColor`, `wetness`, `scale`, `roughness` |
 
 `Water` et `Lava` sont des matériaux de surface ; `Fire`, `Smoke` et `Clouds` sont des
 matériaux de volume à affecter à une primitive `Volume`. Pour ces derniers, `center` donne
-le centre mondial XZ de la forme ; `Clouds.baseHeight` est l'altitude mondiale du bas de
+le centre mondial XZ de la forme ; `Clouds.radius` (5 par défaut) est le rayon mondial du disque de la couche, estompé sur sa moitié extérieure (coverage est un seuil : plus il est élevé, moins il y a de nuages) ; `Clouds.baseHeight` est l'altitude mondiale du bas de
 la couche et `Fire.centerHeight` celle du centre de la flamme. Aligner ces valeurs sur la
 primitive lorsque la scène est déplacée. `Clouds.profile` vaut `0` (cumulus), `1` (stratus)
 ou `2` (cirrus). `WaterCaustics` projette un motif émissif animé, décoratif et destiné
@@ -305,7 +305,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
-| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
+| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), `follow` (false), transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
 | `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes`, `scaleKeyframes` ; contours plans extrudés selon +Y |
 | `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes`, `scaleKeyframes` ; tube ouvert le long d'une polyligne |
 
@@ -467,7 +467,10 @@ la boîte sert de géométrie proxy. `maxSteps` limite les pas par rayon ; `prec
 tolérance de contact relative à la distance parcourue (`|d| < precision × t` ; après un
 dépassement dans un champ non exact, un `d` négatif fait reculer la marche) ; `stepScale` < 1
 raccourcit les pas d'un champ non lipschitzien ; `normalEpsilon` règle les sondes du gradient
-(normale tétraédrique). La transformation de l'objet s'applique au champ.
+(normale tétraédrique). La transformation de l'objet s'applique au champ. Avec `follow: true`,
+la boîte de marche suit la caméra (centre X/Z objet sous l'œil) tandis que le champ reste fixe
+dans le monde : un relief défini partout paraît infini, sans agrandir la boîte (ni le coût de la
+marche). La précision `f32` des coordonnées monde reste la seule limite pratique.
 
 Limites : 8 instances au plus par scène en path tracing ; pas d'ombre portée dans les shadow
 maps du raster (le path tracer calcule les ombres) ; non pris en charge par le moteur Disney, les
@@ -523,6 +526,26 @@ seuls les noms déclarés au niveau supérieur sont isolés.
 | ![Raster](images/foret-tropicale/foret-tropicale-raster.png) | ![Path tracing](images/foret-tropicale/foret-tropicale-pathtracing.png) |
 
 Survol de 10 s en raster : [foret-tropicale-raster.mp4](images/foret-tropicale/foret-tropicale-raster.mp4).
+
+`examples/scripts/mer-de-nuages.js` (scène originale) fait émerger des sommets « ridged »
+(`ImplicitSurface` + `attributes`) d'une seule couche `Clouds` (stratus, `radius` 26). Le
+champ retourne une borne bon marché au-dessus du relief (avec une marge, sinon la marche s'arrête
+sur la borne), ce qui rend presque gratuits les rayons d'ombre qui traversent les nuages ; avec une
+profondeur 5 et `capture(..., { samples: 32, denoise: true })`, le path tracing passe de 0,25 à
+0,61 échantillon/s.
+
+| Raster | Path tracing (32 échantillons débruités) |
+|---|---|
+| ![Raster](images/mer-de-nuages/mer-de-nuages-raster.png) | ![Path tracing](images/mer-de-nuages/mer-de-nuages-pathtracing.png) |
+
+`examples/scripts/vol-infini.js` (scène originale, raster) survole au clavier un relief fractal
+sans bord (`follow: true`, `shade`/`sky` avec brume) ; `onFrame` garde la caméra au-dessus du sol
+en évaluant le même relief en JavaScript, `onKey` ajoute un pilote automatique (P) et un retour au
+départ (R).
+
+| Départ | 500 unités plus loin, hors de la boîte d'origine |
+|---|---|
+| ![Départ](images/vol-infini/vol-infini.png) | ![Loin](images/vol-infini/vol-infini-loin.png) |
 
 ### Poils et cheveux (`HairSystem`)
 
@@ -845,6 +868,7 @@ await postprocess(toon.out);
 | `await converge(secondes = 600)` | `stats()` | Attend l'arrêt du path tracer ; demande `render.backend = "pathtracing"` et `render.stopOnConvergence = true` ou un `render.timeBudget`. |
 | `await capture("x.png", { samples })` | — | Rendu path tracing de `samples` échantillons enregistré en PNG (indépendant de l'accumulation affichée). |
 | `await capture("x.png", { samples, shutter: [t0, t1], steps })` | — | Idem avec flou de mouvement sur l'intervalle de temps `[t0, t1]`, réparti sur `steps` sous-images (16 par défaut). |
+| `await capture("x.png", { samples, denoise: true })` | — | Idem, puis débruitage déterministe (vue beauty) avant l'enregistrement : quelques dizaines d'échantillons suffisent souvent. |
 | `await video("x.mp4", { start, end, fps, samples, shutter, steps, denoise })` | — | Rend l'intervalle animé dans une vidéo MP4 ou WebM ; la progression en pourcentage apparaît dans la barre d'état et la tâche du script. |
 | `stats()` | objet | État du rendu (ci-dessous). |
 
@@ -967,6 +991,27 @@ par défaut les codes 0 à 240 à 24 codes par seconde.
 | `await addCameraKeyframe(time)` | — | Enregistre ou remplace la pose courante à l'instant de timeline indiqué. |
 | `await removeCameraKeyframe(time)` | — | Supprime la clé caméra à cet instant ; échoue si aucune clé ne s'y trouve. |
 | `await setCameraTime(time)` | — | Évalue les poses clés de caméra à cet instant. |
+| `cameraPose()` | `{ eye, target, fov, near, far, distance, projection }` | Pose courante (`fov` en degrés), y compris après une navigation à la souris ou au clavier. |
+
+**Navigation au clavier** (après un clic dans la vue) : ZQSD/WASD ou flèches pour avancer et
+glisser, E/A (QWERTY : E/Q), Espace/C ou Page haut/bas pour monter et descendre, Maj pour aller
+4 × plus vite. Les touches sont physiques (`KeyboardEvent.code`) : elles gardent leur position
+quelle que soit la disposition du clavier. La vitesse suit la distance de cadrage (0,6 distance par
+seconde).
+
+### Scripts interactifs
+
+| Fonction | Effet |
+|---|---|
+| `onFrame(({ dt, elapsed, keys }) => …)` | Après la fin du corps du script, appelée à chaque image jusqu'à l'arrêt du script, jamais en parallèle (une fonction `async` est attendue). `dt` et `elapsed` sont en secondes ; `keys` est le `Set` des codes physiques enfoncés (`"KeyW"`, `"ArrowUp"`…). |
+| `onKey(event => …)` | Reçoit chaque touche de la vue : `{ type: "down" \| "up", key, code, repeat, shift, ctrl, alt, meta, preventDefault() }` ; `preventDefault()` retire la touche du mode vol. |
+
+Le script reste « en cours » tant que la session dure : **Arrêter** la termine normalement. Les
+commandes du viewer appelées dans les rappels (`setCamera`, `setTransform`, `setLight`…) et les
+changements des primitives sont appliqués à la fin de chaque image ; `setCamera` n'y crée pas
+d'entrée d'annulation. Une erreur dans un rappel arrête la session. La validation en direct et les
+exécutions sans viewer interactif (`npm run script`, rendu distant, grille) n'ouvrent pas de
+session : le script se termine après son corps.
 
 Les vues et poses clés sont conservées dans les projets `.mxproject`. Les commandes et
 limites de l'interface sont décrites dans [CAMERA_WORKFLOW.md](CAMERA_WORKFLOW.md).
@@ -1030,7 +1075,7 @@ déplacement d'un filtre de lumière effacent l'historique d'annulation.
   `stats`, `converge`, `video`, `importMesh`, `scoreImage`, `diagnostics`, `capabilities`, `timeline`, `setTime`, `setTransform`,
   `setVisibility`, `lights`, `setLight`, `setCamera`, `sceneCameras`, `selectSceneCamera`,
   `cameraViews`, `saveCameraView`, `goToCameraView`, `addCameraKeyframe`, `removeCameraKeyframe`,
-  `setCameraTime`,
+  `setCameraTime`, `cameraPose`, `onFrame`, `onKey`,
   `variants`, `setVariant`,
   `materialParameters`, `setMaterialParameters`, `expose`, `Math`, les classes de nœuds et les classes de
   primitives (`Sphere`, `Cube`, `Cylinder`, `Cone`, `Capsule`, `Torus`, `Plane`, `Disk`, `PointLight`,

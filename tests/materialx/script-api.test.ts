@@ -1633,7 +1633,8 @@ setLight("/World/Key", { intensity: 5, color: [1, 0.5, 0] });
 setCamera({ eye: [0, 1, 5], target: [0, 1, 0], fov: 40 });
 await setVariant("/World/Cube", "finish", "metal");
 await setMaterialParameters("/World/Cube", { base: 0.5, thin_walled: true, base_color: [1, 0, 0] });
-await capture("blur.png", { samples: 32, shutter: [0, 4], steps: 8 });`, EXPRESSIONS, { host });
+await capture("blur.png", { samples: 32, shutter: [0, 4], steps: 8 });
+await capture("clean.png", { samples: 16, denoise: true });`, EXPRESSIONS, { host });
     expect(run.logs).toEqual(['convergence 70']);
     expect(calls).toEqual([
       ['set', 'adaptive', true], ['set', 'noiseTarget', 0.02], ['set', 'stopOnConvergence', true], ['stop', 30],
@@ -1644,6 +1645,7 @@ await capture("blur.png", { samples: 32, shutter: [0, 4], steps: 8 });`, EXPRESS
       ['camera', { eye: [0, 1, 5], target: [0, 1, 0], fov: 40 }], ['variant', '/World/Cube', 'finish', 'metal'],
       ['parameters', '/World/Cube', { base: [0.5], thin_walled: [1], base_color: [1, 0, 0] }],
       ['capture', 'blur.png', { samples: 32, shutter: { open: 0, close: 4, steps: 8 } }],
+      ['capture', 'clean.png', { samples: 16, denoise: true }],
     ]);
 
     // A 90° rotation about Y maps +X to -Z (column-major).
@@ -1658,6 +1660,7 @@ await capture("blur.png", { samples: 32, shutter: [0, 4], steps: 8 });`, EXPRESS
     await expect(runScript('render.view = "uv";', EXPRESSIONS)).rejects.toThrow(/render.view expects "beauty"/);
     await expect(runScript('await capture("x.png", { samples: 8, steps: 4 });', EXPRESSIONS)).rejects.toThrow(/steps needs a shutter/);
     await expect(runScript('await capture("x.png", { samples: 8, shutter: [4, 0] });', EXPRESSIONS)).rejects.toThrow(/open <= close/);
+    await expect(runScript('await capture("x.png", { samples: 8, denoise: 1 });', EXPRESSIONS)).rejects.toThrow(/denoise expects a boolean/);
     await expect(runScript('setLight("/L", { power: 3 });', EXPRESSIONS)).rejects.toThrow(/unknown fields power/);
     await expect(runScript('setTransform("/A", [1, 2]);', EXPRESSIONS)).rejects.toThrow(/16 finite numbers/);
     await expect(runScript('await save("x.exr");', EXPRESSIONS)).rejects.toThrow(/\.png.*\.pfm.*\.json/);
@@ -2546,5 +2549,45 @@ def Xform "Source" {
     await expect(runScript('m = await importMesh("source.usda", "/Source/Quad"); await render();', LIBRARY, {
       dryRun: true, host: idleHost(), fetchText: async () => { throw new Error('validation must not fetch'); },
     })).resolves.toBeDefined();
+  });
+});
+
+describe('interactive scripts', () => {
+  it('runs onKey and onFrame callbacks after the body until the script is stopped', async () => {
+    const controller = new AbortController();
+    const eyes: number[][] = [];
+    let consumed: boolean | undefined;
+    const host: ScriptHost = {
+      ...idleHost(),
+      setCamera: async camera => { eyes.push([...camera.eye]); },
+      camera: () => ({ eye: [0, 1, 5], target: [0, 1, 0], fov: 40, near: 0.1, far: 100, distance: 4, projection: 'perspective' }),
+      interact: async (session, signal) => {
+        consumed = session.key({ type: 'down', key: 'z', code: 'KeyW', repeat: false, shift: false, ctrl: false, alt: false, meta: false });
+        await session.frame(0.5, new Set(['KeyW']));
+        await session.frame(0.25, new Set());
+        controller.abort();
+        expect(signal.aborted).toBe(true);
+      },
+    };
+    const run = await runScript(`
+let z = cameraPose().eye[2];
+const pressed = [];
+onKey(e => { pressed.push(e.code); if (e.code === "KeyW") e.preventDefault(); });
+onFrame(async ({ dt, elapsed, keys }) => {
+  if (keys.has("KeyW")) z -= dt * 2;
+  log(pressed.join(), elapsed);
+  await setCamera({ eye: [0, 1, z], target: [0, 1, 0] });
+});`, LIBRARY, { host, signal: controller.signal });
+    expect(consumed).toBe(true);
+    expect(eyes).toEqual([[0, 1, 4], [0, 1, 4]]);
+    expect(run.logs).toEqual(['KeyW 0.5', 'KeyW 0.75']);
+  });
+
+  it('reports failing callbacks and skips the session without an interactive host', async () => {
+    const host: ScriptHost = { ...idleHost(), interact: async session => { await session.frame(0.1, new Set()); } };
+    await expect(runScript('onFrame(() => { throw new Error("boom"); });', LIBRARY, { host, signal: new AbortController().signal }))
+      .rejects.toThrow(/boom/);
+    await expect(runScript('onKey(() => {}); log("done");', LIBRARY, { host: idleHost() })).resolves.toMatchObject({ logs: ['done'] });
+    await expect(runScript('onFrame(1);', LIBRARY)).rejects.toThrow(/onFrame\(handler\) expects a function/);
   });
 });

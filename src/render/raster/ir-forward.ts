@@ -70,7 +70,8 @@ function frameBlock(f: SurfaceFeatures, quality: RasterQuality, implicit = false
   inverseModel: mat4x4f,${implicit ? `
   implicitLow: vec4f, // bounds min, maxSteps (SCENE_FRAME_IMPLICIT_OFFSET)
   implicitHigh: vec4f, // bounds max, precision
-  implicitSettings: vec4f, // stepScale, normalEpsilon, time (s)` : ''}
+  implicitSettings: vec4f, // stepScale, normalEpsilon, time (s)
+  implicitOffset: vec4f, // follow shift: drawn object space + offset = field space` : ''}
 };
 @group(${IR_FORWARD_FRAME_GROUP}) @binding(${IR_FORWARD_FRAME_BINDING}) var<uniform> fu: MxFrame;
 @group(${IR_FORWARD_FRAME_GROUP}) @binding(4) var forwardEnv: texture_2d<f32>;
@@ -449,9 +450,9 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
   forward = forward * select(-1.0, 1.0, dot(vec3f(vp[0][2], vp[1][2], vp[2][2]), forward) >= 0.0);
   let rdWorld = select(normalize(proxy.worldPos - fu.eye.xyz), forward, orthographic);
   let roWorld = select(fu.eye.xyz, proxy.worldPos - forward * dot(proxy.worldPos - fu.eye.xyz, forward), orthographic);
-  let roObject = (fu.inverseModel * vec4f(roWorld, 1.0)).xyz;
+  let roObject = (fu.inverseModel * vec4f(roWorld, 1.0)).xyz + fu.implicitOffset.xyz;
   let rdObject = (fu.inverseModel * vec4f(rdWorld, 0.0)).xyz;
-  let span = mx_implicit_box(roObject, rdObject, fu.implicitLow.xyz, fu.implicitHigh.xyz);
+  let span = mx_implicit_box(roObject, rdObject, fu.implicitLow.xyz + fu.implicitOffset.xyz, fu.implicitHigh.xyz + fu.implicitOffset.xyz);
   let traced = mx_implicit_trace(0u, roObject, rdObject, max(span.x, 0.0), span.y, span.x > 0.0, true,
     fu.implicitSettings.z, vec4f(fu.implicitLow.w, fu.implicitHigh.w, fu.implicitSettings.x, fu.implicitSettings.y));${implicitProgram?.hasShade ? `
   // Custom shading: the field's shade()/sky() return the radiance, bypassing MaterialX lighting.
@@ -463,13 +464,13 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
       : 'discard;'}
   }
   let shadedPos = roObject + rdObject * traced.t;
-  let shadedClip = fu.viewProj * (fu.model * vec4f(shadedPos, 1.0));
+  let shadedClip = fu.viewProj * (fu.model * vec4f(shadedPos - fu.implicitOffset.xyz, 1.0));
   return MxImplicitFragment(vec4f(mx_implicit_shade(0u, shadedPos, normalize(traced.normal), normalize(rdObject), traced.t,
     fu.implicitSettings.z, implicitUv), 1.0), clamp(shadedClip.z / shadedClip.w, 0.0, 1.0));` : ''}
   if (traced.t < 0.0) { discard; }
   let implicitObjectPos = roObject + rdObject * traced.t;
   var fin = proxy;
-  fin.worldPos = (fu.model * vec4f(implicitObjectPos, 1.0)).xyz;
+  fin.worldPos = (fu.model * vec4f(implicitObjectPos - fu.implicitOffset.xyz, 1.0)).xyz;
   fin.worldNormal = normalize((transpose(fu.inverseModel) * vec4f(traced.normal, 0.0)).xyz);
   fin.texcoord = vec2f(0.0);
   fin.viewDir = -rdWorld;

@@ -1,12 +1,18 @@
 import { bvhTraversalWgsl } from '../pathtracing/bvh-wgsl.ts';
 import { analyticLightsWgsl } from '../pathtracing/analytic-lights.ts';
 import { PT_MATERIAL_RECORD_FLOATS } from '../pathtracing/material-record.ts';
+import { implicitHitWgsl } from '../pathtracing/compute.ts';
 import { volumeDomainsWgsl, volumeFieldWgsl, type VolumeDomain } from '../volume-field.ts';
+import { IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES, type ImplicitProgram } from '../../scene/implicit.ts';
 
 export const RASTER_VOLUME_UNIFORM_BYTES = 144;
+/** Bytes of the implicit-surface records bound at @binding(11) (packPathTraceImplicits layout). */
+export const RASTER_VOLUME_IMPLICIT_BYTES = (4 + MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4 * 4) * 4;
 
-/** Single scattering over mesh-bounded media, composited in linear HDR. */
-export function rasterVolumeWgsl(grid: boolean, lights: boolean, domains?: readonly VolumeDomain[]): string {
+/** Single scattering over mesh-bounded media, composited in linear HDR. GPU implicit surfaces
+ *  occlude view and shadow rays through the same sphere tracing as the path tracer. */
+export function rasterVolumeWgsl(grid: boolean, lights: boolean, domains?: readonly VolumeDomain[],
+  implicit?: readonly ImplicitProgram[]): string {
   return `
 struct VolumeCamera {
   invViewProj: mat4x4f, eye: vec4f, lightDirection: vec4f, lightColor: vec4f,
@@ -22,7 +28,13 @@ const NODE_STRIDE = 12u;
 const TRI_STRIDE = 19u;
 const RAY_EPS = 1e-4;
 const PI = 3.14159265358979;
-${bvhTraversalWgsl(domains !== undefined)}
+${implicit?.length ? `struct MxImplicitScene {
+  implicitHeader: vec4f,
+  implicit: array<vec4f, ${MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4}>,
+};
+@group(0) @binding(11) var<uniform> U: MxImplicitScene;
+${bvhTraversalWgsl(domains !== undefined, true)}
+${implicitHitWgsl(implicit)}` : bvhTraversalWgsl(domains !== undefined)}
 ${volumeFieldWgsl(grid)}
 ${domains ? volumeDomainsWgsl(domains) : ''}
 ${lights ? analyticLightsWgsl(0,9,'u32(V.settings.w)','PI','RAY_EPS') : ''}
