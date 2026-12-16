@@ -577,6 +577,22 @@ départ (R).
 |---|---|
 | ![Départ](images/vol-infini/vol-infini.png) | ![Loin](images/vol-infini/vol-infini-loin.png) |
 
+`examples/scripts/colonnes-sonores.js` (scène originale, raster) fait danser un cadran
+chromatique de colonnes hexagonales arrondies sur les 24 premières secondes de Korobeiniki :
+chacun des 12 secteurs est une hauteur de note, dont les colonnes montent et s'allument quand
+elle joue, l'impulsion gagnant les anneaux extérieurs avec un retard. Un `ImplicitSurface` ne
+reçoit pas de paramètres animés autres que `time` : le script calcule l'enveloppe de chaque
+hauteur et la grave dans le code WGSL en tables `const` de 8 bits (24 échantillons par seconde),
+lues par le champ et par `attributes()` (couleur et émission). Comme chaque colonne a sa propre
+hauteur, le champ mesure la colonne de la cellule du point et celles de ses six voisines, et
+borne le reste par la distance au bord de la cellule augmentée d'une cellule : une borne qui
+s'annulerait au bord des cellules serait prise pour un contact (`|d| < precision × t`).
+`scoreAudio` joue la musique, que `video()` ajoute à l'export.
+
+| Raster (accord de quatre hauteurs, 10,25 s) |
+|---|
+| ![Raster](images/colonnes-sonores/colonnes-sonores.png) |
+
 ### Poils et cheveux (`HairSystem`)
 
 `new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la
