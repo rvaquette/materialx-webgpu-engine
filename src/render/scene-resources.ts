@@ -163,6 +163,8 @@ export interface SceneResources {
   unboundGprims: readonly string[];
   /** Fields of USD Volume prims, by prototype id (scene-volumes.ts). */
   volumes?: ReadonlyMap<string, import('./scene-volumes.ts').SceneVolume>;
+  /** GPU sphere-traced implicit surfaces by prototype id; their geometry is the bounding-box proxy. */
+  implicits?: ReadonlyMap<string, import('../scene/implicit.ts').ImplicitSurfaceSettings>;
 }
 
 export interface SceneResourcesProgress {

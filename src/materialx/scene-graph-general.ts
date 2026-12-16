@@ -42,7 +42,7 @@ import {
 } from './script-api.ts';
 import {
   OBJECT_PROPERTIES, SCRIPT_PRIMITIVES, SCRIPT_BOOLEAN_OPERATIONS, isScriptLight, primitiveScriptDef, booleanScriptDef,
-  sdfScriptDef, deformerScriptDef, particleSystemScriptDef, hairSystemScriptDef,
+  sdfScriptDef, implicitSurfaceScriptDef, deformerScriptDef, particleSystemScriptDef, hairSystemScriptDef,
 } from './script-scene.ts';
 import { DEFORMER_DEFAULTS, deformerKeyframes, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
 import { checkPrimitiveShape, type PrimitiveShape } from '../scene/primitives.ts';
@@ -384,6 +384,7 @@ export function generalSceneGraphTypes(library?: ScriptLibrary): readonly Genera
   for (const name of Object.keys(SCRIPT_PRIMITIVES)) add(primitiveScriptDef(name), 'object');
   for (const name of Object.keys(SCRIPT_BOOLEAN_OPERATIONS)) add(booleanScriptDef(name), 'object');
   add(sdfScriptDef(), 'object');
+  add(implicitSurfaceScriptDef(), 'object');
   for (const name of Object.keys(DEFORMER_DEFAULTS)) add(deformerScriptDef(name), 'deformer');
   add(particleSystemScriptDef('ParticleSystem'), 'object');
   add(hairSystemScriptDef('HairSystem'), 'object');
@@ -965,7 +966,7 @@ function runtimeDiagnostics(graph: GeneralSceneGraph): GeneralSceneDiagnostic[] 
               .filter(key => key in candidate).map(key => [key, candidate[key]]));
             validateHairSettings({ ...HAIR_DEFAULTS, ...settings } as HairSettings);
           }
-          if (className === 'Sdf' && name === 'bounds') validateSdfBounds(literal);
+          if ((className === 'Sdf' || className === 'ImplicitSurface') && name === 'bounds') validateSdfBounds(literal);
           snapshot.values = candidate;
           snapshot.last = node;
         } catch (error) { report(node, error); }
@@ -1000,7 +1001,7 @@ function completenessDiagnostics(graph: GeneralSceneGraph): GeneralSceneDiagnost
       const required = Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, node.type) ? ['base', 'tool']
         : node.type === 'HairSystem' ? ['emitter']
           : node.type === 'ParticleSystem' ? ['prototype']
-            : node.type === 'Sdf' ? ['field', 'bounds'] : [];
+            : node.type === 'Sdf' ? ['field', 'bounds'] : node.type === 'ImplicitSurface' ? ['sdf', 'bounds'] : [];
       if (required.length) active.set(node.id, { node, required, supplied: new Set(Object.keys(node.inputs)) });
     }
     if (node.kind === 'property' && node.target) {

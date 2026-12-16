@@ -60,6 +60,7 @@ import { FloatType } from 'three';
 import { applySceneDisplacement } from './displacement.ts';
 import { editableSceneMaterials, uniformSceneMaterials } from './material-parameters.ts';
 import { evaluateSceneAt, sceneTimeline } from '../scene/time.ts';
+import { sceneImplicits } from '../scene/implicit.ts';
 import type { CompiledSceneRuntime } from '../scene/compiled-scene.ts';
 import type { RuntimeAssetUrls } from '../assets/runtime.ts';
 import { inverse4, transformDirection, type Mat4 } from '../scene/transforms.ts';
@@ -610,6 +611,7 @@ export async function loadUsdScene(
   const time = options.time ?? timeline.start;
   const evaluated = timeline.animated ? evaluateSceneAt(source, time) : source;
   const volumes = await loadSceneVolumes(evaluated, sink);
+  const implicits = sceneImplicits(evaluated);
   const defaults = applyDefaultVolumeMaterials(evaluated, volumes);
   const gprimDefaults = applyDefaultGprimMaterials(defaults.scene);
   const scene: SceneAsset = { ...gprimDefaults.scene, materials: [...gprimDefaults.scene.materials] };
@@ -637,12 +639,15 @@ export async function loadUsdScene(
   environmentLoad.catch(() => undefined);
   const progress = options.progress;
   // Partial scenes use the final material form, so their pipelines are reused by the complete scene.
-  const partialScene = (built: SceneResources): LoadedUsdScene => ({
+  const partialScene = (built: SceneResources): LoadedUsdScene => {
+    if (implicits.size) Object.assign(built, { implicits });
+    return {
     entry, scene, sourceScene, lights,
     resources: built.materials.size === 0 ? built : options.editableParameters ? editableSceneMaterials(built)
       : options.parameterMode === 'uniform' ? uniformSceneMaterials(built) : built, cameras, mtlx: mtlxReady ?? previewMtlxContext(), preview: true,
     ...(environmentReady ? { environment: environmentReady } : {}),
-  });
+    };
+  };
   try {
     const built = await buildSceneResources(scene, {
       meshSource: options.imported?.meshSource ?? await loadExternalMeshSource(scene, meshSourceFromScene(scene, volumes), sink, undefined,
@@ -661,6 +666,7 @@ export async function loadUsdScene(
     const materialsAt = performance.now();
     requireCompiledMaterials(built);
     if (volumes.size) Object.assign(built, { volumes });
+    if (implicits.size) Object.assign(built, { implicits });
     const parameterResources = options.editableParameters ? editableSceneMaterials(built) : undefined;
     const baseResources = parameterResources ?? (options.parameterMode === 'uniform' ? uniformSceneMaterials(built) : built);
     const resources = await applySceneDisplacement(baseResources, mtlx.imageProvider, displacementDevice);

@@ -1,0 +1,227 @@
+// Native implicit surfaces: a user WGSL signed-distance field `sdf(p, time)` sphere-traced
+// on the GPU by both the raster and the path tracer, instead of being polygonized. The
+// field is authored in object space; the scene carries a bounding-box proxy mesh whose
+// triangles tell each backend where to march. Time is the scene time in seconds.
+
+import type { RawMesh } from '../geometry/prepare.ts';
+import type { SceneAsset } from './types.ts';
+import { validateSdfBounds, type SdfBounds } from './sdf.ts';
+
+export interface ImplicitSurfaceSettings {
+  /** WGSL defining `fn sdf(p: vec3f, time: f32) -> f32` and optionally `fn attributes(p: vec3f, time: f32) -> vec4f`. */
+  code: string;
+  bounds: SdfBounds;
+  maxSteps: number;
+  /** Hit tolerance relative to the distance travelled along the ray (object units). */
+  precision: number;
+  /** Fraction of the field value advanced per step (< 1 for non-Lipschitz fields). */
+  stepScale: number;
+  /** Object-space offset of the tetrahedral gradient probes. */
+  normalEpsilon: number;
+}
+
+export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005 } as const;
+/** Implicit instances per scene the path tracer uniform can describe. */
+export const MAX_IMPLICIT_INSTANCES = 8;
+/** Primvar name exposing `attributes(p, time)` to MaterialX (`geompropvalue` vector4). */
+export const IMPLICIT_ATTRIBUTE_PRIMVAR = 'sdf';
+/** vec4 records per implicit instance in the path-tracing uniform. */
+export const IMPLICIT_RECORD_VEC4 = 9;
+/** Proxy triangles carry this value in their first normal slot (scene-buffers.ts). */
+export const IMPLICIT_PROXY_SENTINEL = -1.0e30;
+/** Custom USD attribute holding the JSON-encoded ImplicitSurfaceSettings on the proxy Mesh. */
+export const IMPLICIT_USD_ATTRIBUTE = 'engine:implicit';
+const MAX_CODE_LENGTH = 65536;
+
+const SDF_SIGNATURE = /\bfn\s+sdf\s*\(\s*\w+\s*:\s*vec3(?:f|<f32>)\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*f32\b/;
+const ATTRIBUTES_SIGNATURE = /\bfn\s+attributes\s*\(\s*\w+\s*:\s*vec3(?:f|<f32>)\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec4(?:f|<f32>)/;
+
+function stripComments(code: string): string {
+  return code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
+}
+
+function topLevelDeclarations(code: string): string[] {
+  const names: string[] = [];
+  let depth = 0;
+  const pattern = /[{}]|\b(fn|const|struct|alias|override|var)\b(?:\s*<[^>]*>)?\s+([A-Za-z_]\w*)/g;
+  for (let match = pattern.exec(code); match; match = pattern.exec(code)) {
+    if (match[0] === '{') depth++;
+    else if (match[0] === '}') depth--;
+    else if (depth === 0) names.push(match[2]!);
+  }
+  return names;
+}
+
+/** Checks the field source and reports whether it declares `attributes`. */
+export function validateImplicitCode(value: unknown): { code: string; hasAttributes: boolean } {
+  if (typeof value !== 'string' || !value.trim()) throw new TypeError('sdf must be a WGSL source string.');
+  if (value.length > MAX_CODE_LENGTH) throw new RangeError(`sdf WGSL exceeds ${MAX_CODE_LENGTH} characters.`);
+  const code = stripComments(value);
+  if (!SDF_SIGNATURE.test(code)) throw new SyntaxError('sdf WGSL must declare fn sdf(p: vec3f, time: f32) -> f32.');
+  if (code.includes('@')) throw new SyntaxError('sdf WGSL cannot use attributes (@group, @binding, entry points...).');
+  if (/\b(enable|requires|diagnostic)\b/.test(code) || /\bvar\s*<\s*(storage|uniform|workgroup|handle)/.test(code)) {
+    throw new SyntaxError('sdf WGSL cannot declare directives or resource variables.');
+  }
+  let depth = 0;
+  for (const char of code) {
+    if (char === '{') depth++;
+    else if (char === '}' && --depth < 0) break;
+  }
+  if (depth !== 0) throw new SyntaxError('sdf WGSL has unbalanced braces.');
+  const names = topLevelDeclarations(code);
+  const duplicate = names.find((name, index) => names.indexOf(name) !== index);
+  if (duplicate) throw new SyntaxError(`sdf WGSL declares '${duplicate}' twice.`);
+  const hasAttributes = names.includes('attributes');
+  if (hasAttributes && !ATTRIBUTES_SIGNATURE.test(code)) {
+    throw new SyntaxError('attributes must be declared as fn attributes(p: vec3f, time: f32) -> vec4f.');
+  }
+  return { code: value, hasAttributes };
+}
+
+function positive(value: unknown, name: string, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > max) {
+    throw new RangeError(`${name} must be a finite number in (0, ${max}].`);
+  }
+  return value;
+}
+
+export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSurfaceSettings, unknown>>): ImplicitSurfaceSettings {
+  const { code: source } = validateImplicitCode(value.code);
+  const code = source.replace(/\r\n?/g, '\n');
+  const maxSteps = value.maxSteps ?? IMPLICIT_DEFAULTS.maxSteps;
+  if (!Number.isInteger(maxSteps) || (maxSteps as number) < 1 || (maxSteps as number) > 4096) {
+    throw new RangeError('maxSteps must be an integer from 1 to 4096.');
+  }
+  return {
+    code,
+    bounds: validateSdfBounds(value.bounds),
+    maxSteps: maxSteps as number,
+    precision: positive(value.precision ?? IMPLICIT_DEFAULTS.precision, 'precision', 0.1),
+    stepScale: positive(value.stepScale ?? IMPLICIT_DEFAULTS.stepScale, 'stepScale', 1),
+    normalEpsilon: positive(value.normalEpsilon ?? IMPLICIT_DEFAULTS.normalEpsilon, 'normalEpsilon', 1),
+  };
+}
+
+/** Implicit-surface settings of every proxy Mesh, by prim path (the prototype id of its geometry). */
+export function sceneImplicits(scene: Pick<SceneAsset, 'prims'>): Map<string, ImplicitSurfaceSettings> {
+  const implicits = new Map<string, ImplicitSurfaceSettings>();
+  for (const prim of scene.prims.values()) {
+    if (prim.attributes.get('engine:primitive')?.value !== 'implicit') continue;
+    const encoded = prim.attributes.get(IMPLICIT_USD_ATTRIBUTE)?.value;
+    if (typeof encoded !== 'string') throw new Error(`Implicit surface ${prim.path} has no ${IMPLICIT_USD_ATTRIBUTE} attribute.`);
+    try {
+      implicits.set(prim.path, validateImplicitSettings(JSON.parse(encoded) as Record<string, unknown>));
+    } catch (error) {
+      throw new Error(`Implicit surface ${prim.path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return implicits;
+}
+
+/** Closed outward box over the field bounds: the proxy both backends rasterize or traverse. */
+export function implicitProxyMesh({ min, max }: SdfBounds): RawMesh {
+  const points: number[] = [];
+  for (let corner = 0; corner < 8; corner++) {
+    points.push(corner & 1 ? max[0] : min[0], corner & 2 ? max[1] : min[1], corner & 4 ? max[2] : min[2]);
+  }
+  return {
+    points, faceVertexCounts: [4, 4, 4, 4, 4, 4],
+    faceVertexIndices: [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5],
+  };
+}
+
+/** Renames every top-level declaration so several fields coexist with the engine WGSL. */
+export function prefixImplicitCode(code: string, prefix: string): string {
+  const source = stripComments(code);
+  const names = topLevelDeclarations(source);
+  if (names.length === 0) return source;
+  const pattern = new RegExp(`(?<![.\\w])(${names.join('|')})\\b`, 'g');
+  return source.replace(pattern, name => `${prefix}${name}`);
+}
+
+export interface ImplicitProgram {
+  code: string;
+  hasAttributes: boolean;
+}
+
+/**
+ * WGSL shared by both backends: the prefixed user fields, `mx_implicit_sdf` /
+ * `mx_implicit_attributes` dispatchers and `mx_implicit_trace`. The field is called
+ * from a single site; the four gradient probes reuse the marching loop so drivers
+ * that inline every call do not duplicate the user code.
+ */
+export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): string {
+  const user = programs.map((program, index) => prefixImplicitCode(program.code, `mxi${index}_`));
+  const cases = programs.map((_, index) => `    case ${index}u: { return mxi${index}_sdf(p, time); }`);
+  const attributeCases = programs.flatMap((program, index) => program.hasAttributes
+    ? [`    case ${index}u: { return mxi${index}_attributes(p, time); }`] : []);
+  return /* wgsl */ `${user.join('\n')}
+fn mx_implicit_sdf(index: u32, p: vec3f, time: f32) -> f32 {
+  switch index {
+${cases.join('\n')}
+    default: { return 1e30; }
+  }
+}
+fn mx_implicit_attributes(index: u32, p: vec3f, time: f32) -> vec4f {
+  switch index {
+${attributeCases.join('\n')}
+    default: { return vec4f(0.0); }
+  }
+}
+struct MxImplicitHit { t: f32, normal: vec3f };
+// Ray parameter interval [enter, exit] of ro + rd * t inside the box.
+fn mx_implicit_box(ro: vec3f, rd: vec3f, lo: vec3f, hi: vec3f) -> vec2f {
+  let inv = 1.0 / select(rd, vec3f(1e-20), abs(rd) < vec3f(1e-20));
+  let a = (lo - ro) * inv;
+  let b = (hi - ro) * inv;
+  let near = min(a, b);
+  let far = max(a, b);
+  return vec2f(max(max(near.x, near.y), near.z), min(min(far.x, far.y), far.z));
+}
+// Sphere-traces field \`index\` along the object-space ray ro + rd * t over [t0, t1]; t is
+// the caller's (world) parameter. A ray starting inside the bounds only reports a hit
+// after leaving the surface once (self-intersection guard). settings = (maxSteps,
+// precision, stepScale, normalEpsilon). The returned normal is the object-space gradient.
+fn mx_implicit_trace(index: u32, ro: vec3f, rd: vec3f, t0: f32, t1: f32, armedAtStart: bool,
+    wantNormal: bool, time: f32, settings: vec4f) -> MxImplicitHit {
+  var result = MxImplicitHit(-1.0, vec3f(0.0));
+  let len = max(length(rd), 1e-20);
+  let maxSteps = u32(settings.x);
+  var t = t0;
+  var armed = armedAtStart;
+  var probe = 0u;
+  var hitT = -1.0;
+  var p = ro + rd * t;
+  for (var i = 0u; i < maxSteps + 4u; i++) {
+    var e = vec3f(0.0);
+    if (probe > 0u) {
+      let k = probe - 1u;
+      e = 0.5773 * (2.0 * vec3f(f32(((k + 3u) >> 1u) & 1u), f32((k >> 1u) & 1u), f32(k & 1u)) - 1.0);
+    }
+    let d = mx_implicit_sdf(index, p + settings.w * e, time);
+    if (probe > 0u) {
+      result.normal += e * d;
+      probe++;
+      if (probe > 4u) { result.t = hitT; return result; }
+      continue;
+    }
+    if (i >= maxSteps) { break; }
+    if (d < max(settings.y * t * len, 1e-6)) {
+      if (armed) {
+        hitT = t;
+        if (!wantNormal) { result.t = t; return result; }
+        probe = 1u;
+        continue;
+      }
+      t += max(abs(d), 1e-4) / len;
+    } else {
+      armed = true;
+      t += d * settings.z / len;
+    }
+    if (t > t1) { break; }
+    p = ro + rd * t;
+  }
+  return result;
+}
+`;
+}

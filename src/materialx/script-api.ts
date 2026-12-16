@@ -45,6 +45,11 @@ import {
   DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
   type SdfBounds, type SdfDistanceFunction,
 } from '../scene/sdf.ts';
+import {
+  IMPLICIT_DEFAULTS, implicitProxyMesh, validateImplicitCode, validateImplicitSettings, type ImplicitSurfaceSettings,
+} from '../scene/implicit.ts';
+
+const IMPLICIT_NUMERIC_PROPERTIES = ['maxSteps', 'precision', 'stepScale', 'normalEpsilon'] as const;
 
 export type ScriptValue = number | boolean | string | readonly number[];
 
@@ -1762,6 +1767,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     sdfField?: SdfDistanceFunction;
     sdfBounds?: SdfBounds;
     sdfResolution?: number;
+    /** `ImplicitSurface` settings; validated when the stage is built. */
+    implicitSettings?: Partial<ImplicitSurfaceSettings>;
     removed: boolean;
   }
   interface StageSnapshot {
@@ -1955,6 +1962,17 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           throw new ScriptError(`${object.name!}.field: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
+      let implicit: ImplicitSurfaceSettings | undefined;
+      if (object.className === 'ImplicitSurface') {
+        if (!object.implicitSettings?.code) throw new ScriptError(`${object.name!}.sdf must define fn sdf(p: vec3f, time: f32) -> f32.`);
+        if (!object.implicitSettings.bounds) throw new ScriptError(`${object.name!}.bounds must define the finite marching domain.`);
+        try {
+          implicit = validateImplicitSettings(object.implicitSettings);
+        } catch (error) {
+          throw new ScriptError(`${object.name!}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        mesh = implicitProxyMesh(implicit.bounds);
+      }
       if (object.hairSettings) {
         const emitter = object.emitter;
         if (!emitter || emitter.removed || emitter.operation) {
@@ -2021,6 +2039,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         ...(object.className === 'Sdf' ? {
           sdf: true, sdfBounds: object.sdfBounds, sdfResolution: object.sdfResolution ?? DEFAULT_SDF_RESOLUTION,
         } : {}),
+        ...(implicit ? { implicit } : {}),
         translate: [...object.translate], rotate: [...object.rotate], scale: [...object.scale], visible: object.visible && !operands.has(object),
         ...(object.translateKeyframes?.length ? { translateKeyframes: object.translateKeyframes.map(frame => ({
           time: frame.time, translate: [...frame.translate],
@@ -2110,6 +2129,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const pending = (async (): Promise<RawMesh> => {
         try {
           if (!object.booleanOperation) {
+            if (object.implicit) throw new ScriptError(`${path} is a GPU implicit surface and cannot be a boolean operand.`);
             if (object.className === 'Sdf') {
               if (!object.mesh) throw new ScriptError(`${path} has no extracted SDF mesh.`);
               return object.mesh;
@@ -2233,6 +2253,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     const light = isScriptLight(primitive);
     const isHair = object.hairSettings !== undefined;
     const isSdf = object.className === 'Sdf';
+    const isImplicit = object.className === 'ImplicitSurface';
     const isShape = Object.hasOwn(SHAPE_DEFAULTS, object.className);
     const parameters = primitive ? Object.keys(primitive.defaults) as PrimitiveParameter[] : [];
     const objectProperties = light
@@ -2242,9 +2263,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...(object.operation ? ['base', 'tool'] : []),
       ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
       ...(isSdf ? ['field', 'bounds', 'resolution'] : []),
+      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_NUMERIC_PROPERTIES] : []),
       ...parameters,
       ...objectProperties
-        .filter(property => !isSdf || !['deform', 'deformers'].includes(property.name))
+        .filter(property => !(isSdf || isImplicit) || !['deform', 'deformers'].includes(property.name))
         .map(property => property.name),
       ...(isShape ? Object.keys(SHAPE_DEFAULTS[object.className]!) : []),
       ...(TRANSLATE_KEYED.has(object.className) ? ['translateKeyframes'] : []),
@@ -2282,6 +2304,15 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           return object.sdfBounds && { min: [...object.sdfBounds.min], max: [...object.sdfBounds.max] };
         }
         if (isSdf && key === 'resolution') return object.sdfResolution ?? DEFAULT_SDF_RESOLUTION;
+        if (isImplicit && key === 'sdf') return object.implicitSettings?.code;
+        if (isImplicit && key === 'bounds') {
+          const bounds = object.implicitSettings?.bounds;
+          return bounds && { min: [...bounds.min], max: [...bounds.max] };
+        }
+        if (isImplicit && (IMPLICIT_NUMERIC_PROPERTIES as readonly string[]).includes(key)) {
+          const name = key as typeof IMPLICIT_NUMERIC_PROPERTIES[number];
+          return object.implicitSettings?.[name] ?? IMPLICIT_DEFAULTS[name];
+        }
         if (primitive && (parameters as string[]).includes(key)) return object.parameters[key as PrimitiveParameter] ?? primitive.defaults[key as PrimitiveParameter];
         if (light && key === 'color') return [...(object.color ?? (primitive.usdType === 'PointLight' ? [1, 0.72, 0.42] : [1, 1, 1]))];
         if (primitive?.usdType === 'DomeLight' && key === 'texture') return object.texture ?? '';
@@ -2298,14 +2329,30 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         }
         if (key === 'visible') return object.visible;
         if (key === 'material') return object.material;
-        if (key === 'deform' && !object.operation && !volume && !light && !isSdf) return object.deform;
-        if (key === 'deformers' && !object.operation && !volume && !light && !isSdf) return [...object.deformers ?? []];
+        if (key === 'deform' && !object.operation && !volume && !light && !isSdf && !isImplicit) return object.deform;
+        if (key === 'deformers' && !object.operation && !volume && !light && !isSdf && !isImplicit) return [...object.deformers ?? []];
         throw unknown(key);
       },
       set: (_target, key, value) => {
         if (typeof key !== 'string') return false;
         if (object.removed) throw new ScriptError(`${label(key)}: the scene object was removed.`);
-        if (isSdf && key === 'field') {
+        if (isImplicit && (key === 'sdf' || key === 'bounds' || (IMPLICIT_NUMERIC_PROPERTIES as readonly string[]).includes(key))) {
+          const settings = { ...object.implicitSettings };
+          try {
+            if (key === 'sdf') settings.code = validateImplicitCode(value).code;
+            else if (key === 'bounds') settings.bounds = validateSdfBounds(value);
+            else {
+              const { [key as typeof IMPLICIT_NUMERIC_PROPERTIES[number]]: checked } = validateImplicitSettings({
+                code: 'fn sdf(p: vec3f, time: f32) -> f32 { return 1.0; }',
+                bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, [key]: value,
+              });
+              (settings as Record<string, unknown>)[key] = checked;
+            }
+          } catch (error) {
+            throw new ScriptError(`${label(key)}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          object.implicitSettings = settings;
+        } else if (isSdf && key === 'field') {
           if (typeof value !== 'function') throw new ScriptError(`${label(key)} expects a function from a point to a signed distance.`);
           object.sdfField = value as SdfDistanceFunction;
         } else if (isSdf && key === 'bounds') {
@@ -2442,13 +2489,13 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           object.color = color;
         } else if (key === 'material') {
           object.material = checkMaterial(value, label(key));
-        } else if (key === 'deform' && !object.operation && !volume && !light && !isSdf) {
+        } else if (key === 'deform' && !object.operation && !volume && !light && !isSdf && !isImplicit) {
           if (value !== undefined && value !== null && typeof value !== 'function') {
             throw new ScriptError(`${label(key)} expects a function (position, uv, normal) => [x, y, z].`);
           }
           if (typeof value === 'function') object.deform = value as VertexDeformer;
           else delete object.deform;
-        } else if (key === 'deformers' && !object.operation && !volume && !light && !isSdf) {
+        } else if (key === 'deformers' && !object.operation && !volume && !light && !isSdf && !isImplicit) {
           if (!Array.isArray(value) || value.some(item => typeof item !== 'object' || item === null || !deformers.has(item))) {
             throw new ScriptError(`${label(key)} expects an array of deformers.`);
           }
@@ -2514,16 +2561,16 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     }
     return handle;
   };
-  const createSdf = (init: unknown): object => {
+  const createSdf = (init: unknown, className: 'Sdf' | 'ImplicitSurface' = 'Sdf'): object => {
     const object: ScriptObject = {
-      className: 'Sdf', parameters: {}, translate: [0, 0, 0], rotate: [0, 0, 0], scale: [1, 1, 1],
-      visible: true, sdfResolution: DEFAULT_SDF_RESOLUTION, removed: false,
+      className, parameters: {}, translate: [0, 0, 0], rotate: [0, 0, 0], scale: [1, 1, 1],
+      visible: true, ...(className === 'Sdf' ? { sdfResolution: DEFAULT_SDF_RESOLUTION } : { implicitSettings: {} }), removed: false,
     };
     stageObjects.push(object);
     stageDirty = true;
     const handle = objectHandle(object);
     if (init !== undefined) {
-      if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new Sdf(properties) expects an object.');
+      if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError(`new ${className}(properties) expects an object.`);
       for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
     }
     return handle;
@@ -3432,10 +3479,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       classes.set(identifier, primitive);
       return primitive;
     }
-    if (identifier === 'Sdf') {
+    if (identifier === 'Sdf' || identifier === 'ImplicitSurface') {
       const create = function (this: unknown, properties?: unknown): object {
-        if (!new.target) throw new ScriptError('Use "new Sdf()".');
-        return createSdf(properties);
+        if (!new.target) throw new ScriptError(`Use "new ${identifier}()".`);
+        return createSdf(properties, identifier);
       };
       classes.set(identifier, create);
       return create;

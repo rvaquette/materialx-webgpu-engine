@@ -225,7 +225,8 @@ export function buildSceneFrame(resources: SceneResources, options: BuildSceneFr
       model: inst.transform,
       surface,
       ...(inst.materialKey !== undefined ? { materialKey: inst.materialKey } : {}),
-      ...(material?.surfaceModule?.extraInputs.has(WORLD_TO_OBJECT_INPUT) ? { needsInverse: true } : {}),
+      ...(material?.surfaceModule?.extraInputs.has(WORLD_TO_OBJECT_INPUT) || resources.implicits?.has(inst.prototypeId)
+        ? { needsInverse: true } : {}),
     });
   }
 

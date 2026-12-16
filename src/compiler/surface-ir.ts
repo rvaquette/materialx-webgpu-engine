@@ -39,6 +39,12 @@ import {
 import { coveredCategories, getNodeLowering } from './nodes.ts';
 import { lowerHexTiledImage, type HexTileInputs } from './hextile.ts';
 import { AssetResolver } from '../assets/resolver.ts';
+import { IMPLICIT_ATTRIBUTE_PRIMVAR } from '../scene/implicit.ts';
+
+/** `geompropvalue` types read from the implicit-surface vector4 attribute primvar. */
+const IMPLICIT_ATTRIBUTE_SWIZZLES: Readonly<Record<string, string>> = {
+  float: 'x', vector2: 'xy', vector3: 'xyz', color3: 'xyz', vector4: 'xyzw', color4: 'xyzw',
+};
 
 export interface LoweredSurfaceInputs {
   readonly family: SurfaceFamily;
@@ -899,6 +905,12 @@ export function lowerValueInputsToIr(
         ref = ensureUv();
       } else if (options.volumeFields && node.type === 'float' && name) {
         ref = builder.add({ kind: 'primvar', type: FLOAT, name });
+      } else if (name === IMPLICIT_ATTRIBUTE_PRIMVAR && IMPLICIT_ATTRIBUTE_SWIZZLES[node.type]) {
+        // GPU implicit surfaces expose `attributes(p, time)` as a vector4 primvar (zero elsewhere).
+        const raw = builder.add({ kind: 'primvar', type: irTypeFromMaterialX('vector4')!, name });
+        ref = node.type === 'vector4' ? raw : builder.add({
+          kind: 'swizzle', type: irTypeFromMaterialX(node.type)!, source: raw, pattern: IMPLICIT_ATTRIBUTE_SWIZZLES[node.type]!,
+        });
       } else {
         sink({
           level: 'warning',

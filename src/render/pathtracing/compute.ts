@@ -37,6 +37,10 @@ import { pruneWgslFunctions } from '../../compiler/wgsl-reachability.ts';
 import { MAX_SSS_WALK_EVENTS, sssCoefficientsWgsl } from './subsurface.ts';
 import { pathTraceAdaptiveSamplingWgsl, PT_CONVERGENCE_TARGET_RELATIVE_ERROR } from './convergence.ts';
 import { parseCustomAov, pathTraceViewIndex, type PathTraceView } from './display.ts';
+import {
+  IMPLICIT_ATTRIBUTE_PRIMVAR, IMPLICIT_RECORD_VEC4, implicitLibraryWgsl, MAX_IMPLICIT_INSTANCES, type ImplicitProgram,
+} from '../../scene/implicit.ts';
+import { packPathTraceImplicits } from './scene-buffers.ts';
 
 /** Compute workgroup tile edge (threads per dimension). */
 export const PT_WORKGROUP_SIZE = 8;
@@ -51,7 +55,10 @@ export const PT_COMPUTE_ENTRY = 'mx_path_trace';
  *  display-only inverse background view-projection; 100..103 hold max depth,
  *  roulette depth, analytic light count and converted primary-camera flag;
  *  104..111 hold lens projection, aperture, focus and bokeh settings. */
-export const PT_UNIFORM_FLOATS = 112;
+export const PT_UNIFORM_FLOATS = 112 + 4 + MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4 * 4;
+/** First float of the implicit-surface block (time, count, then IMPLICIT_RECORD_VEC4 vec4 per instance);
+ *  declared in the WGSL Uniforms only when the scene has implicit surfaces. */
+export const PT_IMPLICIT_UNIFORM_OFFSET = 112;
 /** Bytes in the path-trace uniform buffer. */
 export const PT_UNIFORM_SIZE = PT_UNIFORM_FLOATS * 4;
 
@@ -151,7 +158,7 @@ export interface PtVaryings {
 }
 
 function wgslStructsAndBindings(
-  textures: boolean, varyings: boolean, environment: boolean,
+  textures: boolean, varyings: boolean, environment: boolean, implicit = false,
 ): string {
   // The baked path binds the full UV + baked-texture group; a graph path only
   // needs the per-triangle UVs (binding 6) to interpolate texcoords.
@@ -186,7 +193,9 @@ struct Uniforms {
   backgroundInvViewProj : mat4x4<f32>,
   transport : vec4<f32>, // depth, roulette depth, analytic light count, converted camera
   lens : vec4<f32>, // projection, aperture radius, focus distance, blade count
-  lensExtra : vec4<f32>, // blade rotation in radians, custom AOV parameter
+  lensExtra : vec4<f32>, // blade rotation in radians, custom AOV parameter${implicit ? `
+  implicitHeader : vec4<f32>, // x = scene time (s), y = implicit instance count
+  implicit : array<vec4<f32>, ${MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4}>, // worldToObject rows, objectToWorld rows, bounds/settings` : ''}
 };
 
 @group(0) @binding(0) var<uniform> U : Uniforms;
@@ -485,12 +494,13 @@ fn basis(n : vec3<f32>) -> mat3x3<f32> {
   ].join('\n');
 }
 
-function wgslVaryings(varyings: PtVaryings): string {
+function wgslVaryings(varyings: PtVaryings, implicit = false): string {
   // 'st' is the default MaterialX texcoord set, so it mirrors the interpolated UV;
   // other primvar/extra-input fields default to zero until later tasks feed them.
   const assigns: string[] = [];
   for (const [name] of varyings.primvarFields) {
     if (name === 'st') assigns.push('  vary.v_st = uv;');
+    if (implicit && name === IMPLICIT_ATTRIBUTE_PRIMVAR) assigns.push(`  vary.v_${IMPLICIT_ATTRIBUTE_PRIMVAR} = mx_implicit_hit_attributes(h);`);
   }
   const objectToWorld = varyings.extraInputs.has(OBJECT_TO_WORLD_INPUT);
   const worldToObject = varyings.extraInputs.has(WORLD_TO_OBJECT_INPUT);
@@ -503,11 +513,14 @@ function wgslVaryings(varyings: PtVaryings): string {
   if (objectGeometry) {
     assigns.push('  let oa = mx_object_vertex(h.tri, 0u);', '  let ob = mx_object_vertex(h.tri, 1u);',
       '  let oc = mx_object_vertex(h.tri, 2u);', '  let objectWeight = 1.0 - h.u - h.v;');
-    if (objectPosition) assigns.push(`  vary.in_${OBJECT_POSITION_INPUT} = oa.position * objectWeight + ob.position * h.u + oc.position * h.v;`);
+    if (objectPosition) {
+      assigns.push(`  vary.in_${OBJECT_POSITION_INPUT} = oa.position * objectWeight + ob.position * h.u + oc.position * h.v;`);
+      if (implicit) assigns.push(`  if (mx_implicit_proxy(h.tri)) { vary.in_${OBJECT_POSITION_INPUT} = h.implicitPosition; }`);
+    }
     if (objectNormal) {
       assigns.push(
         '  var objectN: vec3f;',
-        '  if (oa.hasNormal) { objectN = normalize(oa.normal * objectWeight + ob.normal * h.u + oc.normal * h.v); }',
+        `  ${implicit ? 'if (mx_implicit_proxy(h.tri)) { objectN = h.implicitObjectNormal; }\n  else ' : ''}if (oa.hasNormal) { objectN = normalize(oa.normal * objectWeight + ob.normal * h.u + oc.normal * h.v); }`,
         '  else { objectN = normalize(cross(ob.position - oa.position, oc.position - oa.position)); }',
       );
       if (varyings.extraInputs.has(OBJECT_NORMAL_INPUT)) assigns.push(`  vary.in_${OBJECT_NORMAL_INPUT} = objectN;`);
@@ -613,7 +626,7 @@ ${assigns.join('\n')}
 function wgslIntegrator(
   textures: boolean, dispatch: PtMaterialDispatch | undefined, environment: boolean,
   displayAovs: boolean, opaque: boolean, analyticLights: boolean, rouletteDepth?: number, media = false, volumeEmission = false, volumeGrid = false,
-  volumeDomains = 0, subsurface = true,
+  volumeDomains = 0, subsurface = true, implicit = false,
 ): string {
   const envMiss = environment ? 'env_radiance(rd)' : 'U.env.xyz';
   const envNee = environment ? 'env_radiance(wiW)' : 'U.env.xyz';
@@ -672,12 +685,12 @@ fn power_heuristic(nf : f32, fp : f32, ng : f32, gp : f32) -> f32 {
   return f2 / (f2 + g2);
 }
 
-fn surface_hit_normal(h : Hit) -> vec3<f32> {
+fn surface_hit_normal(h : Hit) -> vec3<f32> {${implicit ? '\n  if (mx_implicit_proxy(h.tri)) { return h.implicitNormal; }' : ''}
   let w = 1.0 - h.u - h.v;
   let n = tri_normal(h.tri, 0u) * w + tri_normal(h.tri, 1u) * h.u + tri_normal(h.tri, 2u) * h.v;
   return normalize(n);
 }
-fn surface_hit_geometric_normal(h: Hit) -> vec3f {
+fn surface_hit_geometric_normal(h: Hit) -> vec3f {${implicit ? '\n  if (mx_implicit_proxy(h.tri)) { return h.implicitNormal; }' : ''}
   return normalize(cross(tri_vertex(h.tri, 1u) - tri_vertex(h.tri, 0u),
     tri_vertex(h.tri, 2u) - tri_vertex(h.tri, 0u)));
 }
@@ -1871,6 +1884,43 @@ export interface PathTraceComputeOptions {
      * volume scattering events sample lights and the environment (pathTraceHasMedia).
      */
     media?: boolean;
+    /** GPU implicit-surface fields (scene.implicit.programs): proxy triangles are sphere-traced. */
+    implicit?: readonly ImplicitProgram[];
+}
+
+/** Path-tracer side of implicit surfaces: world ray -> object ray, box clip, shared trace. */
+function implicitHitWgsl(programs: readonly ImplicitProgram[]): string {
+  return /* wgsl */ `${implicitLibraryWgsl(programs)}
+struct MxImplicitRayHit { t: f32, normal: vec3f, position: vec3f, objectNormal: vec3f };
+fn mx_implicit_hit(proxy: u32, ro: vec3f, rd: vec3f, tMin: f32, tMax: f32, anyHit: bool) -> MxImplicitRayHit {
+  var out = MxImplicitRayHit(-1.0, vec3f(0.0), vec3f(0.0), vec3f(0.0));
+  let b = proxy * ${IMPLICIT_RECORD_VEC4}u;
+  let r0 = U.implicit[b];
+  let r1 = U.implicit[b + 1u];
+  let r2 = U.implicit[b + 2u];
+  let lo = U.implicit[b + 6u];
+  let hi = U.implicit[b + 7u];
+  let s = U.implicit[b + 8u];
+  let o = vec3f(dot(r0, vec4f(ro, 1.0)), dot(r1, vec4f(ro, 1.0)), dot(r2, vec4f(ro, 1.0)));
+  let d = vec3f(dot(r0.xyz, rd), dot(r1.xyz, rd), dot(r2.xyz, rd));
+  let span = mx_implicit_box(o, d, lo.xyz, hi.xyz);
+  let t0 = max(span.x, tMin);
+  let t1 = min(span.y, tMax);
+  if (t0 > t1) { return out; }
+  let hit = mx_implicit_trace(u32(s.z), o, d, t0, t1, span.x > tMin, !anyHit, U.implicitHeader.x,
+    vec4f(lo.w, hi.w, s.x, s.y));
+  if (hit.t <= tMin || hit.t >= tMax) { return out; }
+  out.t = hit.t;
+  out.position = o + d * hit.t;
+  out.objectNormal = normalize(hit.normal);
+  out.normal = normalize(r0.xyz * hit.normal.x + r1.xyz * hit.normal.y + r2.xyz * hit.normal.z);
+  return out;
+}
+fn mx_implicit_hit_attributes(h: Hit) -> vec4f {
+  if (!mx_implicit_proxy(h.tri)) { return vec4f(0.0); }
+  let proxy = u32(tris[h.tri * TRI_STRIDE + 10u]);
+  return mx_implicit_attributes(u32(U.implicit[proxy * ${IMPLICIT_RECORD_VEC4}u + 8u].z), h.implicitPosition, U.implicitHeader.x);
+}`;
 }
 
 /** True when a material record is a volume boundary (participating medium inside). */
@@ -1913,10 +1963,12 @@ export function pathTraceComputeWgsl(options: PathTraceComputeOptions = {}): str
   const varyings = dispatch
     ? { primvarFields: dispatch.primvarFields, extraInputs: dispatch.extraInputs }
     : options.varyings;
+  const implicit = options.implicit?.length ? options.implicit : undefined;
   const code = [
-    wgslStructsAndBindings(textures, varyings !== undefined, environment),
+    wgslStructsAndBindings(textures, varyings !== undefined, environment, implicit !== undefined),
     wgslRng(),
-    options.volumeDomains ? bvhTraversalWgsl(true) : BVH_TRAVERSAL_WGSL,
+    ...(implicit ? [bvhTraversalWgsl(options.volumeDomains !== undefined, true), implicitHitWgsl(implicit)]
+      : [options.volumeDomains ? bvhTraversalWgsl(true) : BVH_TRAVERSAL_WGSL]),
     wgslClosureSurface(textures, maxLobes, options.closureDispatch),
     volumeFieldWgsl(options.volumeGrid ?? false),
     VOLUME_TRANSPORT_WGSL,
@@ -1933,11 +1985,11 @@ export function pathTraceComputeWgsl(options: PathTraceComputeOptions = {}): str
   return result;
 }`,
     ...(options.analyticLights ? [ANALYTIC_LIGHTS_WGSL, lightGuideWgsl()] : []),
-    ...(varyings !== undefined ? [wgslVaryings(varyings)] : []),
+    ...(varyings !== undefined ? [wgslVaryings(varyings, implicit !== undefined)] : []),
     ...(dispatch !== undefined ? [wgslDispatch(dispatch)] : []),
     wgslIntegrator(textures, dispatch, environment, options.displayAovs ?? false, options.opaque ?? false,
       options.analyticLights ?? false, options.rouletteDepth, (options.media ?? false) && !(options.opaque ?? false), options.volumeEmission ?? false, options.volumeGrid ?? false, options.volumeDomains?.length ?? 0,
-      options.closureDispatch?.spatialSubsurface ?? options.closureDispatch?.kinds.has(7) ?? true),
+      options.closureDispatch?.spatialSubsurface ?? options.closureDispatch?.kinds.has(7) ?? true, implicit !== undefined),
     wgslEntry(options.displayAovs ?? false, options.analyticLights ?? false),
   ].join('\n');
   return options.pruneUnusedFunctions ? pruneWgslFunctions(code, [PT_COMPUTE_ENTRY]) : code;
@@ -2029,6 +2081,7 @@ export function buildPathTraceUniform(
     lens?.apertureRadius ?? 0, lens?.focusDistance ?? 5, lens?.bokehBlades ?? 0], 104);
   d[108] = (lens?.bokehRotation ?? 0) * Math.PI / 180;
   d[109] = parseCustomAov(pathTracingView)?.parameter ?? 0;
+  if (scene.implicit) packPathTraceImplicits(scene.implicit, d, PT_IMPLICIT_UNIFORM_OFFSET);
   return d;
 }
 

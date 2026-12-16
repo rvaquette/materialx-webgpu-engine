@@ -16,10 +16,13 @@ import {
   RasterBackend,
   RESOLVE_UNIFORM_SIZE,
   SCENE_FRAME_UNIFORM_SIZE,
+  SCENE_FRAME_IMPLICIT_OFFSET,
   SCENE_MATERIAL_UNIFORM_SIZE,
   type ScenePassKind,
   type SceneDrawCall,
 } from './raster/backend.ts';
+import { validateImplicitCode, type ImplicitProgram } from '../scene/implicit.ts';
+import { hashString } from '../compiler/cache.ts';
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
 import { transformAabb, type Aabb } from '../geometry/bvh.ts';
@@ -378,6 +381,8 @@ interface SceneRender {
   readLinearPathTrace: () => Promise<Float32Array>;
   /** Moves, hides, deforms or relights the scene without reloading it. */
   applyDynamics: (update: SceneDynamicUpdate) => void;
+  /** Scene time in seconds for GPU implicit-surface fields; restarts accumulation unless kept. */
+  setImplicitTime: (seconds: number, keepAccumulation: boolean) => void;
   renderDisney: (targetView: GPUTextureView, accumulate: boolean) => void;
   reportFrameTime: (milliseconds: number) => void;
   invalidateDenoise: () => void;
@@ -2286,6 +2291,13 @@ export class InteractiveViewer {
 
   get time(): number { return this.#time; }
 
+  /** Scene time in seconds (time code / timeCodesPerSecond) read by GPU implicit-surface fields. */
+  #implicitSeconds(loaded: Pick<LoadedUsdScene, 'scene'>): number {
+    const stage = loaded.scene.stage;
+    const rate = stage.timeCodesPerSecond ?? stage.framesPerSecond ?? 24;
+    return this.#time / (Number.isFinite(rate) && rate > 0 ? rate : 24);
+  }
+
   /** Resolves every time-sampled transform, visibility, light, camera and point at `time`. */
   async setTime(time: number, options: { keepAccumulation?: boolean } = {}): Promise<void> {
     if (!Number.isFinite(time)) throw new RangeError('The time code must be finite.');
@@ -2301,6 +2313,7 @@ export class InteractiveViewer {
     if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
     await this.#updateGpuParticles(time);
     if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
+    this.#current?.setImplicitTime(this.#implicitSeconds(loaded), options.keepAccumulation ?? false);
     this.#applyDynamicState(options.keepAccumulation ?? false, materialsChanged);
     await this.#applyTopologyChanges();
     await this.#updateCameraAdaptiveSubdivision();
@@ -3046,6 +3059,8 @@ export class InteractiveViewer {
     let pathTracingDepth = pathTraceSettings(loaded.scene).maxDepth;
     let disposed = false;
     let pathTraceScene: PathTraceScene | undefined;
+    // Scene time in seconds read by GPU implicit-surface fields (setImplicitTime).
+    let implicitSeconds = this.#implicitSeconds(loaded);
     let cameraViewProj = frame.camera.viewProj;
     let cameraEye = frame.camera.eye;
     let backgroundInvViewProj = inverse4(frame.camera.viewProj);
@@ -3057,6 +3072,23 @@ export class InteractiveViewer {
     // Dynamic scene state (setTime, transforms, visibility, lights): see applyDynamics.
     const hiddenInstances = new Set<string>();
     const callInstance = new WeakMap<SceneDrawCall, string>();
+    const implicitCalls = new WeakSet<SceneDrawCall>();
+    // Bounds/settings/time block of implicit draws' frame uniforms (SCENE_FRAME_IMPLICIT_OFFSET).
+    const implicitFrameData = (draw: SceneFramePlan['draws'][number]): Float32Array | undefined => {
+      const settings = resources.implicits?.get(draw.prototypeId);
+      if (!settings) return undefined;
+      return new Float32Array([...settings.bounds.min, settings.maxSteps, ...settings.bounds.max, settings.precision,
+        settings.stepScale, settings.normalEpsilon, implicitSeconds, 0]);
+    };
+    // Implicit proxies get their own raster variant (field code + march entry) per material.
+    const implicitProgramOf = (draw: SceneFramePlan['draws'][number]): ImplicitProgram | undefined => {
+      const settings = resources.implicits?.get(draw.prototypeId);
+      return settings ? { code: settings.code, hasAttributes: validateImplicitCode(settings.code).hasAttributes } : undefined;
+    };
+    const rasterKeyOf = (draw: SceneFramePlan['draws'][number], material: MaterialResource): string => {
+      const program = implicitProgramOf(draw);
+      return program ? `${material.variant.pipelineKey}#implicit:${hashString(program.code)}` : material.variant.pipelineKey;
+    };
     let currentLights: readonly SceneLight[] = loaded.lights;
     const parameterBuffers = new Map<string, GPUBuffer[]>();
     const frameUniforms: Array<{ buffer: GPUBuffer; draw: SceneFramePlan['draws'][number] }> = [];
@@ -3340,20 +3372,24 @@ export class InteractiveViewer {
           return;
         }
         const nextBackend = new RasterBackend({ device, outputFormat, tonemap: 'acesFilmic' });
-        const shaderMaterials = new Map<string, NonNullable<ReturnType<typeof resources.materials.get>>>();
+        const shaderMaterials = new Map<string, { material: MaterialResource; implicit?: ImplicitProgram }>();
         for (const draw of frame.draws) {
           const material = draw.materialKey ? resources.materials.get(draw.materialKey) : undefined;
-          if (material?.volumeBoundary || !material?.surfaceModule || shaderMaterials.has(material.variant.pipelineKey)) continue;
-          shaderMaterials.set(material.variant.pipelineKey, material);
+          if (material?.volumeBoundary || !material?.surfaceModule) continue;
+          const key = rasterKeyOf(draw, material);
+          if (shaderMaterials.has(key)) continue;
+          const implicit = implicitProgramOf(draw);
+          shaderMaterials.set(key, { material, ...(implicit ? { implicit } : {}) });
         }
         const shaders = new Map<string, ReturnType<typeof assembleIrForwardShader>>();
         const shaderMaterialsInOrder = [...shaderMaterials];
-        const compiledShaders = await compileShaderBatch(device, shaderMaterialsInOrder.map(([key, material]) => ({
-          label: `Raster ${quality}: ${material.materialName}`,
+        const compiledShaders = await compileShaderBatch(device, shaderMaterialsInOrder.map(([key, { material, implicit }]) => ({
+          label: `Raster ${quality}: ${material.materialName}${implicit ? ' (implicit)' : ''}`,
           code: () => {
             const shader = assembleIrForwardShader(material.surfaceModule!, {
                 displacement: material.displacement !== undefined, rasterQuality: quality,
                 analyticLights: rasterLights !== undefined, shadows: true,
+                ...(implicit ? { implicit } : {}),
               });
             shaders.set(key, shader);
             return shader.code;
@@ -3364,21 +3400,21 @@ export class InteractiveViewer {
         this.#onShaderErrors?.([...rasterErrors, ...pathTraceErrors]);
         if (rasterErrors.length > 0) throw new Error(`WGSL: ${rasterErrors.length} erreur(s) de compilation.`);
         const compiledByKey = new Map(shaderMaterialsInOrder.map(([key], index) => [key, compiledShaders[index]!]));
-        const pipelineRequests = new Map<string, { pass: ScenePassKind; key: string; material: NonNullable<ReturnType<typeof resources.materials.get>> }>();
+        const pipelineRequests = new Map<string, { pass: ScenePassKind; key: string; material: NonNullable<ReturnType<typeof resources.materials.get>>; implicit: boolean }>();
         for (const draw of frame.draws) {
           const material = draw.materialKey ? resources.materials.get(draw.materialKey) : undefined;
           if (material?.volumeBoundary || !material?.surfaceModule) continue;
-          const key = material.variant.pipelineKey;
+          const key = rasterKeyOf(draw, material);
           const cacheKey = `${draw.pass}:${key}`;
-          if (!pipelineRequests.has(cacheKey)) pipelineRequests.set(cacheKey, { pass: draw.pass, key, material });
+          if (!pipelineRequests.has(cacheKey)) pipelineRequests.set(cacheKey, { pass: draw.pass, key, material, implicit: implicitProgramOf(draw) !== undefined });
         }
         const pipelineJobs = [...pipelineRequests.values()];
-        const createPipeline = async ({ pass, key, material }: typeof pipelineJobs[number]): Promise<void> => {
+        const createPipeline = async ({ pass, key, material, implicit }: typeof pipelineJobs[number]): Promise<void> => {
           const shader = shaders.get(key);
           const compiled = compiledByKey.get(key);
           if (!shader || !compiled) throw new Error(`Missing compiled raster shader: ${material.materialName}`);
           await nextBackend.createSceneVariantPipelineAsync(
-            pass, key, shader.code, compiled.module, !!material.resolvedSurface?.backNodeId,
+            pass, key, shader.code, compiled.module, !!material.resolvedSurface?.backNodeId, implicit ? 'front' : undefined,
           );
         };
         for (let start = 0; start < pipelineJobs.length; start += SHADER_COMPILATION_CONCURRENCY) {
@@ -3400,10 +3436,13 @@ export class InteractiveViewer {
           const material = draw.materialKey ? resources.materials.get(draw.materialKey) : undefined;
           if (material?.volumeBoundary) continue;
           if (!material?.sceneShader) continue;
-          const shader = shaders.get(material.variant.pipelineKey);
+          const rasterKey = rasterKeyOf(draw, material);
+          const implicitDraw = implicitProgramOf(draw) !== undefined;
+          const shader = shaders.get(rasterKey);
           if (!shader) throw new Error(`Missing raster shader: ${material.materialName}`);
-          const pipeline = nextBackend.sceneVariantPipeline(draw.pass, material.variant.pipelineKey)
-            ?? nextBackend.createSceneVariantPipeline(draw.pass, material.variant.pipelineKey, shader.code, undefined, !!material.resolvedSurface?.backNodeId);
+          const pipeline = nextBackend.sceneVariantPipeline(draw.pass, rasterKey)
+            ?? nextBackend.createSceneVariantPipeline(draw.pass, rasterKey, shader.code, undefined, !!material.resolvedSurface?.backNodeId,
+              implicitDraw ? 'front' : undefined);
           if (!pipeline) continue;
           let texcoord = buffers.vertexBuffers.get('uv');
           if (!texcoord) {
@@ -3421,6 +3460,8 @@ export class InteractiveViewer {
             zeroTangents.set(draw.prototypeId, tangent);
           }
           device.queue.writeBuffer(frameUniform, 0, buildSceneFrameUniform(frame, draw));
+          const implicitData = implicitFrameData(draw);
+          if (implicitData) device.queue.writeBuffer(frameUniform, SCENE_FRAME_IMPLICIT_OFFSET, implicitData);
           const frameEntry = { buffer: frameUniform, draw };
           frameUniforms.push(frameEntry);
           const materialData = material.parameters ? materialUniformData(material) : buildSceneMaterialUniform(draw);
@@ -3463,11 +3504,13 @@ export class InteractiveViewer {
             tangentBuffer: tangent,
             indexBuffer: buffers.indexBuffer,
             indexCount: buffers.indexCount,
-            pipelineKey: material.variant.pipelineKey,
+            pipelineKey: rasterKey,
             ...(textureBindGroups.size > 0 ? { textureBindGroups } : {}),
           };
           callInstance.set(call, draw.instanceId);
-          addShadowGroup(call, frameUniform);
+          // Proxy boxes would cast box shadows: implicit surfaces do not cast raster shadow-map shadows.
+          if (implicitDraw) implicitCalls.add(call);
+          else addShadowGroup(call, frameUniform);
           list.push(call);
           entries.push({ draw, call, frameUniform: frameEntry, materialUniform });
           nextDraws.set(draw.pass, list);
@@ -3506,34 +3549,50 @@ export class InteractiveViewer {
               }
               return draw;
             });
-            const shader = assembleIrForwardShader(material.surfaceModule, {
-              displacement: material.displacement !== undefined, rasterQuality: quality,
-              analyticLights: rasterLights !== undefined, shadows: true,
-            });
-            const passes = [...new Set(nextDraws.map(draw => draw.pass))];
-            const missing = passes.filter(pass => !set.backend.sceneVariantPipeline(pass, material.variant.pipelineKey));
-            if (missing.length > 0) {
-              const [compiled] = await compileShaderBatch(device, [{
-                label: `Raster ${quality}: ${material.materialName}`, code: () => shader.code,
-              }]);
-              if (!compiled) throw new Error(`Missing compiled raster shader: ${material.materialName}`);
-              if (disposed) throw new Error('Viewer disposed during raster compilation.');
-              if (compiled.errors.length > 0) {
-                rasterErrors = compiled.errors;
-                this.#onShaderErrors?.([...rasterErrors, ...pathTraceErrors]);
-                throw new Error(`WGSL: ${rasterErrors.length} erreur(s) de compilation.`);
+            const shadersByKey = new Map<string, ReturnType<typeof assembleIrForwardShader>>();
+            for (const draw of nextDraws) {
+              const rasterKey = rasterKeyOf(draw, material);
+              if (shadersByKey.has(rasterKey)) continue;
+              const implicit = implicitProgramOf(draw);
+              shadersByKey.set(rasterKey, assembleIrForwardShader(material.surfaceModule, {
+                displacement: material.displacement !== undefined, rasterQuality: quality,
+                analyticLights: rasterLights !== undefined, shadows: true,
+                ...(implicit ? { implicit } : {}),
+              }));
+            }
+            const missing = [...new Map(nextDraws.map(draw => [`${draw.pass}:${rasterKeyOf(draw, material)}`, draw])).values()]
+              .filter(draw => !set.backend.sceneVariantPipeline(draw.pass, rasterKeyOf(draw, material)));
+            const compiledByKey = new Map<string, GPUShaderModule>();
+            for (const draw of missing) {
+              const rasterKey = rasterKeyOf(draw, material);
+              const shader = shadersByKey.get(rasterKey)!;
+              let module = compiledByKey.get(rasterKey);
+              if (!module) {
+                const [compiled] = await compileShaderBatch(device, [{
+                  label: `Raster ${quality}: ${material.materialName}`, code: () => shader.code,
+                }]);
+                if (!compiled) throw new Error(`Missing compiled raster shader: ${material.materialName}`);
+                if (disposed) throw new Error('Viewer disposed during raster compilation.');
+                if (compiled.errors.length > 0) {
+                  rasterErrors = compiled.errors;
+                  this.#onShaderErrors?.([...rasterErrors, ...pathTraceErrors]);
+                  throw new Error(`WGSL: ${rasterErrors.length} erreur(s) de compilation.`);
+                }
+                module = compiled.module;
+                compiledByKey.set(rasterKey, module);
               }
-              for (const pass of missing) {
-                await set.backend.createSceneVariantPipelineAsync(
-                  pass, material.variant.pipelineKey, shader.code, compiled.module, !!material.resolvedSurface?.backNodeId,
-                );
-              }
+              await set.backend.createSceneVariantPipelineAsync(
+                draw.pass, rasterKey, shader.code, module, !!material.resolvedSurface?.backNodeId,
+                implicitProgramOf(draw) ? 'front' : undefined,
+              );
             }
             await withGpuValidation(device, () => {
               for (let index = 0; index < affected.length; index++) {
                 const old = affected[index]!;
                 const draw = nextDraws[index]!;
-                const pipeline = set.backend.sceneVariantPipeline(draw.pass, material.variant.pipelineKey);
+                const rasterKey = rasterKeyOf(draw, material);
+                const shader = shadersByKey.get(rasterKey)!;
+                const pipeline = set.backend.sceneVariantPipeline(draw.pass, rasterKey);
                 if (!pipeline) throw new Error(`Missing raster pipeline: ${material.materialName}`);
                 const data = material.parameters ? materialUniformData(material) : buildSceneMaterialUniform(draw);
                 const materialUniform = device.createBuffer({
@@ -3563,7 +3622,7 @@ export class InteractiveViewer {
                   set, old, inverseData: buildSceneFrameUniform(nextFrame, draw).subarray(92), next: {
                     draw, frameUniform: old.frameUniform, materialUniform,
                     call: { ...call, materialBindGroup: groups.materialBindGroup, frameBindGroup: groups.frameBindGroup,
-                      pipelineKey: material.variant.pipelineKey,
+                      pipelineKey: rasterKey,
                       ...(textureBindGroups.size > 0 ? { textureBindGroups } : {}) },
                   },
                 });
@@ -3575,7 +3634,8 @@ export class InteractiveViewer {
           for (const replacement of replacements) {
             device.queue.writeBuffer(replacement.next.frameUniform.buffer, 92 * 4, replacement.inverseData);
             callInstance.set(replacement.next.call, replacement.next.draw.instanceId);
-            addShadowGroup(replacement.next.call, replacement.next.frameUniform.buffer);
+            if (implicitProgramOf(replacement.next.draw)) implicitCalls.add(replacement.next.call);
+            else addShadowGroup(replacement.next.call, replacement.next.frameUniform.buffer);
           }
           for (const resource of staged) track(resource);
           for (const set of rasterSets.values()) {
@@ -3817,6 +3877,7 @@ export class InteractiveViewer {
         if (!rasterLights || distantIndex >= 0) {
           for (const call of opaqueCalls) {
             if (hiddenInstances.has(callInstance.get(call) ?? '')) continue;
+            if (implicitCalls.has(call)) continue;
             const group = shadowGroups.get(call);
             if (!group) throw new Error('Missing raster shadow draw binding.');
             shadowPass.setBindGroup(0, group);
@@ -4006,6 +4067,7 @@ export class InteractiveViewer {
       });
       ptScene.environment.textureRadianceScale = envRadianceScale;
       ptScene.camera.backgroundInvViewProj = backgroundInvViewProj;
+      if (ptScene.implicit) ptScene.implicit.time = implicitSeconds;
       const sourceDispatch = loaded.compiled?.dispatch ?? buildMaterialDispatch(ptScene.variantSources, ptVariantCache);
       const sourceBindings = await buildPtDeviceBindings(sourceDispatch, ptScene, loaded.mtlx.imageProvider, { sink });
       checkBuild();
@@ -4052,6 +4114,7 @@ export class InteractiveViewer {
             ...(ptMedia && !ptOpaque && volumeDomains.length > 0 ? { volumeDomains } : {}),
             pruneUnusedFunctions: true,
             rouletteDepth: ptOptions.settings.rouletteDepth,
+            ...(ptScene.implicit ? { implicit: ptScene.implicit.programs } : {}),
           }),
         },
         {
@@ -5247,6 +5310,8 @@ export class InteractiveViewer {
           ...(tangent ? { tangents: { data: tangent.data, components: tangent.components } } : {}),
           ...(hiddenInstances.has(range.instanceId) ? { hidden: true } : {}),
         };
+        const proxy = scene?.implicit?.instances.findIndex(instance => instance.range === range) ?? -1;
+        if (proxy >= 0) source.implicitProxy = proxy;
         return { range, source };
       });
     const applyDynamics = (update: SceneDynamicUpdate): void => {
@@ -5480,6 +5545,21 @@ export class InteractiveViewer {
         return pathTracer.readLinearPathTrace();
       },
       applyDynamics,
+      setImplicitTime: (seconds, keepAccumulation) => {
+        if (seconds === implicitSeconds || !resources.implicits?.size) return;
+        implicitSeconds = seconds;
+        if (pathTraceScene?.implicit) pathTraceScene.implicit.time = seconds;
+        for (const { buffer, draw } of frameUniforms) {
+          const data = implicitFrameData(draw);
+          if (data) device.queue.writeBuffer(buffer, SCENE_FRAME_IMPLICIT_OFFSET, data);
+        }
+        if (pathTracer && !keepAccumulation) {
+          if (this.#pathTracingTemporalHistory > 0) pathTracer.ageAccumulation(this.#pathTracingTemporalHistory);
+          else pathTracer.resetPathTrace();
+        }
+        this.#rasterDirty = true;
+        this.#ptDisplayDirty = true;
+      },
       renderDisney,
       reportFrameTime: (milliseconds) => pathTracer?.reportFrameTime(milliseconds),
       invalidateDenoise: () => pathTracer?.invalidateDenoise(),

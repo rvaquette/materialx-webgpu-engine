@@ -11,6 +11,7 @@
 // scenes stay intact.
 import type { Mat4 } from '../../scene/transforms.ts';
 import { PT_NODE_FLOATS, PT_TRIANGLE_FLOATS, type PathTraceScene, type PathTraceTransformRange } from './scene-buffers.ts';
+import { IMPLICIT_PROXY_SENTINEL } from '../../scene/implicit.ts';
 
 /** Object-space source of one instance's triangles (its prototype geometry). */
 export interface DynamicInstanceSource {
@@ -21,6 +22,8 @@ export interface DynamicInstanceSource {
   tangents?: { data: Float32Array; components: number };
   /** A hidden instance keeps its triangles, collapsed to points that rays never hit. */
   hidden?: boolean;
+  /** Implicit-surface proxy index whose tag must survive the rewrite (scene-buffers.ts markImplicitProxies). */
+  implicitProxy?: number;
 }
 
 export interface DynamicUpload {
@@ -131,7 +134,15 @@ export class PathTraceDynamics {
         throw new Error(`Geometry topology changed for instance '${range.instanceId}'.`);
       }
       range.model = source.model;
+      const tag = range.firstTriangle * PT_TRIANGLE_FLOATS + 9;
+      const proxy = source.implicitProxy ?? (scene.triangles[tag]! < -1.0e29 ? scene.triangles[tag + 1]! : undefined);
       writeRange(scene, range, source, hasTangents);
+      if (proxy !== undefined && !source.hidden) {
+        for (let triangle = range.firstTriangle; triangle < range.firstTriangle + range.triangleCount; triangle++) {
+          scene.triangles[triangle * PT_TRIANGLE_FLOATS + 9] = IMPLICIT_PROXY_SENTINEL;
+          scene.triangles[triangle * PT_TRIANGLE_FLOATS + 10] = proxy;
+        }
+      }
       first = Math.min(first, range.firstTriangle);
       end = Math.max(end, range.firstTriangle + range.triangleCount);
     }

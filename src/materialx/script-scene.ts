@@ -11,6 +11,7 @@ import type { ScriptNodeDef, ScriptPortDef } from './script-api.ts';
 import { DEFORMER_DEFAULTS, type DeformerKind } from '../scene/deformers.ts';
 import { HAIR_DEFAULTS, HAIR_LIMITS } from '../scene/hair.ts';
 import { DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, type SdfBounds } from '../scene/sdf.ts';
+import { IMPLICIT_DEFAULTS, IMPLICIT_USD_ATTRIBUTE, type ImplicitSurfaceSettings } from '../scene/implicit.ts';
 
 export type PrimitiveParameter =
   | 'radius' | 'minorRadius' | 'size' | 'height' | 'width' | 'length' | 'axis' | 'resolution'
@@ -257,6 +258,25 @@ export function sdfScriptDef(): ScriptNodeDef {
   };
 }
 
+export function implicitSurfaceScriptDef(): ScriptNodeDef {
+  return {
+    name: 'GPU implicit surface',
+    category: 'ImplicitSurface',
+    className: 'ImplicitSurface',
+    doc: 'Surface implicite animée, évaluée par sphere tracing sur GPU en raster et en path tracing.',
+    inputs: [
+      { name: 'sdf', type: 'string', doc: 'Code WGSL déclarant fn sdf(p: vec3f, time: f32) -> f32 et, en option, fn attributes(p: vec3f, time: f32) -> vec4f.' },
+      { name: 'bounds', type: 'object', doc: 'Bornes locales { min: [x, y, z], max: [x, y, z] } du domaine de marche.' },
+      { name: 'maxSteps', type: 'integer', default: IMPLICIT_DEFAULTS.maxSteps, min: 1, max: 4096, doc: 'Pas de marche maximum par rayon.' },
+      { name: 'precision', type: 'float', default: IMPLICIT_DEFAULTS.precision, doc: 'Tolérance de contact relative à la distance parcourue.' },
+      { name: 'stepScale', type: 'float', default: IMPLICIT_DEFAULTS.stepScale, doc: 'Fraction du champ avancée par pas (< 1 pour un champ non lipschitzien).' },
+      { name: 'normalEpsilon', type: 'float', default: IMPLICIT_DEFAULTS.normalEpsilon, doc: 'Décalage des sondes du gradient (normale).' },
+      ...OBJECT_PROPERTIES.filter(property => !['deform', 'deformers'].includes(property.name)),
+    ],
+    outputs: [],
+  };
+}
+
 export function deformerScriptDef(className: string): ScriptNodeDef | undefined {
   if (!Object.hasOwn(DEFORMER_DEFAULTS, className)) return undefined;
   const defaults = DEFORMER_DEFAULTS[className as DeformerKind];
@@ -350,6 +370,8 @@ export interface StageObject {
   sdf?: boolean;
   sdfBounds?: SdfBounds;
   sdfResolution?: number;
+  /** GPU sphere-traced field; `mesh` is then its bounding-box proxy. */
+  implicit?: ImplicitSurfaceSettings;
   /** Tessellation replacing the shape (a deformed primitive): written as a Mesh. */
   mesh?: RawMesh;
   meshSamples?: readonly { time: number; mesh: RawMesh }[];
@@ -461,7 +483,7 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
     const body: string[] = [];
     if (mesh) {
       body.push(
-        `custom token engine:primitive = "${volume ? 'volume' : object.sdf ? 'sdf' : shape?.kind ??
+        `custom token engine:primitive = "${volume ? 'volume' : object.implicit ? 'implicit' : object.sdf ? 'sdf' : shape?.kind ??
           (object.booleanOperation ? 'boolean' : object.className === 'HairSystem' ? 'hair'
             : Object.hasOwn(SHAPE_DEFAULTS, object.className) ? object.className.toLowerCase() : 'importedMesh')}"`,
         ...(shape ? Object.entries(shape).filter(([name]) => name !== 'kind')
@@ -474,6 +496,7 @@ export function writeStageUsda(objects: readonly StageObject[], materials: reado
         `point3f[] points = ${tuples(mesh.points, 3)}`,
       );
       if (object.sdfBounds) body.push(`custom string engine:sdfBounds = ${JSON.stringify(JSON.stringify(object.sdfBounds))}`);
+      if (object.implicit) body.push(`custom string ${IMPLICIT_USD_ATTRIBUTE} = ${JSON.stringify(JSON.stringify(object.implicit))}`);
       if (object.deformers?.length) body.push(`custom string engine:deformers = ${JSON.stringify(JSON.stringify(object.deformers))}`);
       if (object.deformerBasePoints) body.push(`custom point3f[] engine:deformerBasePoints = ${tuples(object.deformerBasePoints, 3)}`);
       if (object.deformerBaseNormals) body.push(`custom normal3f[] engine:deformerBaseNormals = ${tuples(object.deformerBaseNormals, 3)}`);

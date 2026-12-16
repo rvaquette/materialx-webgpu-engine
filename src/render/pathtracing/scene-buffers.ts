@@ -54,6 +54,10 @@ import type {
   SurfaceHit,
 } from './integrator.ts';
 import { createPcg32 } from './integrator.ts';
+import {
+  IMPLICIT_PROXY_SENTINEL, IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES, validateImplicitCode,
+  type ImplicitProgram, type ImplicitSurfaceSettings,
+} from '../../scene/implicit.ts';
 
 /** Floats per packed BVH node: min(3), left, max(3), right, start, count, pad, pad. */
 export const PT_NODE_FLOATS = 12;
@@ -130,6 +134,17 @@ export interface PathTraceScene {
    *  displacement). BVH node bounds are already inflated by the max offset so a
    *  compute pre-pass can rewrite the vertex buffer without rebuilding the BVH. */
   displacement?: { mapFile: string; midpoint: number; scale: Float32Array };
+  /** GPU implicit surfaces: their proxy triangles are tagged in `triangles` (IMPLICIT_PROXY_SENTINEL). */
+  implicit?: PathTraceImplicits;
+}
+
+export interface PathTraceImplicits {
+  /** Unique field sources; the compute shader is specialized on them. */
+  programs: ImplicitProgram[];
+  /** Proxy instances in proxy-index order (≤ MAX_IMPLICIT_INSTANCES); `range.model` follows dynamic moves. */
+  instances: { program: number; settings: ImplicitSurfaceSettings; range: PathTraceTransformRange }[];
+  /** Scene time in seconds read by every field. */
+  time: number;
 }
 
 export type PreparedPathTraceGeometry = Pick<PathTraceScene,
@@ -486,7 +501,8 @@ export function buildPathTraceScene(
   const volumeData = new Float32Array(gridLength);
   let gridOffset = 0;
   for (const grid of grids) { volumeData.set(grid, gridOffset); gridOffset += grid.length; }
-  const triangles = preparedGeometry?.triangles ?? new Float32Array(triFloats);
+  const triangles = markImplicitProxies(preparedGeometry?.triangles ?? new Float32Array(triFloats), resources, transformRanges);
+  const implicit = pathTraceImplicits(resources, transformRanges);
   const triangleOrder = preparedGeometry?.triangleOrder ?? bvh!.triangleOrder;
   const triangleUv = preparedGeometry?.triangleUv ?? new Float32Array(uvFloats);
   const triangleTangent = preparedGeometry?.triangleTangent ?? (hasTangents ? new Float32Array(tanFloats) : new Float32Array(0));
@@ -524,7 +540,71 @@ export function buildPathTraceScene(
       analyticLightCount: options.lights?.filter(light => light.type !== 'dome').length ?? 0,
     } : {}),
     ...(hasDisplacement ? { displacement: { mapFile: displaceMapFile!, midpoint, scale: displaceScaleArr } } : {}),
+    ...(implicit ? { implicit } : {}),
   };
+}
+
+/** Implicit proxy ranges, in instance order: their index addresses the uniform record. */
+function implicitRanges(resources: SceneResources, ranges: readonly PathTraceTransformRange[]): PathTraceTransformRange[] {
+  const implicits = resources.implicits;
+  if (!implicits?.size) return [];
+  const result = ranges.filter(range => range.prototypeId !== undefined && implicits.has(range.prototypeId));
+  if (result.length > MAX_IMPLICIT_INSTANCES) {
+    throw new Error(`The path tracer supports at most ${MAX_IMPLICIT_INSTANCES} implicit surface instances (${result.length} in the scene).`);
+  }
+  return result;
+}
+
+/** Tags proxy triangles (sentinel + instance index in the first normal slot) on a private copy. */
+function markImplicitProxies(
+  triangles: Float32Array, resources: SceneResources, ranges: readonly PathTraceTransformRange[],
+): Float32Array {
+  const proxies = implicitRanges(resources, ranges);
+  if (!proxies.length) return triangles;
+  const marked = triangles.slice();
+  proxies.forEach((range, index) => {
+    for (let tri = range.firstTriangle; tri < range.firstTriangle + range.triangleCount; tri++) {
+      marked[tri * PT_TRIANGLE_FLOATS + 9] = IMPLICIT_PROXY_SENTINEL;
+      marked[tri * PT_TRIANGLE_FLOATS + 10] = index;
+    }
+  });
+  return marked;
+}
+
+function pathTraceImplicits(resources: SceneResources, ranges: readonly PathTraceTransformRange[]): PathTraceImplicits | undefined {
+  const proxies = implicitRanges(resources, ranges);
+  if (!proxies.length) return undefined;
+  const programs: ImplicitProgram[] = [];
+  const programIndex = new Map<string, number>();
+  const instances = proxies.map(range => {
+    const settings = resources.implicits!.get(range.prototypeId!)!;
+    let program = programIndex.get(settings.code);
+    if (program === undefined) {
+      program = programs.length;
+      programIndex.set(settings.code, program);
+      programs.push({ code: settings.code, hasAttributes: validateImplicitCode(settings.code).hasAttributes });
+    }
+    return { program, settings, range };
+  });
+  return { programs, instances, time: 0 };
+}
+
+/** Packs the implicit records at PT_IMPLICIT_UNIFORM_OFFSET (see compute.ts Uniforms.implicit). */
+export function packPathTraceImplicits(implicit: PathTraceImplicits, out: Float32Array, offset: number): void {
+  out[offset] = implicit.time;
+  out[offset + 1] = implicit.instances.length;
+  implicit.instances.forEach((instance, index) => {
+    const base = offset + 4 + index * IMPLICIT_RECORD_VEC4 * 4;
+    const toObject = inverse4(instance.range.model);
+    for (let row = 0; row < 3; row++) {
+      for (let column = 0; column < 4; column++) {
+        out[base + row * 4 + column] = toObject[column * 4 + row]!;
+        out[base + 12 + row * 4 + column] = instance.range.model[column * 4 + row]!;
+      }
+    }
+    const { bounds, maxSteps, precision, stepScale, normalEpsilon } = instance.settings;
+    out.set([...bounds.min, maxSteps, ...bounds.max, precision, stepScale, normalEpsilon, instance.program, 0], base + 24);
+  });
 }
 
 export interface BuildPathTraceSceneOptions extends BuildSceneFrameOptions {

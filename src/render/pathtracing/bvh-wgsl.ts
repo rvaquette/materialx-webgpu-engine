@@ -19,11 +19,20 @@ export const BVH_TRI_STRIDE = 19;
 
 /** Traversal + Moller-Trumbore triangle test over the packed buffers. `anyHit`
  *  returns at the first intersection (shadow/occlusion rays); otherwise the
- *  closest hit is kept. */
-export function bvhTraversalWgsl(ranges = false): string {
+ *  closest hit is kept. With `implicit`, triangles tagged as implicit-surface
+ *  proxies (IMPLICIT_PROXY_SENTINEL in their first normal slot) are not hit
+ *  themselves: the first leaf visit of each proxy sphere-traces its field through
+ *  `mx_implicit_hit` (declared by the caller), which reports the surface point,
+ *  its world normal and object-space position/gradient in the Hit. */
+export function bvhTraversalWgsl(ranges = false, implicit = false): string {
   return /* wgsl */ `
-struct Hit { t : f32, tri : u32, u : f32, v : f32, hitAny : bool };
-
+struct Hit { t : f32, tri : u32, u : f32, v : f32, hitAny : bool${implicit
+    ? ', implicitNormal : vec3f, implicitPosition : vec3f, implicitObjectNormal : vec3f' : ''} };
+${implicit ? `
+fn mx_implicit_proxy(tri : u32) -> bool {
+  return tris[tri * TRI_STRIDE + 9u] < -1.0e29;
+}
+` : ''}
 fn tri_vertex(tri : u32, slot : u32) -> vec3<f32> {
   let b = tri * TRI_STRIDE + slot * 3u;
   return vec3<f32>(tris[b], tris[b + 1u], tris[b + 2u]);
@@ -82,17 +91,17 @@ fn aabb_hit_min(node : u32, ro : vec3<f32>, invDir : vec3<f32>, tMax : f32, tMin
 fn traverse(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool) -> Hit {
   return traverse_min(ro,rd,tMax,anyHit,RAY_EPS);
 }
-${bvhTraverseFunction(false)}
+${bvhTraverseFunction(false, implicit)}
 ${ranges ? bvhTraverseFunction(true) : ''}
 `;
 }
 
-function bvhTraverseFunction(range: boolean): string {
+function bvhTraverseFunction(range: boolean, implicit = false): string {
   return /* wgsl */ `
 fn ${range ? 'traverse_range' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32${range ? ', firstTri: u32, endTri: u32' : ''}) -> Hit {
   var result : Hit;
   result.t = tMax;
-  result.hitAny = false;
+  result.hitAny = false;${implicit ? '\n  var implicitSeen = 0u;' : ''}
   let invDir = vec3<f32>(1.0 / select(rd.x, 1.0e-20, rd.x == 0.0),
                          1.0 / select(rd.y, 1.0e-20, rd.y == 0.0),
                          1.0 / select(rd.z, 1.0e-20, rd.z == 0.0));
@@ -108,7 +117,26 @@ fn ${range ? 'traverse_range' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, 
       let start = u32(nodes[b + 8u]);
       for (var i = 0u; i < count; i = i + 1u) {
         let tri = triOrder[start + i];
-${range ? '        if (tri < firstTri || tri >= endTri) { continue; }' : ''}
+${range ? '        if (tri < firstTri || tri >= endTri) { continue; }' : ''}${implicit ? `
+        if (mx_implicit_proxy(tri)) {
+          let proxy = u32(tris[tri * TRI_STRIDE + 10u]);
+          if ((implicitSeen & (1u << proxy)) != 0u) { continue; }
+          implicitSeen = implicitSeen | (1u << proxy);
+          let ih = mx_implicit_hit(proxy, ro, rd, tMin, closest, anyHit);
+          if (ih.t > 0.0) {
+            result.hitAny = true;
+            result.t = ih.t;
+            result.tri = tri;
+            if (anyHit) { return result; }
+            closest = ih.t;
+            result.u = 0.0;
+            result.v = 0.0;
+            result.implicitNormal = ih.normal;
+            result.implicitPosition = ih.position;
+            result.implicitObjectNormal = ih.objectNormal;
+          }
+          continue;
+        }` : ''}
         let h = intersect_tri_min(tri, ro, rd, closest,tMin);
         if (h.w > 0.5) {
           if (anyHit) {

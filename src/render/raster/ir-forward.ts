@@ -17,6 +17,7 @@ import {
 import { analyticLightsWgsl } from '../pathtracing/analytic-lights.ts';
 import { environmentSamplingWgsl } from '../../assets/environment-cdf.ts';
 import { SHADOW_SAMPLE_WGSL } from './shadows.ts';
+import { IMPLICIT_ATTRIBUTE_PRIMVAR, implicitLibraryWgsl, type ImplicitProgram } from '../../scene/implicit.ts';
 
 const ALL_FEATURES: SurfaceFeatures = { coat: true, transmission: true, dispersion: true, thinFilm: true, lobeKinds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] };
 
@@ -53,7 +54,7 @@ export interface IrForwardShader {
 /** The dedicated per-frame uniform: object transform, camera and the single
  *  directional light plus the constant environment radiance. Separate from the
  *  material MxUniforms so the frame is shared across every material variant. */
-function frameBlock(f: SurfaceFeatures, quality: RasterQuality): string {
+function frameBlock(f: SurfaceFeatures, quality: RasterQuality, implicit = false): string {
   const reference = quality === 'reference';
   const samples = reference ? 64 : 16;
   return `struct MxFrame {
@@ -66,7 +67,10 @@ function frameBlock(f: SurfaceFeatures, quality: RasterQuality): string {
   sh: array<vec4f, 9>,
   envMap: vec4f,
   envInfo: vec4f,
-  inverseModel: mat4x4f,
+  inverseModel: mat4x4f,${implicit ? `
+  implicitLow: vec4f, // bounds min, maxSteps (SCENE_FRAME_IMPLICIT_OFFSET)
+  implicitHigh: vec4f, // bounds max, precision
+  implicitSettings: vec4f, // stepScale, normalEpsilon, time (s)` : ''}
 };
 @group(${IR_FORWARD_FRAME_GROUP}) @binding(${IR_FORWARD_FRAME_BINDING}) var<uniform> fu: MxFrame;
 @group(${IR_FORWARD_FRAME_GROUP}) @binding(4) var forwardEnv: texture_2d<f32>;
@@ -397,8 +401,11 @@ ${position ? '  out.objectPos = localPos;\n' : ''}${normal ? '  out.objectNormal
 }`;
 }
 
-/** Rebuild the material closure, shade direct light and integrate dome IBL. */
-function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean): string {
+/** Rebuild the material closure, shade direct light and integrate dome IBL. With
+ *  `implicit`, the proxy box fragment sphere-traces the field from the eye, discards
+ *  misses and shades the surface point (its object position, gradient normal and
+ *  `attributes` primvar) with the same body, writing its depth. */
+function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicit = false): string {
   const reference = quality === 'reference';
   const samples = reference ? 64 : 16;
   // Feed the MxVaryings primvar fields the surface fn reads. 'st' is the default
@@ -406,8 +413,9 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
   // tracer megakernel maps it (pathtracing/compute.ts). Other primvar/extra-input
   // fields default to zero (WGSL zero-initializes `var vary: MxVaryings`).
   const primvarAssigns = primvarNames
-    .filter((name) => name === 'st')
-    .map((name) => `  vary.v_${name} = fin.texcoord;`)
+    .filter((name) => name === 'st' || (implicit && name === IMPLICIT_ATTRIBUTE_PRIMVAR))
+    .map((name) => name === 'st' ? `  vary.v_${name} = fin.texcoord;`
+      : `  vary.v_${name} = mx_implicit_attributes(0u, implicitObjectPos, fu.implicitSettings.z);`)
     .join('\n');
   const transformAssigns = [
     ...(extraInputs.includes(OBJECT_TO_WORLD_INPUT) ? [`  vary.in_${OBJECT_TO_WORLD_INPUT} = fu.model;`] : []),
@@ -431,8 +439,40 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
       `  vary.in_${OBJECT_BITANGENT_INPUT} = select(objectFrame[1], normalize(cross(objectNormal, objectTangent)) * select(1.0, -1.0, fin.objectTangent.w < 0.0), hasObjectTangent);`,
     ] : []),
   ].join('\n');
-  return `@fragment
-fn ${IR_FORWARD_FRAGMENT_ENTRY}(fin: MxVertexOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+  // The implicit prelude rebuilds `fin` at the traced surface point; the body below is shared.
+  const implicitPrelude = implicit ? `
+  // Eye ray through the proxy fragment (orthographic: parallel ray from the camera plane).
+  let vp = fu.viewProj;
+  let orthographic = vp[0][3] == 0.0 && vp[1][3] == 0.0 && vp[2][3] == 0.0;
+  var forward = normalize(cross(vec3f(vp[0][0], vp[1][0], vp[2][0]), vec3f(vp[0][1], vp[1][1], vp[2][1])));
+  forward = forward * select(-1.0, 1.0, dot(vec3f(vp[0][2], vp[1][2], vp[2][2]), forward) >= 0.0);
+  let rdWorld = select(normalize(proxy.worldPos - fu.eye.xyz), forward, orthographic);
+  let roWorld = select(fu.eye.xyz, proxy.worldPos - forward * dot(proxy.worldPos - fu.eye.xyz, forward), orthographic);
+  let roObject = (fu.inverseModel * vec4f(roWorld, 1.0)).xyz;
+  let rdObject = (fu.inverseModel * vec4f(rdWorld, 0.0)).xyz;
+  let span = mx_implicit_box(roObject, rdObject, fu.implicitLow.xyz, fu.implicitHigh.xyz);
+  let traced = mx_implicit_trace(0u, roObject, rdObject, max(span.x, 0.0), span.y, true, true,
+    fu.implicitSettings.z, vec4f(fu.implicitLow.w, fu.implicitHigh.w, fu.implicitSettings.x, fu.implicitSettings.y));
+  let dbgIndex = u32(proxy.clip.x / 80.0) % 16u;
+  let dbgValue = fu.viewProj[dbgIndex / 4u][dbgIndex % 4u] * 0.25;
+  return MxImplicitFragment(vec4f(max(dbgValue, 0.0), max(-dbgValue, 0.0), 0.0, 1.0), 0.5); // DEBUG-IMPLICIT
+  if (traced.t < 0.0) { return MxImplicitFragment(vec4f(0.0, clamp(span.x / 10.0, 0.0, 1.0), clamp(span.y / 40.0, 0.0, 1.0), 1.0), 0.5); }
+  return MxImplicitFragment(vec4f(1.0, clamp(span.x / 10.0, 0.0, 1.0), clamp(traced.t / 10.0, 0.0, 1.0), 1.0), 0.5); // DEBUG-IMPLICIT
+  let implicitObjectPos = roObject + rdObject * traced.t;
+  var fin = proxy;
+  fin.worldPos = (fu.model * vec4f(implicitObjectPos, 1.0)).xyz;
+  fin.worldNormal = normalize((transpose(fu.inverseModel) * vec4f(traced.normal, 0.0)).xyz);
+  fin.texcoord = vec2f(0.0);
+  fin.viewDir = -rdWorld;
+  fin.worldTangent = vec4f(0.0);${extraInputs.includes(OBJECT_POSITION_INPUT) ? '\n  fin.objectPos = implicitObjectPos;' : ''}${needsNormal ? '\n  fin.objectNormal = normalize(traced.normal);' : ''}${needsTangent ? '\n  fin.objectTangent = vec4f(0.0);' : ''}
+  let implicitClip = fu.viewProj * vec4f(fin.worldPos, 1.0);
+  let frontFacing = true;` : '';
+  return `${implicit ? `struct MxImplicitFragment {
+  @location(0) color: vec4f,
+  @builtin(frag_depth) depth: f32,
+};
+` : ''}@fragment
+fn ${IR_FORWARD_FRAGMENT_ENTRY}(${implicit ? 'proxy: MxVertexOut' : 'fin: MxVertexOut, @builtin(front_facing) frontFacing: bool'}) -> ${implicit ? 'MxImplicitFragment' : '@location(0) vec4f'} {${implicitPrelude}
   var vary: MxVaryings;
   vary.position = fin.worldPos;
   vary.normal = normalize(fin.worldNormal);
@@ -472,7 +512,8 @@ ${f.dispersion ? `  if (mx_closure_has_dispersion(c)) {
   } else {
     radiance = mx_forward_lighting(c, n, wo, sframe, fin.worldPos);
   }` : '  radiance = mx_forward_lighting(c, n, wo, sframe, fin.worldPos);'}
-  return vec4f(radiance, clamp(c.opacity, 0.0, 1.0));
+  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, clamp(c.opacity, 0.0, 1.0)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
+    : 'return vec4f(radiance, clamp(c.opacity, 0.0, 1.0));'}
 }
 
 fn mx_forward_lighting(c: LayeredClosure, n: vec3f, wo: vec3f, sframe: mat3x3f, position: vec3f) -> vec3f {
@@ -563,8 +604,13 @@ ${reference ? `      if (!deltaSpecular && fu.envMap.w != 0.0 && fu.envInfo.z > 
  * uniform, basis helper and vertex/fragment stages. Captures default to reference
  * quality; the interactive viewer explicitly selects filtered IBL.
  */
-export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: { displacement?: boolean; rasterQuality?: RasterQuality; analyticLights?: boolean; shadows?: boolean } = {}): IrForwardShader {
+export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: {
+  displacement?: boolean; rasterQuality?: RasterQuality; analyticLights?: boolean; shadows?: boolean;
+  /** GPU implicit surface drawn through its proxy box (frag_depth; frame block at SCENE_FRAME_IMPLICIT_OFFSET). */
+  implicit?: ImplicitProgram;
+} = {}): IrForwardShader {
   const displacement = options.displacement === true;
+  const implicit = options.implicit !== undefined;
   const rasterQuality = options.rasterQuality ?? 'reference';
   const features = surface.features ?? ALL_FEATURES;
   // Handles derive from MaterialX node names; renaming them by bind slot makes
@@ -577,12 +623,13 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     handle => handles.find(([candidate]) => candidate === handle)![1]);
   const code = [
     surfaceCode.trimEnd(),
-    frameBlock(features, rasterQuality),
+    frameBlock(features, rasterQuality, implicit),
+    ...(options.implicit ? [implicitLibraryWgsl([options.implicit])] : []),
     ...(options.shadows ? [SHADOW_SAMPLE_WGSL] : []),
     ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),
     basisHelper(),
     vertexStage(displacement, [...surface.extraInputs.keys()]),
-    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true),
+    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, implicit),
   ].join('\n\n') + '\n';
   return {
     code,
@@ -592,7 +639,4 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     frameBinding: IR_FORWARD_FRAME_BINDING,
     rasterQuality,
     ...(options.shadows ? { shadows: true } : {}),
-    ...(options.analyticLights ? { analyticLights: true } : {}),
-    ...(displacement ? { displacementGroup: IR_FORWARD_DISP_GROUP } : {}),
-  };
-}
+    ...(options.analyticLights ? { analyticLights: true } : {}),

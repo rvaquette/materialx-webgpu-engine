@@ -17,7 +17,10 @@ export const RESOLVE_UNIFORM_SIZE = 16;
  * model matrix. Kept in sync with the IR forward shader's Frame struct
  * (ir-forward.ts) and buildSceneFrameUniform in scene-frame.ts.
  */
-export const SCENE_FRAME_UNIFORM_SIZE = 432;
+export const SCENE_FRAME_UNIFORM_SIZE = 480;
+/** Byte offset of the implicit-surface block (bounds/settings/time, 3 vec4) that only the
+ *  implicit forward variant declares (ir-forward.ts `implicit` option). */
+export const SCENE_FRAME_IMPLICIT_OFFSET = 432;
 /**
  * Scene forward material uniform: baseColor(16) + params(16: metalness,
  * roughness, transmission, subsurface) + coat(16: ior, specular) = 48 bytes, at
@@ -199,7 +202,7 @@ export class RasterBackend {
    * shader uses the vs_forward/fs_forward entry points and reads position/normal/
    * texcoord vertex buffers; blend and depth match the hand-written pass.
    */
-  createSceneVariantPipeline(pass: ScenePassKind, pipelineKey: string, code: string, checkedModule?: GPUShaderModule, doubleSided = false): GPURenderPipeline {
+  createSceneVariantPipeline(pass: ScenePassKind, pipelineKey: string, code: string, checkedModule?: GPUShaderModule, doubleSided = false, cullOverride?: GPUCullMode): GPURenderPipeline {
     const cacheKey = `${pass}:${pipelineKey}`;
     const cached = this.sceneVariants.get(cacheKey);
     if (cached) return cached;
@@ -209,7 +212,7 @@ export class RasterBackend {
       layout: 'auto',
       vertex: { module, entryPoint: IR_FORWARD_VERTEX_ENTRY, buffers: SCENE_IR_VERTEX_LAYOUTS },
       fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, targets: [this.sceneColorTarget(transparent)] },
-      primitive: { topology: 'triangle-list', cullMode: pass === 'opaque' && !doubleSided ? 'back' : 'none' },
+      primitive: { topology: 'triangle-list', cullMode: cullOverride ?? (pass === 'opaque' && !doubleSided ? 'back' : 'none') },
       depthStencil: { format: this.depthFormat, depthWriteEnabled: !transparent, depthCompare: 'less' },
     });
     this.sceneVariants.set(cacheKey, pipeline);
@@ -222,6 +225,7 @@ export class RasterBackend {
     code: string,
     checkedModule?: GPUShaderModule,
     doubleSided = false,
+    cullOverride?: GPUCullMode,
   ): Promise<GPURenderPipeline> {
     const cacheKey = `${pass}:${pipelineKey}`;
     const cached = this.sceneVariants.get(cacheKey);
@@ -232,7 +236,7 @@ export class RasterBackend {
       layout: 'auto',
       vertex: { module, entryPoint: IR_FORWARD_VERTEX_ENTRY, buffers: SCENE_IR_VERTEX_LAYOUTS },
       fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, targets: [this.sceneColorTarget(transparent)] },
-      primitive: { topology: 'triangle-list', cullMode: pass === 'opaque' && !doubleSided ? 'back' : 'none' },
+      primitive: { topology: 'triangle-list', cullMode: cullOverride ?? (pass === 'opaque' && !doubleSided ? 'back' : 'none') },
       depthStencil: { format: this.depthFormat, depthWriteEnabled: !transparent, depthCompare: 'less' },
     });
     this.sceneVariants.set(cacheKey, pipeline);

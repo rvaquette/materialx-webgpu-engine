@@ -40,6 +40,7 @@ export function convertDisneySceneMaterial(key: string, resource: MaterialResour
  */
 export function prepareDisneyScene(scene: SceneAsset, resources: SceneResources): DisneySceneData {
   if (!resources.instances.length) throw new Error('Cannot prepare a Disney scene without instances.');
+  if (resources.implicits?.size) throw new Error('GPU implicit surfaces (ImplicitSurface) require the raster or MaterialX path tracing backend.');
   const acceleration = buildDisneyAcceleration(resources);
   const textures = new DisneyTextureRegistry();
   const materials: DisneyMaterial[] = [];
