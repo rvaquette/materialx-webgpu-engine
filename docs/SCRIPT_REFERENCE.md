@@ -640,6 +640,7 @@ passes. Une `ImplicitSurface` le lit en recevant `simulation: sim`.
 | `width`, `height` | Taille par défaut des buffers (1 à 4096) et `gridSize()` ; le total des cellules de tous les buffers est limité à 4 194 304. |
 | `rate` | Pas par seconde de temps de scène (60 par défaut, au plus 1000). |
 | `inputs` | Jusqu'à 64 nombres lus par `gridInput(i)` (16 `vec4`), modifiables à tout moment, y compris dans `onKey`/`onFrame` : la valeur arrive à la simulation en cours **sans reconstruire la scène**. Ils remplacent `iMouse` et les commandes à l'écran. |
+| `stateless` | `true` quand chaque pas ne dépend que de son instant (rien n'est repris du pas précédent, par exemple une texture animée ou des ombres recalculées) : pour atteindre un instant, seul le dernier pas est calculé, après le pas 0 (passes `once`). Par défaut `false`. |
 
 Chaque cellule contient un `vec4` de 32 bits par composante (flottants ou entiers, sans
 conversion). À chaque pas, les passes s'exécutent dans l'ordre pour toutes les cellules de leur
@@ -676,7 +677,9 @@ recule. Le rendu est donc identique quel que soit l'ordre de lecture, de déplac
 d'export, tant que les `inputs` ne changent pas (les pas recalculés utilisent leurs valeurs
 courantes). Une scène qui contient une simulation affiche la barre de temps. Pour une animation
 continue comme sur Shadertoy, avancer le temps à chaque image :
-`onFrame(async ({ elapsed }) => { await setTime(elapsed * 24); });`. Les simulations identiques
+`onFrame(async ({ elapsed }) => { await setTime(elapsed * 24); });`. `setTime` se termine quand
+le GPU a fini les pas qu'il a demandés : la boucle `onFrame` se cale sur la vitesse du GPU au
+lieu d'empiler du travail quand un pas dure plus d'une image. Les simulations identiques
 sont partagées ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant. `iMouse`
 (remplacé par `inputs`), les `iChannel` de texture plane ou d'audio et les buffers cubiques ne
 sont pas pris en charge.
@@ -759,6 +762,47 @@ des dérivées d'écran est estimé par la rotation de la normale sur l'empreint
 | Shadertoy (348 × 192, 2,7 s) | Moteur (1280 × 720, 2 s) |
 |---|---|
 | ![Original](images/p44/p44-attractor-shadertoy-original.png) | ![Moteur](images/p44/p44-volume-attractor.png) |
+
+`examples/scripts/p44-volumetric-shadows.js` porte « 2-pass volumetric shadows » de
+FabriceNeyret2 ([Shadertoy 7XKXWh](https://www.shadertoy.com/view/7XKXWh), CC BY-NC-SA 4.0) : une
+boule de fumée et un sol de brouillard éclairés par une lampe qui tourne ; Volume A précalcule à
+chaque image la transmittance de la lumière jusqu'à chaque voxel (128³), que le rayon de l'œil lit
+au lieu de relancer un rayon vers la lampe. La texture de bruit 3D de Shadertoy (un fichier
+statique 32³) devient une **texture dynamique** : une passe 3D la régénère à chaque pas, chaque
+cellule passant en douceur d'une valeur aléatoire à la suivante (`NOISE_SPEED`), lue en
+répétition comme l'original. La simulation est `stateless`.
+
+**Améliorer la précision du rendu.** Les erreurs d'un rendu volumique marché viennent du pas
+d'échantillonnage, de la façon d'intégrer chaque pas et de la couverture des volumes
+précalculés, plus que de la résolution des données (les buffers du moteur sont en flottants
+32 bits). Le script en compare deux réglages, `PRECISE = false` (pas et intégration de
+l'original) et `PRECISE = true` :
+
+- **pas d'échantillonnage** : 2 voxels de l'ombre au lieu de 4, soit une dizaine d'échantillons par
+  cellule du bruit ;
+- **départ décalé par pixel** (`jitter`) : les échantillons de pixels voisins ne tombent plus aux
+  mêmes profondeurs ; les franges en couches deviennent un léger grain ;
+- **intégration exacte par pas** : la lumière diffusée est intégrée avec sa propre extinction,
+  `S (1 - e^(-σ dl)) / σ`, au lieu de `S dl`, qui surestime les zones denses (le sol) ; la
+  transmittance d'un pas prend la densité en son milieu, et le dernier pas est raccourci ;
+- **intégrales analytiques** : la densité du brouillard est linéaire en hauteur, son intégrale le
+  long d'un rayon est exacte ; seule la corde à travers la boule est marchée. Le halo de la lampe,
+  que les pas tranchaient, est intégré sur sa corde ;
+- **couverture des volumes** : l'original lit les ombres du sol au bord de son volume 128³
+  (« clamped to the bbox »), d'où des traînées rectilignes et une arête nette ; un second volume
+  128 × 32 × 128 couvre le sol (x et z de −4 à 4) ;
+- **coût** : sauter l'espace vide jusqu'à la boule ou au sol et arrêter la marche quand la
+  transmittance devient négligeable compensent le pas plus fin : 30 images par seconde en
+  1280 × 720 sur une NVIDIA T500, contre 39 pour le réglage de l'original.
+
+| Shadertoy (348 × 192, 4 s) | `PRECISE = false` (3 s) | `PRECISE = true` (3 s) |
+|---|---|---|
+| ![Original](images/p44/p44-shadows-shadertoy-original.png) | ![Réglage original](images/p44/p44-volumetric-shadows-original.png) | ![Réglage précis](images/p44/p44-volumetric-shadows.png) |
+
+D'autres leviers restent possibles : interpoler les ombres en tricubique (comme les normales du
+lapin), préintégrer la fonction de transfert `abs(2n - 1)` du bruit, qui crée des fréquences plus
+hautes que le bruit lui-même, ou accumuler plusieurs décalages d'une image à l'autre (accumulation
+temporelle) pour effacer le grain du décalage.
 
 ### Poils et cheveux (`HairSystem`)
 

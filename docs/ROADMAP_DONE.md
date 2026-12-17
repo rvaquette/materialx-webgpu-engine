@@ -106,6 +106,33 @@ NVIDIA T500.
 |---|---|
 | ![Original](images/p44/p44-attractor-shadertoy-original.png) | ![Moteur](images/p44/p44-volume-attractor.png) |
 
+### Quatrième démonstration : ombres volumétriques sur un bruit dynamique
+
+**Réalisation :** [script](../examples/scripts/p44-volumetric-shadows.js),
+[image](images/p44/p44-volumetric-shadows.png) et
+[vidéo raster 1280×720, 30 i/s, 8 s](images/p44/p44-volumetric-shadows.mp4).
+Le script porte « 2-pass volumetric shadows » de FabriceNeyret2
+([Shadertoy 7XKXWh](https://www.shadertoy.com/view/7XKXWh), CC BY-NC-SA 4.0).
+Sa texture de bruit 3D statique est remplacée par une texture dynamique, une
+passe 3D 32³ régénérée à chaque pas, et un réglage `PRECISE` compare
+l'intégration de l'original à une intégration plus juste : pas plus fin et
+décalé par pixel, intégration exacte par pas, brouillard et halo intégrés
+analytiquement, volume d'ombre dédié au sol. Le détail figure dans la
+[référence des scripts](SCRIPT_REFERENCE.md#simulations-gpu-sur-grille-simulation).
+Évolutions du moteur :
+
+- **`Simulation.stateless`** : quand chaque pas ne dépend que de son instant,
+  seul le dernier pas est calculé ; un pas lent ne fait plus rattraper les
+  précédents.
+- **`setTime` attend la fin des pas de simulation** qu'il a soumis : une boucle
+  `onFrame` dont le pas dépasse une image n'empile plus de travail dans la file
+  du GPU (en mode précis, la vue tombait à 1,4 image par seconde ; elle tient
+  30 images par seconde sur NVIDIA T500).
+
+| Shadertoy (348 × 192, 4 s) | `PRECISE = false` (3 s) | `PRECISE = true` (3 s) |
+|---|---|---|
+| ![Original](images/p44/p44-shadows-shadertoy-original.png) | ![Réglage original](images/p44/p44-volumetric-shadows-original.png) | ![Réglage précis](images/p44/p44-volumetric-shadows.png) |
+
 Limites : pas d'`iMouse` (remplacé par les `inputs`), d'`iChannel` de texture
 plane ou d'audio, ni de buffers cubiques ; une scène reconstruite recalcule ses
 pas jusqu'à l'instant courant.

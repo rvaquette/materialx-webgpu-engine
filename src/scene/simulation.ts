@@ -30,6 +30,8 @@ export interface SimulationSettings {
   rate: number;
   /** Initial live inputs (gridInput), up to SIMULATION_INPUTS × 4 numbers; not part of the identity. */
   inputs: number[];
+  /** Each step only depends on its instant (no state carried over): only the last step is computed. */
+  stateless: boolean;
 }
 
 /** Pass as written in a script: a function name, or an object overriding the default size. */
@@ -118,6 +120,9 @@ export function validateSimulationProperty<K extends keyof SimulationInput>(name
         throw new RangeError(`simulation inputs must be up to ${SIMULATION_INPUTS * 4} finite numbers.`);
       }
       return [...value] as SimulationInput[K];
+    case 'stateless':
+      if (typeof value !== 'boolean') throw new TypeError('simulation stateless must be a boolean.');
+      return value as SimulationInput[K];
     default:
       throw new TypeError(`simulation has no property '${String(name)}'.`);
   }
@@ -147,7 +152,8 @@ export function validateSimulationSettings(value: unknown): SimulationSettings {
   if (cells > MAX_SIMULATION_CELLS) throw new RangeError(`simulation buffers exceed ${MAX_SIMULATION_CELLS} cells.`);
   const rate = validateSimulationProperty('rate', input.rate ?? SIMULATION_DEFAULTS.rate);
   const inputs = validateSimulationProperty('inputs', input.inputs ?? []);
-  return { code, passes, width, height, rate, inputs };
+  const stateless = validateSimulationProperty('stateless', input.stateless ?? false);
+  return { code, passes, width, height, rate, inputs, stateless };
 }
 
 /** Steps whose results make up the state shown at `seconds`: step k runs with frame k and time k / rate. */
@@ -158,7 +164,7 @@ export function simulationStepCount(settings: Pick<SimulationSettings, 'rate'>, 
 
 /** Identity of a simulation: everything but its live inputs. */
 export const simulationKey = (settings: SimulationSettings): string =>
-  JSON.stringify([settings.code, settings.passes, settings.width, settings.height, settings.rate]);
+  JSON.stringify([settings.code, settings.passes, settings.width, settings.height, settings.rate, settings.stateless]);
 
 export interface SimulationBuffer {
   /** First cell, relative to the simulation's base. */

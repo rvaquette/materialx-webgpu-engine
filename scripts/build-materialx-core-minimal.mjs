@@ -27,6 +27,62 @@ function git(args, options = {}) {
   return result.stdout.trim();
 }
 
+const coreDeps = /set\(CORE_DEPS[\s\S]*?\)/;
+const formatDeps = /set\(FORMAT_DEPS[\s\S]*?\)/;
+const cmakeRelative = 'source/JsMaterialX/CMakeLists.txt';
+const bindingRelative = 'source/JsMaterialX/JsMaterialXCore/JsMaterialXCoreMinimal.cpp';
+const formatBindingRelative = 'source/JsMaterialX/JsMaterialXFormat/JsMaterialXFormatMinimal.cpp';
+
+function patchCmake(source) {
+  if (!coreDeps.test(source) || !formatDeps.test(source)) {
+    throw new Error('Could not locate the MaterialX Core and Format dependency declarations.');
+  }
+  return source.replace(
+    coreDeps,
+    'set(CORE_DEPS ${CORE}JsMaterialXCoreMinimal.cpp\n    ${CORE}JsExceptions.cpp)',
+  ).replace(
+    formatDeps,
+    'set(FORMAT_DEPS ${FORMAT}JsMaterialXFormatMinimal.cpp\n    ${FORMAT}JsUtil.cpp\n    ${FORMAT}JsEnviron.cpp)',
+  );
+}
+
+function lines(output) {
+  return output === '' ? [] : output.split(/\r?\n/);
+}
+
+const normalizeEol = (text) => text.replace(/\r\n/g, '\n').trimEnd();
+
+// An interrupted run (e.g. Ctrl+C during cmake) skips the cleanup below and leaves the
+// temporary patch behind. Undo it only when the leftovers are exactly our own files.
+function recoverInterruptedRun() {
+  const staged = lines(git(['-C', sourceRoot, 'diff', '--cached', '--name-only']));
+  const modified = lines(git(['-C', sourceRoot, 'diff', '--name-only']));
+  const untracked = lines(git(['-C', sourceRoot, 'ls-files', '--others', '--exclude-standard']));
+  if (staged.length === 0 && modified.length === 0 && untracked.length === 0) return;
+  const temporaryFiles = new Map([
+    [bindingRelative, [bindingFile, coreTemplate]],
+    [formatBindingRelative, [formatBindingFile, formatTemplate]],
+  ]);
+  const isLeftover = staged.length === 0
+    && modified.every((file) => file === cmakeRelative)
+    && untracked.every((file) => temporaryFiles.has(file))
+    && untracked.every((file) => {
+      const [path, template] = temporaryFiles.get(file);
+      return readFileSync(path).equals(readFileSync(template));
+    })
+    && (modified.length === 0 || normalizeEol(readFileSync(cmakeFile, 'utf8'))
+      === normalizeEol(patchCmake(git(['-C', sourceRoot, 'show', `HEAD:${cmakeRelative}`]))));
+  if (!isLeftover) {
+    throw new Error('MaterialX source must be clean before applying the temporary minimal-binding patch.');
+  }
+  console.warn('Removing the temporary minimal-binding patch left by an interrupted build.');
+  if (modified.length > 0) git(['-C', sourceRoot, 'checkout', '--', cmakeRelative]);
+  for (const file of untracked) unlinkSync(temporaryFiles.get(file)[0]);
+  if (git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']) !== '') {
+    throw new Error('MaterialX source must be clean before applying the temporary minimal-binding patch.');
+  }
+}
+
 if (!existsSync(cmakeFile) || !existsSync(coreTemplate) || !existsSync(formatTemplate)) {
   throw new Error('MaterialX source or binding template is missing.');
 }
@@ -35,31 +91,21 @@ const upstreamBase = git(['-C', sourceRoot, 'merge-base', pinnedRevision, 'HEAD'
 if (upstreamBase !== pinnedRevision) {
   throw new Error(`MaterialX source must include upstream ${pinnedRevision}; found ${revision}.`);
 }
-if (git(['-C', sourceRoot, 'status', '--porcelain', '--untracked-files=all']) !== '') {
-  throw new Error('MaterialX source must be clean before applying the temporary minimal-binding patch.');
-}
+recoverInterruptedRun();
 if (existsSync(bindingFile) || existsSync(formatBindingFile)) {
   throw new Error('Refusing to overwrite an existing minimal binding file.');
 }
 const originalCmake = readFileSync(cmakeFile, 'utf8');
-const coreDeps = /set\(CORE_DEPS[\s\S]*?\)/;
-const formatDeps = /set\(FORMAT_DEPS[\s\S]*?\)/;
-if (!coreDeps.test(originalCmake) || !formatDeps.test(originalCmake)) {
-  throw new Error('Could not locate the MaterialX Core and Format dependency declarations.');
-}
-const patchedCmake = originalCmake.replace(
-  coreDeps,
-  'set(CORE_DEPS ${CORE}JsMaterialXCoreMinimal.cpp\n    ${CORE}JsExceptions.cpp)',
-).replace(
-  formatDeps,
-  'set(FORMAT_DEPS ${FORMAT}JsMaterialXFormatMinimal.cpp\n    ${FORMAT}JsUtil.cpp\n    ${FORMAT}JsEnviron.cpp)',
-);
+const patchedCmake = patchCmake(originalCmake);
 const buildRoot = mkdtempSync(join(tmpdir(), 'materialx-core-minimal-'));
 const env = {
   ...process.env,
   MX_CORE_DIR: join(buildRoot, 'bin'),
   MX_LIB_ROOT: join(sourceRoot, 'libraries'),
 };
+
+// Ctrl+C also stops the running child; keep Node alive so the finally block restores the source.
+process.on('SIGINT', () => {});
 
 try {
   writeFileSync(cmakeFile, patchedCmake);

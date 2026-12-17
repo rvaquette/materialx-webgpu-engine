@@ -3380,7 +3380,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const create = function (this: unknown, init?: unknown): object {
         if (!new.target) throw new ScriptError('Use "new Simulation()".');
         const draft: Partial<SimulationInput> = { rate: SIMULATION_DEFAULTS.rate };
-        const properties: readonly (keyof SimulationInput)[] = ['code', 'passes', 'width', 'height', 'rate', 'inputs'];
+        const properties: readonly (keyof SimulationInput)[] = ['code', 'passes', 'width', 'height', 'rate', 'inputs', 'stateless'];
         const handle: object = new Proxy(Object.create(null) as object, {
           get: (_target, key) => {
             if (typeof key !== 'string' || key === 'then') return undefined;

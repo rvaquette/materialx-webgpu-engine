@@ -61,35 +61,9 @@ describe('grid simulations', () => {
   });
 
   it('advances by the missing steps, skips once passes after step 0 and writes live inputs', async () => {
-    vi.stubGlobal('GPUShaderStage', { COMPUTE: 4 });
-    vi.stubGlobal('GPUBufferUsage', { STORAGE: 128, COPY_DST: 8, COPY_SRC: 4, UNIFORM: 64 });
-    vi.stubGlobal('GPUTextureUsage', { TEXTURE_BINDING: 4 });
+    const gpu = fakeDevice();
     try {
-      const log: string[] = [];
-      const writes: Array<{ offset: number; data: number[] }> = [];
-      const object = () => ({ destroy: () => undefined, createView: () => ({}) });
-      const device = {
-        limits: { maxStorageBufferBindingSize: 1 << 27, maxBufferSize: 1 << 28 },
-        createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
-        createBindGroupLayout: object, createPipelineLayout: object, createBindGroup: object, createBuffer: object,
-        createTexture: object, createSampler: object,
-        createComputePipelineAsync: async ({ compute }: { compute: { entryPoint: string } }) => compute.entryPoint,
-        createCommandEncoder: () => ({
-          beginComputePass: () => ({
-            setPipeline: (pipeline: string) => log.push(pipeline), setBindGroup: () => undefined,
-            dispatchWorkgroups: () => undefined, end: () => undefined,
-          }),
-          copyBufferToBuffer: () => undefined,
-          clearBuffer: () => log.push('clear'),
-          finish: () => ({}),
-        }),
-        queue: {
-          writeBuffer: (_buffer: unknown, offset: number, data: unknown) => {
-            if (data instanceof Float32Array) writes.push({ offset, data: [...data.slice(0, 3)] });
-          },
-          submit: () => undefined,
-        },
-      } as unknown as GPUDevice;
+      const { device, log, writes } = gpu;
       const simulation = settings({ rate: 10, inputs: [5], passes: [{ name: 'a', once: true }, 'b'] });
       const layout = simulationLayout([{ simulation }])!;
       const { runtime } = await SimulationRuntime.create(device, layout);
@@ -97,6 +71,8 @@ describe('grid simulations', () => {
       expect(writes).toEqual([{ offset: 64 * 16, data: [5, 0, 0] }]);
       expect(runtime!.advance(0.25)).toBe(true);
       expect(log.splice(0)).toEqual(['mx_sim_pass0', 'mx_sim_pass1', 'mx_sim_pass1', 'mx_sim_pass1']);
+      // One submission per step: a heavy step never shares a command buffer with others.
+      expect(gpu.submits).toBe(3);
       expect(runtime!.advance(0.29)).toBe(false);
       runtime!.advance(0.35);
       expect(log.splice(0)).toEqual(['mx_sim_pass1']);
@@ -109,4 +85,70 @@ describe('grid simulations', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('computes only the last step of a stateless simulation, after step 0', async () => {
+    const gpu = fakeDevice();
+    try {
+      const simulation = settings({ rate: 10, stateless: true, passes: [{ name: 'a', once: true }, 'b'] });
+      const { runtime } = await SimulationRuntime.create(gpu.device, simulationLayout([{ simulation }])!);
+      runtime!.advance(0.95);
+      // step 0 (with the once pass), then step 9 only
+      expect(gpu.log.splice(0)).toEqual(['mx_sim_pass0', 'mx_sim_pass1', 'mx_sim_pass1']);
+      expect(gpu.frames.splice(0)).toEqual([0, 9]);
+      runtime!.advance(2.05);
+      expect(gpu.log.splice(0)).toEqual(['mx_sim_pass1']);
+      expect(gpu.frames.splice(0)).toEqual([20]);
+      // going back keeps the once pass and recomputes the target step alone
+      runtime!.advance(0.35);
+      expect(gpu.log.splice(0)).toEqual(['mx_sim_pass1']);
+      expect(gpu.frames.splice(0)).toEqual([3]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
+
+/** WebGPU stand-in recording pass pipelines, step frames, buffer writes and submissions. */
+function fakeDevice() {
+  vi.stubGlobal('GPUShaderStage', { COMPUTE: 4 });
+  vi.stubGlobal('GPUBufferUsage', { STORAGE: 128, COPY_DST: 8, COPY_SRC: 4, UNIFORM: 64 });
+  vi.stubGlobal('GPUTextureUsage', { TEXTURE_BINDING: 4 });
+  const gpu = {
+    log: [] as string[], frames: [] as number[], writes: [] as Array<{ offset: number; data: number[] }>, submits: 0,
+    device: undefined as unknown as GPUDevice,
+  };
+  let stepFrames: number[] = [];
+  const object = () => ({ destroy: () => undefined, createView: () => ({}) });
+  gpu.device = {
+    limits: { maxStorageBufferBindingSize: 1 << 27, maxBufferSize: 1 << 28 },
+    createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+    createBindGroupLayout: object, createPipelineLayout: object, createBindGroup: object, createBuffer: object,
+    createTexture: object, createSampler: object,
+    createComputePipelineAsync: async ({ compute }: { compute: { entryPoint: string } }) => compute.entryPoint,
+    createCommandEncoder: () => ({
+      beginComputePass: () => ({
+        setPipeline: (pipeline: string) => gpu.log.push(pipeline),
+        // the dynamic offset selects the step's (frame, time) record
+        setBindGroup: (_index: number, _group: unknown, offsets: number[]) => {
+          const frame = stepFrames[offsets[0]! / 256]!;
+          if (gpu.frames.at(-1) !== frame) gpu.frames.push(frame);
+        },
+        dispatchWorkgroups: () => undefined, end: () => undefined,
+      }),
+      copyBufferToBuffer: () => undefined,
+      clearBuffer: () => gpu.log.push('clear'),
+      finish: () => ({}),
+    }),
+    queue: {
+      writeBuffer: (_buffer: unknown, offset: number, data: unknown) => {
+        if (data instanceof Float32Array) gpu.writes.push({ offset, data: [...data.slice(0, 3)] });
+        if (data instanceof ArrayBuffer) {
+          const view = new DataView(data);
+          stepFrames = Array.from({ length: data.byteLength / 256 }, (_, step) => view.getUint32(step * 256, true));
+        }
+      },
+      submit: () => { gpu.submits++; },
+    },
+  } as unknown as GPUDevice;
+  return gpu;
+}

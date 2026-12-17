@@ -139,12 +139,19 @@ export class SimulationRuntime {
       changed = true;
       const { base, buffers } = program.grid;
       let encoder = device.createCommandEncoder({ label: 'Simulation steps' });
+      // A stateless simulation only depends on the instant: after step 0 (its `once` passes), only
+      // the last step is computed, so a slow step never makes the view catch up on more of them.
+      const stateless = program.settings.stateless;
       if (target < program.steps) {
-        encoder.clearBuffer(this.buffer, base * CELL_BYTES, program.grid.inputs * CELL_BYTES);
-        program.steps = 0;
+        if (stateless && target > 0) program.steps = target - 1;
+        else {
+          encoder.clearBuffer(this.buffer, base * CELL_BYTES, program.grid.inputs * CELL_BYTES);
+          program.steps = 0;
+        }
       }
       while (program.steps < target) {
-        const count = Math.min(STEPS_PER_SUBMIT, target - program.steps);
+        if (stateless && program.steps > 0) program.steps = Math.max(program.steps, target - 1);
+        const count = stateless ? 1 : Math.min(STEPS_PER_SUBMIT, target - program.steps);
         const data = new DataView(new ArrayBuffer(count * SIMULATION_STEP_STRIDE));
         for (let step = 0; step < count; step++) {
           const frame = program.steps + step;

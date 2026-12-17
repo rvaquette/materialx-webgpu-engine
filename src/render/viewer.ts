@@ -383,8 +383,9 @@ interface SceneRender {
   readLinearPathTrace: () => Promise<Float32Array>;
   /** Moves, hides, deforms or relights the scene without reloading it. */
   applyDynamics: (update: SceneDynamicUpdate) => void;
-  /** Scene time in seconds for GPU implicit-surface fields; restarts accumulation unless kept. */
-  setImplicitTime: (seconds: number, keepAccumulation: boolean) => void;
+  /** Scene time in seconds for GPU implicit-surface fields; restarts accumulation unless kept.
+   *  Resolves once the simulation steps it submitted are done (undefined when none). */
+  setImplicitTime: (seconds: number, keepAccumulation: boolean) => Promise<void> | undefined;
   /** Live inputs of a running simulation (SimulationRuntime.setInputs). */
   setSimulationInputs: (key: string, values: readonly number[]) => void;
   renderDisney: (targetView: GPUTextureView, accumulate: boolean) => void;
@@ -2335,10 +2336,13 @@ export class InteractiveViewer {
     if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
     await this.#updateGpuParticles(time);
     if ((this.#loaded?.animation?.source ?? this.#loaded?.scene) !== source || this.#time !== time) return;
-    this.#current?.setImplicitTime(this.#implicitSeconds(loaded), options.keepAccumulation ?? false);
+    const simulationDone = this.#current?.setImplicitTime(this.#implicitSeconds(loaded), options.keepAccumulation ?? false);
     this.#applyDynamicState(options.keepAccumulation ?? false, materialsChanged);
     await this.#applyTopologyChanges();
     await this.#updateCameraAdaptiveSubdivision();
+    // Callers that step time every frame (onFrame, playback) wait for the GPU: a step slower than a
+    // frame never piles up queued work.
+    await simulationDone;
   }
 
   /**
@@ -5646,9 +5650,9 @@ export class InteractiveViewer {
         this.#ptDisplayDirty = true;
       },
       setImplicitTime: (seconds, keepAccumulation) => {
-        if (seconds === implicitSeconds || !resources.implicits?.size) return;
+        if (seconds === implicitSeconds || !resources.implicits?.size) return undefined;
         implicitSeconds = seconds;
-        simulation?.advance(seconds);
+        const stepped = simulation?.advance(seconds) ?? false;
         if (pathTraceScene?.implicit) pathTraceScene.implicit.time = seconds;
         for (const { buffer, draw } of frameUniforms) writeImplicitDraw(buffer, draw);
         if (pathTracer && !keepAccumulation) {
@@ -5657,6 +5661,7 @@ export class InteractiveViewer {
         }
         this.#rasterDirty = true;
         this.#ptDisplayDirty = true;
+        return stepped ? device.queue.onSubmittedWorkDone() : undefined;
       },
       renderDisney,
       reportFrameTime: (milliseconds) => pathTracer?.reportFrameTime(milliseconds),
