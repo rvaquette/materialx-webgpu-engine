@@ -2,7 +2,7 @@ import { fromResolvedGraph, nodeType, toScriptProgram, type ScriptNodeDef, type 
 import type { ResolvedGraph } from './graph.ts';
 
 function constructor(def: ScriptNodeDef, library: ScriptLibrary): string {
-  const variant = library.variantArgument(def);
+  const variant = library.constructorArgument(def);
   return `new ${def.className}(${variant === undefined ? '' : JSON.stringify(variant)})`;
 }
 

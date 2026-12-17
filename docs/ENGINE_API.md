@@ -158,6 +158,13 @@ l'exécutable). Elle rend la scène avec ses matériaux USD, puis avec chaque
 
 ## Journal
 
+### 0.2.0
+
+- Changement incompatible : `EngineStatus.pathTracingView` est désormais du
+  nouveau type `PathTraceView`, qui accepte aussi les vues AOV personnalisées
+  `custom:<nom>` en plus de `beauty`, `albedo`, `normal`, `depth`, `variance`,
+  `emission` et `transmission`.
+
 ### 0.1.2
 
 - Exploitation : `capabilities`, `diagnostics`, `exportDiagnostics()`,

@@ -106,6 +106,7 @@ describe('script editor language support', () => {
     expect(scriptCompletions('x = new Sph', code, LIBRARY)?.items[0]).toMatchObject({ label: 'Sphere', insert: 'Sphere()' });
     expect(scriptVariables(code, LIBRARY).get('ball')?.inputs.map(port => port.name)).toEqual([
       'radius', 'resolution', 'translate', 'rotate', 'scale', 'visible', 'material', 'deform', 'deformers',
+      'translateKeyframes', 'visibilityKeyframes', 'scaleKeyframes',
     ]);
     expect(scriptCompletions(`${code}ball.re`, code, LIBRARY)?.items.map(item => item.label)).toEqual(['resolution']);
     const at = (text: string, offset = 1) => scriptHover(code, code.indexOf(text) + offset, LIBRARY);

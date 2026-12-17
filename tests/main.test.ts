@@ -15,29 +15,42 @@ const state = vi.hoisted(() => ({
   limits: vi.fn(),
   restart: vi.fn(),
 }));
-vi.mock('../src/viewer-ui.ts', () => ({
-  startViewerUi: vi.fn(async (_canvas: unknown, ui: ViewerUiState, actions: ViewerUiActions) => {
-    state.ui = ui;
-    state.actions = actions;
-    return vi.fn();
-  }),
-}));
 vi.mock('../src/render/viewer.ts', () => ({
   InteractiveViewer: class {
-    objects = [];
-    lights = [];
-    variantSets = [];
-    timeline = undefined;
     constructor(options: { onStatus: (status: ViewerStatus) => void; onShaderErrors: (errors: readonly ShaderCompilationError[]) => void }) {
       state.onStatus = options.onStatus;
       state.onShaderErrors = options.onShaderErrors;
+      const members: Record<string, unknown> = {
+        objects: [], lights: [], variantSets: [], timeline: undefined, sceneCameras: [], sceneLights: [], objectStates: [],
+        selectedCameraPath: undefined, time: 0, canEditSceneStructure: false, hasTimeDependentMaterial: false,
+        backend: 'raster', rasterQuality: 'interactive', pathTracingDepth: 8, pathTracingTemporalHistory: 0,
+        pathTracingView: 'beauty', pathTracingPaused: false, pathTracingAdaptive: false,
+        pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },
+        gpuMemory: { buffers: 0, textures: 0, total: 0, textureLimit: 0 },
+        load: state.load, setBackend: vi.fn(), setEnvironmentEnabled: state.environment, setPathTracingAdaptive: state.adaptive,
+        setPathTracingLimits: state.limits, restartPathTracing: state.restart, snapshotState: vi.fn(() => ({ scene: undefined })),
+      };
+      // Any other member is a spy, so the viewer API can grow without breaking this harness.
+      return new Proxy(members, {
+        get(target, key) {
+          if (typeof key === 'symbol' || key in target || key === 'then') return target[key as string];
+          const method = vi.fn();
+          target[key] = method;
+          return method;
+        },
+      });
     }
-    load = state.load;
-    setBackend = vi.fn();
-    setEnvironmentEnabled = state.environment;
-    setPathTracingAdaptive = state.adaptive;
-    setPathTracingLimits = state.limits;
-    restartPathTracing = state.restart;
+  },
+}));
+vi.mock('../src/ui/render-settings.ts', async (original) => ({
+  ...await original<typeof import('../src/ui/render-settings.ts')>(),
+  // lil-gui needs a real DOM; the panel receives the UI state and actions the tests drive.
+  RenderSettingsPanel: class {
+    update = vi.fn();
+    constructor(_element: unknown, ui: ViewerUiState, actions: ViewerUiActions) {
+      state.ui = ui;
+      state.actions = actions;
+    }
   },
 }));
 vi.mock('../src/ui/workbench.ts', () => ({
@@ -47,6 +60,15 @@ vi.mock('../src/ui/workbench.ts', () => ({
     toggle = vi.fn();
     isVisible = vi.fn(() => false);
     onVisibilityChange = vi.fn();
+    onNavigationChange = vi.fn();
+    canGoBack = vi.fn(() => false);
+    goBack = vi.fn();
+    showCompact = vi.fn();
+    setCompactMode = vi.fn();
+    applyPreset = vi.fn();
+    resetLayout = vi.fn();
+    init = vi.fn();
+    dispose = vi.fn();
     register = vi.fn();
   },
 }));
@@ -61,6 +83,7 @@ vi.mock('../src/materialx/node-reference-panel.ts', () => ({
 vi.mock('../src/materialx/script-editor.ts', () => ({
   attachScriptEditor: vi.fn(() => ({
     toggle: vi.fn(),
+    refreshSelection: vi.fn(),
     editor: Promise.resolve({ script: '', focus: vi.fn() }),
   })),
 }));
@@ -72,11 +95,40 @@ vi.mock('../src/materialx/script-api.ts', async (original) => {
   };
 });
 
-function element() {
-  return {
-    hidden: false, textContent: '', setAttribute: vi.fn(), addEventListener: vi.fn(),
-    classList: { add: vi.fn() },
+/** Page elements the tests inspect, by id; `#id` selectors resolve to them too. */
+let namedElements: Record<string, unknown> = {};
+const byId = (id: string): any => namedElements[id] ?? element();
+const select = (selector: string): any => selector.startsWith('#') ? byId(selector.slice(1)) : element();
+
+/** Stand-in DOM element: the listed state, and a spy returning another stand-in for any other method. */
+function element(): any {
+  const children: unknown[] = [];
+  const base = {
+    hidden: false, textContent: '', value: '', checked: false, disabled: false, className: '', innerHTML: '', title: '',
+    style: { setProperty: vi.fn(), removeProperty: vi.fn() }, dataset: {}, children,
+    setAttribute: vi.fn(), removeAttribute: vi.fn(), getAttribute: vi.fn(() => null), toggleAttribute: vi.fn(),
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    append: vi.fn((...nodes: unknown[]) => { children.push(...nodes); }),
+    appendChild: vi.fn((node: unknown) => { children.push(node); return node; }),
+    replaceChildren: vi.fn((...nodes: unknown[]) => { children.splice(0, children.length, ...nodes); }),
+    querySelector: vi.fn(select), querySelectorAll: vi.fn(() => []), closest: vi.fn(() => null),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }),
+    classList: { add: vi.fn(), remove: vi.fn(), toggle: vi.fn(), contains: vi.fn(() => false) },
   };
+  // innerHTML is not parsed: markup children read through these are detached stand-ins. Not
+  // enumerable, so spreading or comparing an element does not walk an endless chain of them.
+  Object.defineProperties(base, {
+    firstElementChild: { get: () => children[0] ?? element() },
+    lastElementChild: { get: () => children.at(-1) ?? element() },
+  });
+  return new Proxy(base, {
+    get(target, key, receiver) {
+      if (typeof key === 'symbol' || key in target || key === 'then' || key === 'toJSON') return Reflect.get(target, key, receiver);
+      const method = vi.fn(() => element());
+      (target as Record<string, unknown>)[key] = method;
+      return method;
+    },
+  });
 }
 
 describe('viewer loading indicator', () => {
@@ -87,7 +139,7 @@ describe('viewer loading indicator', () => {
   const shaderDiagnostics = element();
   const importMessages = element();
   const importDiagnostics = element();
-  const canvas = { ...element(), getContext: () => ({ configure: vi.fn() }) };
+  const canvas = Object.assign(element(), { getContext: () => ({ configure: vi.fn() }) });
   let finishLoad: () => void;
 
   beforeEach(() => {
@@ -107,20 +159,40 @@ describe('viewer loading indicator', () => {
       output.textContent = '';
     }
     canvas.setAttribute.mockClear();
-    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('location', { origin: 'http://localhost', search: '' });
+    namedElements = {
+      view: canvas, ui: canvas, status, 'busy-indicator': indicator, 'pathtracing-spp': spp,
+      'shader-messages': shaderMessages, 'shader-diagnostics': shaderDiagnostics,
+      'import-messages': importMessages, 'import-diagnostics': importDiagnostics,
+    };
     vi.stubGlobal('document', {
       baseURI: 'http://localhost/',
-      getElementById: (id: string) => ({
-        view: canvas, ui: canvas, status, 'busy-indicator': indicator, 'pathtracing-spp': spp,
-        'shader-messages': shaderMessages, 'shader-diagnostics': shaderDiagnostics,
-        'import-messages': importMessages, 'import-diagnostics': importDiagnostics,
-      })[id] ?? element(),
+      getElementById: byId,
       addEventListener: vi.fn(),
-      querySelector: () => null,
+      createElement: () => element(),
+      createElementNS: () => element(),
+      createTextNode: (text: string) => ({ textContent: text }),
+      createDocumentFragment: () => element(),
+      body: element(),
+      documentElement: element(),
+      querySelector: select,
       querySelectorAll: () => [],
     });
     vi.stubGlobal('HTMLButtonElement', class {});
+    vi.stubGlobal('Option', class { constructor(public text = '', public value = '') {} });
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 0));
+    vi.stubGlobal('ResizeObserver', class { observe = vi.fn(); unobserve = vi.fn(); disconnect = vi.fn(); });
+    vi.stubGlobal('window', Object.assign(element(), {
+      devicePixelRatio: 1, innerWidth: 1280, innerHeight: 800, visualViewport: null,
+      matchMedia: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    }));
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, String(value)); },
+      removeItem: (key: string) => { stored.delete(key); }, clear: () => stored.clear(),
+      key: (index: number) => [...stored.keys()][index] ?? null, get length() { return stored.size; },
+    });
     const device = { addEventListener: vi.fn((type: string, handler: (event: Event) => void) => {
       if (type === 'uncapturederror') state.gpuError = handler;
     }), lost: new Promise(() => {}) };
@@ -156,7 +228,7 @@ describe('viewer loading indicator', () => {
   }, 30000);
 
   it('accepts 1024x768 from the URL without making the canvas square', async () => {
-    vi.stubGlobal('location', { search: '?res=1024x768' });
+    vi.stubGlobal('location', { origin: 'http://localhost', search: '?res=1024x768' });
     await import('../src/main.ts');
     await settle();
     expect(state.ui?.resolution).toBe('1024x768');
@@ -221,6 +293,8 @@ describe('viewer loading indicator', () => {
     expect(status.hidden).toBe(false);
 
     state.actions!.scene('/scenes/pathtracer/ajax.usda');
+    // Loading first stops the camera timeline, then clears the previous scene's diagnostics.
+    await settle();
     expect(shaderDiagnostics.hidden).toBe(true);
     expect(shaderMessages.textContent).toBe('');
     expect(state.ui?.shaderErrors).toBe('');

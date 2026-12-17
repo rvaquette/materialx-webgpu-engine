@@ -352,9 +352,11 @@ positif) ; elle est exportée comme un prim USD `PointLight` et éclaire en rast
   rechargement ; sinon (forme, résolution, matériau, valeurs de ses nœuds, `deform`, ajout ou
   suppression) la scène est reconstruite en gardant la caméra.
 - **Matériau par défaut** : sans `material`, l'objet reçoit un `standard_surface` par défaut.
-- **Noms** : `Plane` couvre les grilles ; aucun nom de primitive ne masque de nœud de la
-  bibliothèque standard. Si une bibliothèque chargée définit un nœud de même nom de classe, la
-  primitive l'emporte et `log` le signale.
+- **Noms** : `Plane` couvre les grilles. Deux classes de scène portent le nom d'un nœud de la
+  bibliothèque standard, `Volume` (nœud `volume`) et `Difference` (composition `difference`) :
+  elles créent le nœud MaterialX quand elles reçoivent son type, par exemple
+  `new Volume("material")` ou `new Difference("color3")`. Si une bibliothèque chargée définit un
+  autre nœud de même nom de classe qu'une primitive, la primitive l'emporte et `log` le signale.
 - `objects()` retourne les chemins des primitives tant que la scène scriptée est affichée ;
   `setTransform`, `assign`… acceptent ces chemins (un `assign` est perdu à la reconstruction
   suivante : préférer `x.material`).
@@ -472,7 +474,9 @@ la boîte de marche suit la caméra (centre X/Z objet sous l'œil) tandis que le
 dans le monde : un relief défini partout paraît infini, sans agrandir la boîte (ni le coût de la
 marche). La précision `f32` des coordonnées monde reste la seule limite pratique.
 
-Limites : 8 instances au plus par scène en path tracing ; pas d'ombre portée dans les shadow
+Limites : 64 instances au plus par scène en path tracing ; chaque rayon ne marche que les
+instances dont le BVH atteint une face de la boîte proxy, celles dont la boîte contient son
+origine et celles en `follow: true`. Pas d'ombre portée dans les shadow
 maps du raster (le path tracer calcule les ombres) ; non pris en charge par le moteur Disney, les
 booléens et les déformeurs. USD enregistre la boîte proxy et le code dans
 `engine:implicit` ; le script reste la source du champ. Les caméras perspectives doivent être
@@ -606,6 +610,22 @@ une `Sphere` séparée en argent sombre, que le path tracer éclaire par la lumi
 | Raster | Path tracing (64 échantillons débruités) |
 |---|---|
 | ![Raster](images/silver-tilings/silver-tilings-raster.png) | ![Path tracing](images/silver-tilings/silver-tilings-pathtracing.png) |
+
+`examples/scripts/iq-primitives.js` porte « Raymarching - Primitives » d'Inigo Quilez
+([Shadertoy Xds3zN](https://www.shadertoy.com/view/Xds3zN), MIT) avec un `ImplicitSurface`
+par primitive : 22 champs placés par leur translation, chacun avec son propre document MaterialX
+chargé par `load()`. Ces documents sont des exemples officiels de MaterialX (StandardSurface,
+OpenPBR, glTF PBR et UsdPreviewSurface : or, jade, perle, chrome, cuivre, miel, verre teinté,
+velours, film mince, marbre procédural, bulle de savon…), copiés sans modification dans
+`public/examples/materials/materialx/` (Apache-2.0). Les fonctions de distance sont celles
+d'iq en WGSL : les surcharges GLSL reçoivent des noms distincts (`sdCylinderV`/`sdCylinderSeg`…)
+et les affectations de swizzle sont reconstruites. Le sol est un `Plane` en `Checkerboard` et la
+caméra suit son orbite. Le path tracer marche les 22 instances (ombres comprises) ; le raster
+ne les projette pas dans ses shadow maps.
+
+| Raster | Path tracing (64 échantillons débruités) |
+|---|---|
+| ![Raster](images/iq-primitives/iq-primitives-raster.png) | ![Path tracing](images/iq-primitives/iq-primitives-pathtracing.png) |
 
 ### Poils et cheveux (`HairSystem`)
 

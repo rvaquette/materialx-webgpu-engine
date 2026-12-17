@@ -404,6 +404,14 @@ export class ScriptLibrary {
     return variants.find(candidate => nodeType(candidate) === nodeType(def)) === def ? nodeType(def) : def.name;
   }
 
+  /** Script constructor argument for `def`: a primitive or boolean operator of the same class name
+   *  (`Volume`, `Difference`) only builds the MaterialX node when given its type, so the preferred
+   *  variant is named too. */
+  constructorArgument(def: ScriptNodeDef): string | undefined {
+    return this.variantArgument(def) ?? (Object.hasOwn(SCRIPT_PRIMITIVES, def.className)
+      || Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, def.className) ? nodeType(def) : undefined);
+  }
+
   /** Read every `<nodedef>` of MaterialX library documents, resolving `inherit` and versions. */
   static fromXml(texts: Iterable<string>): ScriptLibrary {
     const elements = new Map<string, XmlElement>();
@@ -3514,8 +3522,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return create;
     }
     if (Object.hasOwn(SCRIPT_PRIMITIVES, identifier)) {
+      const category = library.categoryOf(identifier);
       const primitive = function (this: unknown, properties?: unknown): object {
         if (!new.target) throw new ScriptError(`Use "new ${identifier}()".`);
+        // A type name selects the MaterialX node this primitive hides (`new Volume("material")`).
+        if (typeof properties === 'string' && category !== undefined) return handleFor(createNode(library.resolve(category, properties)));
         return createPrimitive(identifier, properties);
       };
       classes.set(identifier, primitive);
@@ -3538,8 +3549,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return create;
     }
     if (Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, identifier)) {
+      const category = library.categoryOf(identifier);
       const boolean = function (this: unknown, properties?: unknown): object {
         if (!new.target) throw new ScriptError(`Use "new ${identifier}()".`);
+        // A type name selects the MaterialX node this operator hides (`new Difference("color3")`).
+        if (typeof properties === 'string' && category !== undefined) return handleFor(createNode(library.resolve(category, properties)));
         return createBooleanOperation(identifier, properties);
       };
       classes.set(identifier, boolean);
@@ -4075,7 +4089,7 @@ export function toScriptProgram(
   graph.nodes.forEach(visit);
   const declarations = ordered.map((node) => {
     const name = names.get(node)!;
-    const variant = library.variantArgument(node.def);
+    const variant = library.constructorArgument(node.def);
     const lines = [`${name} = new ${node.def.className}(${variant === undefined ? '' : JSON.stringify(variant)});`];
     if (node.colorspace) lines.push(`${name}.colorspace = ${JSON.stringify(node.colorspace)};`);
     for (const [input, value] of node.inputs) {

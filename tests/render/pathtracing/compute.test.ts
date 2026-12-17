@@ -7,7 +7,7 @@ import {
   pathTraceTileCount,
   PathTraceBackend,
   PT_COMPUTE_ENTRY,
-  PT_UNIFORM_FLOATS,
+  PT_BASE_UNIFORM_SIZE,
   PT_WORKGROUP_SIZE,
   pathTraceOpaqueScene,
 } from '../../../src/render/pathtracing/compute.ts';
@@ -834,7 +834,7 @@ describe('buildPathTraceUniform layout', () => {
 
   it('packs invViewProj, eye, light, environment and frame counters', () => {
     const u = buildPathTraceUniform(fakeScene(), 7, 2, 320, 180);
-    expect(u.length).toBe(PT_UNIFORM_FLOATS);
+    expect(u.length).toBe(PT_BASE_UNIFORM_SIZE / 4);
     // invViewProj occupies floats 0..15 (identity).
     expect(u[0]).toBeCloseTo(1);
     expect(u[5]).toBeCloseTo(1);

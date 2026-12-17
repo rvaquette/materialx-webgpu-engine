@@ -23,8 +23,8 @@ export interface ImplicitSurfaceSettings {
 }
 
 export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005, follow: false } as const;
-/** Implicit instances per scene the path tracer uniform can describe. */
-export const MAX_IMPLICIT_INSTANCES = 8;
+/** Implicit instances per scene the path tracer uniform can describe (the BVH picks the ones a ray crosses). */
+export const MAX_IMPLICIT_INSTANCES = 64;
 /** Primvar name exposing `attributes(p, time)` to MaterialX (`geompropvalue` vector4). */
 export const IMPLICIT_ATTRIBUTE_PRIMVAR = 'sdf';
 /** vec4 records per implicit instance in the path-tracing uniform. */

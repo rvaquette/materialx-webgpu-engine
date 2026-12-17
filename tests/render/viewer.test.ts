@@ -14,7 +14,7 @@ import { JsDenoiser } from '../../src/render/pathtracing/js-denoiser.ts';
 import { compileEditableMaterial, editableSceneMaterials, materialUniformData } from '../../src/render/material-parameters.ts';
 import { applySceneDisplacement } from '../../src/render/displacement.ts';
 import { uploadMaterialTextures } from '../../src/render/usd-scene-assets.ts';
-import { PT_UNIFORM_SIZE, pathTraceTile, pathTraceTileCount } from '../../src/render/pathtracing/compute.ts';
+import { PT_BASE_UNIFORM_SIZE, pathTraceTile, pathTraceTileCount } from '../../src/render/pathtracing/compute.ts';
 import type { ShaderCompilationError } from '../../src/gpu/shader-diagnostics.ts';
 import { exportCompiledMaterial, exportCompiledScene } from '../../src/scene/compiled-scene.ts';
 import { exportSurfaceGraph } from '../../src/materialx/graph-export.ts';
@@ -522,7 +522,7 @@ describe('interactive viewer resource lifecycle', () => {
       await viewer.renderPathTraceTo(target, samples);
       const tiles = pathTraceTileCount(width, height);
       const uniforms = device.queue.writeBuffer.mock.calls.map(call => call[2])
-        .filter((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_UNIFORM_SIZE);
+        .filter((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_BASE_UNIFORM_SIZE);
       expect(pass.dispatchWorkgroups).toHaveBeenCalledTimes(tiles * samples);
       expect(uniforms.map(u => Array.from(u.subarray(32, 36)))).toEqual(
         Array.from({ length: tiles * samples }, (_, i) => [Math.floor(i / tiles), 1, width, height]),
@@ -2493,7 +2493,7 @@ describe('interactive viewer resource lifecycle', () => {
     expect(device.queue.submit).toHaveBeenCalledTimes(64);
     expect(device.queue.onSubmittedWorkDone).toHaveBeenCalledTimes(64);
     const uniforms = device.queue.writeBuffer.mock.calls.map(call => call[2])
-      .filter((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_UNIFORM_SIZE);
+      .filter((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_BASE_UNIFORM_SIZE);
     const tileCount = pathTraceTileCount(512, 512);
     expect(uniforms).toHaveLength(64 * 16);
     for (const [index, data] of uniforms.entries()) {
@@ -2524,7 +2524,7 @@ describe('interactive viewer resource lifecycle', () => {
     device.queue.writeBuffer.mockClear();
     tick(100);
     const preview = device.queue.writeBuffer.mock.calls.map(call => call[2])
-      .find((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_UNIFORM_SIZE);
+      .find((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_BASE_UNIFORM_SIZE);
     expect(preview?.[82]).toBe(0);
   });
 
@@ -2561,7 +2561,7 @@ describe('interactive viewer resource lifecycle', () => {
       expect(statuses.at(-1)?.pathTracingProgress).toEqual({ elapsedSeconds: 1, stopReason: 'time-budget' });
       expect(statuses.at(-1)?.pathTracingMetrics?.budgetRemainingSeconds).toBe(0);
       const computeWrites = () => device.queue.writeBuffer.mock.calls.filter(call =>
-        call[2] instanceof Float32Array && call[2].byteLength === PT_UNIFORM_SIZE).length;
+        call[2] instanceof Float32Array && call[2].byteLength === PT_BASE_UNIFORM_SIZE).length;
       const writes = computeWrites();
       tick(3);
       viewer.setExposure(1);
@@ -2676,12 +2676,12 @@ describe('interactive viewer resource lifecycle', () => {
     await new Promise(r => setTimeout(r, 0));
     // Pause may redisplay once, never adding compute samples.
     const writes = device.queue.writeBuffer.mock.calls.filter(call =>
-      call[2] instanceof Float32Array && call[2].byteLength === PT_UNIFORM_SIZE).length;
+      call[2] instanceof Float32Array && call[2].byteLength === PT_BASE_UNIFORM_SIZE).length;
     complete();
     await Promise.resolve();
     await new Promise(r => setTimeout(r, 0));
     expect(device.queue.writeBuffer.mock.calls.filter(call =>
-      call[2] instanceof Float32Array && call[2].byteLength === PT_UNIFORM_SIZE)).toHaveLength(writes);
+      call[2] instanceof Float32Array && call[2].byteLength === PT_BASE_UNIFORM_SIZE)).toHaveLength(writes);
     viewer.setPathTracingPaused(false);
     tick(4);
     complete();
@@ -2809,14 +2809,16 @@ describe('interactive viewer resource lifecycle', () => {
     const { viewer, device, loaded } = await setup(true);
     viewer.setBackend('pathtracing');
     tick(0);
-    await new Promise(r => setTimeout(r, 20));
     const expected = buildEnvCdf(loaded.environment!.image);
-    const upload = device.queue.writeBuffer.mock.calls.find(call =>
-      call[2] instanceof Float32Array && call[2].length === expected.cdf.length && call[2][7] === expected.cdf[7]);
-    expect(upload).toBeDefined();
-    const cdfBuffer = upload![0];
-    expect(device.createBindGroup.mock.calls.some(([desc]) =>
-      Array.from(desc.entries).some(entry => entry.binding === 2 && 'buffer' in entry.resource && entry.resource.buffer === cdfBuffer))).toBe(true);
+    // The path tracer is built lazily: wait for the CDF upload and its bind group rather than a fixed delay.
+    await vi.waitFor(() => {
+      const upload = device.queue.writeBuffer.mock.calls.find(candidate =>
+        candidate[2] instanceof Float32Array && candidate[2].length === expected.cdf.length && candidate[2][7] === expected.cdf[7]);
+      expect(upload).toBeDefined();
+      const cdfBuffer = upload![0];
+      expect(device.createBindGroup.mock.calls.some(([desc]) =>
+        Array.from(desc.entries).some(entry => entry.binding === 2 && 'buffer' in entry.resource && entry.resource.buffer === cdfBuffer))).toBe(true);
+    }, { timeout: 4000 });
     const scene = await vi.mocked(buildCachedPathTraceScene).mock.results[0]!.value;
     expect(scene.environment.envTotalSum).toBe(expected.totalSum);
     expect(scene.environment.envResX).toBe(4);

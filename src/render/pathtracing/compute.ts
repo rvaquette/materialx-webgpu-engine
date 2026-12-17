@@ -54,13 +54,16 @@ export const PT_COMPUTE_ENTRY = 'mx_path_trace';
  *  texture radiance scale (x), panorama flag (y) and adaptive flag (z); 84..99 hold the optional
  *  display-only inverse background view-projection; 100..103 hold max depth,
  *  roulette depth, analytic light count and converted primary-camera flag;
- *  104..111 hold lens projection, aperture, focus and bokeh settings. */
+ *  104..111 hold lens projection, aperture, focus and bokeh settings. The implicit-surface block
+ *  follows; buffers are allocated for the largest one, uploads stop at the scene's last record. */
 export const PT_UNIFORM_FLOATS = 112 + 4 + MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4 * 4;
 /** First float of the implicit-surface block (time, count, then IMPLICIT_RECORD_VEC4 vec4 per instance);
  *  declared in the WGSL Uniforms only when the scene has implicit surfaces. */
 export const PT_IMPLICIT_UNIFORM_OFFSET = 112;
 /** Bytes in the path-trace uniform buffer. */
 export const PT_UNIFORM_SIZE = PT_UNIFORM_FLOATS * 4;
+/** Bytes uploaded for a scene without implicit surfaces. */
+export const PT_BASE_UNIFORM_SIZE = PT_IMPLICIT_UNIFORM_OFFSET * 4;
 
 interface PathTraceClosureDispatchSpec extends ClosureDispatchSpec {
   spatialSubsurface?: boolean;
@@ -195,7 +198,7 @@ struct Uniforms {
   lens : vec4<f32>, // projection, aperture radius, focus distance, blade count
   lensExtra : vec4<f32>, // blade rotation in radians, custom AOV parameter${implicit ? `
   implicitHeader : vec4<f32>, // x = scene time (s), y = implicit instance count
-  implicit : array<vec4<f32>, ${MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4}>, // worldToObject rows, reserved, bounds/settings` : ''}
+  implicit : array<vec4<f32>, ${MAX_IMPLICIT_INSTANCES * IMPLICIT_RECORD_VEC4}>, // worldToObject rows, world box + follow, reserved, bounds/settings` : ''}
 };
 
 @group(0) @binding(0) var<uniform> U : Uniforms;
@@ -2047,7 +2050,9 @@ export function buildPathTraceUniform(
   targetRelativeError = PT_CONVERGENCE_TARGET_RELATIVE_ERROR,
   lens?: import('../../materialx/engine-shaders.ts').ImageShaderSettings,
 ): Float32Array {
-  const d = new Float32Array(PT_UNIFORM_FLOATS);
+  const d = new Float32Array(scene.implicit
+    ? PT_IMPLICIT_UNIFORM_OFFSET + 4 + scene.implicit.instances.length * IMPLICIT_RECORD_VEC4 * 4
+    : PT_IMPLICIT_UNIFORM_OFFSET);
   d.set(scene.camera.invViewProj, 0);
   d.set([scene.camera.eye[0], scene.camera.eye[1], scene.camera.eye[2], fireflyClamp], 16);
   d.set([scene.light.direction[0], scene.light.direction[1], scene.light.direction[2], 0], 20);

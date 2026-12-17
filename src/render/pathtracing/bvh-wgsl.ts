@@ -12,6 +12,7 @@
 //   const RAY_EPS : f32 = 1.0e-4;
 // Binding indices are the caller's choice; only the symbol names are fixed.
 
+import { IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES } from '../../scene/implicit.ts';
 /** Node floats per BVH node (PT_NODE_FLOATS); callers declare `NODE_STRIDE` with this value. */
 export const BVH_NODE_STRIDE = 12;
 /** Floats per packed triangle (PT_TRIANGLE_FLOATS); callers declare `TRI_STRIDE` with this value. */
@@ -20,16 +21,20 @@ export const BVH_TRI_STRIDE = 19;
 /** Traversal + Moller-Trumbore triangle test over the packed buffers. `anyHit`
  *  returns at the first intersection (shadow/occlusion rays); otherwise the
  *  closest hit is kept. With `implicit`, triangles tagged as implicit-surface
- *  proxies (IMPLICIT_PROXY_SENTINEL in their first normal slot) are skipped by the
- *  triangle traversal; `traverse_min` then sphere-traces each implicit instance
- *  through `mx_implicit_hit` (declared by the caller) up to the triangle hit, once
- *  the traversal stack is dead, and reports the surface point, its world normal and
- *  object-space position/gradient in the Hit. */
+ *  proxies (IMPLICIT_PROXY_SENTINEL in their first normal slot, instance index in the
+ *  next) are not intersected: the triangle traversal flags their instance in a bitmask,
+ *  so only instances whose BVH leaves the ray reaches are candidates. `traverse_min` then
+ *  sphere-traces them through `mx_implicit_hit` (declared by the caller) up to the
+ *  triangle hit, once the traversal stack is dead, and reports the surface point, its
+ *  world normal and object-space position/gradient in the Hit. Boxes holding the ray
+ *  origin, whose exit face may lie beyond the closest triangle, and following boxes,
+ *  which slide away from their proxy, are added from the instance records. */
 export function bvhTraversalWgsl(ranges = false, implicit = false): string {
   return /* wgsl */ `
 struct Hit { t : f32, tri : u32, u : f32, v : f32, hitAny : bool${implicit
     ? ', implicitNormal : vec3f, implicitPosition : vec3f, implicitObjectNormal : vec3f' : ''} };
 ${implicit ? `
+const MX_IMPLICIT_WORDS : u32 = ${Math.ceil(MAX_IMPLICIT_INSTANCES / 32)}u;
 fn mx_implicit_proxy(tri : u32) -> bool {
   return tris[tri * TRI_STRIDE + 9u] < -1.0e29;
 }
@@ -95,21 +100,36 @@ fn traverse(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool) -> Hit {
 ${bvhTraverseFunction(false, implicit)}
 ${ranges ? bvhTraverseFunction(true) : ''}${implicit ? `
 fn traverse_min(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32) -> Hit {
-  var result = traverse_tris_min(ro, rd, tMax, anyHit, tMin);
+  var candidates : array<u32, MX_IMPLICIT_WORDS>;
+  var result = traverse_tris_min(ro, rd, tMax, anyHit, tMin, &candidates);
   if (anyHit && result.hitAny) { return result; }
-  // One field call site: every instance is marched by the same loop, clipped to the triangle hit.
-  for (var proxy = 0u; proxy < u32(U.implicitHeader.y); proxy++) {
-    let ih = mx_implicit_hit(proxy, ro, rd, tMin, result.t, anyHit);
-    if (ih.t > 0.0) {
-      result.hitAny = true;
-      result.t = ih.t;
-      result.tri = ih.tri;
-      if (anyHit) { return result; }
-      result.u = 0.0;
-      result.v = 0.0;
-      result.implicitNormal = ih.normal;
-      result.implicitPosition = ih.position;
-      result.implicitObjectNormal = ih.objectNormal;
+  let count = u32(U.implicitHeader.y);
+  // One field call site: every candidate is marched by the same loop, clipped to the closest hit so far.
+  for (var word = 0u; word < MX_IMPLICIT_WORDS; word++) {
+    var bits = candidates[word];
+    // The BVH only reaches proxy faces the ray crosses before the closest triangle: add the
+    // boxes that hold the origin (world bounds, record vec4 3/4) and the following ones (w flag).
+    for (var proxy = word * 32u; proxy < min(count, word * 32u + 32u); proxy++) {
+      let lo = U.implicit[proxy * ${IMPLICIT_RECORD_VEC4}u + 3u];
+      let hi = U.implicit[proxy * ${IMPLICIT_RECORD_VEC4}u + 4u];
+      if (lo.w > 0.5 || (all(ro >= lo.xyz) && all(ro <= hi.xyz))) { bits |= 1u << (proxy & 31u); }
+    }
+    loop {
+      if (bits == 0u) { break; }
+      let proxy = word * 32u + firstTrailingBit(bits);
+      bits &= bits - 1u;
+      let ih = mx_implicit_hit(proxy, ro, rd, tMin, result.t, anyHit);
+      if (ih.t > 0.0) {
+        result.hitAny = true;
+        result.t = ih.t;
+        result.tri = ih.tri;
+        if (anyHit) { return result; }
+        result.u = 0.0;
+        result.v = 0.0;
+        result.implicitNormal = ih.normal;
+        result.implicitPosition = ih.position;
+        result.implicitObjectNormal = ih.objectNormal;
+      }
     }
   }
   return result;
@@ -119,7 +139,7 @@ fn traverse_min(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin:
 
 function bvhTraverseFunction(range: boolean, implicit = false): string {
   return /* wgsl */ `
-fn ${range ? 'traverse_range' : implicit ? 'traverse_tris_min' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32${range ? ', firstTri: u32, endTri: u32' : ''}) -> Hit {
+fn ${range ? 'traverse_range' : implicit ? 'traverse_tris_min' : 'traverse_min'}(ro : vec3<f32>, rd : vec3<f32>, tMax : f32, anyHit : bool, tMin: f32${range ? ', firstTri: u32, endTri: u32' : ''}${implicit ? ', candidates : ptr<function, array<u32, MX_IMPLICIT_WORDS>>' : ''}) -> Hit {
   var result : Hit;
   result.t = tMax;
   result.hitAny = false;
@@ -139,7 +159,11 @@ fn ${range ? 'traverse_range' : implicit ? 'traverse_tris_min' : 'traverse_min'}
       for (var i = 0u; i < count; i = i + 1u) {
         let tri = triOrder[start + i];
 ${range ? '        if (tri < firstTri || tri >= endTri) { continue; }' : ''}${implicit ? `
-        if (mx_implicit_proxy(tri)) { continue; }` : ''}
+        if (mx_implicit_proxy(tri)) {
+          let proxy = u32(tris[tri * TRI_STRIDE + 10u]);
+          (*candidates)[proxy >> 5u] |= 1u << (proxy & 31u);
+          continue;
+        }` : ''}
         let h = intersect_tri_min(tri, ro, rd, closest,tMin);
         if (h.w > 0.5) {
           if (anyHit) {

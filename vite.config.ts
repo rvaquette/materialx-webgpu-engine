@@ -80,8 +80,12 @@ const materialxAssets = {
 
 export default defineConfig({
   base: './',
-  // scripts/*.test.mjs use node:test and run through `node --test` (see npm test).
-  test: { exclude: [...configDefaults.exclude, 'scripts/**/*.test.mjs', 'tests/playwright/**', '.tsupgrader/**'] },
+  // scripts/*.test.mjs use node:test and run through `node --test` (see npm test). Scene, BVH and
+  // shader-assembly tests take 1–3 s alone and exceed vitest's 5 s default when the suite runs in parallel.
+  test: {
+    exclude: [...configDefaults.exclude, 'scripts/**/*.test.mjs', 'tests/playwright/**', '.tsupgrader/**'],
+    testTimeout: 20_000,
+  },
   optimizeDeps: { exclude: ['@bokuweb/zstd-wasm', '@mori2003/jsimgui'] },
   resolve: {
     alias: [{

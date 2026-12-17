@@ -132,6 +132,7 @@ describe('assembleIrForwardShader (T058b)', () => {
     const { surface, shader } = forward('gltf_pbr', [value('dispersion', 'float', '0.35')]);
     expect(surface.features).toEqual({
       opaque: true, fuzz: false, coat: false, transmission: false, dispersion: false, thinFilm: false, lobeKinds: [4, 3, 1],
+      exactConductor: false, spatialSubsurface: false,
     });
     expect(shader.code).not.toContain('mx_closure_has_dispersion(c)');
     expect(shader.code).not.toContain('mx_forward_coated_diffuse');

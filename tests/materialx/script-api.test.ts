@@ -228,6 +228,20 @@ describe('material script library', () => {
       expect.objectContaining({ name: 'color', colorSpace: 'lin_rec709' }),
     ]);
   });
+
+  it('builds the MaterialX node a scene class hides when given its type, in scripts and generated code', async () => {
+    const library = ScriptLibrary.fromXml([`<materialx>
+      <nodedef name="ND_difference_color3" node="difference">
+        <input name="fg" type="color3" value="0, 0, 0" /><input name="bg" type="color3" value="0, 0, 0" />
+        <output name="out" type="color3" />
+      </nodedef>
+    </materialx>`]);
+    const graph = await runScript('blend = new Difference("color3");\ncut = new Difference();', library);
+    expect(graph.nodes.map(node => node.def.name)).toEqual(['ND_difference_color3']);
+    expect(library.constructorArgument(library.resolve('difference'))).toBe('color3');
+    expect(library.variantArgument(library.resolve('difference'))).toBeUndefined();
+    expect(toScript(graph, library)).toContain('new Difference("color3")');
+  });
 });
 
 describe('runScript', () => {

@@ -103,7 +103,8 @@ function compileDisplacementProgram(
   if (!displacementRef || !scaleRef) throw new Error('Displacement graph has no numeric output.');
   const ir = builder.build();
   if (!ir.params.length && !ir.primvars.length && !ir.textures.length
-      && ![...ir.exprs.values()].some(expression => expression.kind === 'input' || expression.kind === 'call')) {
+      && ![...ir.exprs.values()].some(expression => expression.kind === 'input'
+        || (expression.kind === 'call' && expression.op !== 'constant'))) {
     const value = evaluateIrRef(ir, displacementRef);
     if (value.every(component => component === 0)) return undefined;
   }

@@ -138,7 +138,7 @@ export function nodeReferenceEntries(library: ScriptLibrary): NodeReferenceEntry
 }
 
 export function nodeReferenceSignature(definition: ScriptNodeDef, library: ScriptLibrary): string {
-  const argument = library.variantArgument(definition);
+  const argument = library.constructorArgument(definition);
   return `new ${definition.className}(${argument === undefined ? '' : JSON.stringify(argument)})`;
 }
 

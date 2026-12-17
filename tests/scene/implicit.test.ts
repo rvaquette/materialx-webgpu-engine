@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { implicitLibraryWgsl, prefixImplicitCode, validateImplicitCode } from '../../src/scene/implicit.ts';
+import { implicitLibraryWgsl, MAX_IMPLICIT_INSTANCES, prefixImplicitCode, validateImplicitCode } from '../../src/scene/implicit.ts';
+import { bvhTraversalWgsl } from '../../src/render/pathtracing/bvh-wgsl.ts';
 import { packPathTraceImplicits, type PathTraceImplicits, type PathTraceTransformRange } from '../../src/render/pathtracing/scene-buffers.ts';
 import { multiply4, rotationAxis4, scaling4, translation4 } from '../../src/scene/transforms.ts';
 
@@ -46,6 +47,19 @@ fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }`;
     back.forEach((value, axis) => expect(value).toBeCloseTo(local[axis]!, 5));
     expect([...out.slice(4 + 24, 4 + 36)].map(value => Number(value.toFixed(4))))
       .toEqual([-1, -1, -1, 64, 1, 1, 1, 0.001, 0.5, 0.002, 0, 0]);
+    // Padded world box of the rotated, scaled and moved bounds; no follow flag.
+    const box = [...out.slice(16, 24)];
+    [-1, 0, 1].forEach((value, axis) => expect(box[axis]).toBeCloseTo(value - 4e-4, 5));
+    [3, 4, 5].forEach((value, axis) => expect(box[4 + axis]).toBeCloseTo(value + 4e-4, 5));
+    expect(box[3]).toBe(0);
+  });
+
+  it('lets the BVH pick implicit candidates and marches them from a single call site', () => {
+    const wgsl = bvhTraversalWgsl(false, true);
+    expect(wgsl).toMatch(/if \(mx_implicit_proxy\(tri\)\) \{\s+let proxy = u32\(tris\[tri \* TRI_STRIDE \+ 10u\]\);\s+\(\*candidates\)/);
+    expect(wgsl.match(/mx_implicit_hit\(/g)).toHaveLength(1);
+    expect(wgsl).toContain(`array<u32, MX_IMPLICIT_WORDS>`);
+    expect(wgsl).toContain(`const MX_IMPLICIT_WORDS : u32 = ${MAX_IMPLICIT_INSTANCES / 32}u;`);
   });
 
   it('slides a following box under the camera while the field keeps its object space', () => {
@@ -57,6 +71,7 @@ fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return rd; }`;
     packPathTraceImplicits(implicit, out, 0, [15, 3, -4]);
     expect([...out.slice(4, 8)]).toEqual([1, 0, 0, -10]);
     expect([...out.slice(28, 35)]).toEqual([4, -1, -5, 64, 6, 1, -3]);
+    expect(out[19]).toBe(1);
     implicit.instances[0]!.settings = settings;
     packPathTraceImplicits(implicit, out, 0, [15, 3, -4]);
     expect([...out.slice(28, 35)]).toEqual([-1, -1, -1, 64, 1, 1, 1]);

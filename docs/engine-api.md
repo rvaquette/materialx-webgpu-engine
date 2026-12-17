@@ -173,7 +173,7 @@ interface EngineStatus {
   pathTracingDenoise: boolean;
   denoiserComparison?: boolean;
   pathTracingAdaptive: boolean;
-  pathTracingView: "beauty" | "albedo" | "normal" | "depth" | "variance" | "emission" | "transmission";
+  pathTracingView: PathTraceView;
   pathTracingLimits: PathTraceRenderLimits;
   pathTracingProgress?: PathTraceProgress;
   pathTracingMetrics?: PathTraceMetrics;
@@ -357,6 +357,9 @@ interface PathTraceRenderLimits {
 
 // src/render/viewer.ts
 type PathTracerState = 'idle' | 'compiling' | 'ready' | 'error';
+
+// src/render/pathtracing/display.ts
+type PathTraceView = typeof PATH_TRACE_VIEWS[number]['value'] | `custom:${string}`;
 
 // src/render/pathtracing/convergence.ts
 interface PathTraceZoneConvergence {

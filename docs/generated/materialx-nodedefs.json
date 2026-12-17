@@ -10582,6 +10582,11 @@
           ]
         },
         {
+          "name": "radius",
+          "type": "float",
+          "default": 5
+        },
+        {
           "name": "wind",
           "type": "vector3",
           "default": [
@@ -10965,6 +10970,16 @@
           "name": "outlineThreshold",
           "type": "float",
           "default": 0.12
+        },
+        {
+          "name": "bloomStrength",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "bloomThreshold",
+          "type": "float",
+          "default": 1
         }
       ],
       "outputs": [
@@ -11133,6 +11148,16 @@
           "name": "outlineThreshold",
           "type": "float",
           "default": 0.12
+        },
+        {
+          "name": "bloomStrength",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "bloomThreshold",
+          "type": "float",
+          "default": 1
         }
       ],
       "outputs": [
@@ -13345,10 +13370,14 @@
           "type": "color3"
         }
       ],
-      "compatibility": "cpuProbeFailureDisneyRejected",
+      "compatibility": "cpuProbeDisneyRejected",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293
+        ]
       },
       "disneyProbe": {
         "status": "rejected",
@@ -13396,10 +13425,14 @@
           "type": "color3"
         }
       ],
-      "compatibility": "cpuProbeFailureDisneyRejected",
+      "compatibility": "cpuProbeDisneyRejected",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293
+        ]
       },
       "disneyProbe": {
         "status": "rejected",
@@ -13452,10 +13485,15 @@
           "type": "color4"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293,
+          0.1192769594192505
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13502,10 +13540,15 @@
           "type": "color4"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293,
+          0.1192769594192505
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13556,7 +13599,7 @@
       "cpuProbe": {
         "status": "evaluated",
         "value": [
-          0.2839881228019294
+          0.08634137153625487
         ]
       },
       "disneyProbe": {
@@ -13608,10 +13651,13 @@
           "type": "vector2"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13658,10 +13704,13 @@
           "type": "vector2"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13712,10 +13761,14 @@
           "type": "vector3"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13762,10 +13815,14 @@
           "type": "vector3"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13817,10 +13874,15 @@
           "type": "vector4"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293,
+          0.1192769594192505
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
@@ -13867,10 +13929,15 @@
           "type": "vector4"
         }
       ],
-      "compatibility": "cpuProbeFailure",
+      "compatibility": "cpuProbe",
       "cpuProbe": {
-        "status": "error",
-        "message": "Unexpected or non-finite result: 0.2839881228019294."
+        "status": "evaluated",
+        "value": [
+          0.08634137153625487,
+          -0.3366297378540039,
+          0.06834730339050293,
+          0.1192769594192505
+        ]
       },
       "disneyProbe": {
         "status": "not-tested",
