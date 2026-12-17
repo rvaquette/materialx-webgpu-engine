@@ -1,7 +1,0 @@
-Church Organ (General MIDI program 20) samples, MIDI notes 43 to 91: one file per semitone, named by MIDI note number.
-
-Source: FluidR3_GM SoundFont by Frank Wen, pre-rendered note by note by Benjamin Gleitzman's
-midi-js-soundfonts (https://github.com/gleitz/midi-js-soundfonts, FluidR3_GM/church_organ-mp3).
-Licensed under the Creative Commons Attribution 3.0 license:
-https://creativecommons.org/licenses/by/3.0/
-Files renamed from note names (e.g. Db3.mp3) to MIDI numbers; audio unchanged.
