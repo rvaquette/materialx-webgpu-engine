@@ -968,6 +968,14 @@ export class InteractiveViewer {
 
   get selectedCameraPath(): string | undefined { return this.#selectedCameraPath; }
 
+  /**
+   * Interactive camera of the loaded scene, i.e. `snapshotState().scene?.orbit` without walking
+   * every object's material parameters (camera commands read it many times per call).
+   */
+  get sceneOrbit(): OrbitCamera | undefined {
+    return this.#sceneEntry && this.#loaded ? this.#orbit : undefined;
+  }
+
   clearSceneCameraSelection(): void { this.#selectedCameraPath = undefined; }
 
   objectParameters(path: string, nodeId?: string): readonly MaterialParameter[] {

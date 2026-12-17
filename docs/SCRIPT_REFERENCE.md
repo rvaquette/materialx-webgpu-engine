@@ -1342,8 +1342,8 @@ comme l'export vidéo, sauf pendant la lecture propre de la caméra.
 | `cameraViews()` | `{ name }[]` | Noms des cadrages mémorisés dans le viewer. |
 | `await saveCameraView(name)` | — | Enregistre ou remplace le cadrage courant. |
 | `await goToCameraView(name, durationSeconds = 0)` | — | Applique un cadrage, immédiatement ou par transition (0 à 30 secondes). |
-| `await addCameraKeyframe(time)` | — | Enregistre ou remplace la pose courante à l'instant de timeline indiqué. |
-| `await removeCameraKeyframe(time)` | — | Supprime la clé caméra à cet instant ; échoue si aucune clé ne s'y trouve. |
+| `await addCameraKeyframe(time)` | — | Enregistre ou remplace la pose courante à l'instant de timeline indiqué. Non annulable : efface l'historique d'annulation (un script pose souvent des milliers de clés). |
+| `await removeCameraKeyframe(time)` | — | Supprime la clé caméra à cet instant ; échoue si aucune clé ne s'y trouve. Non annulable, comme `addCameraKeyframe`. |
 | `await setCameraTime(time)` | — | Évalue les poses clés de caméra à cet instant. |
 | `cameraPose()` | `{ eye, target, fov, near, far, distance, projection }` | Pose courante (`fov` en degrés), y compris après une navigation à la souris ou au clavier. |
 

@@ -22,7 +22,7 @@ vi.mock('../src/render/viewer.ts', () => ({
       state.onShaderErrors = options.onShaderErrors;
       const members: Record<string, unknown> = {
         objects: [], lights: [], variantSets: [], timeline: undefined, sceneCameras: [], sceneLights: [], objectStates: [],
-        selectedCameraPath: undefined, time: 0, canEditSceneStructure: false, hasTimeDependentMaterial: false,
+        selectedCameraPath: undefined, sceneOrbit: undefined, time: 0, canEditSceneStructure: false, hasTimeDependentMaterial: false,
         backend: 'raster', rasterQuality: 'interactive', pathTracingDepth: 8, pathTracingTemporalHistory: 0,
         pathTracingView: 'beauty', pathTracingPaused: false, pathTracingAdaptive: false,
         pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },

@@ -1498,8 +1498,13 @@ test('Scene and project propose les scripts de scène, sans liste dans le script
   await page.locator('#scene-project-button').click();
   await expect(menu).toBeEnabled();
   await expect(menu).toBeVisible();
-  await expect(page.getByTestId('script-console')).toContainText('scene-picker-autostart', { timeout: 120_000 });
+  // Running the scene script needs the WebGPU viewer.
+  test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans ce navigateur.');
+  // The console lives in the script results dialog, reachable once the editor is shown again.
   await tapMobileNavigation(page, '[data-panel="script"]');
+  await openResults(page);
+  await expect(page.getByTestId('script-console')).toContainText('scene-picker-autostart', { timeout: 120_000 });
+  await page.getByRole('button', { name: 'Close Script results' }).click();
   await expectCode(e, code);
   await expect(e.panel.getByTestId('script-examples')).toHaveCount(0);
 });

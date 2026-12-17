@@ -524,8 +524,9 @@ export class SoundShaderPlayback {
     const generation = ++this.#generation;
     const rate = this.#sound.sampleRate;
     if (!this.#context) {
-      // The shader's own rate keeps consecutive blocks sample-exact (no resampling at their joins).
-      try { this.#context = new Context({ sampleRate: rate, latencyHint: 'playback' }); } catch { this.#context = new Context(); }
+      // The device's own rate: forcing the shader rate made some browsers (VS Code's integrated
+      // Chromium) play faster and higher after resuming. Web Audio resamples each block instead.
+      this.#context = new Context();
     }
     const context = this.#context;
     if (!this.#output) {

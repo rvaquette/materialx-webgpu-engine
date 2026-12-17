@@ -126,6 +126,13 @@ async function main(): Promise<void> {
   let applyScriptMaterial: ((xml: string) => Promise<void>) | undefined;
   let selectedMaterial: (() => { graph: ResolvedGraph; name: string }) | undefined;
   let viewerHost: ScriptHost | undefined;
+  let resolveViewerHost!: () => void;
+  /** Resolved once the WebGPU viewer can run scene commands; rejected when it cannot start. */
+  const viewerHostReady = new Promise<void>((resolve, reject) => {
+    resolveViewerHost = resolve;
+    failViewerHost = reject;
+  });
+  viewerHostReady.catch(() => {});
   /** Interactive script sessions (onFrame/onKey) in progress. */
   let scriptInteractive = 0;
   let loadedSceneGraphHost: LoadedSceneGraphHost | undefined;
@@ -138,8 +145,8 @@ async function main(): Promise<void> {
   // Kept across scenes: the timeline's sound button silences the soundtrack without stopping playback.
   let soundtrackMuted = false;
   let turntableController: AbortController | undefined;
-  // Replaced by refreshAnimation once the viewer exists: a soundtrack gives the scene a playable clock.
-  let refreshSoundTimeline = (): void => syncTimeline();
+  // Replaced once the UI state exists (state is declared further down): a soundtrack gives the scene a playable clock.
+  let refreshSoundTimeline = (): void => {};
   async function replaceSoundtrack(next?: SoundShaderDefinition): Promise<void> {
     // Compiles first: a WGSL error rejects the script's soundtrack() and keeps the current sound.
     if (next) await soundShaderRenderer(currentGpu.device, next);
@@ -467,6 +474,9 @@ async function main(): Promise<void> {
       editor.setScriptKind('scene');
       editor.script = script.code;
       sceneScriptStatus.textContent = `Running scene script: ${script.label}`;
+      // A script picked while the viewer initializes runs once its scene commands can execute.
+      await viewerHostReady;
+      if (generation !== sceneScriptGeneration) return;
       await editor.apply();
     })().catch(error => {
       if (generation !== sceneScriptGeneration) return;
@@ -649,7 +659,11 @@ async function main(): Promise<void> {
   }
   if (initialBackend !== 'raster' && initialBackend !== 'pathtracing' && initialBackend !== 'disney') throw new Error('Unsupported backend.');
   if (initialResolution === undefined) throw new Error(`Interactive resolution must be one of ${VIEWER_RESOLUTIONS.join(', ')}.`);
-  if (!('gpu' in navigator)) { setStatus('WebGPU is not available in this browser.'); return; }
+  if (!('gpu' in navigator)) {
+    setStatus('WebGPU is not available in this browser.');
+    failViewerHost(new Error('WebGPU is not available in this browser.'));
+    return;
+  }
   const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> =>
     Promise.race([promise, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ms))]);
   async function requestGpu(): Promise<{ adapter: GPUAdapter; device: GPUDevice } | undefined> {
@@ -662,7 +676,11 @@ async function main(): Promise<void> {
     return undefined;
   }
   const gpu = await requestGpu();
-  if (!gpu) { setStatus('No WebGPU adapter found.'); return; }
+  if (!gpu) {
+    setStatus('No WebGPU adapter found.');
+    failViewerHost(new Error('No WebGPU adapter found.'));
+    return;
+  }
   const { device } = gpu;
   // Replaced after a device loss; script operations use the current one.
   let currentGpu = gpu;
@@ -751,6 +769,8 @@ async function main(): Promise<void> {
     objectPath: '', objects: [], materialPath: '',
     turntable: { lights: [], running: false, message: '' },
   };
+  // From here on, a new soundtrack refreshes the timeline (replaced by refreshAnimation once the viewer exists).
+  refreshSoundTimeline = () => syncTimeline();
   function syncTimeline(): void {
     const animation = state.animation;
     const timeline = animation?.timeline;
@@ -862,7 +882,7 @@ async function main(): Promise<void> {
   }
 
   const activeCameraPose = (): CameraPose => {
-    const orbit = viewer.snapshotState().scene?.orbit;
+    const orbit = viewer.sceneOrbit;
     if (!orbit) throw new Error('Aucune scène chargée.');
     return cameraPose(orbit);
   };
@@ -887,18 +907,18 @@ async function main(): Promise<void> {
     for (const camera of sceneCameras) sceneCameraSelect.add(new Option(`${camera.path} (${camera.projection})`, camera.path));
     sceneCameraSelect.value = viewer.selectedCameraPath ?? '';
     sceneCameraSelect.disabled = sceneCameras.length === 0;
-    const scene = viewer.snapshotState().scene;
-    viewSaveCamera.disabled = !scene || !activeSceneCameraKey;
-    viewLoadCamera.disabled = !scene || !activeSceneCameraKey;
+    const orbit = viewer.sceneOrbit;
+    viewSaveCamera.disabled = !orbit || !activeSceneCameraKey;
+    viewLoadCamera.disabled = !orbit || !activeSceneCameraKey;
     for (const control of [cameraProjection, cameraFov, cameraTargetX, cameraTargetY, cameraTargetZ, cameraNear, cameraFar]) {
-      control.disabled = !scene;
+      control.disabled = !orbit;
     }
     const imageShader = viewer.projectShaders.image;
-    cameraAperture.disabled = !scene || viewer.backend !== 'pathtracing';
-    cameraFocusDistance.disabled = !scene || viewer.backend !== 'pathtracing';
-    cameraPanel.querySelector<HTMLButtonElement>('#camera-focus-object')!.disabled = !scene || !state.objectPath;
-    if (scene) {
-      const pose = cameraPose(scene.orbit);
+    cameraAperture.disabled = !orbit || viewer.backend !== 'pathtracing';
+    cameraFocusDistance.disabled = !orbit || viewer.backend !== 'pathtracing';
+    cameraPanel.querySelector<HTMLButtonElement>('#camera-focus-object')!.disabled = !orbit || !state.objectPath;
+    if (orbit) {
+      const pose = cameraPose(orbit);
       cameraProjection.value = pose.projection;
       cameraFov.value = (pose.fovY * 180 / Math.PI).toFixed(1);
       cameraTargetX.value = String(pose.target[0]);
@@ -1030,23 +1050,32 @@ async function main(): Promise<void> {
       setStatus(`Restauration du cadrage : ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  async function deleteCameraKeyframe(time: number): Promise<void> {
-    await recordHistory('Suppression de clé caméra', () => cameraKeyframes, value => {
-      cameraKeyframes = value;
-      refreshCameraControls();
-    }, async () => {
-      cameraKeyframes = removeCameraKeyframe(cameraKeyframes, time);
-    });
+  /**
+   * Scripts add or remove thousands of keys: an undo entry per key would clone and compare the
+   * whole track each time (quadratic), so their edits are not restorable and drop the history.
+   */
+  async function editCameraKeyframes(label: string, undoable: boolean, edit: () => void): Promise<void> {
+    if (undoable) {
+      await recordHistory(label, () => cameraKeyframes, value => {
+        cameraKeyframes = value;
+        refreshCameraControls();
+      }, edit);
+    } else {
+      await stopPlayback();
+      if (history.undoLabel || history.redoLabel) forgetHistory();
+      edit();
+    }
     refreshCameraControls();
   }
-  async function addCameraKeyframe(time: number): Promise<void> {
-    await recordHistory('Clé de caméra', () => cameraKeyframes, value => {
-      cameraKeyframes = value;
-      refreshCameraControls();
-    }, async () => {
+  async function deleteCameraKeyframe(time: number, undoable = true): Promise<void> {
+    await editCameraKeyframes('Suppression de clé caméra', undoable, () => {
+      cameraKeyframes = removeCameraKeyframe(cameraKeyframes, time);
+    });
+  }
+  async function addCameraKeyframe(time: number, undoable = true): Promise<void> {
+    await editCameraKeyframes('Clé de caméra', undoable, () => {
       cameraKeyframes = upsertCameraKeyframe(cameraKeyframes, time, activeCameraPose());
     });
-    refreshCameraControls();
   }
 
   sceneCameraSelect.addEventListener('change', () => {
@@ -1127,11 +1156,11 @@ async function main(): Promise<void> {
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
   cameraPanel.querySelector<HTMLButtonElement>('#camera-forward')!.addEventListener('click', () => {
-    void editCamera('Déplacement de caméra', async () => viewer.moveCamera(viewer.snapshotState().scene!.orbit.distance * 0.1))
+    void editCamera('Déplacement de caméra', async () => viewer.moveCamera(viewer.sceneOrbit!.distance * 0.1))
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
   cameraPanel.querySelector<HTMLButtonElement>('#camera-back')!.addEventListener('click', () => {
-    void editCamera('Déplacement de caméra', async () => viewer.moveCamera(-viewer.snapshotState().scene!.orbit.distance * 0.1))
+    void editCamera('Déplacement de caméra', async () => viewer.moveCamera(-viewer.sceneOrbit!.distance * 0.1))
       .catch(error => setStatus(`Caméra : ${error instanceof Error ? error.message : String(error)}`));
   });
   cameraPanel.querySelector<HTMLButtonElement>('#camera-save-view')!.addEventListener('click', () => {
@@ -1192,7 +1221,7 @@ async function main(): Promise<void> {
   let cameraGestureStart: ReturnType<typeof activeCameraState> | undefined;
   function recordCameraGesture(before: ReturnType<typeof activeCameraState>, label: string): void {
     requestAnimationFrame(() => {
-      if (!viewer.snapshotState().scene) return;
+      if (!viewer.sceneOrbit) return;
       const after = activeCameraState();
       let read = 0;
       void recordHistory(label, () => read++ === 0 ? before : after, restoreCameraState, async () => {})
@@ -1200,7 +1229,7 @@ async function main(): Promise<void> {
     });
   }
   canvas.addEventListener('pointerdown', event => {
-    if (!viewer.snapshotState().scene) return;
+    if (!viewer.sceneOrbit) return;
     if (activeCameraPointers.size === 0) cameraGestureStart = activeCameraState();
     activeCameraPointers.add(event.pointerId);
   }, { capture: true });
@@ -1214,7 +1243,7 @@ async function main(): Promise<void> {
   canvas.addEventListener('pointerup', finishCameraPointer, { capture: true });
   canvas.addEventListener('pointercancel', finishCameraPointer, { capture: true });
   canvas.addEventListener('wheel', () => {
-    if (activeCameraPointers.size !== 0 || !viewer.snapshotState().scene) return;
+    if (activeCameraPointers.size !== 0 || !viewer.sceneOrbit) return;
     recordCameraGesture(activeCameraState(), 'Zoom de caméra');
   }, { capture: true, passive: true });
   refreshCameraControls();
@@ -2599,7 +2628,7 @@ async function main(): Promise<void> {
       }
     },
     camera() {
-      const orbit = viewer.snapshotState().scene?.orbit;
+      const orbit = viewer.sceneOrbit;
       if (!orbit) return undefined;
       const pose = cameraPose(orbit);
       return { eye: pose.eye, target: pose.target, fov: pose.fovY * 180 / Math.PI, near: pose.near, far: pose.far,
@@ -2657,8 +2686,8 @@ async function main(): Promise<void> {
       if (!view) throw new Error(`Unknown camera view: ${name}`);
       await transitionCamera(view.pose, durationSeconds);
     },
-    async addCameraKeyframe(time) { await addCameraKeyframe(time); },
-    async removeCameraKeyframe(time) { await deleteCameraKeyframe(time); },
+    async addCameraKeyframe(time) { await addCameraKeyframe(time, false); },
+    async removeCameraKeyframe(time) { await deleteCameraKeyframe(time, false); },
     async setCameraTime(time) {
       await editCamera('Temps de caméra', () => applyCameraTime(time));
     },
@@ -2716,6 +2745,7 @@ async function main(): Promise<void> {
       return { graph, name: name.split('/').filter(Boolean).at(-1) ?? 'material' };
     },
   };
+  resolveViewerHost();
   loadedSceneGraphHost = {
     read() {
       if (deviceLost || !viewer.snapshotState().scene) throw new Error('La scène chargée est indisponible.');
@@ -3153,7 +3183,11 @@ async function main(): Promise<void> {
   initialSceneLoaded();
 }
 
+/** Rejects the viewer readiness awaited by scene scripts (set by main). */
+let failViewerHost: (error: unknown) => void = () => {};
+
 void main().catch((error: unknown) => {
   console.error('Viewer initialization failed:', error);
+  failViewerHost(error);
   setStatus(`Echec de l'initialisation : ${error instanceof Error ? error.message : String(error)}`);
 });

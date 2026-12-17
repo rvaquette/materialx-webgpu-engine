@@ -94,21 +94,30 @@ const loudness = note => STEPS >= 5 ? note.velocity ?? 0.7 : 0.7;
 const hop = (flight, from, to) => STEPS >= 3
   ? (0.03 + 0.3 * Math.min(flight, 0.6)) * (0.55 + 0.09 * Math.min(Math.abs(to.midi - from.midi), 12))
   : 0.06 + 0.45 * Math.min(flight, 0.5);
-const positionAt = (hits, t) => {
+// Position sur la trajectoire à l'instant t, next étant l'indice de la première frappe à t ou après.
+const segmentPosition = (hits, t, next) => {
   if (t <= hits[0].time) return point(hits[0].note);
-  for (let k = 1; k < hits.length; k++) {
-    const hitFrom = hits[k - 1], hitTo = hits[k];
-    if (t > hitTo.time) continue;
-    const progress = (t - hitFrom.time) / (hitTo.time - hitFrom.time);
-    const start = point(hitFrom.note), stop = point(hitTo.note);
-    return [start[0] + (stop[0] - start[0]) * progress,
-      start[1] + hop(hitTo.time - hitFrom.time, hitFrom.note, hitTo.note) * 4 * progress * (1 - progress),
-      start[2] + (stop[2] - start[2]) * progress];
-  }
-  return point(hits[hits.length - 1].note);
+  if (next >= hits.length) return point(hits[hits.length - 1].note);
+  const hitFrom = hits[next - 1], hitTo = hits[next];
+  const progress = (t - hitFrom.time) / (hitTo.time - hitFrom.time);
+  const fromPoint = point(hitFrom.note), toPoint = point(hitTo.note);
+  return [fromPoint[0] + (toPoint[0] - fromPoint[0]) * progress,
+    fromPoint[1] + hop(hitTo.time - hitFrom.time, hitFrom.note, hitTo.note) * 4 * progress * (1 - progress),
+    fromPoint[2] + (toPoint[2] - fromPoint[2]) * progress];
 };
 const frames = Math.round(end * FPS);
 const samples = Array.from({ length: frames + 1 }, (_, i) => i / FPS);
+// Trajectoire échantillonnée une fois à chaque image : les instants croissent, l'indice de la frappe
+// suivante aussi (une recherche dans toutes les frappes à chaque image coûte des minutes en script).
+const traceOf = hits => {
+  let nextHit = 1;
+  return samples.map(t => {
+    while (nextHit < hits.length && t > hits[nextHit].time) nextHit++;
+    return segmentPosition(hits, t, nextHit);
+  });
+};
+// Position d'une voix à l'image i (bornée à la fin de la partition).
+const pathAt = (lane, i) => lane.path[Math.min(Math.max(i, 0), frames)];
 
 // Forme lumineuse : une tête arrondie prolongée sans raccord par une traînée qui s'affine vers
 // l'arrière. Le tube suit toute la trajectoire ; st.s donne l'instant de chaque point (s × durée)
@@ -171,7 +180,8 @@ const trailOf = color => {
 const HEAD_LIGHT = STEPS >= 1 ? 350 : 6;
 for (const lane of lanes) {
   const color = colorOf(lane.key);
-  const keys = samples.map(t => ({ time: t * TC, translate: positionAt(lane.hits, t) }));
+  lane.path = traceOf(lane.hits);
+  const keys = lane.path.map((translate, i) => ({ time: samples[i] * TC, translate }));
   const front = new Sphere({ radius: RADIUS, resolution: 24, material: emissive(color, 2.2) });
   front.translateKeyframes = keys;
   if (STEPS >= 2) {
@@ -260,10 +270,13 @@ const lead = lanes[0];
 const bass = lanes[lanes.length - 1];
 // Les deux portées (main droite et main gauche) restent dans le cadre : la caméra vise le milieu
 // des voix et recule selon leur écart (90e centile sur la plage rendue, sauts de système exclus).
-const voiceGaps = samples.filter((t, i) => i % 5 === 0 && t >= VIDEO[0] && t <= VIDEO[1]).map(t => {
-  const a = positionAt(lead.hits, t), b = positionAt(bass.hits, t);
-  return Math.hypot(a[0] - b[0], a[2] - b[2]);
-}).sort((x, y) => x - y);
+const voiceGaps = [];
+for (let i = 0; i <= frames; i += 5) {
+  if (samples[i] < VIDEO[0] || samples[i] > VIDEO[1]) continue;
+  const gapLead = pathAt(lead, i), gapBass = pathAt(bass, i);
+  voiceGaps.push(Math.hypot(gapLead[0] - gapBass[0], gapLead[2] - gapBass[2]));
+}
+voiceGaps.sort((x, y) => x - y);
 const SPREAD = voiceGaps[Math.floor(voiceGaps.length * 0.9)] ?? 0;
 const CAMERA_SCALE = Math.max(1, SPREAD * 1.9 / Math.hypot(...OFFSET));
 const DISTANCE = Math.hypot(...OFFSET) * CAMERA_SCALE;
@@ -271,24 +284,30 @@ log(`Écart des portées : ${SPREAD.toFixed(2)} ; recul de la caméra × ${CAMER
 // Étape 4 : caméra plus rasante qui oscille lentement autour de la partition, resserre le cadre
 // sur les notes longues (point d'orgue), tremble sur les basses fortes et recule à la fin.
 const strongBass = STEPS >= 4 ? bass.hits.filter(hit => hit.note.duration >= 0.2 && loudness(hit.note) >= 0.6) : [];
+// Les instants demandés croissent : shakeFrom saute les basses dont le tremblement est éteint.
+let shakeFrom = 0;
 const shakeAt = t => {
+  while (shakeFrom < strongBass.length && strongBass[shakeFrom].time < t - 0.4) shakeFrom++;
   let jolt = 0;
-  for (const hit of strongBass) {
-    const age = t - hit.time;
-    if (age < 0 || age > 0.4) continue;
-    jolt += (loudness(hit.note) / 0.7) ** 2 * Math.exp(-age / 0.08) * Math.sin(age * 2 * Math.PI * 22);
+  for (let k = shakeFrom; k < strongBass.length && strongBass[k].time <= t; k++) {
+    const since = t - strongBass[k].time;
+    jolt += (loudness(strongBass[k].note) / 0.7) ** 2 * Math.exp(-since / 0.08) * Math.sin(since * 2 * Math.PI * 22);
   }
   return jolt * 0.004 * CAMERA_SCALE;
 };
+// La caméra anticipe : elle vise les voix AHEAD images (0,15 s) plus tard.
+const AHEAD = Math.round(0.15 * FPS);
 let smoothed, fov = 40;
 let previous = -Infinity;
-for (const t of samples) {
-  // Une clé par image dans la plage rendue (tremblement), une toutes les 5 images ailleurs.
+let leadIndex = -1;
+for (let i = 0; i <= frames; i++) {
+  const t = samples[i];
+  // Une clé par image dans la plage rendue (tremblement), une toutes les 10 images ailleurs.
   const inside = t >= VIDEO[0] - 1 && t <= VIDEO[1] + 1;
-  if (!inside && t - previous < 5 / FPS - 1e-9) continue;
+  if (!inside && t - previous < 10 / FPS - 1e-9) continue;
   const dt = Number.isFinite(previous) ? t - previous : 0;
   previous = t;
-  const a = positionAt(lead.hits, t + 0.15), b = positionAt(bass.hits, t + 0.15);
+  const a = pathAt(lead, i + AHEAD), b = pathAt(bass, i + AHEAD);
   const desired = [(a[0] + b[0]) / 2, 0.08, (a[2] + b[2]) / 2];
   const alpha = smoothed ? 1 - Math.exp(-dt / 0.45) : 1;
   smoothed = smoothed ? smoothed.map((value, axis) => value + (desired[axis] - value) * alpha) : desired;
@@ -300,7 +319,8 @@ for (const t of samples) {
     const away = 1 + 0.6 * ending * ending * (3 - 2 * ending);
     camOffset = [(camOffset[0] * Math.cos(yaw) - camOffset[2] * Math.sin(yaw)) * away, camOffset[1] * 0.85 * away,
       (camOffset[0] * Math.sin(yaw) + camOffset[2] * Math.cos(yaw)) * away];
-    const current = lead.hits.filter(hit => hit.time <= t).at(-1);
+    while (leadIndex + 1 < lead.hits.length && lead.hits[leadIndex + 1].time <= t) leadIndex++;
+    const current = leadIndex >= 0 ? lead.hits[leadIndex] : undefined;
     const held = current && current.note.duration >= 0.9 && t - current.time < current.note.duration ? 1 : 0;
     fov += ((40 - 9 * held) - fov) * (1 - Math.exp(-dt / 0.6));
     const shake = shakeAt(t);
