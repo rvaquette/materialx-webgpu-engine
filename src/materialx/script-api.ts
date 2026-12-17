@@ -40,8 +40,9 @@ import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
 import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
 import {
-  createScoreAudioDefinition, SCORE_AUDIO_WAVEFORMS, type ScoreAudioDefinition, type ScoreAudioWaveform,
-} from '../music/score-audio.ts';
+  SOUND_SHADER_DEFAULTS, SOUND_SHADER_PROPERTIES, validateSoundShader, validateSoundShaderProperty,
+  type SoundShaderDefinition, type SoundShaderInput, type SoundShaderProperty,
+} from '../music/sound-shader.ts';
 import {
   DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
   type SdfBounds, type SdfDistanceFunction,
@@ -907,8 +908,8 @@ export interface ScriptHost {
   waitForStop(timeoutSeconds: number): Promise<void>;
   /** Render `samples` path-traced samples, spread over a shutter interval when given, and save them as a PNG. */
   capture(name: string, options: { samples: number; shutter?: { open: number; close: number; steps?: number }; denoise?: boolean }): Promise<void>;
-  /** Associate synthesized score audio with the current animation timeline. */
-  setScoreAudio?(score: ScoreAudioDefinition): Promise<void>;
+  /** Play a sound shader on the animation timeline (undefined removes it); rejects WGSL that does not compile. */
+  setSoundtrack?(sound: SoundShaderDefinition | undefined): Promise<void>;
   /** Render a time interval to a single encoded video. */
   video(name: string, options: ScriptVideoOptions, signal?: AbortSignal): Promise<void>;
   /** Save the selected path-tracing AOV as a 32-bit float PFM. */
@@ -1035,7 +1036,7 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
-  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'scoreAudio', 'cameraPose', 'onFrame', 'onKey']);
+  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'cameraPose', 'onFrame', 'onKey']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
@@ -1857,6 +1858,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const deformers = new WeakMap<object, Deformer>();
   /** `Simulation` handles and their (possibly incomplete) settings, validated when the stage is built. */
   const simulationDrafts = new WeakMap<object, Partial<SimulationInput>>();
+  /** `SoundShader` handles and their properties, validated by soundtrack(). */
+  const soundDrafts = new WeakMap<object, SoundShaderInput>();
   const fieldSources = new Map<object, FieldSource>();
   const velocityFields = new WeakMap<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
   const velocitySources = new Map<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
@@ -2882,33 +2885,17 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         ...(midiFile === undefined ? {} : { midi: midiFile }),
       });
     },
-    scoreAudio: (animation: unknown, audioOptions?: unknown): PromiseLike<void> => {
-      if (audioOptions !== undefined && (typeof audioOptions !== 'object' || audioOptions === null || Array.isArray(audioOptions))) {
-        throw new ScriptError('scoreAudio options must be { waveform?: "sine" | "triangle" | "square" | "piano" | "organ" | "sax", reverb?: number, samples?: { [midi]: url } }.');
-      }
-      const { waveform = 'sine', reverb = 0, samples, ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
-      if (Object.keys(extra).length) throw new ScriptError(`scoreAudio: unknown options ${Object.keys(extra).join(', ')}.`);
-      if (!SCORE_AUDIO_WAVEFORMS.includes(waveform as ScoreAudioWaveform)) {
-        throw new ScriptError('scoreAudio waveform must be sine, triangle, square, piano, organ or sax.');
-      }
-      if (typeof reverb !== 'number' || !Number.isFinite(reverb) || reverb < 0 || reverb > 1) {
-        throw new ScriptError('scoreAudio reverb must be a number from 0 to 1.');
-      }
-      if (options.dryRun && typeof animation === 'object' && animation !== null
-        && Array.isArray((animation as { notes?: unknown }).notes) && (animation as { notes: unknown[] }).notes.length === 0) {
-        return Promise.resolve();
-      }
-      let score: ScoreAudioDefinition;
+    soundtrack: (sound: unknown): PromiseLike<void> => {
+      if (sound === null) return action(target => target.setSoundtrack?.(undefined) ?? Promise.resolve());
+      const draft = typeof sound === 'object' ? soundDrafts.get(sound as object) : undefined;
+      if (!draft) throw new ScriptError('soundtrack(sound) expects a SoundShader (or null to remove the sound).');
+      let definition: SoundShaderDefinition;
       try {
-        // Sample URLs resolve like the other script assets (relative to the page).
-        const resolved = samples !== null && typeof samples === 'object' && !Array.isArray(samples)
-          ? Object.fromEntries(Object.entries(samples).map(([midi, url]) => [midi, typeof url === 'string' && url ? resolveUrl(url) : url]))
-          : samples;
-        score = createScoreAudioDefinition(animation, waveform, reverb, resolved);
+        definition = validateSoundShader(draft);
       } catch (error) {
-        throw new ScriptError(error instanceof Error ? error.message : String(error));
+        throw new ScriptError(`SoundShader: ${error instanceof Error ? error.message : String(error)}`);
       }
-      return action(target => target.setScoreAudio?.(score) ?? Promise.resolve());
+      return action(target => target.setSoundtrack?.(definition) ?? Promise.resolve());
     },
     loadVelocityField: async (url: unknown, gridName?: unknown): Promise<object> => {
       if (typeof url !== 'string' || !url || !/\.nvdb(?:\.gz)?(?:[?#]|$)/i.test(url)) {
@@ -3421,6 +3408,41 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         simulationDrafts.set(handle, draft);
         if (init !== undefined) {
           if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new Simulation(properties) expects an object.');
+          for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
+        }
+        return handle;
+      };
+      classes.set(identifier, create);
+      return create;
+    }
+    if (identifier === 'SoundShader') {
+      const create = function (this: unknown, init?: unknown): object {
+        if (!new.target) throw new ScriptError('Use "new SoundShader()".');
+        const draft: SoundShaderInput = {};
+        const properties: readonly string[] = SOUND_SHADER_PROPERTIES;
+        const handle: object = new Proxy(Object.create(null) as object, {
+          get: (_target, key) => {
+            if (typeof key !== 'string' || key === 'then') return undefined;
+            if (key === 'toString') return () => 'SoundShader';
+            if (!properties.includes(key)) throw new ScriptError(`SoundShader has no property "${key}". Properties: ${properties.join(', ')}.`);
+            const value = draft[key as SoundShaderProperty] ?? (SOUND_SHADER_DEFAULTS as Record<string, unknown>)[key];
+            return Array.isArray(value) ? structuredClone(value) : value;
+          },
+          set: (_target, key, value) => {
+            if (typeof key !== 'string' || !properties.includes(key)) {
+              throw new ScriptError(`SoundShader has no editable property "${String(key)}". Properties: ${properties.join(', ')}.`);
+            }
+            try {
+              (draft as Record<string, unknown>)[key] = validateSoundShaderProperty(key as SoundShaderProperty, value);
+            } catch (error) {
+              throw new ScriptError(`SoundShader.${key}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            return true;
+          },
+        });
+        soundDrafts.set(handle, draft);
+        if (init !== undefined) {
+          if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new SoundShader(properties) expects an object.');
           for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
         }
         return handle;
@@ -4142,7 +4164,7 @@ export function toScriptProgram(
   for (const node of graph.nodes) {
     let name = node.name.replace(/[^\w$]/g, '_').replace(/^(?=\d)/, '_');
     if (RESERVED.has(name) || (SCRIPT_GLOBALS.has(name) && !SHADOWABLE_GLOBALS.has(name)) ||
-        library.categoryOf(name) !== undefined || name === 'ParticleSystem' || name === 'HairSystem' || name === 'Simulation' || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
+        library.categoryOf(name) !== undefined || name === 'ParticleSystem' || name === 'HairSystem' || name === 'Simulation' || name === 'SoundShader' || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
         Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, name) || Object.hasOwn(DEFORMER_DEFAULTS, name)) name = `${name}_`;
     const base = name;
     for (let i = 2; used.has(name); i++) name = `${base}_${i}`;

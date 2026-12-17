@@ -1,7 +1,10 @@
 import { chromium, expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { clickScriptExecution, tapScriptView } from './mobile-navigation.ts';
+import { clickScriptExecution, openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
+
+// The workspace navigation helpers tap, as on the unified (mobile-style) layout.
+test.use({ hasTouch: true });
 
 // Run `npm run test:playwright:demo` to watch these tests in a slowed-down browser.
 
@@ -447,6 +450,8 @@ function editor(page: Page): Editor {
 const scriptOf = (e: Editor): Promise<string> => e.panel.evaluate(element => (element as HTMLElement & { script: string }).script);
 
 async function setScript(e: Editor, code: string): Promise<void> {
+  // The editor leaves the DOM while the render view fills the screen: reopen it first.
+  if (!await e.panel.isVisible()) await tapMobileNavigation(e.panel.page(), '[data-panel="script"]');
   await e.panel.evaluate((element, text) => { (element as HTMLElement & { script: string }).script = text; }, code);
 }
 
@@ -469,7 +474,7 @@ async function acceptCompletion(page: Page): Promise<void> {
 
 async function openEditor(page: Page, url = '/'): Promise<Editor> {
   await page.goto(url);
-  await page.locator('#open-script-editor').click();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   const e = editor(page);
   await expect(e.panel).toBeVisible();
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
@@ -477,17 +482,35 @@ async function openEditor(page: Page, url = '/'): Promise<Editor> {
 }
 
 async function openGraphs(page: Page): Promise<void> {
-  await tapScriptView(page, 'graph');
-  await expect(page.locator('#script-graph-panel')).toBeVisible();
+  // The unified layout hides the activity bar; its « Material graph » toggle still opens the panel,
+  // even for a material script that the scene graph does not list.
+  const panel = page.locator('#script-graph-panel');
+  if (!await panel.isVisible()) await page.locator('#activity-panels button[aria-label="Material graph"]').dispatchEvent('click');
+  await expect(panel).toBeVisible();
 }
 
 async function openResults(page: Page): Promise<void> {
-  const button = page.getByRole('button', { name: 'Script results', exact: true });
-  if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  // The results dialog (console, variables, parameters) opens from the activity bar's « Script results »
+  // toggle, hidden by the unified layout, for material and scene scripts alike.
+  if (await page.locator('#script-results-panel').isVisible()) return;
+  await page.locator('#activity-panels button[aria-label="Script results"]').dispatchEvent('click');
   await expect(page.locator('#script-results-panel')).toBeVisible();
 }
 
+async function openSceneGraph(page: Page): Promise<void> {
+  const panel = page.locator('#scene-graph-panel');
+  if (!await panel.isVisible()) await page.locator('#activity-panels button[aria-label="Scene graph"]').dispatchEvent('click');
+  await expect(panel).toBeVisible();
+}
+
+/** The whole script equals `text` (the editor is reopened when another panel fills the screen). */
+async function expectScript(e: Editor, text: string): Promise<void> {
+  if (!await e.panel.isVisible()) await tapMobileNavigation(e.panel.page(), '[data-panel="script"]');
+  await expect.poll(() => scriptOf(e)).toBe(text);
+}
+
 async function expectCode(e: Editor, text: string): Promise<void> {
+  if (!await e.panel.isVisible()) await tapMobileNavigation(e.panel.page(), '[data-panel="script"]');
   await expect.poll(() => scriptOf(e)).toContain(text);
 }
 
@@ -549,7 +572,10 @@ test('colorise le script et signale les entrées inconnues', async ({ page }, in
 });
 
 test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', async ({ page }, info) => {
-  const e = await openEditor(page);
+  await page.goto('/');
+  await page.locator('#view-scene-script').tap();
+  const e = editor(page);
+  await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
   await setScript(e, 'a = 1;\nb = a + 1;\nfor (let i = 0; i < 3; i++) {\n  c = i * 2;\n}\nlog("fin " + c);');
   await expect(e.status).toContainText('Script valide');
   await e.panel.locator('.cm-breakpoint-gutter .cm-gutterElement').nth(4).click();
@@ -568,9 +594,8 @@ test('débogue un script : point d’arrêt, variables, pas à pas, arrêt', asy
   await pause(page, info);
   await clickScriptExecution(page, 'stop');
   await expect(e.status).toHaveText('Script arrêté à la ligne 4.');
-  await page.locator('#workflow-create').click();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   await expect(page.getByTestId('script-apply')).toBeEnabled();
-  await page.keyboard.press('F2');
   await expect(e.panel.locator('.cm-paused-line')).toHaveCount(0);
 });
 
@@ -590,6 +615,7 @@ test('documente au survol, enregistre, ouvre un ancien lien et insère des modè
   }).mxGraph.point('noise', 'widget', 'octaves'));
   await page.mouse.click(arrow!.x, arrow!.y);
   await expectCode(e, 'noise.octaves = 5;');
+  await openGraphs(page);
   // « Ajouter un nœud en amont » lists nodes whose output has the input's type (color3 here).
   await graph.evaluate((element) => {
     void (element as HTMLElement & { mxGraph: { openUpstream(id: string, input: string): Promise<void> } })
@@ -666,7 +692,7 @@ test('sépare le graphe MaterialX du graphe scène et génère sans exécuter', 
   await page.getByTestId('script-to-scene-graph').click();
   await expect(page.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
   await page.getByTestId('scene-graph-to-script').click();
-  expect(await scriptOf(e)).toBe(source);
+  await expectCode(e, source);
   await expect(e.status).toContainText('il n’a pas été exécuté');
 
   await openGraphs(page);
@@ -707,8 +733,8 @@ test('conserve la disposition du graphe de scène dans le brouillon', async ({ p
   await expect.poll(position).not.toEqual(before);
   const moved = await position();
   await page.reload();
-  await expect(page.locator('#open-script-editor')).toBeVisible();
-  if (!await e.panel.isVisible()) await page.locator('#open-script-editor').click();
+  await expect(page.locator('#scene-project-button')).toBeVisible();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
   await openGraphs(page);
   await page.getByTestId('script-tab-scene-graph').click();
@@ -729,7 +755,7 @@ test.describe('paramètres de shaders déclarés', () => {
       test.skip(!webgpu, 'WebGPU indisponible dans Chrome.');
       await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
       await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-      await page.locator('#open-script-editor').click();
+      await tapMobileNavigation(page, '[data-panel="script"]');
       const e = editor(page);
       await setScript(e, `
 surface = new StandardSurface();
@@ -792,7 +818,7 @@ await render(1);`);
       test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
       await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
       await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-      await page.locator('#open-script-editor').click();
+      await tapMobileNavigation(page, '[data-panel="script"]');
       const e = editor(page);
       await setScript(e, `
 ground = new Plane({ width: 3, length: 3 });
@@ -865,7 +891,7 @@ log("dispersion unique"); await render(1);`);
       test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
       await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
       await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-      await page.locator('#open-script-editor').click();
+      await tapMobileNavigation(page, '[data-panel="script"]');
       const e = editor(page);
       await setScript(e, `
 fire = new Fire();
@@ -924,7 +950,7 @@ await render(1);`);
       test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
       await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
       await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-      await page.locator('#open-script-editor').click();
+      await tapMobileNavigation(page, '[data-panel="script"]');
       const e = editor(page);
       await setScript(e, `
 await scene("./examples/scenes/p16-extension-light.usda");
@@ -964,13 +990,13 @@ test('anime les déformeurs par les échantillons USD dans le viewer', async ({ 
     channel: 'chrome',
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: true });
   try {
     await page.goto(baseURL!);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-    await page.locator('#open-script-editor').click();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const e = editor(page);
     await setScript(e, `
 surface = new StandardSurface(); surface.base_color = [0.2, 0.4, 0.8];
@@ -984,6 +1010,7 @@ await render(1); await setTime(0);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
     await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+    await openRenderView(page);
     await expect(page.locator('#view-timeline')).toBeVisible();
     const gpuUpdates = await page.evaluate(() => performance.getEntriesByName('deformer:compute').length);
     expect(gpuUpdates).toBeGreaterThan(0);
@@ -995,6 +1022,7 @@ await render(1); await setTime(0);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
     await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+    await openRenderView(page);
     expect(await page.evaluate(() => performance.getEntriesByName('deformer:compute').length)).toBeGreaterThan(gpuUpdates);
     await page.waitForTimeout(1000);
     expect((await imageDifference(page, before, await canvas.screenshot())).mean).toBeGreaterThan(0.1);
@@ -1009,19 +1037,20 @@ test('affiche et commande la barre de temps pour un matériau animé', async ({ 
     channel: 'chrome',
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: true });
   try {
     await page.goto(baseURL!);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-    await page.locator('#open-script-editor').click();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const e = editor(page);
     const apply = async (script: string) => {
       await setScript(e, script);
       await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
       await clickScriptExecution(page, 'apply');
       await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+      await openRenderView(page);
     };
     const scene = 'new Sphere({ material: surface }); render.resolution = 256; render.backend = "raster"; await render(1);';
     await apply(`surface = new StandardSurface(); ${scene}`);
@@ -1059,21 +1088,24 @@ test('ouvre la barre de temps d’une scène sonore et coupe ou rétablit le son
     channel: 'chrome',
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: true });
   try {
     await page.goto(baseURL!);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-    await page.locator('#open-script-editor').click();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const e = editor(page);
-    // Scène statique : seule la musique (15 s) lui donne une horloge, qui la couvre entièrement.
+    // Scène statique : seul le son (15 s) lui donne une horloge, qui le couvre entièrement.
     await setScript(e, `new Sphere(); render.resolution = 256; render.backend = "raster";
-await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }, { time: 14, duration: 1, midi: 64 }] }, { waveform: "sax" });
+sound = new SoundShader({ duration: 15, notes: [{ time: 0, duration: 1, midi: 60 }, { time: 14, duration: 1, midi: 64 }] });
+sound.code = \`fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(scoreInstrument(SAX, samp)); }\`;
+await soundtrack(sound);
 await render(1);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
     await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+    await openRenderView(page);
     await expect(page.locator('#view-timeline')).toBeVisible();
     await expect(page.locator('#view-timeline-time')).toHaveAttribute('max', '360');
     const play = page.locator('#view-timeline-play');
@@ -1097,13 +1129,13 @@ test('anime un maillage USD importé par treillis dans la vue', async ({ baseURL
     channel: 'chrome',
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: true });
   try {
     await page.goto(baseURL!);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-    await page.locator('#open-script-editor').click();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const e = editor(page);
     await setScript(e, `
 surface = new StandardSurface(); surface.base_color = [0.1, 0.4, 0.8];
@@ -1120,6 +1152,7 @@ await render(1); await setTime(0);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
     await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+    await openRenderView(page);
     const canvas = page.locator('#view');
     await page.waitForTimeout(1000);
     const before = await canvas.screenshot();
@@ -1127,6 +1160,7 @@ await render(1); await setTime(0);`);
     await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
     await clickScriptExecution(page, 'apply');
     await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+    await openRenderView(page);
     await page.waitForTimeout(1000);
     expect((await imageDifference(page, before, await canvas.screenshot())).mean).toBeGreaterThan(0.1);
   } finally {
@@ -1177,7 +1211,7 @@ test('capture une déformation animée avec obturateur en path tracing', async (
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-    await page.locator('#open-script-editor').click();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const e = editor(page);
     await setScript(e, `
 surface = new StandardSurface(); surface.base_color = [0.2, 0.4, 0.8];
@@ -1222,7 +1256,7 @@ test('exporte une animation en vidéo lisible avec des images différentes', asy
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-    await page.locator('#open-script-editor').click();
+    await tapMobileNavigation(page, '[data-panel="script"]');
     const e = editor(page);
     await setScript(e, `
 surface = new StandardSurface(); surface.base_color = [0.2, 0.4, 0.8];
@@ -1298,17 +1332,20 @@ test('préserve le script modifié et les instructions non représentables', asy
   await expect(page.getByTestId('scene-graph-summary')).toContainText('Graphe éditable');
   const changedScene = example.replace('render.resolution = 256;', 'render.resolution = 512;');
   await setScript(e, changedScene);
+  await openSceneGraph(page);
   await page.getByTestId('scene-graph-to-script').click();
   await expect(page.getByTestId('scene-graph-error')).toContainText('Le script a changé');
-  expect(await scriptOf(e)).toBe(changedScene);
+  await expectScript(e, changedScene);
 
   const unsupported = changedScene.replace('await render(16);', 'if (true) { log("non converti"); }');
   await setScript(e, unsupported);
+  await openSceneGraph(page);
   await page.getByTestId('script-to-scene-graph').click();
   await expect(page.getByTestId('scene-graph-summary')).toContainText('lecture seule');
-  expect(await scriptOf(e)).toBe(unsupported);
+  await expectScript(e, unsupported);
+  await openSceneGraph(page);
   await page.getByTestId('scene-graph-to-script').click();
-  expect(await scriptOf(e)).toBe(unsupported);
+  await expectScript(e, unsupported);
 });
 
 test('IntelliSense propose les nœuds et leurs entrées/sorties issues des NodeDefs', async ({ page }, info) => {
@@ -1392,7 +1429,7 @@ test('convertit le script en XML MaterialX et le XML en script', async ({ page }
 
   const xml = await e.xml.inputValue();
   await e.xml.fill(xml.replace('<input name="octaves" type="integer" value="4" />', '<input name="octaves" type="integer" value="7" />'));
-  await e.panel.getByTestId('script-from-xml').click();
+  await page.locator('#script-results-panel [data-action="from-xml"]').click();
   await expect(e.status).toContainText('Script généré');
   await expectCode(e, 'noise.octaves = 7;');
   await expectCode(e, 'material = new Surfacematerial();');
@@ -1401,7 +1438,7 @@ test('convertit le script en XML MaterialX et le XML en script', async ({ page }
   await pause(page, info, 3000);
 
   await e.xml.fill('<materialx version="1.39"><bogus name="x" type="float" /></materialx>');
-  await e.panel.getByTestId('script-from-xml').click();
+  await page.locator('#script-results-panel [data-action="from-xml"]').click();
   await expect(e.status).toContainText('Unknown node type <bogus>');
   await pause(page, info);
 });
@@ -1416,7 +1453,7 @@ test('convertit le matériau courant (avec nodegraph) en script sans changer le 
   await page.waitForTimeout(3000);
   const before = await page.locator('#view').screenshot();
 
-  await page.locator('#open-script-editor').click();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   const e = editor(page);
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
   await e.panel.getByTestId('script-from-material').click();
@@ -1462,7 +1499,7 @@ test('Scene and project propose les scripts de scène, sans liste dans le script
   await expect(menu).toBeEnabled();
   await expect(menu).toBeVisible();
   await expect(page.getByTestId('script-console')).toContainText('scene-picker-autostart', { timeout: 120_000 });
-  await page.locator('#open-script-editor').click();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   await expectCode(e, code);
   await expect(e.panel.getByTestId('script-examples')).toHaveCount(0);
 });
@@ -1474,7 +1511,7 @@ test('pilote le viewer depuis un script : scène, rendu, matériau conditionnel'
   test.skip(!webgpu, 'WebGPU indisponible dans ce navigateur.');
   await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
   await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
-  await page.locator('#open-script-editor').click();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   const e = editor(page);
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
   await setScript(e, `await scene("${SOURCE_SCENE.replace('/?entry=', '')}");
@@ -1505,7 +1542,7 @@ test('applique le matériau scripté à l’objet sélectionné', async ({ page 
   await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
   await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
 
-  await page.locator('#open-script-editor').click();
+  await tapMobileNavigation(page, '[data-panel="script"]');
   const e = editor(page);
   await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
   await caretOn(e, 'blend.fg');

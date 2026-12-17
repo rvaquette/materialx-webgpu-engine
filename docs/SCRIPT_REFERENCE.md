@@ -210,7 +210,7 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
 | `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
-| `await scoreAudio(score.animation, { waveform: "sine", reverb: 0 })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur, et le bouton « Sound on / Sound off » voisin coupe ou rétablit le son sans arrêter la lecture (la vidéo exportée garde sa bande-son). Une scène sonore affiche toujours la barre de temps ; sans intervalle USD, celle-ci couvre la musique et les clés de caméra. `waveform` accepte `"sine"` (défaut), `"triangle"`, `"square"`, `"piano"` (corde frappée : attaque brève, extinction selon la hauteur, timbre qui s'assombrit) ou `"organ"` (jeux de fonds d'orgue 8', 4', 2 2/3', 2'… : attaque de tuyau, son tenu jusqu'au relâchement) ou `"sax"` (anche à perce conique : attaque soufflée qui remonte vers la hauteur juste, timbre qui s'ouvre avec le souffle, vibrato qui naît sur les notes tenues, son tenu jusqu'au relâchement). `samples` (`{ [midi]: url }`) joue de vraies notes enregistrées à la place du timbre synthétique : chaque note prend l'enregistrement de hauteur la plus proche, transposé par sa vitesse de lecture, et une note tenue au-delà de l'enregistrement en boucle la partie tenue ; les URL relatives suivent la page, comme `load()`. `public/examples/music/alto-sax/` (MIDI 49 à 84) et `church-organ/` (43 à 91) fournissent un saxophone alto et un orgue d'église (FluidR3_GM, CC BY 3.0, voir leur `LICENSE.txt`). `reverb` (0 à 1, 0 par défaut) ajoute une réverbération de salle synthétique et déterministe. L'export `video()` ajoute automatiquement cette bande-son. |
+| `sound = new SoundShader({ code, notes: score.animation.notes }); await soundtrack(sound)` | — | Joue un shader de son WGSL sur la barre de temps et dans les vidéos exportées (voir [Son](#son-soundshader)). Le bouton « Play with sound » démarre la lecture après le clic utilisateur, et le bouton « Sound on / Sound off » voisin coupe ou rétablit le son sans arrêter la lecture. `soundtrack(null)` retire le son. |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
@@ -229,11 +229,8 @@ ordre est signalé dans `animation.diagnostics`. Les notes MusicXML sans MIDI
 conservent leur temps MusicXML ; les notes MIDI sans position MusicXML sont
 ignorées et signalées. Le tempo MIDI remplace celui de MusicXML ; sans tempo
 MIDI explicite, le défaut est 120 noires/minute.
-`scoreAudio` utilise `time`, `duration`, `midi` et la vélocité (1 par défaut)
-pour synthétiser les notes ;
-la lecture, la pause, la reprise et le déplacement sur la timeline restent
-synchronisés avec l'audio. Le rendu audio hors ligne pour la vidéo est limité à
-180 secondes par export.
+Un `SoundShader` lit `time`, `duration`, `midi` et la vélocité (1 par défaut)
+de ces notes (`notes`) pour les jouer.
 Les fichiers MIDI Standard format 0 et 1 avec division en ticks par noire sont
 pris en charge ; les divisions SMPTE ne le sont pas. La partition est gravée sur une portée horizontale par instrument, dans une
 image de 8 192 pixels maximum par dimension (sans limite avec `vector: true`).
@@ -591,7 +588,7 @@ lues par le champ et par `attributes()` (couleur et émission). Comme chaque col
 hauteur, le champ mesure la colonne de la cellule du point et celles de ses six voisines, et
 borne le reste par la distance au bord de la cellule augmentée d'une cellule : une borne qui
 s'annulerait au bord des cellules serait prise pour un contact (`|d| < precision × t`).
-`scoreAudio` joue la musique, que `video()` ajoute à l'export.
+Un `SoundShader` joue la musique au piano de la bibliothèque du moteur, et `video()` l'ajoute à l'export.
 
 | Raster (accord de quatre hauteurs, 10,25 s) |
 |---|
@@ -599,8 +596,8 @@ s'annulerait au bord des cellules serait prise pour un contact (`|d| < precision
 
 `examples/scripts/saxophone-notes.js` (scène originale d'après « BODVEIZR.mod(tracker) »
 d'objreader, [Shadertoy fclfW8](https://www.shadertoy.com/view/fclfW8), CC BY-NC-SA 4.0, raster et
-path tracing) : un saxophone doré joue la mélodie de `korobeiniki.musicxml` avec de vraies notes de saxophone
-alto (`scoreAudio` avec `samples`), et une portée lumineuse sort de son pavillon en ondulant. Elle défile à vitesse
+path tracing) : un saxophone doré joue la mélodie de `korobeiniki.musicxml` au saxophone alto
+du `SoundShader` (instrument `SAX` du moteur, élargi par une première réflexion), et une portée lumineuse sort de son pavillon en ondulant. Elle défile à vitesse
 constante : chaque note y naît à l'instant où elle est jouée, posée à sa hauteur en clé de sol
 (lignes supplémentaires, dièses) et dessinée selon sa figure, déduite de sa durée en temps
 (croche, noire, blanche, ronde, pointée ou non ; deux croches d'un même temps sont liées par une
@@ -1133,6 +1130,85 @@ toon.outlineThreshold = 0.12;
 await postprocess(toon.out);
 ```
 
+## Son (`SoundShader`)
+
+Un `SoundShader` est un générateur de son écrit en **WGSL**, comme l'onglet Sound de Shadertoy :
+le code déclare `fn mainSound(samp: i32, time: f32) -> vec2f`, évalué sur GPU pour chaque
+échantillon (`samp` est l'indice de l'échantillon, `time = samp / sampleRate` en secondes) et qui
+retourne la paire gauche/droite, ramenée dans [-1, 1] (un échantillon NaN ou infini est muet).
+`await soundtrack(sound)` l'associe à la barre de temps : « Play with sound » le calcule par blocs de
+0,5 s en avance sur l'horloge audio (lecture sans fin, déplacement et pause synchronisés), et
+`video()` ajoute à l'export le son de l'intervalle exporté (180 s au plus par export). Une erreur de
+compilation WGSL fait échouer `soundtrack()` avec la ligne du code fautive.
+
+| Propriété | Défaut | Effet |
+|---|---|---|
+| `code` | — | Source WGSL déclarant `mainSound` ; les autres fonctions et constantes sont libres. |
+| `notes` | `[]` | Notes `{ time, duration, midi, velocity }` (secondes, hauteur MIDI éventuellement fractionnaire, vélocité 0 à 1 par défaut 1), par exemple `score.animation.notes` ; les autres champs sont ignorés. |
+| `duration` | — | Durée en secondes (au plus 3600) ; sans elle, le son dure jusqu'à l'extinction de la dernière note, ou sans fin s'il n'y a pas de note (la barre de temps couvre alors 10 minutes). |
+| `sampleRate` | `44100` | Échantillons par seconde (8000 à 96000). |
+| `reverb` | `0` | Réverbération de salle synthétique et déterministe appliquée après le shader (0 à 1). |
+
+Le moteur déclare pour chaque shader de son (ces noms sont réservés) :
+
+- `sampleRate()`, `noteCount()`, `noteAt(i)` (note `i` par ordre de début : `vec4f(début, durée,
+  hauteur MIDI, vélocité)`), `firstNoteFrom(t)` (première note qui commence à `t` ou après) et
+  `firstActiveNote(t)` (première note qui peut encore sonner à `t`) ;
+- `midiHz(midi)` et `noiseAt(samp)`, un bruit blanc reproductible dans [-1, 1] ;
+- une bibliothèque d'instruments : `SINE`, `TRIANGLE` et `SQUARE` (à bande limitée), `PIANO` (corde
+  frappée : partiels légèrement étirés, extinction selon la hauteur, timbre qui s'assombrit, étouffée
+  au relâchement), `ORGAN` (jeu de fonds 8', 4', 2 2/3', 2', 1 3/5', 1' : attaque des partiels aigus,
+  second rang légèrement désaccordé, son tenu jusqu'au relâchement) et `SAX` (anche conique : attaque
+  qui remonte vers la hauteur juste, timbre qui s'ouvre avec le souffle, vibrato sur les notes
+  tenues, bruit de souffle). `instrumentVoice(instrument, note, samp)` joue une note et
+  `scoreInstrument(instrument, samp)` toutes les notes qui sonnent à `samp`.
+
+```js
+score = await scoreImage("./examples/music/korobeiniki.musicxml", { animation: true });
+sound = new SoundShader({ notes: score.animation.notes, reverb: 0.3 });
+sound.code = `
+fn mainSound(samp: i32, time: f32) -> vec2f {
+  // Piano de la bibliothèque, doublé d'une basse personnalisée une octave plus bas, à gauche.
+  var bass = 0.0;
+  for (var i = firstActiveNote(time); i < noteCount(); i++) {
+    let note = noteAt(i);
+    if (note.x > time) { break; }
+    bass += instrumentVoice(TRIANGLE, vec4f(note.xy, note.z - 12.0, note.w), samp);
+  }
+  return vec2f(0.6 * scoreInstrument(PIANO, samp)) + vec2f(0.3, 0.1) * bass;
+}`;
+await soundtrack(sound);
+```
+
+Les voix de la bibliothèque calculent leur phase depuis le début de la note, à partir de l'indice
+d'échantillon : un morceau reste juste après des heures de lecture. Un code qui dépend de l'instant
+absolu (`time` en `f32`) perd de la précision au fil des minutes ; dériver plutôt le temps local
+d'une mesure ou d'une note de `samp`, comme le fait l'exemple suivant.
+
+`examples/scripts/rainbow-spektrum.js` porte « Rainbow Spektrum » de Wolle60
+([Shadertoy ffScDd](https://www.shadertoy.com/view/ffScDd), WTFPL) : des barres néon aux couleurs du
+spectre suivent chacune une bande de fréquences au-dessus d'un sol de dalles de verre qui les reflète.
+Son onglet Sound (groove en fa mineur à 124 BPM : kick, clap, charleston, basse, nappe qui pompe,
+arpège en écho) devient le `mainSound` d'un `SoundShader` sans fin, ses phases calculées dans la mesure
+courante ; son bruit vient de `noiseAt`. L'image ne lit pas le son : comme l'original, elle calcule le
+spectre à partir du même plan de morceau, un code « Common » WGSL partagé tel quel par le
+`SoundShader` et l'`ImplicitSurface`. `MODE = "2d"` reprend l'image d'origine dans `sky()` (raster) ;
+`MODE = "3d"` en fait une scène : trois rangées de barres émissives à des profondeurs différentes sur
+un sol de verre, ombrées en raster par `shade()`/`sky()` (reflets et halos calculés dans les plans des
+rangées) et éclairées physiquement en path tracing (`PATH_TRACED`), où le sol reflète les barres.
+
+| Shadertoy (original) | `MODE = "2d"` (raster) |
+|---|---|
+| ![Original](images/rainbow-spektrum/rainbow-spektrum-shadertoy.png) | ![2D](images/rainbow-spektrum/rainbow-spektrum-2d.png) |
+| **`MODE = "3d"` (raster)** | **`MODE = "3d"`, path tracing (128 échantillons débruités)** |
+| ![3D raster](images/rainbow-spektrum/rainbow-spektrum-3d.png) | ![3D path tracing](images/rainbow-spektrum/rainbow-spektrum-3d-pt.png) |
+
+Les scripts musicaux d'exemple (`p41-korobeiniki.js`, `p41-trainees.js`, `p42-korobeiniki.js`,
+`colonnes-sonores.js`, `p43-orgue.js`, `saxophone-notes.js`) jouent leur partition avec un
+`SoundShader` : instruments de la bibliothèque, ou instruments composés dans le script, comme l'orgue
+de `p43-orgue.js` (jeu de fonds doublé d'un bourdon 16', chaque tuyau placé dans l'image stéréo comme
+sur la façade).
+
 ## Rendu
 
 | Fonction | Retour | Effet |
@@ -1249,8 +1325,10 @@ avertissement ; l'absence de triangles est une erreur.
 La vue affiche une barre de temps pour les scènes animées et les matériaux
 utilisant `time` ou `frame`. Elle permet de lire, arrêter et choisir l'instant ;
 déplacer le curseur met la lecture en pause. Sans intervalle USD, elle utilise
-par défaut les codes 0 à 240 à 24 codes par seconde, prolongés jusqu'à la fin de la musique et
-de la dernière clé de caméra pour une scène sonore (`scoreAudio`).
+par défaut les codes 0 à 240 à 24 codes par seconde, prolongés jusqu'à la fin du son et
+de la dernière clé de caméra pour une scène sonore (`soundtrack`) ; un son sans fin donne 10 minutes.
+La lecture et le déplacement du curseur appliquent aussi les clés de caméra (`addCameraKeyframe`),
+comme l'export vidéo, sauf pendant la lecture propre de la caméra.
 
 ## Lumières et caméra
 

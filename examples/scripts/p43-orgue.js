@@ -2,8 +2,8 @@
 // La mélodie des 20 premières secondes de Korobeiniki (partition piano de la priorité 42) joue sur un orgue :
 // un tuyau de laiton par hauteur jouée, du grave à gauche à l'aigu à droite. Chaque note allume son
 // tuyau et en fait jaillir une gerbe d'étincelles de sa couleur, qui s'amenuisent et s'éteignent en
-// une seconde ; la lumière se reflète sur le laiton et le sol poli, au son de vraies notes d'orgue
-// enregistrées (FluidR3_GM, CC BY 3.0 : public/examples/music/church-organ/LICENSE.txt).
+// une seconde ; la lumière se reflète sur le laiton et le sol poli, au son d'un orgue synthétisé par
+// un shader de son (jeu de fonds du moteur et bourdon 16', tuyaux placés dans l'image stéréo).
 const MODE = "raster";       // "raster" : aperçu rapide ; "still" : image path tracing ; "final" : vidéo (long)
 const VIDEO = [0, 20];       // plage jouée et rendue, en secondes
 const FPS = 30;
@@ -134,9 +134,25 @@ for (let t = VIDEO[0]; t <= VIDEO[1] + 1e-9; t += 0.25) {
   await addCameraKeyframe(t * TC);
 }
 await setCameraTime(VIDEO[0] * TC);
-// Une note d'orgue enregistrée par demi-ton, du sol2 au sol6 (MIDI 43 à 91).
-const ORGAN_SAMPLES = Object.fromEntries(Array.from({ length: 49 }, (_, k) => [43 + k, `./examples/music/church-organ/${43 + k}.mp3`]));
-await scoreAudio({ notes: played }, { samples: ORGAN_SAMPLES, reverb: 0.55 });
+// Son : un shader de son joue la mélodie sur le jeu de fonds d'orgue de la bibliothèque du moteur,
+// doublé d'un bourdon 16' (une octave plus grave, plus doux) ; chaque tuyau sonne à sa place sur la
+// façade, du grave à gauche à l'aigu à droite (panoramique à puissance constante).
+sound = new SoundShader({ notes: played, reverb: 0.55 });
+sound.code = /* wgsl */ `
+const LOW = ${pitches[0].toFixed(1)};
+const HIGH = ${Math.max(pitches.at(-1), pitches[0] + 1).toFixed(1)};
+fn mainSound(samp: i32, time: f32) -> vec2f {
+  var out = vec2f(0.0);
+  for (var i = firstActiveNote(time); i < noteCount(); i++) {
+    let note = noteAt(i);
+    if (note.x > time) { break; }
+    let tone = instrumentVoice(ORGAN, note, samp) + 0.45 * instrumentVoice(ORGAN, vec4f(note.xy, note.z - 12.0, note.w), samp);
+    let pan = 1.5708 * mix(0.15, 0.85, clamp((note.z - LOW) / (HIGH - LOW), 0.0, 1.0));
+    out += tone * vec2f(cos(pan), sin(pan));
+  }
+  return out;
+}`;
+await soundtrack(sound);
 
 const pathTraced = MODE !== "raster";
 render.backend = pathTraced ? "pathtracing" : "raster";

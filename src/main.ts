@@ -46,7 +46,9 @@ import {
   upsertCameraKeyframe, upsertCameraView,
   type CameraKeyframe, type CameraPose, type CameraView,
 } from './scene/camera-timeline.ts';
-import { renderScoreAudio, ScoreAudioPlayback, type ScoreAudioDefinition } from './music/score-audio.ts';
+import {
+  ENDLESS_SOUND_SECONDS, renderSoundShaderAudio, soundShaderEnd, soundShaderRenderer, SoundShaderPlayback, type SoundShaderDefinition,
+} from './music/sound-shader.ts';
 
 /** In-memory entry of the scene built by a script's primitives (never fetched). */
 const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', document.baseURI).href;
@@ -131,21 +133,26 @@ async function main(): Promise<void> {
   let namedCameraViews: CameraView[] = [];
   let cameraKeyframes: CameraKeyframe[] = [];
   let sceneRevision = 0;
-  let scoreAudio: ScoreAudioDefinition | undefined;
-  let scoreAudioPlayback: ScoreAudioPlayback | undefined;
-  // Kept across scenes: the timeline's sound button silences the score without stopping playback.
-  let scoreAudioMuted = false;
+  let soundtrack: SoundShaderDefinition | undefined;
+  let soundtrackPlayback: SoundShaderPlayback | undefined;
+  // Kept across scenes: the timeline's sound button silences the soundtrack without stopping playback.
+  let soundtrackMuted = false;
   let turntableController: AbortController | undefined;
-  // Replaced by refreshAnimation once the viewer exists: a score gives the scene a playable clock.
-  let refreshScoreTimeline = (): void => syncTimeline();
-  async function replaceScoreAudio(next?: ScoreAudioDefinition): Promise<void> {
-    const previous = scoreAudioPlayback;
-    scoreAudioPlayback = undefined;
-    scoreAudio = next;
+  // Replaced by refreshAnimation once the viewer exists: a soundtrack gives the scene a playable clock.
+  let refreshSoundTimeline = (): void => syncTimeline();
+  async function replaceSoundtrack(next?: SoundShaderDefinition): Promise<void> {
+    // Compiles first: a WGSL error rejects the script's soundtrack() and keeps the current sound.
+    if (next) await soundShaderRenderer(currentGpu.device, next);
+    const previous = soundtrackPlayback;
+    soundtrackPlayback = undefined;
+    soundtrack = next;
     await previous?.close();
-    scoreAudioPlayback = next ? new ScoreAudioPlayback(next) : undefined;
-    if (scoreAudioPlayback) scoreAudioPlayback.muted = scoreAudioMuted;
-    refreshScoreTimeline();
+    soundtrackPlayback = next
+      ? new SoundShaderPlayback(next, () => soundShaderRenderer(currentGpu.device, next),
+        error => setStatus(`Echec de la lecture audio : ${error instanceof Error ? error.message : String(error)}`))
+      : undefined;
+    if (soundtrackPlayback) soundtrackPlayback.muted = soundtrackMuted;
+    refreshSoundTimeline();
   }
   const readyHost = (): ScriptHost => {
     if (!viewerHost) throw new Error('Le viewer WebGPU n’est pas prêt.');
@@ -156,8 +163,8 @@ async function main(): Promise<void> {
   // Pause/resume of running scripts (editor toolbar, remote render server); wired once the viewer exists.
   const scriptControl: ScriptRunControl = { pause: () => false, resume: () => false, wait: () => undefined };
   const scriptHost: ScriptHost = {
-    loadScene: async entry => { await replaceScoreAudio(); await readyHost().loadScene(entry); },
-    loadStage: async (stage, source) => { await replaceScoreAudio(); await readyHost().loadStage(stage, source); },
+    loadScene: async entry => { await replaceSoundtrack(); await readyHost().loadScene(entry); },
+    loadStage: async (stage, source) => { await replaceSoundtrack(); await readyHost().loadStage(stage, source); },
     updateStage: stage => readyHost().updateStage(stage),
     sceneRevision: () => sceneRevision,
     objects: () => viewerHost?.objects() ?? [],
@@ -187,7 +194,7 @@ async function main(): Promise<void> {
     stats: () => viewerHost?.stats(),
     waitForStop: timeout => readyHost().waitForStop(timeout),
     capture: (name, options) => scriptOperation(`Capture du script — ${name}`, 'Capture non interruptible ; relancer depuis le script.', () => readyHost().capture(name, options)),
-    setScoreAudio: score => replaceScoreAudio(score),
+    setSoundtrack: sound => replaceSoundtrack(sound),
     video: async (name, options, signal) => {
       const task = tasks.create(`Vidéo du script — ${name}`, 'Arrêter le script pour annuler la vidéo. La relance recommence au début.');
       task.update({ state: 'running', progress: 'Préparation de la vidéo…' });
@@ -751,10 +758,10 @@ async function main(): Promise<void> {
     timelinePlay.disabled = state.busy;
     timelineTime.disabled = state.busy;
     if (!animation || !timeline) return;
-    timelinePlay.textContent = animation.playing ? 'Stop' : scoreAudioPlayback && !scoreAudioMuted ? 'Play with sound' : 'Play';
-    timelineSound.hidden = !scoreAudioPlayback;
-    timelineSound.textContent = scoreAudioMuted ? 'Sound off' : 'Sound on';
-    timelineSound.setAttribute('aria-pressed', String(!scoreAudioMuted));
+    timelinePlay.textContent = animation.playing ? 'Stop' : soundtrackPlayback && !soundtrackMuted ? 'Play with sound' : 'Play';
+    timelineSound.hidden = !soundtrackPlayback;
+    timelineSound.textContent = soundtrackMuted ? 'Sound off' : 'Sound on';
+    timelineSound.setAttribute('aria-pressed', String(!soundtrackMuted));
     timelineTime.min = String(timeline.start);
     timelineTime.max = String(timeline.end);
     timelineTime.value = String(animation.time);
@@ -947,6 +954,12 @@ async function main(): Promise<void> {
     const pose = sampleCameraKeyframes(cameraKeyframes, time);
     if (pose) await restoreCameraPose(pose);
     cameraTimelineValue.value = `${time.toFixed(2)} / ${(cameraKeyframes.at(-1)?.time ?? time).toFixed(2)}`;
+  }
+  /** The animation clock also drives the camera keys, as in video export (unless the camera track plays on its own). */
+  async function followCameraKeys(time: number): Promise<void> {
+    if (cameraKeyframes.length < 2 || cameraTimelinePlaying) return;
+    cameraTimeline.value = String(time);
+    await applyCameraTime(time);
   }
   let cameraTimelinePlaying = false;
   let cameraTimelineTask: Promise<void> | undefined;
@@ -1377,19 +1390,19 @@ async function main(): Promise<void> {
     cancelPlayback();
     const timeline = viewer.timeline;
     const variantSets = viewer.variantSets;
-    // Without a USD time range, the clock also runs for a score (scoreAudio) and covers the music
-    // and the camera keys, so "Play with sound" can play it to the end.
-    const audioEnd = Math.max(0, ...(scoreAudio?.notes ?? []).map(note => note.time + note.duration)) * 24;
-    const clockEnd = Math.max(240, viewer.time + 24, Math.ceil(audioEnd), ...(scoreAudio ? cameraKeyframes.map(key => key.time) : []));
+    // Without a USD time range, the clock also runs for a soundtrack and covers the sound and the
+    // camera keys, so "Play with sound" can play it to the end (a sound without end gets 10 minutes).
+    const audioEnd = soundtrack ? (soundShaderEnd(soundtrack) ?? ENDLESS_SOUND_SECONDS) * 24 : 0;
+    const clockEnd = Math.max(240, viewer.time + 24, Math.ceil(audioEnd), ...(soundtrack ? cameraKeyframes.map(key => key.time) : []));
     const range = timeline?.animated ? { start: timeline.start, end: timeline.end, timeCodesPerSecond: timeline.timeCodesPerSecond }
-      : viewer.hasTimeDependentMaterial || scoreAudio ? { start: Math.min(0, viewer.time), end: clockEnd, timeCodesPerSecond: 24 } : undefined;
+      : viewer.hasTimeDependentMaterial || soundtrack ? { start: Math.min(0, viewer.time), end: clockEnd, timeCodesPerSecond: 24 } : undefined;
     state.animation = range || variantSets.length ? {
       ...(range ? { timeline: range } : {}),
       time: viewer.time, playing: false, temporalHistory: viewer.pathTracingTemporalHistory, variantSets,
     } : undefined;
     syncTimeline();
   }
-  refreshScoreTimeline = refreshAnimation;
+  refreshSoundTimeline = refreshAnimation;
 
   function play(previous: number, target: InteractiveViewer, version = playbackVersion): void {
     cancelPlaybackFrames = schedulePlaybackFrames(async now => {
@@ -1397,13 +1410,13 @@ async function main(): Promise<void> {
       const timeline = animation?.timeline;
       if (!animation?.playing || !timeline || viewer !== target || deviceLost || version !== playbackVersion) return false;
       if (!operationBusy) {
-        let time = scoreAudioPlayback?.playing
-          ? scoreAudioPlayback.time * timeline.timeCodesPerSecond
+        let time = soundtrackPlayback?.playing
+          ? soundtrackPlayback.time * timeline.timeCodesPerSecond
           : animation.time + Math.min(0.25, (now - previous) / 1000) * timeline.timeCodesPerSecond;
         if (time > timeline.end) {
           time = timeline.start;
-          if (scoreAudioPlayback) {
-            void scoreAudioPlayback.play(timeline.start / timeline.timeCodesPerSecond).catch((error: unknown) =>
+          if (soundtrackPlayback) {
+            void soundtrackPlayback.play(timeline.start / timeline.timeCodesPerSecond).catch((error: unknown) =>
               setStatus(`Echec de la lecture audio : ${error instanceof Error ? error.message : String(error)}`));
           }
         }
@@ -1411,6 +1424,7 @@ async function main(): Promise<void> {
         syncTimeline();
         previous = now;
         await updateTime(target, time);
+        await followCameraKeys(time);
       } else {
         previous = now;
       }
@@ -1753,7 +1767,10 @@ async function main(): Promise<void> {
       const version = ++timeSeekVersion;
       void (async () => {
         await Promise.all([...pendingTimeUpdates]);
-        if (version === timeSeekVersion && viewer === target) await updateTime(target, time);
+        if (version === timeSeekVersion && viewer === target) {
+          await updateTime(target, time);
+          await followCameraKeys(time);
+        }
       })().catch((error: unknown) => setStatus(`Echec de l'animation : ${error instanceof Error ? error.message : String(error)}`));
     },
     play: playing => {
@@ -1767,7 +1784,7 @@ async function main(): Promise<void> {
         const target = viewer;
         const version = playbackVersion;
         const timeline = state.animation.timeline;
-        const audioStart = scoreAudioPlayback?.play(state.animation.time / timeline.timeCodesPerSecond);
+        const audioStart = soundtrackPlayback?.play(state.animation.time / timeline.timeCodesPerSecond);
         void Promise.all([...pendingTimeUpdates, ...(audioStart ? [audioStart] : [])]).then(() => {
           if (state.animation?.playing && viewer === target && version === playbackVersion) play(performance.now(), target, version);
         }, (error: unknown) => {
@@ -1777,16 +1794,19 @@ async function main(): Promise<void> {
           }
           setStatus(`Echec de la lecture : ${error instanceof Error ? error.message : String(error)}`);
         });
-      } else if (scoreAudioPlayback?.playing) {
+      } else if (soundtrackPlayback?.playing) {
         const timeline = state.animation.timeline;
         const time = Math.max(timeline.start, Math.min(timeline.end,
-          scoreAudioPlayback.pause() * timeline.timeCodesPerSecond));
+          soundtrackPlayback.pause() * timeline.timeCodesPerSecond));
         state.animation.time = time;
         syncTimeline();
         const target = viewer;
         const version = ++timeSeekVersion;
         void Promise.all([...pendingTimeUpdates]).then(async () => {
-          if (version === timeSeekVersion && viewer === target) await updateTime(target, time);
+          if (version === timeSeekVersion && viewer === target) {
+            await updateTime(target, time);
+            await followCameraKeys(time);
+          }
         }).catch((error: unknown) => setStatus(`Echec de la pause audio : ${error instanceof Error ? error.message : String(error)}`));
       }
     },
@@ -1921,8 +1941,8 @@ async function main(): Promise<void> {
   }
   timelinePlay.addEventListener('click', () => actions.play?.(!state.animation?.playing));
   timelineSound.addEventListener('click', () => {
-    scoreAudioMuted = !scoreAudioMuted;
-    if (scoreAudioPlayback) scoreAudioPlayback.muted = scoreAudioMuted;
+    soundtrackMuted = !soundtrackMuted;
+    if (soundtrackPlayback) soundtrackPlayback.muted = soundtrackMuted;
     syncTimeline();
   });
   timelineTime.addEventListener('input', () => actions.time?.(Number(timelineTime.value)));
@@ -2429,7 +2449,7 @@ async function main(): Promise<void> {
       if (!Number.isSafeInteger(count) || count < 1 || count > MAX_VIDEO_FRAMES) {
         throw new Error(`La vidéo doit contenir entre 1 et ${MAX_VIDEO_FRAMES} images.`);
       }
-      scoreAudioPlayback?.pause();
+      soundtrackPlayback?.pause();
       if (state.animation?.playing) {
         state.animation.playing = false;
         cancelPlayback();
@@ -2452,8 +2472,8 @@ async function main(): Promise<void> {
         const context = canvas2d.getContext('2d');
         if (!context) throw new Error('Encodage vidéo indisponible : canvas 2D.');
         const mp4 = /\.mp4$/i.test(name);
-        const scoreAudioBuffer = scoreAudio
-          ? await renderScoreAudio(scoreAudio, options.start / timeCodesPerSecond,
+        const soundtrackBuffer = soundtrack
+          ? await renderSoundShaderAudio(await soundShaderRenderer(currentGpu.device, soundtrack), options.start / timeCodesPerSecond,
             (options.end - options.start) / timeCodesPerSecond)
           : undefined;
         check();
@@ -2461,7 +2481,7 @@ async function main(): Promise<void> {
         const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target: buffer });
         const source = new CanvasSource(canvas2d, { codec: mp4 ? 'avc' : 'vp9', bitrate: 8_000_000, keyFrameInterval: 2, latencyMode: 'quality' });
         output.addVideoTrack(source, { frameRate: options.fps, maximumPacketCount: count });
-        const audioSource = scoreAudioBuffer
+        const audioSource = soundtrackBuffer
           ? new AudioBufferSource({ codec: mp4 ? 'aac' : 'opus', bitrate: 128_000 })
           : undefined;
         if (audioSource) output.addAudioTrack(audioSource);
@@ -2493,8 +2513,8 @@ async function main(): Promise<void> {
           }
           check();
           source.close();
-          if (audioSource && scoreAudioBuffer) {
-            await audioSource.add(scoreAudioBuffer);
+          if (audioSource && soundtrackBuffer) {
+            await audioSource.add(soundtrackBuffer);
             audioSource.close();
           }
           await output.finalize();

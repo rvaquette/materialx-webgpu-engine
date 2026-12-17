@@ -6,11 +6,14 @@ export async function tapMobileNavigation(page: Page, selector: string): Promise
   if (selector === '[data-panel="mobile-scene"]') {
     await page.locator('#scene-project-button').tap();
   } else if (selector === '[data-panel="script"]') {
-    if (!await page.locator('#script-editor-panel').isVisible()) {
+    const panel = page.locator('#script-editor-panel');
+    // F2 toggles: a second press shows the editor when the layout still counted it as shown.
+    for (let attempt = 0; attempt < 2 && !await panel.isVisible(); attempt++) {
       await page.locator('#scene-project-button').focus();
       await page.keyboard.press('F2');
+      await panel.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
     }
-    await page.locator('#script-editor-panel').waitFor({ state: 'visible' });
+    await panel.waitFor({ state: 'visible' });
   } else if (selector === '[data-panel="render"]') {
     if (!await page.locator('#render-settings-panel').isVisible()) {
       await page.locator('#scene-project-button').focus();
@@ -41,6 +44,8 @@ export async function clickScriptExecution(page: Page, command: 'apply' | 'debug
     return { id, tab };
   });
   if (!await page.locator('#script-editor-panel').isVisible()) await tapMobileNavigation(page, '[data-panel="script"]');
+  // The results dialog is modal: close it so the editor toolbar receives the click (reopened below).
+  if (await page.locator('#script-results-panel[open]').count()) await page.getByRole('button', { name: 'Close Script results' }).click();
   await page.getByTestId(`script-${command}`).click();
   if (!await page.locator('#script-editor-panel').isVisible()) return;
   if (previous.id === 'script-results-panel') {

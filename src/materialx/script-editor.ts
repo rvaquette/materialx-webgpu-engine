@@ -123,7 +123,7 @@ export function scriptTokens(code: string, library: ScriptLibrary | undefined): 
   };
   const identifierKind = (name: string): string | undefined => {
     if (variables.has(name)) return 'var';
-    if (name === 'ParticleSystem' || name === 'HairSystem' || name === 'Sdf' || name === 'ImplicitSurface' || name === 'Simulation' || Object.hasOwn(SHAPE_DEFAULTS, name) || library?.categoryOf(name) !== undefined || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
+    if (name === 'ParticleSystem' || name === 'HairSystem' || name === 'Sdf' || name === 'ImplicitSurface' || name === 'Simulation' || name === 'SoundShader' || Object.hasOwn(SHAPE_DEFAULTS, name) || library?.categoryOf(name) !== undefined || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
         Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, name) || Object.hasOwn(DEFORMER_DEFAULTS, name)) return 'node';
     if (SCRIPT_FUNCTIONS[name]) return 'builtin';
     return undefined;
@@ -319,6 +319,7 @@ export function scriptCompletions(prefix: string, code: string, library: ScriptL
     const sdf = [{ label: 'Sdf', detail: 'surface implicite SDF', insert: 'Sdf()' },
       { label: 'ImplicitSurface', detail: 'surface implicite GPU animée (WGSL)', insert: 'ImplicitSurface()' },
       { label: 'Simulation', detail: 'simulation GPU sur grille, multi-passes (WGSL)', insert: 'Simulation()' },
+      { label: 'SoundShader', detail: 'shader de son mainSound (WGSL), joué par soundtrack()', insert: 'SoundShader()' },
       { label: 'Extrusion', detail: 'contours plans extrudés', insert: 'Extrusion()' },
       { label: 'Tube', detail: 'tube le long d’un chemin', insert: 'Tube()' }];
     return { from: prefix.length - word.length, items: rank([...primitives, ...booleanOperations, ...deformers, ...particles, ...hair, ...sdf, ...items], word).slice(0, 200) };

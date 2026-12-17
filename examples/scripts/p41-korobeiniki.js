@@ -287,7 +287,9 @@ render.backend = "raster";
 render.resolution = 512;
 render.environment = true;
 await render();
-await scoreAudio(music, { waveform: "sine" });
+sound = new SoundShader({ notes: music.notes });
+sound.code = /* wgsl */ `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.8 * scoreInstrument(SINE, samp)); }`;
+await soundtrack(sound);
 await setTime(24);
 await render();
 // Exports (décommenter) : image à 1 s, puis vidéo complète avec le son.

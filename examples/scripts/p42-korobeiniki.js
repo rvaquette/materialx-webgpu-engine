@@ -310,7 +310,10 @@ for (const t of samples) {
   await addCameraKeyframe(t * TC);
 }await setCameraTime(0);
 
-await scoreAudio(music, { waveform: "piano", reverb: 0.3 });
+// Son : le piano de la bibliothèque du moteur joue les deux mains dans un shader de son.
+sound = new SoundShader({ notes: music.notes, reverb: 0.3 });
+sound.code = /* wgsl */ `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.6 * scoreInstrument(PIANO, samp)); }`;
+await soundtrack(sound);
 
 // Le path tracer porte la profondeur de champ : la caméra garde une distance constante au point suivi.
 const pathTraced = MODE !== "raster";

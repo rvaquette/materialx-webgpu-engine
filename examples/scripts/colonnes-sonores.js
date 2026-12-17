@@ -4,7 +4,7 @@
 // dans le sens chromatique) : quand elle joue, ses colonnes montent et s'allument de sa couleur,
 // et l'impulsion se propage du centre vers les anneaux extérieurs. Le script calcule
 // l'enveloppe de chaque hauteur et la grave dans le code WGSL du champ (ImplicitSurface),
-// en table de 8 bits à 24 échantillons par seconde ; le son est joué par scoreAudio.
+// en table de 8 bits à 24 échantillons par seconde ; le son est un SoundShader (piano du moteur).
 // npm run script -- examples/scripts/colonnes-sonores.js --out docs/images/colonnes-sonores
 
 const DURATION = 24;     // secondes de musique
@@ -216,7 +216,10 @@ for (let t = 0; t <= DURATION + 1e-9; t += 0.25) {
   setCamera(cameraAt(t));
   await addCameraKeyframe(t * TC);
 }
-await scoreAudio({ notes }, { waveform: "piano", reverb: 0.35 });
+// Son : le piano de la bibliothèque du moteur joue les notes dans un shader de son.
+sound = new SoundShader({ notes, reverb: 0.35 });
+sound.code = /* wgsl */ `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.6 * scoreInstrument(PIANO, samp)); }`;
+await soundtrack(sound);
 
 grade = new ImageShader();
 grade.bloomStrength = 1;

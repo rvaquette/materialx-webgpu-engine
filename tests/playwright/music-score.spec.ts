@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
 
 test('MusicXML score image is rendered and malformed XML is rejected', async ({ page }) => {
   await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
@@ -320,153 +320,97 @@ test('Full piano score interprets tempo changes, ties, rolled chords and the fer
   expect(result.velocities).toEqual([expect.closeTo(0.756, 2), expect.closeTo(0.504, 2), true]);
 });
 
-test('Piano timbre with room reverberation renders a decaying tail after the note', async ({ page }) => {
-  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
-  await page.goto('/music-test-blank');
-  const result = await page.evaluate(async () => {
-    const modulePath = '/src/music/score-audio.ts';
-    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
-    const peak = (data: Float32Array, from: number, to: number): number => {
-      let value = 0;
-      for (let i = Math.floor(from * 48_000); i < Math.floor(to * 48_000); i++) value = Math.max(value, Math.abs(data[i]!));
-      return value;
-    };
-    const note = { notes: [{ time: 0, duration: 0.2, midi: 60 }] };
-    const dry = (await renderScoreAudio(createScoreAudioDefinition(note, 'piano'), 0, 1)).getChannelData(0);
-    const wet = (await renderScoreAudio(createScoreAudioDefinition(note, 'piano', 0.5), 0, 1)).getChannelData(0);
-    return { attack: peak(dry, 0, 0.05), sustain: peak(dry, 0.15, 0.2), dryTail: peak(dry, 0.6, 0.9), wetTail: peak(wet, 0.6, 0.9),
-      organ: await (async () => {
-        const held = (await renderScoreAudio(createScoreAudioDefinition({ notes: [{ time: 0, duration: 1, midi: 60 }] }, 'organ'), 0, 1.3)).getChannelData(0);
-        return { early: peak(held, 0.1, 0.2), late: peak(held, 0.8, 0.9), after: peak(held, 1.15, 1.3) };
-      })(),
-      sax: await (async () => {
-        const held = (await renderScoreAudio(createScoreAudioDefinition({ notes: [{ time: 0, duration: 1, midi: 62 }] }, 'sax'), 0, 1.3)).getChannelData(0);
-        return { onset: peak(held, 0, 0.01), early: peak(held, 0.1, 0.2), late: peak(held, 0.8, 0.9), after: peak(held, 1.15, 1.3) };
-      })() };
+// Sound shaders run on WebGPU: installed Chrome, as Playwright's headless shell has no adapter.
+test('sound shader instruments play their pitch and envelopes, with reverberation and a playback clock', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
   });
-  expect(result.attack).toBeGreaterThan(0.02);
-  expect(result.sustain).toBeLessThan(result.attack);
-  expect(result.wetTail).toBeGreaterThan(result.dryTail * 4);
-  // An organ pipe holds its level until released, then stops.
-  expect(result.organ.late).toBeGreaterThan(result.organ.early * 0.9);
-  expect(result.organ.after).toBeLessThan(result.organ.late * 0.05);
-  // A blown reed swells in, sustains through its vibrato, then stops at release.
-  expect(result.sax.onset).toBeLessThan(result.sax.early * 0.5);
-  expect(result.sax.late).toBeGreaterThan(result.sax.early * 0.6);
-  expect(result.sax.after).toBeLessThan(result.sax.late * 0.05);
-});
-
-test('Recorded samples play the nearest pitch, transposed, and stop at release', async ({ page }) => {
-  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
-  await page.goto('/music-test-blank');
-  const result = await page.evaluate(async () => {
-    const modulePath = '/src/music/score-audio.ts';
-    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
-    const peak = (data: Float32Array, from: number, to: number): number => {
-      let value = 0;
-      for (let i = Math.floor(from * 48_000); i < Math.floor(to * 48_000); i++) value = Math.max(value, Math.abs(data[i]!));
-      return value;
-    };
-    // Fundamental by autocorrelation (60 to 1000 Hz): the first peak after the correlation turns
-    // negative that comes close to the best one, so a multiple of the period is not taken for it.
-    const pitch = (data: Float32Array, from: number): number => {
-      const start = Math.floor(from * 48_000);
-      const sums: number[] = [];
-      for (let lag = 0; lag < 800; lag++) {
-        let sum = 0;
-        for (let i = 0; i < 4096; i++) sum += data[start + i]! * data[start + i + lag]!;
-        sums.push(sum);
-      }
-      const dip = sums.findIndex(sum => sum < 0);
-      const best = Math.max(...sums.slice(dip));
-      const lag = sums.findIndex((sum, i) => i > dip && sum >= 0.8 * best && sum >= sums[i - 1]! && sum >= (sums[i + 1] ?? -Infinity));
-      return 48_000 / lag;
-    };
-    const samples = { 64: '/examples/music/alto-sax/64.mp3' };
-    const render = async (midi: number) => (await renderScoreAudio(
-      createScoreAudioDefinition({ notes: [{ time: 0, duration: 0.5, midi }] }, 'sine', 0, samples), 0, 1.2)).getChannelData(0);
-    const exact = await render(64);
-    const shifted = await render(69);
-    return { during: peak(exact, 0.1, 0.4), after: peak(exact, 1.0, 1.2), ratio: pitch(shifted, 0.15) / pitch(exact, 0.15) };
-  });
-  expect(result.during).toBeGreaterThan(0.02);
-  expect(result.after).toBeLessThan(result.during * 0.05);
-  // Five semitones up from the E4 recording: frequency ratio 2^(5/12) ≈ 1.335.
-  expect(result.ratio).toBeCloseTo(2 ** (5 / 12), 1);
-});
-
-test('MusicXML notes render a non-silent audio buffer at the requested duration', async ({ page }) => {
-  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
-  await page.goto('/music-test-blank');
-  const result = await page.evaluate(async () => {
-    const modulePath = '/src/music/score-audio.ts';
-    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
-    const score = createScoreAudioDefinition({ notes: [{ time: 0, duration: 0.1, midi: 69 }] }, 'triangle');
-    const audio = await renderScoreAudio(score, 0, 0.2);
-    const channel = audio.getChannelData(0);
-    let peak = 0;
-    for (const sample of channel) peak = Math.max(peak, Math.abs(sample));
-    return { duration: audio.duration, sampleRate: audio.sampleRate, peak };
-  });
-  expect(result.duration).toBeCloseTo(0.2);
-  expect(result.sampleRate).toBe(48_000);
-  expect(result.peak).toBeGreaterThan(0.02);
-});
-
-test('MIDI velocity scales the rendered note level', async ({ page }) => {
-  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
-  await page.goto('/music-test-blank');
-  const result = await page.evaluate(async () => {
-    const modulePath = '/src/music/score-audio.ts';
-    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
-    const renderPeak = async (velocity: number): Promise<number> => {
-      const score = createScoreAudioDefinition({ notes: [{ time: 0, duration: 0.1, midi: 69, velocity }] });
-      const audio = await renderScoreAudio(score, 0, 0.2);
-      let peak = 0;
-      for (const sample of audio.getChannelData(0)) peak = Math.max(peak, Math.abs(sample));
-      return peak;
-    };
-    const quiet = await renderPeak(0.25);
-    const loud = await renderPeak(1);
-    return { quiet, loud };
-  });
-  expect(result.loud).toBeGreaterThan(0.02);
-  expect(result.quiet / result.loud).toBeCloseTo(0.25, 2);
-});
-
-test('score audio playback advances on the audio clock and pauses at that time', async ({ page }) => {
-  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
-  await page.goto('/music-test-blank');
-  await page.evaluate(() => {
-    const button = document.createElement('button');
-    button.id = 'start-audio';
-    button.addEventListener('click', async () => {
-      try {
-        const modulePath = '/src/music/score-audio.ts';
-        const { createScoreAudioDefinition, ScoreAudioPlayback } = await import(/* @vite-ignore */ modulePath);
-        const playback = new ScoreAudioPlayback(createScoreAudioDefinition({
-          notes: [{ time: 0, duration: 1, midi: 69 }],
-        }));
-        await playback.play(0);
-        const deadline = performance.now() + 2_000;
-        while (playback.time === 0 && performance.now() < deadline) {
-          await new Promise(resolve => setTimeout(resolve, 25));
+  const page = await browser.newPage();
+  try {
+    await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await page.goto(`${baseURL}/music-test-blank`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
+    const result = await page.evaluate(async () => {
+      const modulePath = '/src/music/sound-shader.ts';
+      const m = await import(/* @vite-ignore */ modulePath);
+      const device = await (await navigator.gpu.requestAdapter())!.requestDevice();
+      const rate = 44_100;
+      const peak = (data: Float32Array, from: number, to: number, stride = 2): number => {
+        let value = 0;
+        for (let i = Math.floor(from * rate); i < Math.floor(to * rate); i++) value = Math.max(value, Math.abs(data[i * stride]!));
+        return value;
+      };
+      // Fundamental by autocorrelation: the first strong peak after the correlation turns negative.
+      const pitch = (data: Float32Array, from: number): number => {
+        const start = Math.floor(from * rate);
+        const sums: number[] = [];
+        for (let lag = 0; lag < 800; lag++) {
+          let sum = 0;
+          for (let i = 0; i < 4096; i++) sum += data[(start + i) * 2]! * data[(start + i + lag) * 2]!;
+          sums.push(sum);
         }
-        const playingTime = playback.time;
-        const pausedTime = playback.pause();
-        await playback.close();
-        button.dataset.result = JSON.stringify({ playingTime, pausedTime, stopped: !playback.playing });
-      } catch (error) {
-        button.dataset.result = JSON.stringify({ error: String(error) });
-      }
+        const dip = sums.findIndex(sum => sum < 0);
+        const best = Math.max(...sums.slice(dip));
+        return rate / sums.findIndex((sum, i) => i > dip && sum >= 0.8 * best && sum >= sums[i - 1]! && sum >= (sums[i + 1] ?? -Infinity));
+      };
+      const render = async (instrument: string, notes: object[], reverb = 0, seconds = 1.5) => {
+        const sound = m.validateSoundShader({
+          code: `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(scoreInstrument(${instrument}, samp)); }`, notes, reverb,
+        });
+        const renderer = await m.SoundShaderRenderer.create(device, sound);
+        return { sound, renderer, samples: await renderer.render(0, seconds * rate) };
+      };
+      const note = (midi: number, duration = 1) => [{ time: 0, duration, midi }];
+      const instruments: Record<string, number> = {};
+      for (const instrument of m.SOUND_INSTRUMENTS) instruments[instrument] = pitch((await render(instrument, note(69))).samples, 0.3);
+      const piano = (await render('PIANO', note(60, 0.2))).samples;
+      const organ = (await render('ORGAN', note(60))).samples;
+      const sax = (await render('SAX', note(62))).samples;
+      const wet = await render('PIANO', note(60, 0.2), 0.5);
+      // Without notes the shader does not read them: the notes binding must stay in the layout.
+      const free = await (await m.SoundShaderRenderer.create(device, m.validateSoundShader({
+        code: 'fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.5 * sin(6.2831853 * fract(440.0 * time))); }',
+      }))).render(0, rate / 10);
+      const noNotes = peak(free, 0, 0.1);
+      const dryTail = peak(piano, 0.6, 0.9);
+      const wetTail = peak((await m.renderSoundShaderAudio(wet.renderer, 0, 1)).getChannelData(0), 0.6, 0.9, 1);
+      let error = '';
+      try {
+        await m.SoundShaderRenderer.create(device, m.validateSoundShader({ code: 'fn mainSound(samp: i32, time: f32) -> vec2f {\n  return 1.0;\n}' }));
+      } catch (caught) { error = String(caught); }
+      const playback = new m.SoundShaderPlayback(wet.sound, async () => wet.renderer);
+      await playback.play(0.25);
+      const deadline = performance.now() + 3000;
+      while (playback.time <= 0.25 && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+      const playingTime = playback.time;
+      const pausedTime = playback.pause();
+      await playback.close();
+      return {
+        instruments, error, dryTail, wetTail, playingTime, pausedTime, stopped: !playback.playing, noNotes,
+        piano: { attack: peak(piano, 0, 0.05), sustain: peak(piano, 0.15, 0.2) },
+        organ: { early: peak(organ, 0.1, 0.2), late: peak(organ, 0.8, 0.9), after: peak(organ, 1.4, 1.5) },
+        sax: { onset: peak(sax, 0, 0.005), early: peak(sax, 0.1, 0.2), late: peak(sax, 0.8, 0.9), after: peak(sax, 1.4, 1.5) },
+      };
     });
-    document.body.append(button);
-  });
-  await page.locator('#start-audio').click();
-  await expect(page.locator('#start-audio')).toHaveAttribute('data-result', /.+/, { timeout: 10_000 });
-  const result = JSON.parse((await page.locator('#start-audio').getAttribute('data-result'))!);
-  expect(result.error).toBeUndefined();
-  expect(result.playingTime).toBeGreaterThan(0);
-  expect(result.pausedTime).toBeCloseTo(result.playingTime, 2);
-  expect(result.stopped).toBe(true);
+    for (const frequency of Object.values(result.instruments)) expect(frequency).toBeCloseTo(440, -1);
+    expect(result.noNotes).toBeCloseTo(0.5, 2);
+    expect(result.error).toMatch(/line 2: .*vec2/);
+    // A struck string decays from its attack; the room keeps it ringing after the damper.
+    expect(result.piano.attack).toBeGreaterThan(0.1);
+    expect(result.piano.sustain).toBeLessThan(result.piano.attack);
+    expect(result.wetTail).toBeGreaterThan(result.dryTail * 4);
+    // An organ pipe holds its level (the celeste rank beats slowly against it) until released, then stops.
+    expect(result.organ.late).toBeGreaterThan(result.organ.early * 0.75);
+    expect(result.organ.after).toBeLessThan(result.organ.late * 0.01);
+    // A blown reed swells in, sustains through its vibrato, then stops at release.
+    expect(result.sax.onset).toBeLessThan(result.sax.early * 0.5);
+    expect(result.sax.late).toBeGreaterThan(result.sax.early * 0.6);
+    expect(result.sax.after).toBeLessThan(result.sax.late * 0.01);
+    expect(result.playingTime).toBeGreaterThan(0.25);
+    expect(result.pausedTime).toBeCloseTo(result.playingTime, 1);
+    expect(result.stopped).toBe(true);
+  } finally {
+    await browser.close();
+  }
 });

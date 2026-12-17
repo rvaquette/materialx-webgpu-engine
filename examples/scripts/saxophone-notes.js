@@ -7,8 +7,8 @@
 // posée à sa hauteur (clé de sol, lignes supplémentaires, dièses) et dessinée selon sa figure (double
 // croche, croche, noire, blanche, ronde, pointée ou non, hampe montante ou descendante) ; les barres de
 // mesure défilent avec elle. La portée ondule et roule sur elle-même, les notes en suivent les vagues.
-// Le pavillon s'illumine à chaque attaque, et scoreAudio joue la mélodie avec de vraies notes de
-// saxophone alto enregistrées (FluidR3_GM, CC BY 3.0 : public/examples/music/alto-sax/LICENSE.txt).
+// Le pavillon s'illumine à chaque attaque, et un shader de son joue la mélodie au saxophone alto de
+// la bibliothèque du moteur (anche conique synthétisée), élargi par une première réflexion.
 // Tout est un seul ImplicitSurface WGSL : le champ (saxophone + portée), un ombrage propre en raster
 // (shade/sky, à la manière d'un shader Shadertoy) et des attributs de matériau pour le path tracer,
 // où la portée lumineuse éclaire physiquement le saxophone.
@@ -675,9 +675,16 @@ for (let t = 0; t <= finish + 1e-9; t += 0.25) {
   setCamera(cameraAt(t));
   await addCameraKeyframe(t * TC);
 }
-// Une note enregistrée par demi-ton, du ré♭3 au do6 (MIDI 49 à 84).
-const SAX_SAMPLES = Object.fromEntries(Array.from({ length: 36 }, (_, k) => [49 + k, `./examples/music/alto-sax/${49 + k}.mp3`]));
-await scoreAudio({ notes }, { samples: SAX_SAMPLES, reverb: 0.35 });
+// Son : le saxophone alto de la bibliothèque du moteur, à gauche comme dans l'image ; la première
+// réflexion du mur de droite, 23 ms plus tard, l'élargit avant la réverbération de salle.
+sound = new SoundShader({ notes, reverb: 0.35 });
+sound.code = /* wgsl */ `
+fn mainSound(samp: i32, time: f32) -> vec2f {
+  let dry = scoreInstrument(SAX, samp);
+  let echo = scoreInstrument(SAX, samp - i32(0.023 * sampleRate()));
+  return vec2f(1.1 * dry + 0.2 * echo, 0.7 * dry + 0.45 * echo);
+}`;
+await soundtrack(sound);
 
 render.backend = pathTraced ? "pathtracing" : "raster";
 grade = pathTraced ? new LensShader() : new ImageShader();

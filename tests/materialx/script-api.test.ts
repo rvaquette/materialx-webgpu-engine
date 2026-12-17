@@ -1612,29 +1612,28 @@ lazy = new Noise3d("float");
     }
   });
 
-  it('associates validated MusicXML notes with the score audio transport', async () => {
-    const scores: unknown[] = [];
-    const host: ScriptHost = { ...idleHost(), setScoreAudio: async score => { scores.push(score); } };
-    await runScript(`await scoreAudio({ notes: [
-      { time: 0, duration: 0.5, midi: 60 },
-      { time: 0, duration: 0.5, midi: 64 }
-    ] }, { waveform: "triangle" });`, EXPRESSIONS, { host });
-    expect(scores).toEqual([{ waveform: 'triangle', reverb: 0, notes: [
-      { time: 0, duration: 0.5, midi: 60, velocity: 1 }, { time: 0, duration: 0.5, midi: 64, velocity: 1 },
-    ] }]);
-    await runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "piano", reverb: 0.3 });',
-      EXPRESSIONS, { host });
-    expect(scores.at(-1)).toMatchObject({ waveform: 'piano', reverb: 0.3 });
-    await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { reverb: 2 });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/reverb must be a number from 0 to 1/);
-    await expect(runScript('await scoreAudio({ notes: [] });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/between 1 and 100000 notes/);
-    await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 128 }] });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/invalid time, duration, MIDI pitch or normalized velocity/);
-    await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60, velocity: 1.1 }] });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/normalized velocity/);
-    await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "sawtooth" });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/waveform must be sine, triangle, square, piano, organ or sax/);
+  it('plays a validated SoundShader through the host soundtrack', async () => {
+    const sounds: unknown[] = [];
+    const host: ScriptHost = { ...idleHost(), setSoundtrack: async sound => { sounds.push(sound); } };
+    const code = 'fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(scoreInstrument(PIANO, samp)); }';
+    await runScript(`sound = new SoundShader({ code: \`${code}\` });
+      sound.notes = [{ time: 1, duration: 0.5, midi: 64, part: 0 }, { time: 0, duration: 0.5, midi: 60, velocity: 0.5 }];
+      sound.reverb = 0.3;
+      check(sound.sampleRate === 44100, "default rate");
+      await soundtrack(sound);
+      await soundtrack(null);`, EXPRESSIONS, { host });
+    expect(sounds).toEqual([{ code, sampleRate: 44_100, reverb: 0.3, notes: [
+      { time: 0, duration: 0.5, midi: 60, velocity: 0.5 }, { time: 1, duration: 0.5, midi: 64, velocity: 1 },
+    ] }, undefined]);
+    const rejects = (script: string, message: RegExp) => expect(runScript(script, EXPRESSIONS, { host })).rejects.toThrow(message);
+    await rejects('sound = new SoundShader({ code: "fn mainSound(t: f32) -> vec2f { return vec2f(0.0); }" });',
+      /must declare fn mainSound\(samp: i32, time: f32\) -> vec2f/);
+    await rejects(`sound = new SoundShader({ code: \`fn noteAt(i: u32) -> vec4f { return vec4f(0.0); }
+      fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }\` });`, /cannot declare 'noteAt'/);
+    await rejects(`sound = new SoundShader(); sound.duration = 4000;`, /duration must be a number of seconds/);
+    await rejects(`sound = new SoundShader(); sound.notes = [{ time: 0, duration: 1, midi: 128 }];`, /notes\[0\] needs/);
+    await rejects('await soundtrack(new SoundShader());', /SoundShader needs code/);
+    await rejects('await soundtrack({ code: "" });', /expects a SoundShader/);
   });
 
   it('drives the viewer through the host, in order, and only validates without one', async () => {
