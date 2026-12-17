@@ -627,6 +627,89 @@ ne les projette pas dans ses shadow maps.
 |---|---|
 | ![Raster](images/iq-primitives/iq-primitives-raster.png) | ![Path tracing](images/iq-primitives/iq-primitives-pathtracing.png) |
 
+### Simulations GPU sur grille (`Simulation`)
+
+`new Simulation({ code, passes, width, height, rate })` transpose les **buffers** d'un shader
+Shadertoy : un état qui persiste d'une image à l'autre, calculé sur GPU par plusieurs passes. Une
+`ImplicitSurface` le lit en recevant `simulation: sim`.
+
+| Propriété | Rôle |
+|---|---|
+| `code` | WGSL déclarant chaque passe `fn nom(pos: vec2f, frame: u32, time: f32) -> vec4f` (ou `-> vec4u` pour écrire des bits bruts), plus des fonctions, constantes et structures libres. 65 536 caractères au plus. |
+| `passes` | Noms des passes dans l'ordre d'exécution (1 à 8) ; la passe k écrit le buffer k. |
+| `width`, `height` | Cellules de la grille (1 à 4096) ; `width × height × passes` ≤ 4 194 304. |
+| `rate` | Pas par seconde de temps de scène (60 par défaut, au plus 1000). |
+
+Chaque cellule contient un `vec4` de 32 bits par composante (flottants ou entiers, sans
+conversion). À chaque pas, les passes s'exécutent dans l'ordre pour toutes les cellules ; `pos`
+est le centre de la cellule (`fragCoord`, origine en bas à gauche), `frame` le numéro du pas
+(`iFrame`) et `time` son instant `frame / rate` (`iTime`). Une passe lit les buffers des passes
+précédentes **du même pas** et les autres (dont le sien) **du pas précédent**, comme les buffers
+Shadertoy exécutés dans l'ordre A, B, C, D. Les buffers valent zéro au premier pas.
+
+Le code des passes et celui de l'`ImplicitSurface` liée (`sdf`, `attributes`, `shade`, `sky`)
+disposent des mêmes fonctions :
+
+| Fonction | Effet |
+|---|---|
+| `gridSize() -> vec2f` | Taille de la grille (`iResolution.xy`). |
+| `gridLoad(b: u32, p: vec2i) -> vec4f` | Cellule `p` du buffer `b` (`texelFetch`) ; zéro hors de la grille. |
+| `gridLoadBits(b: u32, p: vec2i) -> vec4u` | Même lecture, en bits bruts (le pendant de `floatBitsToUint`). |
+| `gridSample(b: u32, uv: vec2f) -> vec4f` | Filtrage bilinéaire entre centres de cellules pour `uv` dans [0, 1], bords prolongés (`texture` avec `clamp`). |
+
+Ces noms, et ceux qui commencent par `mx_` ou `mx` suivi d'une majuscule, sont réservés.
+L'`ImplicitSurface` lit le dernier état calculé : dans son `sky(rd, time, uv)`, `uv * gridSize()`
+donne le `fragCoord` du passage Image. Le raster et le path tracer lisent la même grille ; le
+path tracer accumule à un instant fixe.
+
+L'état affiché à l'instant t est celui des `floor(t × rate) + 1` premiers pas (au plus 1 048 576) :
+les pas manquants sont calculés quand le temps avance, et la simulation repart de zéro quand il
+recule. Le rendu est donc identique quel que soit l'ordre de lecture, de déplacement du curseur ou
+d'export. Une scène qui contient une simulation affiche la barre de temps. Pour une animation
+continue comme sur Shadertoy, avancer le temps à chaque image :
+`onFrame(async ({ elapsed }) => { await setTime(elapsed * 24); });`. Les simulations identiques
+sont partagées ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant. Les entrées
+`iMouse`, `iChannel` de texture ou d'audio et les buffers cubiques ne sont pas pris en charge.
+
+```js
+sim = new Simulation({
+  width: 256, height: 256,
+  passes: ["diffuse"],
+  code: `
+fn diffuse(pos: vec2f, frame: u32, time: f32) -> vec4f {
+  // Diffusion : moyenne des quatre voisins du pas précédent, avec une source qui tourne.
+  let p = vec2i(pos);
+  var v = 0.25 * (gridLoad(0u, p + vec2i(1, 0)) + gridLoad(0u, p - vec2i(1, 0))
+    + gridLoad(0u, p + vec2i(0, 1)) + gridLoad(0u, p - vec2i(0, 1)));
+  let source = gridSize() * (0.5 + 0.3 * vec2f(cos(time), sin(time)));
+  if (distance(pos, source) < 4.0) { v = vec4f(1.0); }
+  return 0.995 * v;
+}`,
+});
+screen = new ImplicitSurface({
+  simulation: sim,
+  bounds: { min: [-50, -50, -50], max: [50, 50, 50] },
+  sdf: `
+fn sdf(p: vec3f, time: f32) -> f32 { return 1e4; }
+fn sky(rd: vec3f, time: f32, uv: vec2f) -> vec3f { return gridSample(0u, uv).xyz * vec3f(1.0, 0.6, 0.2); }
+fn shade(p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f { return sky(rd, time, uv); }`,
+});
+setCamera({ eye: [0, 0, 0], target: [0, 0, -1], fov: 60, projection: "perspective" });
+onFrame(async ({ elapsed }) => { await setTime(elapsed * 24); });
+```
+
+`examples/scripts/p44-paint-streams.js` porte « Paint streams » de michael0884
+([Shadertoy WtfyDj](https://www.shadertoy.com/view/WtfyDj), CC BY-NC-SA 4.0), un fluide
+conservatif où chaque cellule porte une particule virtuelle (reintegration tracking). Ses buffers
+A (advection), B (forces, parois et jets) et C (densité) deviennent trois passes ; les particules,
+que l'original rangeait dans des flottants par `uintBitsToFloat`, sont écrites en `vec4u`. Son
+passage Image est repris dans `sky()`. Sur une grille de 800 × 450, il tourne à 60 images par
+seconde en raster. À grille et instant égaux, l'image reproduit celle de Shadertoy :
+
+| Shadertoy (412 × 232, 11,5 s) | Moteur (grille 412 × 232, 11,5 s) |
+|---|---|
+| ![Original](images/p44/p44-shadertoy-original.png) | ![Moteur](images/p44/p44-paint-streams-412x232.png) |
+
 ### Poils et cheveux (`HairSystem`)
 
 `new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la
@@ -1159,7 +1242,7 @@ déplacement d'un filtre de lumière effacent l'historique d'annulation.
   `variants`, `setVariant`,
   `materialParameters`, `setMaterialParameters`, `expose`, `Math`, les classes de nœuds et les classes de
   primitives (`Sphere`, `Cube`, `Cylinder`, `Cone`, `Capsule`, `Torus`, `Plane`, `Disk`, `PointLight`,
-  `HairSystem`) ne
+  `HairSystem`, `Simulation`) ne
   peuvent pas être réaffectés. `material`, `node`, `time`, `transform` et `capture` peuvent servir
   de noms de nœuds (la variable masque alors la fonction). `window`, `document`… restent ceux du
   navigateur : ne pas les utiliser comme noms de variables.

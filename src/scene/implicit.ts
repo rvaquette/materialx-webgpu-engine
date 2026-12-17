@@ -6,6 +6,11 @@
 import type { RawMesh } from '../geometry/prepare.ts';
 import type { SceneAsset } from './types.ts';
 import { validateSdfBounds, type SdfBounds } from './sdf.ts';
+import {
+  SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, validateSimulationSettings,
+  type SimulationGrid, type SimulationLayout, type SimulationSettings,
+} from './simulation.ts';
+import { checkUserWgsl, stripWgslComments, wgslTopLevelDeclarations } from './wgsl-source.ts';
 
 export interface ImplicitSurfaceSettings {
   /** WGSL defining `fn sdf(p: vec3f, time: f32) -> f32` and optionally `fn attributes(p: vec3f, time: f32) -> vec4f`. */
@@ -20,6 +25,8 @@ export interface ImplicitSurfaceSettings {
   normalEpsilon: number;
   /** Recentre the marching box (object XZ) under the camera: the field stays put, so it reads as unbounded. */
   follow?: boolean;
+  /** Grid simulation whose buffers the field reads with the `grid*` helpers. */
+  simulation?: SimulationSettings;
 }
 
 export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005, follow: false } as const;
@@ -41,41 +48,13 @@ const V3 = String.raw`\w+\s*:\s*vec3(?:f|<f32>)`, F = String.raw`\w+\s*:\s*f32`,
 const SHADE_SIGNATURE = new RegExp(String.raw`\bfn\s+shade\s*\(\s*${V3}\s*,\s*${V3}\s*,\s*${V3}\s*,\s*${F}\s*,\s*${F}\s*,\s*${V2}\s*\)\s*->\s*vec3(?:f|<f32>)`);
 const SKY_SIGNATURE = new RegExp(String.raw`\bfn\s+sky\s*\(\s*${V3}\s*,\s*${F}\s*,\s*${V2}\s*\)\s*->\s*vec3(?:f|<f32>)`);
 
-function stripComments(code: string): string {
-  return code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
-}
-
-function topLevelDeclarations(code: string): string[] {
-  const names: string[] = [];
-  let depth = 0;
-  const pattern = /[{}]|\b(fn|const|struct|alias|override|var)\b(?:\s*<[^>]*>)?\s+([A-Za-z_]\w*)/g;
-  for (let match = pattern.exec(code); match; match = pattern.exec(code)) {
-    if (match[0] === '{') depth++;
-    else if (match[0] === '}') depth--;
-    else if (depth === 0) names.push(match[2]!);
-  }
-  return names;
-}
-
 /** Checks the field source and reports which optional hooks it declares. */
 export function validateImplicitCode(value: unknown): { code: string } & Omit<ImplicitProgram, 'code'> {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError('sdf must be a WGSL source string.');
   if (value.length > MAX_CODE_LENGTH) throw new RangeError(`sdf WGSL exceeds ${MAX_CODE_LENGTH} characters.`);
-  const code = stripComments(value);
+  const code = stripWgslComments(value);
   if (!SDF_SIGNATURE.test(code)) throw new SyntaxError('sdf WGSL must declare fn sdf(p: vec3f, time: f32) -> f32.');
-  if (code.includes('@')) throw new SyntaxError('sdf WGSL cannot use attributes (@group, @binding, entry points...).');
-  if (/\b(enable|requires|diagnostic)\b/.test(code) || /\bvar\s*<\s*(storage|uniform|workgroup|handle)/.test(code)) {
-    throw new SyntaxError('sdf WGSL cannot declare directives or resource variables.');
-  }
-  let depth = 0;
-  for (const char of code) {
-    if (char === '{') depth++;
-    else if (char === '}' && --depth < 0) break;
-  }
-  if (depth !== 0) throw new SyntaxError('sdf WGSL has unbalanced braces.');
-  const names = topLevelDeclarations(code);
-  const duplicate = names.find((name, index) => names.indexOf(name) !== index);
-  if (duplicate) throw new SyntaxError(`sdf WGSL declares '${duplicate}' twice.`);
+  const names = checkUserWgsl(code, 'sdf');
   const hasAttributes = names.includes('attributes');
   if (hasAttributes && !ATTRIBUTES_SIGNATURE.test(code)) {
     throw new SyntaxError('attributes must be declared as fn attributes(p: vec3f, time: f32) -> vec4f.');
@@ -106,6 +85,11 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
   }
   const follow = value.follow ?? false;
   if (typeof follow !== 'boolean') throw new TypeError('follow must be a boolean.');
+  const simulation = value.simulation === undefined ? undefined : validateSimulationSettings(value.simulation);
+  if (simulation) {
+    const helper = wgslTopLevelDeclarations(stripWgslComments(code)).find(name => (SIMULATION_HELPERS as readonly string[]).includes(name));
+    if (helper) throw new SyntaxError(`sdf WGSL cannot declare '${helper}': the simulation provides it.`);
+  }
   return {
     code,
     bounds: validateSdfBounds(value.bounds),
@@ -114,8 +98,20 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
     stepScale: positive(value.stepScale ?? IMPLICIT_DEFAULTS.stepScale, 'stepScale', 1),
     normalEpsilon: positive(value.normalEpsilon ?? IMPLICIT_DEFAULTS.normalEpsilon, 'normalEpsilon', 1),
     ...(follow ? { follow } : {}),
+    ...(simulation ? { simulation } : {}),
   };
 }
+
+/** Shader program of a field; `layout` places its simulation's buffers in the scene grid. */
+export function implicitProgram(settings: ImplicitSurfaceSettings, layout: SimulationLayout | undefined): ImplicitProgram {
+  const grid = simulationGridOf(layout, settings.simulation);
+  if (settings.simulation && !grid) throw new Error('Implicit surface simulation is missing from the scene grid layout.');
+  return { ...validateImplicitCode(settings.code), ...(grid ? { grid } : {}) };
+}
+
+/** Program cache key: the same code linked to another grid is another program. */
+export const implicitProgramKey = (program: Pick<ImplicitProgram, 'code' | 'grid'>): string =>
+  program.grid ? `${program.code}\n// grid ${JSON.stringify(program.grid)}` : program.code;
 
 /**
  * Object-space shift of the marching box for ollow surfaces: the box centre tracks the camera eye in
@@ -161,8 +157,8 @@ export function implicitProxyMesh({ min, max }: SdfBounds): RawMesh {
 /** Renames every top-level declaration so several fields coexist with the engine WGSL.
  *  Struct member names (accessed as `.name`) keep their spelling inside struct bodies. */
 export function prefixImplicitCode(code: string, prefix: string): string {
-  const source = stripComments(code);
-  const names = topLevelDeclarations(source);
+  const source = stripWgslComments(code);
+  const names = wgslTopLevelDeclarations(source);
   if (names.length === 0) return source;
   const pattern = new RegExp(`(?<![.\\w])(${names.join('|')})\\b`, 'g');
   const member = new RegExp(`(?<![.\\w])(${names.join('|')})\\b(?!\\s*:)`, 'g');
@@ -179,6 +175,8 @@ export interface ImplicitProgram {
   hasShade?: boolean;
   /** Raster colour `sky(rd, time, uv)` of eye rays that leave the bounds without a hit. */
   hasSky?: boolean;
+  /** Linked simulation buffers in the shared `mxGrid` buffer (declared by the host shader). */
+  grid?: SimulationGrid;
 }
 
 /**
@@ -186,10 +184,14 @@ export interface ImplicitProgram {
  * `mx_implicit_attributes` (and raster `mx_implicit_shade` / `mx_implicit_sky`)
  * dispatchers and `mx_implicit_trace`. The field is called from a single site; the
  * four gradient probes reuse the marching loop so drivers that inline every call do
- * not duplicate the user code.
+ * not duplicate the user code. Fields linked to a simulation get its `grid*` helpers;
+ * the host shader then declares `mxGrid` (simulationGridBindingWgsl), which the
+ * dispatcher always references so auto layouts keep the binding.
  */
 export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): string {
-  const user = programs.map((program, index) => prefixImplicitCode(program.code, `mxi${index}_`));
+  const user = programs.map((program, index) => prefixImplicitCode(
+    program.grid ? `${simulationHelpersWgsl(program.grid)}\n${program.code}` : program.code, `mxi${index}_`));
+  const grid = programs.some(program => program.grid);
   const cases = programs.map((_, index) => `    case ${index}u: { return mxi${index}_sdf(p, time); }`);
   const attributeCases = programs.flatMap((program, index) => program.hasAttributes
     ? [`    case ${index}u: { return mxi${index}_attributes(p, time); }`] : []);
@@ -201,7 +203,7 @@ export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): strin
 fn mx_implicit_sdf(index: u32, p: vec3f, time: f32) -> f32 {
   switch index {
 ${cases.join('\n')}
-    default: { return 1e30; }
+    default: { return ${grid ? '1e30 + 0.0 * f32(arrayLength(&mxGrid))' : '1e30'}; }
   }
 }
 fn mx_implicit_attributes(index: u32, p: vec3f, time: f32) -> vec4f {

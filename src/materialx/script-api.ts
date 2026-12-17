@@ -49,6 +49,7 @@ import {
 import {
   IMPLICIT_DEFAULTS, implicitProxyMesh, validateImplicitCode, validateImplicitSettings, type ImplicitSurfaceSettings,
 } from '../scene/implicit.ts';
+import { SIMULATION_DEFAULTS, validateSimulationProperty, type SimulationSettings } from '../scene/simulation.ts';
 
 const IMPLICIT_SETTING_PROPERTIES = ['maxSteps', 'precision', 'stepScale', 'normalEpsilon', 'follow'] as const;
 
@@ -1806,6 +1807,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     sdfResolution?: number;
     /** `ImplicitSurface` settings; validated when the stage is built. */
     implicitSettings?: Partial<ImplicitSurfaceSettings>;
+    /** `Simulation` handle read by an `ImplicitSurface`. */
+    implicitSimulation?: object;
     removed: boolean;
   }
   interface StageSnapshot {
@@ -1848,6 +1851,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const objectHandles = new WeakMap<object, ScriptObject>();
   const objectReferences = new WeakMap<ScriptObject, object>();
   const deformers = new WeakMap<object, Deformer>();
+  /** `Simulation` handles and their (possibly incomplete) settings, validated when the stage is built. */
+  const simulationDrafts = new WeakMap<object, Partial<SimulationSettings>>();
   const fieldSources = new Map<object, FieldSource>();
   const velocityFields = new WeakMap<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
   const velocitySources = new Map<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
@@ -2004,7 +2009,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (!object.implicitSettings?.code) throw new ScriptError(`${object.name!}.sdf must define fn sdf(p: vec3f, time: f32) -> f32.`);
         if (!object.implicitSettings.bounds) throw new ScriptError(`${object.name!}.bounds must define the finite marching domain.`);
         try {
-          implicit = validateImplicitSettings(object.implicitSettings);
+          const draft = object.implicitSimulation && simulationDrafts.get(object.implicitSimulation);
+          implicit = validateImplicitSettings({ ...object.implicitSettings, ...(draft ? { simulation: draft } : {}) });
         } catch (error) {
           throw new ScriptError(`${object.name!}: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -2300,7 +2306,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...(object.operation ? ['base', 'tool'] : []),
       ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
       ...(isSdf ? ['field', 'bounds', 'resolution'] : []),
-      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_SETTING_PROPERTIES] : []),
+      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_SETTING_PROPERTIES, 'simulation'] : []),
       ...parameters,
       ...objectProperties
         .filter(property => !(isSdf || isImplicit) || !['deform', 'deformers'].includes(property.name))
@@ -2342,6 +2348,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         }
         if (isSdf && key === 'resolution') return object.sdfResolution ?? DEFAULT_SDF_RESOLUTION;
         if (isImplicit && key === 'sdf') return object.implicitSettings?.code;
+        if (isImplicit && key === 'simulation') return object.implicitSimulation ?? null;
         if (isImplicit && key === 'bounds') {
           const bounds = object.implicitSettings?.bounds;
           return bounds && { min: [...bounds.min], max: [...bounds.max] };
@@ -2373,6 +2380,15 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       set: (_target, key, value) => {
         if (typeof key !== 'string') return false;
         if (object.removed) throw new ScriptError(`${label(key)}: the scene object was removed.`);
+        if (isImplicit && key === 'simulation') {
+          if (value !== null && value !== undefined && !(typeof value === 'object' && simulationDrafts.has(value))) {
+            throw new ScriptError(`${label(key)} expects a Simulation (or null).`);
+          }
+          if (value === null || value === undefined) delete object.implicitSimulation;
+          else object.implicitSimulation = value;
+          stageDirty = true;
+          return true;
+        }
         if (isImplicit && (key === 'sdf' || key === 'bounds' || (IMPLICIT_SETTING_PROPERTIES as readonly string[]).includes(key))) {
           const settings = { ...object.implicitSettings };
           try {
@@ -3355,6 +3371,44 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       classes.set(identifier, create);
       return create;
     }
+    if (identifier === 'Simulation') {
+      const create = function (this: unknown, init?: unknown): object {
+        if (!new.target) throw new ScriptError('Use "new Simulation()".');
+        const draft: Partial<SimulationSettings> = { rate: SIMULATION_DEFAULTS.rate };
+        const properties: readonly (keyof SimulationSettings)[] = ['code', 'passes', 'width', 'height', 'rate'];
+        const handle: object = new Proxy(Object.create(null) as object, {
+          get: (_target, key) => {
+            if (typeof key !== 'string' || key === 'then') return undefined;
+            if (key === 'toString') return () => 'Simulation';
+            if (!(properties as readonly string[]).includes(key)) {
+              throw new ScriptError(`Simulation has no property "${key}". Properties: ${properties.join(', ')}.`);
+            }
+            const value = draft[key as keyof SimulationSettings];
+            return Array.isArray(value) ? [...value] : value;
+          },
+          set: (_target, key, value) => {
+            if (typeof key !== 'string' || !(properties as readonly string[]).includes(key)) {
+              throw new ScriptError(`Simulation has no editable property "${String(key)}". Properties: ${properties.join(', ')}.`);
+            }
+            try {
+              (draft as Record<string, unknown>)[key] = validateSimulationProperty(key as keyof SimulationSettings, value);
+            } catch (error) {
+              throw new ScriptError(`Simulation.${key}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            if (liveObjects().some(object => object.implicitSimulation === handle)) stageDirty = true;
+            return true;
+          },
+        });
+        simulationDrafts.set(handle, draft);
+        if (init !== undefined) {
+          if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new Simulation(properties) expects an object.');
+          for (const [key, value] of Object.entries(init)) (handle as Record<string, unknown>)[key] = value;
+        }
+        return handle;
+      };
+      classes.set(identifier, create);
+      return create;
+    }
     if (identifier === 'ParticleSystem') {
       const create = function (this: unknown, init?: unknown): object {
         if (!new.target) throw new ScriptError('Use "new ParticleSystem()".');
@@ -4069,7 +4123,7 @@ export function toScriptProgram(
   for (const node of graph.nodes) {
     let name = node.name.replace(/[^\w$]/g, '_').replace(/^(?=\d)/, '_');
     if (RESERVED.has(name) || (SCRIPT_GLOBALS.has(name) && !SHADOWABLE_GLOBALS.has(name)) ||
-        library.categoryOf(name) !== undefined || name === 'ParticleSystem' || name === 'HairSystem' || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
+        library.categoryOf(name) !== undefined || name === 'ParticleSystem' || name === 'HairSystem' || name === 'Simulation' || Object.hasOwn(SCRIPT_PRIMITIVES, name) ||
         Object.hasOwn(SCRIPT_BOOLEAN_OPERATIONS, name) || Object.hasOwn(DEFORMER_DEFAULTS, name)) name = `${name}_`;
     const base = name;
     for (let i = 2; used.has(name); i++) name = `${base}_${i}`;

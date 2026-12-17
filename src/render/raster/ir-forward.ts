@@ -18,6 +18,7 @@ import { analyticLightsWgsl } from '../pathtracing/analytic-lights.ts';
 import { environmentSamplingWgsl } from '../../assets/environment-cdf.ts';
 import { SHADOW_SAMPLE_WGSL } from './shadows.ts';
 import { IMPLICIT_ATTRIBUTE_PRIMVAR, implicitLibraryWgsl, type ImplicitProgram } from '../../scene/implicit.ts';
+import { simulationGridBindingWgsl } from '../../scene/simulation.ts';
 
 const ALL_FEATURES: SurfaceFeatures = { coat: true, transmission: true, dispersion: true, thinFilm: true, lobeKinds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] };
 
@@ -47,6 +48,8 @@ export interface IrForwardShader {
   rasterQuality?: RasterQuality;
   analyticLights?: boolean;
   shadows?: boolean;
+  /** Reads the simulation grid buffer at SIMULATION_GRID_BINDING of the frame group. */
+  simulationGrid?: boolean;
   /** Set to IR_FORWARD_DISP_GROUP when the vertex stage samples a displacement map. */
   displacementGroup?: number;
 }
@@ -634,7 +637,8 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
   const code = [
     surfaceCode.trimEnd(),
     frameBlock(features, rasterQuality, implicit),
-    ...(options.implicit ? [implicitLibraryWgsl([options.implicit])] : []),
+    ...(options.implicit ? [`${options.implicit.grid ? simulationGridBindingWgsl(IR_FORWARD_FRAME_GROUP) : ''}
+${implicitLibraryWgsl([options.implicit])}`] : []),
     ...(options.shadows ? [SHADOW_SAMPLE_WGSL] : []),
     ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),
     basisHelper(),
@@ -650,6 +654,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     rasterQuality,
     ...(options.shadows ? { shadows: true } : {}),
     ...(options.analyticLights ? { analyticLights: true } : {}),
+    ...(options.implicit?.grid ? { simulationGrid: true } : {}),
     ...(displacement ? { displacementGroup: IR_FORWARD_DISP_GROUP } : {}),
   };
 }

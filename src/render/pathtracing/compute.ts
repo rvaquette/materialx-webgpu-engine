@@ -40,6 +40,7 @@ import { parseCustomAov, pathTraceViewIndex, type PathTraceView } from './displa
 import {
   IMPLICIT_ATTRIBUTE_PRIMVAR, IMPLICIT_RECORD_VEC4, implicitLibraryWgsl, MAX_IMPLICIT_INSTANCES, type ImplicitProgram,
 } from '../../scene/implicit.ts';
+import { simulationGridBindingWgsl } from '../../scene/simulation.ts';
 import { packPathTraceImplicits } from './scene-buffers.ts';
 
 /** Compute workgroup tile edge (threads per dimension). */
@@ -1894,7 +1895,8 @@ export interface PathTraceComputeOptions {
 /** Ray-tracing side of implicit surfaces (path tracer, raster volume pass): world ray -> object ray,
  *  box clip, shared trace. Callers declare `U.implicitHeader` / `U.implicit` (PT_IMPLICIT_UNIFORM_OFFSET layout). */
 export function implicitHitWgsl(programs: readonly ImplicitProgram[]): string {
-  return /* wgsl */ `${implicitLibraryWgsl(programs)}
+  return /* wgsl */ `${programs.some(program => program.grid) ? simulationGridBindingWgsl(0) : ''}
+${implicitLibraryWgsl(programs)}
 struct MxImplicitRayHit { t: f32, normal: vec3f, position: vec3f, objectNormal: vec3f, tri: u32 };
 // s.w is the instance's first proxy triangle: material/transform lookups, and its tag
 // disappears while the instance is hidden (dynamic-geometry.ts).

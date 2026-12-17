@@ -800,6 +800,30 @@ describe('runScript', () => {
       .rejects.toThrow(/bounds/);
   });
 
+  it('links a Simulation to an ImplicitSurface and carries it through USD', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    await runScript(`
+      sim = new Simulation({ code: "fn grow(pos: vec2f, frame: u32, time: f32) -> vec4f { return gridLoad(0u, vec2i(pos)) + 1.0; }" });
+      sim.passes = ["grow"];
+      sim.width = 32; sim.height = 16;
+      field = new ImplicitSurface({
+        simulation: sim, bounds: { min: [-1, -1, -1], max: [1, 1, 1] },
+        sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return length(p) - gridSample(0u, vec2f(0.5)).x; }",
+      });
+      await render(1);
+    `, LIBRARY, { host });
+    const scene = await importUsdStage('simulation.usda', { reader: { read: async () => stages[0]! } });
+    expect(sceneImplicits(scene).get('/World/field')?.simulation).toMatchObject({ passes: ['grow'], width: 32, height: 16, rate: 60 });
+    await expect(runScript('s = new Simulation(); s.width = 0;', LIBRARY, { host })).rejects.toThrow(/Simulation.width/);
+    await expect(runScript('f = new ImplicitSurface(); f.simulation = { width: 4 };', LIBRARY, { host })).rejects.toThrow(/expects a Simulation/);
+    await expect(runScript(`
+      s = new Simulation({ code: "fn a(pos: vec2f, frame: u32, time: f32) -> vec4f { return vec4f(0.0); }", passes: ["b"], width: 4, height: 4 });
+      f = new ImplicitSurface({ simulation: s, bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return 1.0; }" });
+      await render(1);
+    `, LIBRARY, { host })).rejects.toThrow(/fn b\(pos: vec2f/);
+  });
+
   it('uses presets and a scripted sphere as a particle collider', async () => {
     const stages: string[] = [];
     const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };

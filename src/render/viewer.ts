@@ -21,7 +21,9 @@ import {
   type ScenePassKind,
   type SceneDrawCall,
 } from './raster/backend.ts';
-import { implicitFollowOffset, validateImplicitCode, type ImplicitProgram } from '../scene/implicit.ts';
+import { implicitFollowOffset, implicitProgram, implicitProgramKey, type ImplicitProgram } from '../scene/implicit.ts';
+import { SIMULATION_GRID_BINDING, simulationLayout } from '../scene/simulation.ts';
+import { SimulationRuntime } from './simulation-runtime.ts';
 import { hashString } from '../compiler/cache.ts';
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
@@ -2287,13 +2289,14 @@ export class InteractiveViewer {
     return source ? sceneTimeline(source) : undefined;
   }
 
-  /** Whether visible scene materials or the environment use the scene clock. */
+  /** Whether visible scene materials, the environment or a grid simulation use the scene clock. */
   get hasTimeDependentMaterial(): boolean {
     const resources = this.#loaded?.parameterResources;
     return !!resources?.instances.some(instance => {
       const material = instance.materialKey && resources.materials.get(instance.materialKey);
       return material && material.parameters?.some(parameter => parameter.clock);
-    }) || !!this.#environmentShader?.animationSpeed;
+    }) || !!this.#environmentShader?.animationSpeed
+      || [...this.#loaded?.resources.implicits?.values() ?? []].some(settings => settings.simulation);
   }
 
   get time(): number { return this.#time; }
@@ -3123,13 +3126,26 @@ export class InteractiveViewer {
       device.queue.writeBuffer(buffer, 92 * 4, new Float32Array(inverse4(model, true)));
     };
     // Implicit proxies get their own raster variant (field code + march entry) per material.
+    const simulations = resources.implicits?.size ? simulationLayout(resources.implicits.values()) : undefined;
+    let simulation: SimulationRuntime | undefined;
+    if (simulations) {
+      const created = await SimulationRuntime.create(device, simulations);
+      if (!created.runtime) {
+        this.#onShaderErrors?.(created.errors);
+        throw new Error(`WGSL: ${created.errors.length} erreur(s) de compilation (simulation).`);
+      }
+      simulation = created.runtime;
+      trash.push(simulation);
+      simulation.advance(implicitSeconds);
+    }
+    const simulationGrid = simulation ? { simulationGrid: simulation.buffer } : {};
     const implicitProgramOf = (draw: SceneFramePlan['draws'][number]): ImplicitProgram | undefined => {
       const settings = resources.implicits?.get(draw.prototypeId);
-      return settings ? validateImplicitCode(settings.code) : undefined;
+      return settings ? implicitProgram(settings, simulations) : undefined;
     };
     const rasterKeyOf = (draw: SceneFramePlan['draws'][number], material: MaterialResource): string => {
       const program = implicitProgramOf(draw);
-      return program ? `${material.variant.pipelineKey}#implicit:${hashString(program.code)}` : material.variant.pipelineKey;
+      return program ? `${material.variant.pipelineKey}#implicit:${hashString(implicitProgramKey(program))}` : material.variant.pipelineKey;
     };
     let currentLights: readonly SceneLight[] = loaded.lights;
     const parameterBuffers = new Map<string, GPUBuffer[]>();
@@ -3525,6 +3541,7 @@ export class InteractiveViewer {
               ...(rasterLights ? { analyticLights: rasterLights } : {}),
               ...(textures ? { textureViews: textures.textureViews, samplers: textures.samplers } : {}),
               ...(displacement ? { displacement } : {}),
+              ...simulationGrid,
               ...(envTextureView && envSampler && envCdfBuffer ? { environment: { textureView: envTextureView, sampler: envSampler, cdf: envCdfBuffer } } : {}),
             },
             (group) => pipeline.getBindGroupLayout(group),
@@ -3649,6 +3666,7 @@ export class InteractiveViewer {
                   ...(rasterLights ? { analyticLights: rasterLights } : {}),
                   ...(nextTextures ? { textureViews: nextTextures.textureViews, samplers: nextTextures.samplers } : {}),
                   ...(displacement ? { displacement } : {}),
+                  ...simulationGrid,
                   ...(envTextureView && envSampler && envCdfBuffer
                     ? { environment: { textureView: envTextureView, sampler: envSampler, cdf: envCdfBuffer } } : {}),
                 }, group => pipeline.getBindGroupLayout(group));
@@ -3766,6 +3784,10 @@ export class InteractiveViewer {
         if (volumeScene.implicit) {
           volumeImplicitUniform = track(device.createBuffer({ size: RASTER_VOLUME_IMPLICIT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
           volumeEntries.push({ binding: 11, resource: { buffer: volumeImplicitUniform } });
+          if (volumeScene.implicit.programs.some(program => program.grid)) {
+            if (!simulation) throw new Error('Missing simulation grid buffer.');
+            volumeEntries.push({ binding: SIMULATION_GRID_BINDING, resource: { buffer: simulation.buffer } });
+          }
         }
       }
       // The volume pass traces its own copy of the scene: moves, hidden objects and
@@ -4126,8 +4148,10 @@ export class InteractiveViewer {
       checkBuild();
       const { dispatch, bindings } = packPtTextureArrays(sourceDispatch, sourceBindings, device.limits.maxTextureArrayLayers);
       const storageSlots = bindings.group0.filter(slot => slot.usage === 'storage').length;
-      // The environment CDF (group 3) is one more storage buffer in the same stage.
-      assertStorageBufferCount(device, storageSlots + (hasEnvironmentImage() ? 1 : 0), 'Path tracing');
+      const ptGrid = ptScene.implicit?.programs.some(program => program.grid) ?? false;
+      if (ptGrid && !simulation) throw new Error('Missing simulation grid buffer.');
+      // The environment CDF (group 3) and the simulation grid are more storage buffers in the same stage.
+      assertStorageBufferCount(device, storageSlots + (hasEnvironmentImage() ? 1 : 0) + (ptGrid ? 1 : 0), 'Path tracing');
       for (const slot of bindings.group0) {
         if (slot.usage === 'storage' && slot.data) {
           assertSceneStorageSize(device, Math.max(slot.data.byteLength, 4), slot.role);
@@ -4288,6 +4312,7 @@ export class InteractiveViewer {
         }
         return { binding: slot.binding, resource: { buffer: storageData(slot.data ?? new Float32Array(1), slot.role) } };
       });
+      if (ptGrid) group0Entries.push({ binding: SIMULATION_GRID_BINDING, resource: { buffer: simulation!.buffer } });
       const computeGroups = (accum: GPUBuffer): GPUBindGroup[] => ptUniforms.map(uniform =>
         device.createBindGroup({
           layout: ptPipeline.getBindGroupLayout(0),
@@ -5603,6 +5628,7 @@ export class InteractiveViewer {
       setImplicitTime: (seconds, keepAccumulation) => {
         if (seconds === implicitSeconds || !resources.implicits?.size) return;
         implicitSeconds = seconds;
+        simulation?.advance(seconds);
         if (pathTraceScene?.implicit) pathTraceScene.implicit.time = seconds;
         for (const { buffer, draw } of frameUniforms) writeImplicitDraw(buffer, draw);
         if (pathTracer && !keepAccumulation) {

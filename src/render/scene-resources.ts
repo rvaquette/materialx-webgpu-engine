@@ -26,6 +26,7 @@ import { prepareMesh, type PrepareMeshOptions, type PreparedMesh, type PreparedS
 import { createMaterialVariant, type MaterialVariant } from '../materials/instance.ts';
 import { assembleIrForwardShader, IR_FORWARD_FRAME_GROUP, type IrForwardShader } from './raster/ir-forward.ts';
 import { buildSceneInstances, type Mat4 } from '../scene/instances.ts';
+import { SIMULATION_GRID_BINDING } from '../scene/simulation.ts';
 import { transformPoint } from '../scene/transforms.ts';
 import type { SceneAsset, ScenePrim } from '../scene/types.ts';
 import { materialUnitKey, resolveSceneMaterials, type MaterialCompileUnit } from '../usd/materials.ts';
@@ -595,6 +596,8 @@ export interface SceneDrawBuffers {
    *  group: a MxDisp uniform (scale, midpoint), the height map and its sampler.
    *  Present only for a material whose sceneShader declares displacementGroup. */
   displacement?: { group: number; params: GPUBuffer; textureView: GPUTextureView; sampler: GPUSampler };
+  /** Shared simulation buffers read by implicit fields linked to a simulation. */
+  simulationGrid?: GPUBuffer;
 }
 
 export interface SceneBindGroups {
@@ -675,6 +678,10 @@ export function createSceneBindGroups(
     if (!buffers.shadow) throw new Error('Missing raster shadow resources.');
     push(frameGroup, { binding: 8, resource: { buffer: buffers.shadow.uniform } });
     push(frameGroup, { binding: 9, resource: buffers.shadow.depth });
+  }
+  if (material.sceneShader?.simulationGrid) {
+    if (!buffers.simulationGrid) throw new Error('Missing simulation grid buffer.');
+    push(frameGroup, { binding: SIMULATION_GRID_BINDING, resource: { buffer: buffers.simulationGrid } });
   }
 
   // Optional vertex-displacement (VTF): the height map, its sampler and the MxDisp

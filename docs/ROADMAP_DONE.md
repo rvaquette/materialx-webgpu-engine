@@ -3,6 +3,51 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 44 : simulations GPU sur grille (buffers multi-passes)
+
+Transposer en script de scène les shaders Shadertoy à plusieurs buffers, dont
+l'état évolue d'image en image, sans passer par le path tracing : la simulation
+tourne en temps réel dans la vue raster.
+
+**Réalisation :** [script](../examples/scripts/p44-paint-streams.js),
+[image](images/p44/p44-paint-streams.png) et
+[vidéo raster 1280×720, 30 i/s, 12 s](images/p44/p44-paint-streams.mp4).
+Le script porte « Paint streams » de michael0884
+([Shadertoy WtfyDj](https://www.shadertoy.com/view/WtfyDj), CC BY-NC-SA 4.0) ;
+dans la vue, il démarre à zéro et avance en temps réel (60 i/s sur une grille de
+800 × 450 cellules et trois passes).
+
+![Deux jets de peinture orange et bleue qui se croisent et s'étalent au fond](images/p44/p44-paint-streams.png)
+
+- **`Simulation` :** nouvelle classe de script (`code`, `passes`, `width`,
+  `height`, `rate`). Chaque passe est une fonction WGSL évaluée par cellule ;
+  elle écrit un buffer de `vec4` 32 bits (`vec4f` ou bits bruts `vec4u`) et lit
+  les autres avec `gridLoad`, `gridLoadBits` et `gridSample`, selon l'ordre des
+  buffers Shadertoy (passes précédentes du même pas, autres buffers du pas
+  précédent).
+- **Lecture par les surfaces :** `ImplicitSurface.simulation` donne au champ
+  (`sdf`, `attributes`, `shade`, `sky`) les mêmes fonctions ; le passage Image
+  d'un Shadertoy se transpose dans `sky(rd, time, uv)`. Le raster et le path
+  tracer lisent la même grille.
+- **Temps déterministe :** l'instant t montre l'état après
+  `floor(t × rate) + 1` pas ; les pas manquants sont calculés quand le temps
+  avance et la simulation repart de zéro quand il recule. Lecture, curseur et
+  export vidéo donnent donc les mêmes images. `onFrame` + `setTime` reproduit
+  l'animation continue de Shadertoy.
+- **Moteur :** toutes les simulations d'une scène partagent un buffer de
+  stockage (`src/scene/simulation.ts`, `src/render/simulation-runtime.ts`) ;
+  les réglages voyagent dans l'attribut USD `engine:implicit` de la surface.
+
+À grille et instant égaux (412 × 232, 11,5 s), le portage reproduit l'aperçu
+Shadertoy :
+
+| Shadertoy | Moteur |
+|---|---|
+| ![Original](images/p44/p44-shadertoy-original.png) | ![Moteur](images/p44/p44-paint-streams-412x232.png) |
+
+Limites : pas d'`iMouse`, d'`iChannel` de texture ou d'audio, ni de buffers
+cubiques ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant.
+
 ## Priorité 42 : reproduction fidèle de la visualisation de référence
 
 Produire l'animation la plus proche possible de

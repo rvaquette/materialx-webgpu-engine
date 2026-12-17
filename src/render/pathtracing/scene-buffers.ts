@@ -55,9 +55,10 @@ import type {
 } from './integrator.ts';
 import { createPcg32 } from './integrator.ts';
 import {
-  IMPLICIT_PROXY_SENTINEL, IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES, implicitFollowOffset, validateImplicitCode,
+  IMPLICIT_PROXY_SENTINEL, IMPLICIT_RECORD_VEC4, MAX_IMPLICIT_INSTANCES, implicitFollowOffset, implicitProgram, implicitProgramKey,
   type ImplicitProgram, type ImplicitSurfaceSettings,
 } from '../../scene/implicit.ts';
+import { simulationLayout } from '../../scene/simulation.ts';
 
 /** Floats per packed BVH node: min(3), left, max(3), right, start, count, pad, pad. */
 export const PT_NODE_FLOATS = 12;
@@ -578,13 +579,16 @@ function pathTraceImplicits(resources: SceneResources, ranges: readonly PathTrac
   if (!proxies.length) return undefined;
   const programs: ImplicitProgram[] = [];
   const programIndex = new Map<string, number>();
+  const layout = simulationLayout(resources.implicits!.values());
   const instances = proxies.map(range => {
     const settings = resources.implicits!.get(range.prototypeId!)!;
-    let program = programIndex.get(settings.code);
+    const candidate = implicitProgram(settings, layout);
+    const key = implicitProgramKey(candidate);
+    let program = programIndex.get(key);
     if (program === undefined) {
       program = programs.length;
-      programIndex.set(settings.code, program);
-      programs.push({ code: settings.code, hasAttributes: validateImplicitCode(settings.code).hasAttributes });
+      programIndex.set(key, program);
+      programs.push({ code: candidate.code, hasAttributes: candidate.hasAttributes, ...(candidate.grid ? { grid: candidate.grid } : {}) });
     }
     return { program, settings, range };
   });
