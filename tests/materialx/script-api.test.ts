@@ -1634,7 +1634,7 @@ lazy = new Noise3d("float");
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60, velocity: 1.1 }] });', EXPRESSIONS, { host }))
       .rejects.toThrow(/normalized velocity/);
     await expect(runScript('await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }] }, { waveform: "sawtooth" });', EXPRESSIONS, { host }))
-      .rejects.toThrow(/waveform must be sine, triangle, square, piano or organ/);
+      .rejects.toThrow(/waveform must be sine, triangle, square, piano, organ or sax/);
   });
 
   it('drives the viewer through the host, in order, and only validates without one', async () => {

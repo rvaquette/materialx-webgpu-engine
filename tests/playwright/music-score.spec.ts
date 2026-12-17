@@ -338,6 +338,10 @@ test('Piano timbre with room reverberation renders a decaying tail after the not
       organ: await (async () => {
         const held = (await renderScoreAudio(createScoreAudioDefinition({ notes: [{ time: 0, duration: 1, midi: 60 }] }, 'organ'), 0, 1.3)).getChannelData(0);
         return { early: peak(held, 0.1, 0.2), late: peak(held, 0.8, 0.9), after: peak(held, 1.15, 1.3) };
+      })(),
+      sax: await (async () => {
+        const held = (await renderScoreAudio(createScoreAudioDefinition({ notes: [{ time: 0, duration: 1, midi: 62 }] }, 'sax'), 0, 1.3)).getChannelData(0);
+        return { onset: peak(held, 0, 0.01), early: peak(held, 0.1, 0.2), late: peak(held, 0.8, 0.9), after: peak(held, 1.15, 1.3) };
       })() };
   });
   expect(result.attack).toBeGreaterThan(0.02);
@@ -346,6 +350,49 @@ test('Piano timbre with room reverberation renders a decaying tail after the not
   // An organ pipe holds its level until released, then stops.
   expect(result.organ.late).toBeGreaterThan(result.organ.early * 0.9);
   expect(result.organ.after).toBeLessThan(result.organ.late * 0.05);
+  // A blown reed swells in, sustains through its vibrato, then stops at release.
+  expect(result.sax.onset).toBeLessThan(result.sax.early * 0.5);
+  expect(result.sax.late).toBeGreaterThan(result.sax.early * 0.6);
+  expect(result.sax.after).toBeLessThan(result.sax.late * 0.05);
+});
+
+test('Recorded samples play the nearest pitch, transposed, and stop at release', async ({ page }) => {
+  await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('/music-test-blank');
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/music/score-audio.ts';
+    const { createScoreAudioDefinition, renderScoreAudio } = await import(/* @vite-ignore */ modulePath);
+    const peak = (data: Float32Array, from: number, to: number): number => {
+      let value = 0;
+      for (let i = Math.floor(from * 48_000); i < Math.floor(to * 48_000); i++) value = Math.max(value, Math.abs(data[i]!));
+      return value;
+    };
+    // Fundamental by autocorrelation (60 to 1000 Hz): the first peak after the correlation turns
+    // negative that comes close to the best one, so a multiple of the period is not taken for it.
+    const pitch = (data: Float32Array, from: number): number => {
+      const start = Math.floor(from * 48_000);
+      const sums: number[] = [];
+      for (let lag = 0; lag < 800; lag++) {
+        let sum = 0;
+        for (let i = 0; i < 4096; i++) sum += data[start + i]! * data[start + i + lag]!;
+        sums.push(sum);
+      }
+      const dip = sums.findIndex(sum => sum < 0);
+      const best = Math.max(...sums.slice(dip));
+      const lag = sums.findIndex((sum, i) => i > dip && sum >= 0.8 * best && sum >= sums[i - 1]! && sum >= (sums[i + 1] ?? -Infinity));
+      return 48_000 / lag;
+    };
+    const samples = { 64: '/examples/music/alto-sax/64.mp3' };
+    const render = async (midi: number) => (await renderScoreAudio(
+      createScoreAudioDefinition({ notes: [{ time: 0, duration: 0.5, midi }] }, 'sine', 0, samples), 0, 1.2)).getChannelData(0);
+    const exact = await render(64);
+    const shifted = await render(69);
+    return { during: peak(exact, 0.1, 0.4), after: peak(exact, 1.0, 1.2), ratio: pitch(shifted, 0.15) / pitch(exact, 0.15) };
+  });
+  expect(result.during).toBeGreaterThan(0.02);
+  expect(result.after).toBeLessThan(result.during * 0.05);
+  // Five semitones up from the E4 recording: frequency ratio 2^(5/12) ≈ 1.335.
+  expect(result.ratio).toBeCloseTo(2 ** (5 / 12), 1);
 });
 
 test('MusicXML notes render a non-silent audio buffer at the requested duration', async ({ page }) => {

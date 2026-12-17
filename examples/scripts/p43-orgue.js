@@ -2,7 +2,8 @@
 // La mélodie des 20 premières secondes de Korobeiniki (partition piano de la priorité 42) joue sur un orgue :
 // un tuyau de laiton par hauteur jouée, du grave à gauche à l'aigu à droite. Chaque note allume son
 // tuyau et en fait jaillir une gerbe d'étincelles de sa couleur, qui s'amenuisent et s'éteignent en
-// une seconde ; la lumière se reflète sur le laiton et le sol poli, au son d'un orgue.
+// une seconde ; la lumière se reflète sur le laiton et le sol poli, au son de vraies notes d'orgue
+// enregistrées (FluidR3_GM, CC BY 3.0 : public/examples/music/church-organ/LICENSE.txt).
 const MODE = "raster";       // "raster" : aperçu rapide ; "still" : image path tracing ; "final" : vidéo (long)
 const VIDEO = [0, 20];       // plage jouée et rendue, en secondes
 const FPS = 30;
@@ -133,7 +134,9 @@ for (let t = VIDEO[0]; t <= VIDEO[1] + 1e-9; t += 0.25) {
   await addCameraKeyframe(t * TC);
 }
 await setCameraTime(VIDEO[0] * TC);
-await scoreAudio({ notes: played }, { waveform: "organ", reverb: 0.55 });
+// Une note d'orgue enregistrée par demi-ton, du sol2 au sol6 (MIDI 43 à 91).
+const ORGAN_SAMPLES = Object.fromEntries(Array.from({ length: 49 }, (_, k) => [43 + k, `./examples/music/church-organ/${43 + k}.mp3`]));
+await scoreAudio({ notes: played }, { samples: ORGAN_SAMPLES, reverb: 0.55 });
 
 const pathTraced = MODE !== "raster";
 render.backend = pathTraced ? "pathtracing" : "raster";

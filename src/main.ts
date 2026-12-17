@@ -133,14 +133,19 @@ async function main(): Promise<void> {
   let sceneRevision = 0;
   let scoreAudio: ScoreAudioDefinition | undefined;
   let scoreAudioPlayback: ScoreAudioPlayback | undefined;
+  // Kept across scenes: the timeline's sound button silences the score without stopping playback.
+  let scoreAudioMuted = false;
   let turntableController: AbortController | undefined;
+  // Replaced by refreshAnimation once the viewer exists: a score gives the scene a playable clock.
+  let refreshScoreTimeline = (): void => syncTimeline();
   async function replaceScoreAudio(next?: ScoreAudioDefinition): Promise<void> {
     const previous = scoreAudioPlayback;
     scoreAudioPlayback = undefined;
     scoreAudio = next;
     await previous?.close();
     scoreAudioPlayback = next ? new ScoreAudioPlayback(next) : undefined;
-    syncTimeline();
+    if (scoreAudioPlayback) scoreAudioPlayback.muted = scoreAudioMuted;
+    refreshScoreTimeline();
   }
   const readyHost = (): ScriptHost => {
     if (!viewerHost) throw new Error('Le viewer WebGPU n’est pas prêt.');
@@ -282,6 +287,7 @@ async function main(): Promise<void> {
   const showTools = (): void => { if (!toolsDialog.open) toolsDialog.showModal(); };
   const timelineBar = required(viewContainer.querySelector<HTMLElement>('#view-timeline'));
   const timelinePlay = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-play'));
+  const timelineSound = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-sound'));
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
   const timelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#view-timeline-value'));
   const sceneCameraSelect = required(cameraPanel.querySelector<HTMLSelectElement>('#camera-select'));
@@ -745,7 +751,10 @@ async function main(): Promise<void> {
     timelinePlay.disabled = state.busy;
     timelineTime.disabled = state.busy;
     if (!animation || !timeline) return;
-    timelinePlay.textContent = animation.playing ? 'Stop' : scoreAudioPlayback ? 'Play with sound' : 'Play';
+    timelinePlay.textContent = animation.playing ? 'Stop' : scoreAudioPlayback && !scoreAudioMuted ? 'Play with sound' : 'Play';
+    timelineSound.hidden = !scoreAudioPlayback;
+    timelineSound.textContent = scoreAudioMuted ? 'Sound off' : 'Sound on';
+    timelineSound.setAttribute('aria-pressed', String(!scoreAudioMuted));
     timelineTime.min = String(timeline.start);
     timelineTime.max = String(timeline.end);
     timelineTime.value = String(animation.time);
@@ -1368,14 +1377,19 @@ async function main(): Promise<void> {
     cancelPlayback();
     const timeline = viewer.timeline;
     const variantSets = viewer.variantSets;
+    // Without a USD time range, the clock also runs for a score (scoreAudio) and covers the music
+    // and the camera keys, so "Play with sound" can play it to the end.
+    const audioEnd = Math.max(0, ...(scoreAudio?.notes ?? []).map(note => note.time + note.duration)) * 24;
+    const clockEnd = Math.max(240, viewer.time + 24, Math.ceil(audioEnd), ...(scoreAudio ? cameraKeyframes.map(key => key.time) : []));
     const range = timeline?.animated ? { start: timeline.start, end: timeline.end, timeCodesPerSecond: timeline.timeCodesPerSecond }
-      : viewer.hasTimeDependentMaterial ? { start: Math.min(0, viewer.time), end: Math.max(240, viewer.time + 24), timeCodesPerSecond: 24 } : undefined;
+      : viewer.hasTimeDependentMaterial || scoreAudio ? { start: Math.min(0, viewer.time), end: clockEnd, timeCodesPerSecond: 24 } : undefined;
     state.animation = range || variantSets.length ? {
       ...(range ? { timeline: range } : {}),
       time: viewer.time, playing: false, temporalHistory: viewer.pathTracingTemporalHistory, variantSets,
     } : undefined;
     syncTimeline();
   }
+  refreshScoreTimeline = refreshAnimation;
 
   function play(previous: number, target: InteractiveViewer, version = playbackVersion): void {
     cancelPlaybackFrames = schedulePlaybackFrames(async now => {
@@ -1557,6 +1571,19 @@ async function main(): Promise<void> {
     await viewer.resize(...resolutionSize(size));
     state.resolution = size;
   }
+  // Stopping or pausing the interactive render also holds timeline playback (and its sound);
+  // restarting or resuming the render plays on from there.
+  let playbackHeldByRender = false;
+  const holdPlayback = (): void => {
+    if (!state.animation?.playing) return;
+    actions.play?.(false);
+    playbackHeldByRender = true;
+  };
+  const releasePlayback = (): void => {
+    if (!playbackHeldByRender) return;
+    playbackHeldByRender = false;
+    actions.play?.(true);
+  };
   const actions: ViewerUiActions = {
     undo: () => traverseHistory('undo'),
     redo: () => traverseHistory('redo'),
@@ -1696,6 +1723,7 @@ async function main(): Promise<void> {
       if (state.backend !== 'raster' && (state.status?.samples ?? 0) > 0 && !globalThis.confirm('Relancer le rendu interactif ? L’accumulation actuelle sera perdue.')) return;
       state.pathTracingStopped = false;
       viewer.restartPathTracing();
+      releasePlayback();
     },
     exposure: value => recordUi('Exposition', () => ({
       override: viewer.snapshotState().settings.exposure, display: state.exposure,
@@ -1703,7 +1731,9 @@ async function main(): Promise<void> {
     tonemap: value => recordUi('Tonemapping', () => state.tonemap, async next => { await viewer.setTonemap(next); state.tonemap = next; }, value),
     pause: () => {
       if (state.pathTracingStopped) { actions.restartPathTracing(); return; }
-      recordUi('Pause du rendu', () => viewer.pathTracingPaused, value => viewer.setPathTracingPaused(value), !viewer.pathTracingPaused);
+      const pausing = !viewer.pathTracingPaused;
+      recordUi('Pause du rendu', () => viewer.pathTracingPaused, value => viewer.setPathTracingPaused(value), pausing);
+      if (pausing) holdPlayback(); else releasePlayback();
     },
     openFiles: folder => (folder ? localFolder : localFiles)?.click(),
     object: path => {
@@ -1728,6 +1758,7 @@ async function main(): Promise<void> {
     },
     play: playing => {
       if (!state.animation?.timeline) return;
+      playbackHeldByRender = false;
       if (playing) forgetHistory();
       state.animation.playing = playing;
       syncTimeline();
@@ -1798,6 +1829,7 @@ async function main(): Promise<void> {
   let pendingInteractiveCompletion: object | undefined;
   const stopInteractive = (): void => {
     forgetHistory();
+    holdPlayback();
     state.pathTracingStopped = true;
     viewer.stopInteractiveRendering();
     renderControls?.update(state.status, true, operationBusy || deviceLost);
@@ -1888,6 +1920,11 @@ async function main(): Promise<void> {
     syncMobileScene();
   }
   timelinePlay.addEventListener('click', () => actions.play?.(!state.animation?.playing));
+  timelineSound.addEventListener('click', () => {
+    scoreAudioMuted = !scoreAudioMuted;
+    if (scoreAudioPlayback) scoreAudioPlayback.muted = scoreAudioMuted;
+    syncTimeline();
+  });
   timelineTime.addEventListener('input', () => actions.time?.(Number(timelineTime.value)));
   /**
    * Pause requested by the remote render server (__mxControl): the path tracer stops accumulating

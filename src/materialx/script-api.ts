@@ -2884,12 +2884,12 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     },
     scoreAudio: (animation: unknown, audioOptions?: unknown): PromiseLike<void> => {
       if (audioOptions !== undefined && (typeof audioOptions !== 'object' || audioOptions === null || Array.isArray(audioOptions))) {
-        throw new ScriptError('scoreAudio options must be { waveform?: "sine" | "triangle" | "square" | "piano" | "organ", reverb?: number }.');
+        throw new ScriptError('scoreAudio options must be { waveform?: "sine" | "triangle" | "square" | "piano" | "organ" | "sax", reverb?: number, samples?: { [midi]: url } }.');
       }
-      const { waveform = 'sine', reverb = 0, ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
+      const { waveform = 'sine', reverb = 0, samples, ...extra } = (audioOptions ?? {}) as Record<string, unknown>;
       if (Object.keys(extra).length) throw new ScriptError(`scoreAudio: unknown options ${Object.keys(extra).join(', ')}.`);
       if (!SCORE_AUDIO_WAVEFORMS.includes(waveform as ScoreAudioWaveform)) {
-        throw new ScriptError('scoreAudio waveform must be sine, triangle, square, piano or organ.');
+        throw new ScriptError('scoreAudio waveform must be sine, triangle, square, piano, organ or sax.');
       }
       if (typeof reverb !== 'number' || !Number.isFinite(reverb) || reverb < 0 || reverb > 1) {
         throw new ScriptError('scoreAudio reverb must be a number from 0 to 1.');
@@ -2900,7 +2900,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       }
       let score: ScoreAudioDefinition;
       try {
-        score = createScoreAudioDefinition(animation, waveform, reverb);
+        // Sample URLs resolve like the other script assets (relative to the page).
+        const resolved = samples !== null && typeof samples === 'object' && !Array.isArray(samples)
+          ? Object.fromEntries(Object.entries(samples).map(([midi, url]) => [midi, typeof url === 'string' && url ? resolveUrl(url) : url]))
+          : samples;
+        score = createScoreAudioDefinition(animation, waveform, reverb, resolved);
       } catch (error) {
         throw new ScriptError(error instanceof Error ? error.message : String(error));
       }

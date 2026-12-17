@@ -210,7 +210,7 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
 | `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
-| `await scoreAudio(score.animation, { waveform: "sine", reverb: 0 })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur. `waveform` accepte `"sine"` (défaut), `"triangle"`, `"square"`, `"piano"` (corde frappée : attaque brève, extinction selon la hauteur, timbre qui s'assombrit) ou `"organ"` (jeux de fonds d'orgue 8', 4', 2 2/3', 2'… : attaque de tuyau, son tenu jusqu'au relâchement). `reverb` (0 à 1, 0 par défaut) ajoute une réverbération de salle synthétique et déterministe. L'export `video()` ajoute automatiquement cette bande-son. |
+| `await scoreAudio(score.animation, { waveform: "sine", reverb: 0 })` | — | Associe les notes à l'animation de la scène ; le bouton de timeline « Play with sound » démarre la synthèse Web Audio après le clic utilisateur, et le bouton « Sound on / Sound off » voisin coupe ou rétablit le son sans arrêter la lecture (la vidéo exportée garde sa bande-son). Une scène sonore affiche toujours la barre de temps ; sans intervalle USD, celle-ci couvre la musique et les clés de caméra. `waveform` accepte `"sine"` (défaut), `"triangle"`, `"square"`, `"piano"` (corde frappée : attaque brève, extinction selon la hauteur, timbre qui s'assombrit) ou `"organ"` (jeux de fonds d'orgue 8', 4', 2 2/3', 2'… : attaque de tuyau, son tenu jusqu'au relâchement) ou `"sax"` (anche à perce conique : attaque soufflée qui remonte vers la hauteur juste, timbre qui s'ouvre avec le souffle, vibrato qui naît sur les notes tenues, son tenu jusqu'au relâchement). `samples` (`{ [midi]: url }`) joue de vraies notes enregistrées à la place du timbre synthétique : chaque note prend l'enregistrement de hauteur la plus proche, transposé par sa vitesse de lecture, et une note tenue au-delà de l'enregistrement en boucle la partie tenue ; les URL relatives suivent la page, comme `load()`. `public/examples/music/alto-sax/` (MIDI 49 à 84) et `church-organ/` (43 à 91) fournissent un saxophone alto et un orgue d'église (FluidR3_GM, CC BY 3.0, voir leur `LICENSE.txt`). `reverb` (0 à 1, 0 par défaut) ajoute une réverbération de salle synthétique et déterministe. L'export `video()` ajoute automatiquement cette bande-son. |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
@@ -596,6 +596,24 @@ s'annulerait au bord des cellules serait prise pour un contact (`|d| < precision
 | Raster (accord de quatre hauteurs, 10,25 s) |
 |---|
 | ![Raster](images/colonnes-sonores/colonnes-sonores.png) |
+
+`examples/scripts/saxophone-notes.js` (scène originale d'après « BODVEIZR.mod(tracker) »
+d'objreader, [Shadertoy fclfW8](https://www.shadertoy.com/view/fclfW8), CC BY-NC-SA 4.0, raster et
+path tracing) : un saxophone doré joue la mélodie de `korobeiniki.musicxml` avec de vraies notes de saxophone
+alto (`scoreAudio` avec `samples`), et une portée lumineuse sort de son pavillon en ondulant. Elle défile à vitesse
+constante : chaque note y naît à l'instant où elle est jouée, posée à sa hauteur en clé de sol
+(lignes supplémentaires, dièses) et dessinée selon sa figure, déduite de sa durée en temps
+(croche, noire, blanche, ronde, pointée ou non ; deux croches d'un même temps sont liées par une
+barre). Un seul `ImplicitSurface` porte le saxophone (corps conique, culasse et pavillon recourbés,
+coupelles et touches nacrées, bec), la portée et les notes : les notes sont mesurées dans le repère
+curviligne de la portée (pas de Newton vers sa courbe centrale), si bien qu'elles en suivent les
+vagues et le roulis. En raster, `sky()` ajoute au fond bokeh le halo doré de la portée, calculé
+analytiquement là où le rayon de l'œil la croise, ce qui garde des lignes nettes sans crénelage ;
+le path tracer éclaire le saxophone par la portée émissive, sous un ciel HDR calculé par le script.
+
+| Raster (9,6 s) |
+|---|
+| ![Raster](images/saxophone-notes/saxophone-notes.png) |
 
 `examples/scripts/silver-tilings.js` porte « silver tilings » de florian berger (flockaroo, 2017,
 CC BY-NC-SA 3.0) et montre un matériau `.mtlx` affecté à un `ImplicitSurface`. Le champ
@@ -1231,7 +1249,8 @@ avertissement ; l'absence de triangles est une erreur.
 La vue affiche une barre de temps pour les scènes animées et les matériaux
 utilisant `time` ou `frame`. Elle permet de lire, arrêter et choisir l'instant ;
 déplacer le curseur met la lecture en pause. Sans intervalle USD, elle utilise
-par défaut les codes 0 à 240 à 24 codes par seconde.
+par défaut les codes 0 à 240 à 24 codes par seconde, prolongés jusqu'à la fin de la musique et
+de la dernière clé de caméra pour une scène sonore (`scoreAudio`).
 
 ## Lumières et caméra
 

@@ -1053,6 +1053,44 @@ test('affiche et commande la barre de temps pour un matériau animé', async ({ 
   }
 });
 
+test('ouvre la barre de temps d’une scène sonore et coupe ou rétablit le son', async ({ baseURL }) => {
+  test.setTimeout(240_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.goto(baseURL!);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await expect(page.locator('#busy-indicator')).toBeHidden({ timeout: 120_000 });
+    await page.locator('#open-script-editor').click();
+    const e = editor(page);
+    // Scène statique : seule la musique (15 s) lui donne une horloge, qui la couvre entièrement.
+    await setScript(e, `new Sphere(); render.resolution = 256; render.backend = "raster";
+await scoreAudio({ notes: [{ time: 0, duration: 1, midi: 60 }, { time: 14, duration: 1, midi: 64 }] }, { waveform: "sax" });
+await render(1);`);
+    await expect(e.status).toContainText('Script valide', { timeout: 30_000 });
+    await clickScriptExecution(page, 'apply');
+    await expect(e.status).toHaveText('Script exécuté.', { timeout: 180_000 });
+    await expect(page.locator('#view-timeline')).toBeVisible();
+    await expect(page.locator('#view-timeline-time')).toHaveAttribute('max', '360');
+    const play = page.locator('#view-timeline-play');
+    const sound = page.locator('#view-timeline-sound');
+    await expect(play).toHaveText('Play with sound');
+    await expect(sound).toHaveText('Sound on');
+    await sound.click();
+    await expect(sound).toHaveText('Sound off');
+    await expect(sound).toHaveAttribute('aria-pressed', 'false');
+    await expect(play).toHaveText('Play');
+    await sound.click();
+    await expect(play).toHaveText('Play with sound');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('anime un maillage USD importé par treillis dans la vue', async ({ baseURL }) => {
   test.setTimeout(240_000);
   const browser = await chromium.launch({
