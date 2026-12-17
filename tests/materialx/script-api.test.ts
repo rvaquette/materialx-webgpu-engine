@@ -814,7 +814,9 @@ describe('runScript', () => {
       await render(1);
     `, LIBRARY, { host });
     const scene = await importUsdStage('simulation.usda', { reader: { read: async () => stages[0]! } });
-    expect(sceneImplicits(scene).get('/World/field')?.simulation).toMatchObject({ passes: ['grow'], width: 32, height: 16, rate: 60 });
+    expect(sceneImplicits(scene).get('/World/field')?.simulation).toMatchObject({
+      passes: [{ name: 'grow', width: 32, height: 16, depth: 1, once: false }], width: 32, height: 16, rate: 60,
+    });
     await expect(runScript('s = new Simulation(); s.width = 0;', LIBRARY, { host })).rejects.toThrow(/Simulation.width/);
     await expect(runScript('f = new ImplicitSurface(); f.simulation = { width: 4 };', LIBRARY, { host })).rejects.toThrow(/expects a Simulation/);
     await expect(runScript(`
@@ -822,6 +824,30 @@ describe('runScript', () => {
       f = new ImplicitSurface({ simulation: s, bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return 1.0; }" });
       await render(1);
     `, LIBRARY, { host })).rejects.toThrow(/fn b\(pos: vec2f/);
+  });
+
+  it('sends live Simulation inputs to the running scene without rebuilding it', async () => {
+    const stages: string[] = [];
+    const inputs: Array<[string, readonly number[]]> = [];
+    const host: ScriptHost = {
+      ...idleHost(),
+      loadStage: async stage => { stages.push(stage.usda); },
+      setSimulationInputs: async (key, values) => { inputs.push([key, values]); },
+    };
+    await runScript(`
+      sim = new Simulation({ code: "fn grow(pos: vec2f, frame: u32, time: f32) -> vec4f { return gridInput(0u); }", passes: ["grow"], width: 4, height: 4, inputs: [1] });
+      field = new ImplicitSurface({ simulation: sim, bounds: { min: [-1, -1, -1], max: [1, 1, 1] },
+        sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return length(p) - gridInput(0u).x; }" });
+      await render(1);
+      sim.inputs = [0.5, 2];
+      await render(1);
+    `, LIBRARY, { host });
+    expect(stages).toHaveLength(1);
+    expect(sceneImplicits(await importUsdStage('inputs.usda', { reader: { read: async () => stages[0]! } })).get('/World/field')?.simulation?.inputs)
+      .toEqual([1]);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]![1]).toEqual([0.5, 2]);
+    expect(JSON.parse(inputs[0]![0])[1]).toEqual([{ name: 'grow', width: 4, height: 4, depth: 1, once: false }]);
   });
 
   it('uses presets and a scripted sphere as a particle collider', async () => {
@@ -1130,6 +1156,16 @@ s.thin_walled = true;
     const scene = await importUsdStage('light.usda', { reader: { read: async () => stages[0]! } });
     expect(importLights(scene)[0]).toMatchObject({ usdType: type, intensity: 3, color: [1, 1, 1] });
     expect(stages.at(-1)).not.toContain(`def ${type} "lamp"`);
+  });
+
+  it('resolves a relative DomeLight texture against the page, not the generated layer', async () => {
+    const stages: string[] = [];
+    await runScript(`sky = new DomeLight({ texture: "./examples/environments/sky.hdr" });
+      data = new DomeLight({ texture: "data:image/vnd.radiance;base64,AAAA" }); await render();`, P17_LIBRARY, {
+      host: { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } }, baseUrl: 'https://example.test/app/',
+    });
+    expect(stages[0]).toContain('asset inputs:texture:file = @https://example.test/app/examples/environments/sky.hdr@');
+    expect(stages[0]).toContain('asset inputs:texture:file = @data:image/vnd.radiance;base64,AAAA@');
   });
 
   it('embeds an independent OBJ in the scripted USD stage without importing its materials', async () => {

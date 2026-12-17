@@ -34,7 +34,7 @@ ${implicit?.length ? `struct MxImplicitScene {
 };
 @group(0) @binding(11) var<uniform> U: MxImplicitScene;
 ${bvhTraversalWgsl(domains !== undefined, true)}
-${implicitHitWgsl(implicit)}` : bvhTraversalWgsl(domains !== undefined)}
+${implicitHitWgsl(implicit, 'V.eye.xyz')}` : bvhTraversalWgsl(domains !== undefined)}
 ${volumeFieldWgsl(grid)}
 ${domains ? volumeDomainsWgsl(domains) : ''}
 ${lights ? analyticLightsWgsl(0,9,'u32(V.settings.w)','PI','RAY_EPS') : ''}

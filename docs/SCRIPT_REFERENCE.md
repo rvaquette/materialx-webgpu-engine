@@ -297,7 +297,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `DistantLight` | `color` (blanc), `intensity` (1), `exposure` (0), `rotate` ; rayons parallèles suivant l'axe local −Z, position sans effet |
 | `SpotLight` | `intensity`, `exposure`, `color`, `decayRate`, `innerAngle`, `outerAngle` (demi-angles en degrés), `translate`, `rotate` |
 | `SphereLight`, `RectLight`, `DiskLight`, `CylinderLight` | Sources physiques UsdLux ; `intensity`, `exposure`, `color`, `translate`, `rotate`, dimensions `radius`, `width`, `height` ou `length` suivant la forme |
-| `DomeLight` | Environnement uniforme ou carte latlong `texture`, avec `color`, `intensity`, `exposure`, `rotate` |
+| `DomeLight` | Environnement uniforme ou carte latlong `texture` (`.hdr` ou `.exr` ; un chemin relatif suit l'URL de la page, comme `load()`), avec `color`, `intensity`, `exposure`, `rotate` |
 | `Cube` | `size` (1), `resolution` (1) |
 | `Cylinder`, `Cone` | `radius` (0,5), `height` (1), `axis` (`"Y"`), `resolution` (48) ; `visibilityKeyframes` et `scaleKeyframes` sur les cylindres ; sommet du cône vers +`axis` |
 | `Capsule` | `radius` (0,25), `height` (0,5 : partie cylindrique), `axis`, `resolution` (48) |
@@ -629,34 +629,42 @@ ne les projette pas dans ses shadow maps.
 
 ### Simulations GPU sur grille (`Simulation`)
 
-`new Simulation({ code, passes, width, height, rate })` transpose les **buffers** d'un shader
-Shadertoy : un état qui persiste d'une image à l'autre, calculé sur GPU par plusieurs passes. Une
-`ImplicitSurface` le lit en recevant `simulation: sim`.
+`new Simulation({ code, passes, width, height, rate, inputs })` transpose les **buffers** d'un
+shader Shadertoy : un état qui persiste d'une image à l'autre, calculé sur GPU par plusieurs
+passes. Une `ImplicitSurface` le lit en recevant `simulation: sim`.
 
 | Propriété | Rôle |
 |---|---|
-| `code` | WGSL déclarant chaque passe `fn nom(pos: vec2f, frame: u32, time: f32) -> vec4f` (ou `-> vec4u` pour écrire des bits bruts), plus des fonctions, constantes et structures libres. 65 536 caractères au plus. |
-| `passes` | Noms des passes dans l'ordre d'exécution (1 à 8) ; la passe k écrit le buffer k. |
-| `width`, `height` | Cellules de la grille (1 à 4096) ; `width × height × passes` ≤ 4 194 304. |
+| `code` | WGSL déclarant chaque passe `fn nom(pos: vec2f, frame: u32, time: f32) -> vec4f` (`pos: vec3f` pour un buffer 3D, `-> vec4u` pour écrire des bits bruts), plus des fonctions, constantes et structures libres. 262 144 caractères au plus. |
+| `passes` | Passes dans l'ordre d'exécution (1 à 8) ; la passe k écrit le buffer k. Un nom, ou `{ name, width, height, depth, once }` pour donner au buffer sa propre taille (`depth` > 1 : buffer 3D, comme un Volume Shadertoy) et ne le calculer qu'au premier pas (`once: true`, données précalculées). |
+| `width`, `height` | Taille par défaut des buffers (1 à 4096) et `gridSize()` ; le total des cellules de tous les buffers est limité à 4 194 304. |
 | `rate` | Pas par seconde de temps de scène (60 par défaut, au plus 1000). |
+| `inputs` | Jusqu'à 64 nombres lus par `gridInput(i)` (16 `vec4`), modifiables à tout moment, y compris dans `onKey`/`onFrame` : la valeur arrive à la simulation en cours **sans reconstruire la scène**. Ils remplacent `iMouse` et les commandes à l'écran. |
 
 Chaque cellule contient un `vec4` de 32 bits par composante (flottants ou entiers, sans
-conversion). À chaque pas, les passes s'exécutent dans l'ordre pour toutes les cellules ; `pos`
-est le centre de la cellule (`fragCoord`, origine en bas à gauche), `frame` le numéro du pas
-(`iFrame`) et `time` son instant `frame / rate` (`iTime`). Une passe lit les buffers des passes
-précédentes **du même pas** et les autres (dont le sien) **du pas précédent**, comme les buffers
-Shadertoy exécutés dans l'ordre A, B, C, D. Les buffers valent zéro au premier pas.
+conversion). À chaque pas, les passes s'exécutent dans l'ordre pour toutes les cellules de leur
+buffer ; `pos` est le centre de la cellule (`fragCoord`, origine en bas à gauche), `frame` le
+numéro du pas (`iFrame`) et `time` son instant `frame / rate` (`iTime` ; `iTimeDelta` vaut
+`1 / rate`). Une passe lit les buffers des passes précédentes **du même pas** et les autres (dont
+le sien) **du pas précédent**, comme les buffers Shadertoy exécutés dans l'ordre A, B, C, D. Les
+buffers valent zéro au premier pas.
 
 Le code des passes et celui de l'`ImplicitSurface` liée (`sdf`, `attributes`, `shade`, `sky`)
 disposent des mêmes fonctions :
 
 | Fonction | Effet |
 |---|---|
-| `gridSize() -> vec2f` | Taille de la grille (`iResolution.xy`). |
-| `gridLoad(b: u32, p: vec2i) -> vec4f` | Cellule `p` du buffer `b` (`texelFetch`) ; zéro hors de la grille. |
-| `gridLoadBits(b: u32, p: vec2i) -> vec4u` | Même lecture, en bits bruts (le pendant de `floatBitsToUint`). |
-| `gridSample(b: u32, uv: vec2f) -> vec4f` | Filtrage bilinéaire entre centres de cellules pour `uv` dans [0, 1], bords prolongés (`texture` avec `clamp`). |
+| `gridSize() -> vec2f` | Taille par défaut (`iResolution.xy`). |
+| `bufferSize(b: u32) -> vec3f` | Taille du buffer `b` (largeur, hauteur, profondeur). |
+| `gridLoad(b: u32, p: vec2i) -> vec4f`, `gridLoad3(b, p: vec3i)` | Cellule `p` du buffer `b` (`texelFetch`) ; zéro hors du buffer. |
+| `gridLoadBits(b, p: vec2i) -> vec4u`, `gridLoadBits3(b, p: vec3i)` | Même lecture, en bits bruts (le pendant de `floatBitsToUint`). |
+| `gridSample(b: u32, uv: vec2f) -> vec4f`, `gridSample3(b, uvw: vec3f)` | Filtrage bi/trilinéaire entre centres de cellules pour des coordonnées dans [0, 1], bords prolongés (`texture` avec `clamp`). |
+| `gridInput(i: u32) -> vec4f` | Entrée `i` (0 à 15) : les nombres `inputs[4i]` à `inputs[4i + 3]`. |
+| `envSample(d: vec3f, lod: f32) -> vec3f`, `envSize() -> vec2f` | Carte latlong de l'environnement de la scène (texture de la `DomeLight` ou `EnvironmentShader`) dans la direction `d`, au niveau de mip `lod`, et sa taille ; noir sans carte. Remplace un `iChannel` cubemap : convertir la cubemap en latlong. |
 
+Une `ImplicitSurface`, même sans simulation, dispose aussi de `envSample`, `envSize` et de
+`cameraEye() -> vec3f`, la position de la caméra en espace objet : avec `sky(rd, time, uv)`, elle
+donne le `ro` d'un passage Image dont la caméra devient celle du viewer (rotation à la souris).
 Ces noms, et ceux qui commencent par `mx_` ou `mx` suivi d'une majuscule, sont réservés.
 L'`ImplicitSurface` lit le dernier état calculé : dans son `sky(rd, time, uv)`, `uv * gridSize()`
 donne le `fragCoord` du passage Image. Le raster et le path tracer lisent la même grille ; le
@@ -665,11 +673,18 @@ path tracer accumule à un instant fixe.
 L'état affiché à l'instant t est celui des `floor(t × rate) + 1` premiers pas (au plus 1 048 576) :
 les pas manquants sont calculés quand le temps avance, et la simulation repart de zéro quand il
 recule. Le rendu est donc identique quel que soit l'ordre de lecture, de déplacement du curseur ou
-d'export. Une scène qui contient une simulation affiche la barre de temps. Pour une animation
+d'export, tant que les `inputs` ne changent pas (les pas recalculés utilisent leurs valeurs
+courantes). Une scène qui contient une simulation affiche la barre de temps. Pour une animation
 continue comme sur Shadertoy, avancer le temps à chaque image :
 `onFrame(async ({ elapsed }) => { await setTime(elapsed * 24); });`. Les simulations identiques
-sont partagées ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant. Les entrées
-`iMouse`, `iChannel` de texture ou d'audio et les buffers cubiques ne sont pas pris en charge.
+sont partagées ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant. `iMouse`
+(remplacé par `inputs`), les `iChannel` de texture plane ou d'audio et les buffers cubiques ne
+sont pas pris en charge.
+
+Les pilotes de Chrome (Dawn/DXC) recopient chaque appel de fonction : le temps de compilation
+suit la taille du code une fois tous les appels développés. Garder un seul site d'appel pour les
+fonctions lourdes (une boucle sur les échantillons plutôt que plusieurs appels) : pour le lapin
+ci-dessous, cela fait passer la première image de 44 s à moins de 5 s.
 
 ```js
 sim = new Simulation({
@@ -709,6 +724,25 @@ seconde en raster. À grille et instant égaux, l'image reproduit celle de Shade
 | Shadertoy (412 × 232, 11,5 s) | Moteur (grille 412 × 232, 11,5 s) |
 |---|---|
 | ![Original](images/p44/p44-shadertoy-original.png) | ![Moteur](images/p44/p44-paint-streams-412x232.png) |
+
+`examples/scripts/p44-iridescent-bunny.js` porte « iridescent bunny trapped star » d'aladin
+([Shadertoy 7flcW2](https://www.shadertoy.com/view/7flcW2), CC BY-NC-SA 4.0, d'après le
+« Neural Stanford Bunny » de blackle et le volume de FabriceNeyret2, CC BY-NC-SA 3.0) : un
+lapin de Stanford en verre aux couleurs d'interférence de Michel-Lévy devant la basilique
+Saint-Pierre, où des étoiles rebondissent sur la paroi intérieure. Son Volume A (le champ de
+distance appris, 128³) devient une passe 3D `once` ; son Buffer A (étoiles, tables de palettes et
+répartition des luminosités de la basilique lue par `envSample`) une passe 129 × 19 ; son passage
+Image le `sky()` d'une `ImplicitSurface`, avec `cameraEye()` à la place de sa caméra. La cubemap
+de Saint-Pierre de Shadertoy (Emil Persson, CC BY 3.0) est convertie en carte latlong
+(`public/examples/environments/st-peters-basilica-blur.hdr`) pour la `DomeLight`. Le viewer
+remplace le glisser de la souris ; les touches 1 à 6 (aspect), + / − (nombre d'étoiles) et
+[ / ] (vitesse) écrivent les `inputs`. L'anticrénelage adaptatif de l'original (`fwidth`) est
+omis. En 1280 × 720 sur une NVIDIA T500, la première image s'affiche en moins de 5 s et
+l'animation tourne à 60 images par seconde.
+
+| Shadertoy (412 × 232, 6 s) | Moteur (1280 × 720, 6 s) |
+|---|---|
+| ![Original](images/p44/p44-bunny-shadertoy-original.png) | ![Moteur](images/p44/p44-iridescent-bunny.png) |
 
 ### Poils et cheveux (`HairSystem`)
 

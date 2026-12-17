@@ -45,8 +45,48 @@ Shadertoy :
 |---|---|
 | ![Original](images/p44/p44-shadertoy-original.png) | ![Moteur](images/p44/p44-paint-streams-412x232.png) |
 
-Limites : pas d'`iMouse`, d'`iChannel` de texture ou d'audio, ni de buffers
-cubiques ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant.
+### Deuxième démonstration : lapin de verre et étoiles prisonnières
+
+**Réalisation :** [script](../examples/scripts/p44-iridescent-bunny.js),
+[image](images/p44/p44-iridescent-bunny.png) et
+[vidéo raster 1280×720, 30 i/s, 12 s](images/p44/p44-iridescent-bunny.mp4).
+Le script porte « iridescent bunny trapped star » d'aladin
+([Shadertoy 7flcW2](https://www.shadertoy.com/view/7flcW2), CC BY-NC-SA 4.0),
+dont les buffers dépassaient le premier modèle : un Volume 128³ (le champ de
+distance appris du lapin), un Buffer A qui lit la cubemap de la basilique
+Saint-Pierre, et une interface à la souris (glisser, barre des aspects,
+curseurs). Le moteur a été étendu en conséquence :
+
+- **Buffers de tailles propres, 3D et précalculés :** une passe peut être
+  `{ name, width, height, depth, once }` ; `gridLoad3`, `gridSample3` et
+  `bufferSize` lisent les buffers 3D ; une passe `once` n'est calculée qu'au
+  premier pas.
+- **Entrées pilotées par le script :** `sim.inputs` (64 nombres, `gridInput(i)`)
+  atteint la simulation en cours sans reconstruire la scène ; le clavier
+  (`onKey`) remplace la barre et les curseurs.
+- **Environnement et caméra dans le WGSL utilisateur :** `envSample(d, lod)` et
+  `envSize()` lisent la carte latlong de la scène dans les passes et les
+  surfaces implicites, `cameraEye()` donne la position de la caméra du viewer,
+  qui remplace celle de l'original.
+- **Correctifs :** limite du code WGSL portée à 262 144 caractères ; une
+  `DomeLight.texture` relative suit désormais l'URL de la page (elle échouait
+  sans message) ; `gridSample`/`gridSample3` n'ont qu'un site d'appel de
+  lecture.
+
+![Lapin de verre irisé devant un damier, avec la barre des six aspects](images/p44/p44-iridescent-bunny.png)
+
+| Shadertoy (412 × 232, 6 s) | Moteur (1280 × 720, 6 s) |
+|---|---|
+| ![Original](images/p44/p44-bunny-shadertoy-original.png) | ![Moteur](images/p44/p44-iridescent-bunny.png) |
+
+Sur NVIDIA T500, la première image s'affiche en moins de 5 s et la vue tourne
+à 60 images par seconde. Écart restant : l'anticrénelage adaptatif de
+l'original (`fwidth`, interdit en flux de contrôle non uniforme en WGSL) est
+omis.
+
+Limites : pas d'`iMouse` (remplacé par les `inputs`), d'`iChannel` de texture
+plane ou d'audio, ni de buffers cubiques ; une scène reconstruite recalcule ses
+pas jusqu'à l'instant courant.
 
 ## Priorité 42 : reproduction fidèle de la visualisation de référence
 

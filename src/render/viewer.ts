@@ -385,6 +385,8 @@ interface SceneRender {
   applyDynamics: (update: SceneDynamicUpdate) => void;
   /** Scene time in seconds for GPU implicit-surface fields; restarts accumulation unless kept. */
   setImplicitTime: (seconds: number, keepAccumulation: boolean) => void;
+  /** Live inputs of a running simulation (SimulationRuntime.setInputs). */
+  setSimulationInputs: (key: string, values: readonly number[]) => void;
   renderDisney: (targetView: GPUTextureView, accumulate: boolean) => void;
   reportFrameTime: (milliseconds: number) => void;
   invalidateDenoise: () => void;
@@ -477,6 +479,8 @@ export class InteractiveViewer {
   #streaming: boolean;
   // Dynamic scene state: the USD-driven state at #time, then the API overrides.
   #time = 0;
+  /** Live simulation inputs set by scripts since the last load (setSimulationInputs). */
+  readonly #simulationInputs = new Map<string, number[]>();
   #gpuDeformerSources: Awaited<ReturnType<typeof gpuDeformations>> = [];
   #gpuDeformerGeometry = new Map<string, DeformedGeometry>();
   #gpuDeformerTime: number | undefined;
@@ -1889,6 +1893,8 @@ export class InteractiveViewer {
       else if (d.level === 'warning') console.warn(d.message, d.detail ?? '');
     };
     this.#loading++;
+    // A loaded stage carries its simulations' current inputs; live overrides belong to the previous one.
+    this.#simulationInputs.clear();
     try {
       await this.#loadScene(entry, overrides, preserveCamera, options, sink, loadStarted);
     } finally {
@@ -2300,6 +2306,12 @@ export class InteractiveViewer {
   }
 
   get time(): number { return this.#time; }
+
+  /** Live inputs (gridInput) of the simulation `key` (simulationKey): kept across scene rebuilds until the next load. */
+  setSimulationInputs(key: string, values: readonly number[]): void {
+    this.#simulationInputs.set(key, [...values]);
+    this.#current?.setSimulationInputs(key, values);
+  }
 
   /** Scene time in seconds (time code / timeCodesPerSecond) read by GPU implicit-surface fields. */
   #implicitSeconds(loaded: Pick<LoadedUsdScene, 'scene'>): number {
@@ -3128,17 +3140,6 @@ export class InteractiveViewer {
     // Implicit proxies get their own raster variant (field code + march entry) per material.
     const simulations = resources.implicits?.size ? simulationLayout(resources.implicits.values()) : undefined;
     let simulation: SimulationRuntime | undefined;
-    if (simulations) {
-      const created = await SimulationRuntime.create(device, simulations);
-      if (!created.runtime) {
-        this.#onShaderErrors?.(created.errors);
-        throw new Error(`WGSL: ${created.errors.length} erreur(s) de compilation (simulation).`);
-      }
-      simulation = created.runtime;
-      trash.push(simulation);
-      simulation.advance(implicitSeconds);
-    }
-    const simulationGrid = simulation ? { simulationGrid: simulation.buffer } : {};
     const implicitProgramOf = (draw: SceneFramePlan['draws'][number]): ImplicitProgram | undefined => {
       const settings = resources.implicits?.get(draw.prototypeId);
       return settings ? implicitProgram(settings, simulations) : undefined;
@@ -3241,6 +3242,19 @@ export class InteractiveViewer {
         mipmapFilter: 'linear',
       });
     }
+    // Simulations sample this environment map (updated in place) from their first step.
+    if (simulations) {
+      const created = await SimulationRuntime.create(device, simulations,
+        envTextureView && envSampler ? { view: envTextureView, sampler: envSampler } : undefined);
+      if (!created.runtime) {
+        this.#onShaderErrors?.(created.errors);
+        throw new Error(`WGSL: ${created.errors.length} erreur(s) de compilation (simulation).`);
+      }
+      simulation = track(created.runtime);
+      for (const [key, values] of this.#simulationInputs) simulation.setInputs(key, values);
+      simulation.advance(implicitSeconds);
+    }
+    const simulationGrid = simulation ? { simulationGrid: simulation.buffer } : {};
     const replaceEnvironment = (settings: EnvironmentShaderSettings | undefined, time: number, reset: boolean): void => {
       if (!envTexture || !envCdfBuffer) throw new Error('The active scene has no environment resources to update.');
       const nextImage = settings
@@ -5625,6 +5639,12 @@ export class InteractiveViewer {
         return pathTracer.readLinearPathTrace();
       },
       applyDynamics,
+      setSimulationInputs: (key, values) => {
+        if (!simulation?.setInputs(key, values)) return;
+        pathTracer?.resetPathTrace();
+        this.#rasterDirty = true;
+        this.#ptDisplayDirty = true;
+      },
       setImplicitTime: (seconds, keepAccumulation) => {
         if (seconds === implicitSeconds || !resources.implicits?.size) return;
         implicitSeconds = seconds;

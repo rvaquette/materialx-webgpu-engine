@@ -1,12 +1,13 @@
 // GPU state of a scene's grid simulations (src/scene/simulation.ts): the shared grid buffer read
 // by implicit fields, one compute pipeline per pass, and the step counter of each simulation.
 // `advance(seconds)` encodes the missing steps (or restarts from zeros when time goes back), so
-// every instant shows the same state whatever the playback, seek or export order.
+// every instant shows the same state whatever the playback, seek or export order. Live inputs
+// (gridInput) are written into each simulation's input cells without a rebuild.
 
 import { compileShaderWithDiagnostics, type ShaderCompilationError } from '../gpu/shader-diagnostics.ts';
 import {
-  SIMULATION_STEP_STRIDE, SIMULATION_WORKGROUP_SIZE, simulationComputeWgsl, simulationEntryPoint, simulationStepCount,
-  type SimulationGrid, type SimulationLayout, type SimulationSettings,
+  SIMULATION_INPUTS, SIMULATION_STEP_STRIDE, SIMULATION_WORKGROUP_SIZE, simulationComputeWgsl, simulationEntryPoint,
+  simulationStepCount, type SimulationGrid, type SimulationLayout, type SimulationSettings,
 } from '../scene/simulation.ts';
 
 /** Steps encoded per queue submission (and per-step uniforms written at once). */
@@ -14,6 +15,7 @@ const STEPS_PER_SUBMIT = 128;
 const CELL_BYTES = 16;
 
 interface SimulationProgram {
+  key: string;
   settings: SimulationSettings;
   grid: SimulationGrid;
   pipelines: GPUComputePipeline[];
@@ -22,24 +24,36 @@ interface SimulationProgram {
   steps: number;
 }
 
+/** The scene's environment map as the passes read it (envSample); absent = black. */
+export interface SimulationEnvironment { view: GPUTextureView; sampler: GPUSampler }
+
+type EnvironmentFallback = { texture: GPUTexture; view: GPUTextureView; sampler: GPUSampler };
+
 export class SimulationRuntime {
   readonly key: string;
-  /** Latest buffers of every simulation (SimulationGrid cell ranges), bound read-only by the renderers. */
+  /** Latest buffers and inputs of every simulation (SimulationGrid cell ranges), bound read-only by the renderers. */
   readonly buffer: GPUBuffer;
   readonly #device: GPUDevice;
   readonly #scratch: GPUBuffer;
   readonly #programs: SimulationProgram[];
+  readonly #layout: GPUBindGroupLayout;
+  readonly #fallback: EnvironmentFallback;
+  #environment = false;
 
-  private constructor(device: GPUDevice, key: string, buffer: GPUBuffer, scratch: GPUBuffer, programs: SimulationProgram[]) {
+  private constructor(device: GPUDevice, key: string, buffer: GPUBuffer, scratch: GPUBuffer, programs: SimulationProgram[],
+    layout: GPUBindGroupLayout, fallback: EnvironmentFallback) {
     this.#device = device;
     this.key = key;
     this.buffer = buffer;
     this.#scratch = scratch;
     this.#programs = programs;
+    this.#layout = layout;
+    this.#fallback = fallback;
   }
 
   /** Compiles every pass; WGSL errors are returned instead of a runtime. */
-  static async create(device: GPUDevice, layout: SimulationLayout): Promise<{ runtime?: SimulationRuntime; errors: ShaderCompilationError[] }> {
+  static async create(device: GPUDevice, layout: SimulationLayout, environment?: SimulationEnvironment):
+    Promise<{ runtime?: SimulationRuntime; errors: ShaderCompilationError[] }> {
     const bytes = layout.cells * CELL_BYTES;
     const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
     if (bytes > limit) throw new RangeError(`Simulation buffers need ${bytes} bytes; this GPU binds at most ${limit}.`);
@@ -51,7 +65,9 @@ export class SimulationRuntime {
       label: 'Simulation step', entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 8 } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'filtering' } },
       ],
     });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
@@ -64,23 +80,53 @@ export class SimulationRuntime {
       label: 'Simulation grid', size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
     const scratch = device.createBuffer({
-      label: 'Simulation pass output', size: layout.scratchCells * CELL_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      label: 'Simulation pass output', size: Math.max(layout.scratchCells, 1) * CELL_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
     });
-    const programs = layout.simulations.map(({ settings, grid }, index): SimulationProgram => {
-      const uniform = device.createBuffer({
+    const texture = device.createTexture({ label: 'Simulation environment fallback', size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING });
+    const fallback = { texture, view: texture.createView(), sampler: device.createSampler() };
+    const programs = layout.simulations.map(({ key, settings, grid }, index): SimulationProgram => ({
+      key, settings, grid, pipelines: pipelines[index]!, steps: 0,
+      uniform: device.createBuffer({
         label: `Simulation ${index} steps`, size: STEPS_PER_SUBMIT * SIMULATION_STEP_STRIDE,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      const bindGroup = device.createBindGroup({
-        layout: bindGroupLayout, entries: [
-          { binding: 0, resource: { buffer } },
-          { binding: 1, resource: { buffer: scratch } },
-          { binding: 2, resource: { buffer: uniform, size: 8 } },
+      }),
+      bindGroup: undefined as unknown as GPUBindGroup,
+    }));
+    const runtime = new SimulationRuntime(device, layout.key, buffer, scratch, programs, bindGroupLayout, fallback);
+    runtime.setEnvironment(environment);
+    for (const program of programs) runtime.#writeInputs(program, program.settings.inputs);
+    return { runtime, errors };
+  }
+
+  /** Rebinds the environment map the passes sample; later steps read it (steps already taken are kept). */
+  setEnvironment(environment: SimulationEnvironment | undefined): void {
+    this.#environment = environment !== undefined;
+    const { view, sampler } = environment ?? this.#fallback;
+    for (const program of this.#programs) {
+      program.bindGroup = this.#device.createBindGroup({
+        layout: this.#layout, entries: [
+          { binding: 0, resource: { buffer: this.buffer } },
+          { binding: 1, resource: { buffer: this.#scratch } },
+          { binding: 2, resource: { buffer: program.uniform, size: 16 } },
+          { binding: 3, resource: view },
+          { binding: 4, resource: sampler },
         ],
       });
-      return { settings, grid, pipelines: pipelines[index]!, uniform, bindGroup, steps: 0 };
-    });
-    return { runtime: new SimulationRuntime(device, layout.key, buffer, scratch, programs), errors };
+    }
+  }
+
+  /** Replaces the live inputs of the simulation `key` (simulationKey); false when the scene has none. */
+  setInputs(key: string, values: readonly number[]): boolean {
+    const program = this.#programs.find(candidate => candidate.key === key);
+    if (!program) return false;
+    this.#writeInputs(program, values);
+    return true;
+  }
+
+  #writeInputs(program: SimulationProgram, values: readonly number[]): void {
+    const data = new Float32Array(SIMULATION_INPUTS * 4);
+    data.set(values.slice(0, data.length));
+    this.#device.queue.writeBuffer(this.buffer, (program.grid.base + program.grid.inputs) * CELL_BYTES, data);
   }
 
   /** Brings every simulation to its state at `seconds` of scene time; true when a buffer changed. */
@@ -91,14 +137,12 @@ export class SimulationRuntime {
       const target = simulationStepCount(program.settings, seconds);
       if (target === program.steps) continue;
       changed = true;
-      const { base, width, height, buffers } = program.grid;
-      const cells = width * height;
+      const { base, buffers } = program.grid;
       let encoder = device.createCommandEncoder({ label: 'Simulation steps' });
       if (target < program.steps) {
-        encoder.clearBuffer(this.buffer, base * CELL_BYTES, cells * buffers * CELL_BYTES);
+        encoder.clearBuffer(this.buffer, base * CELL_BYTES, program.grid.inputs * CELL_BYTES);
         program.steps = 0;
       }
-      const groups: [number, number] = [Math.ceil(width / SIMULATION_WORKGROUP_SIZE), Math.ceil(height / SIMULATION_WORKGROUP_SIZE)];
       while (program.steps < target) {
         const count = Math.min(STEPS_PER_SUBMIT, target - program.steps);
         const data = new DataView(new ArrayBuffer(count * SIMULATION_STEP_STRIDE));
@@ -106,16 +150,23 @@ export class SimulationRuntime {
           const frame = program.steps + step;
           data.setUint32(step * SIMULATION_STEP_STRIDE, frame, true);
           data.setFloat32(step * SIMULATION_STEP_STRIDE + 4, frame / program.settings.rate, true);
+          data.setUint32(step * SIMULATION_STEP_STRIDE + 8, this.#environment ? 1 : 0, true);
         }
         device.queue.writeBuffer(program.uniform, 0, data.buffer);
         for (let step = 0; step < count; step++) {
-          program.pipelines.forEach((pipeline, pass) => {
-            const compute = encoder.beginComputePass({ label: `Simulation pass ${pass}` });
+          const frame = program.steps + step;
+          program.pipelines.forEach((pipeline, index) => {
+            const pass = program.settings.passes[index]!;
+            if (pass.once && frame > 0) return;
+            const buffer = buffers[index]!;
+            const compute = encoder.beginComputePass({ label: `Simulation pass ${pass.name}` });
             compute.setPipeline(pipeline);
             compute.setBindGroup(0, program.bindGroup, [step * SIMULATION_STEP_STRIDE]);
-            compute.dispatchWorkgroups(groups[0], groups[1]);
+            compute.dispatchWorkgroups(Math.ceil(buffer.width / SIMULATION_WORKGROUP_SIZE),
+              Math.ceil(buffer.height / SIMULATION_WORKGROUP_SIZE), buffer.depth);
             compute.end();
-            encoder.copyBufferToBuffer(this.#scratch, 0, this.buffer, (base + pass * cells) * CELL_BYTES, cells * CELL_BYTES);
+            const cells = buffer.width * buffer.height * buffer.depth;
+            encoder.copyBufferToBuffer(this.#scratch, 0, this.buffer, (base + buffer.offset) * CELL_BYTES, cells * CELL_BYTES);
           });
         }
         device.queue.submit([encoder.finish()]);
@@ -130,6 +181,7 @@ export class SimulationRuntime {
   destroy(): void {
     this.buffer.destroy();
     this.#scratch.destroy();
+    this.#fallback.texture.destroy();
     for (const program of this.#programs) program.uniform.destroy();
   }
 }

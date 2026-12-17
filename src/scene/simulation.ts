@@ -1,21 +1,43 @@
 // Grid simulations: Shadertoy-style buffers (one per pass) stepped on the GPU at a fixed rate of
 // scene time. Each pass is a user WGSL function `fn name(pos: vec2f, frame: u32, time: f32) -> vec4f`
-// (or `-> vec4u` for raw bits) evaluated per cell; pass k writes buffer k after reading the
-// buffers of earlier passes of the same step and the previous step's values of the others.
-// Implicit surfaces read the latest buffers through the same `grid*` helpers. Every
-// simulation of a scene lives in one storage buffer of vec4u cells (SimulationLayout).
+// (`pos: vec3f` for a 3D buffer, `-> vec4u` for raw bits) evaluated per cell; pass k writes buffer k
+// after reading the buffers of earlier passes of the same step and the previous step's values of
+// the others. A pass marked `once` only runs at step 0 (baked data). Implicit surfaces read the
+// latest buffers through the same `grid*` helpers. Every simulation of a scene lives in one storage
+// buffer of vec4u cells (SimulationLayout), followed by its live inputs (gridInput).
 
 import { checkUserWgsl, stripWgslComments } from './wgsl-source.ts';
+
+export interface SimulationPass {
+  name: string;
+  width: number;
+  height: number;
+  /** 1 for a 2D buffer. */
+  depth: number;
+  /** Computed at step 0 only; later steps keep its buffer. */
+  once: boolean;
+}
 
 export interface SimulationSettings {
   /** WGSL declaring every pass function (shared helpers, constants and structs allowed). */
   code: string;
-  /** Pass function names in execution order; pass k writes buffer k. */
-  passes: string[];
+  /** Passes in execution order; pass k writes buffer k. */
+  passes: SimulationPass[];
+  /** Default buffer size (passes without their own) and `gridSize()`. */
   width: number;
   height: number;
   /** Steps per second of scene time. */
   rate: number;
+  /** Initial live inputs (gridInput), up to SIMULATION_INPUTS × 4 numbers; not part of the identity. */
+  inputs: number[];
+}
+
+/** Pass as written in a script: a function name, or an object overriding the default size. */
+export interface SimulationPassInput { name: string; width?: number; height?: number; depth?: number; once?: boolean }
+
+/** Property values accepted from scripts and USD before cross-checks. */
+export interface SimulationInput extends Omit<SimulationSettings, 'passes'> {
+  passes: Array<string | SimulationPassInput>;
 }
 
 export const SIMULATION_DEFAULTS = { rate: 60 } as const;
@@ -25,14 +47,22 @@ export const MAX_SIMULATION_SIZE = 4096;
 export const MAX_SIMULATION_CELLS = 1 << 22;
 /** Steps simulated to reach one instant; later instants keep the last state. */
 export const MAX_SIMULATION_STEPS = 1 << 20;
+/** vec4 live inputs per simulation (gridInput). */
+export const SIMULATION_INPUTS = 16;
 /** Binding of the read-only `mxGrid` buffer in the implicit-surface shaders (raster frame group, PT and volume group 0). */
 export const SIMULATION_GRID_BINDING = 12;
 export const SIMULATION_WORKGROUP_SIZE = 8;
 /** Functions every pass and every linked implicit field can call. */
-export const SIMULATION_HELPERS = ['gridSize', 'gridLoad', 'gridLoadBits', 'gridSample'] as const;
-const MAX_CODE_LENGTH = 65536;
+export const SIMULATION_HELPERS = [
+  'gridSize', 'bufferSize', 'gridLoad', 'gridLoadBits', 'gridLoad3', 'gridLoadBits3', 'gridSample', 'gridSample3', 'gridInput',
+] as const;
+/** Environment-map helpers of the passes (also given to implicit fields, see implicit.ts). */
+export const ENVIRONMENT_HELPERS = ['envSample', 'envSize'] as const;
+/** User WGSL limit (implicit fields and simulations). */
+export const MAX_USER_WGSL_LENGTH = 262144;
 
-const passSignature = (name: string): RegExp => new RegExp(String.raw`\bfn\s+${name}\s*\(\s*\w+\s*:\s*vec2(?:f|<f32>)\s*,\s*\w+\s*:\s*u32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec4(f|u|<f32>|<u32>)`);
+const passSignature = (name: string, depth: number): RegExp =>
+  new RegExp(String.raw`\bfn\s+${name}\s*\(\s*\w+\s*:\s*vec${depth > 1 ? 3 : 2}(?:f|<f32>)\s*,\s*\w+\s*:\s*u32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec4(f|u|<f32>|<u32>)`);
 
 function integer(value: unknown, name: string, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
@@ -41,57 +71,83 @@ function integer(value: unknown, name: string, min: number, max: number): number
   return value;
 }
 
+function passInput(value: unknown): string | SimulationPassInput {
+  const name = typeof value === 'string' ? value : typeof value === 'object' && value !== null ? (value as { name?: unknown }).name : undefined;
+  if (typeof name !== 'string' || !/^[A-Za-z_]\w*$/.test(name)) {
+    throw new TypeError('simulation passes must be WGSL function names or { name, width, height, depth, once }.');
+  }
+  if (typeof value === 'string') return value;
+  const { name: _name, width, height, depth, once, ...extra } = value as Record<string, unknown>;
+  if (Object.keys(extra).length) throw new TypeError(`simulation pass ${name} has unknown keys: ${Object.keys(extra).join(', ')}.`);
+  if (once !== undefined && typeof once !== 'boolean') throw new TypeError(`simulation pass ${name}: once must be a boolean.`);
+  return {
+    name,
+    ...(width === undefined ? {} : { width: integer(width, `simulation pass ${name} width`, 1, MAX_SIMULATION_SIZE) }),
+    ...(height === undefined ? {} : { height: integer(height, `simulation pass ${name} height`, 1, MAX_SIMULATION_SIZE) }),
+    ...(depth === undefined ? {} : { depth: integer(depth, `simulation pass ${name} depth`, 1, MAX_SIMULATION_SIZE) }),
+    ...(once ? { once } : {}),
+  };
+}
+
 /** Property-local checks (types, ranges, names); cross-checks against the code run in validateSimulationSettings. */
-export function validateSimulationProperty<K extends keyof SimulationSettings>(name: K, value: unknown): SimulationSettings[K] {
+export function validateSimulationProperty<K extends keyof SimulationInput>(name: K, value: unknown): SimulationInput[K] {
   switch (name) {
     case 'code':
       if (typeof value !== 'string' || !value.trim()) throw new TypeError('simulation code must be a WGSL source string.');
-      if (value.length > MAX_CODE_LENGTH) throw new RangeError(`simulation WGSL exceeds ${MAX_CODE_LENGTH} characters.`);
-      return value.replace(/\r\n?/g, '\n') as SimulationSettings[K];
-    case 'passes':
+      if (value.length > MAX_USER_WGSL_LENGTH) throw new RangeError(`simulation WGSL exceeds ${MAX_USER_WGSL_LENGTH} characters.`);
+      return value.replace(/\r\n?/g, '\n') as SimulationInput[K];
+    case 'passes': {
       if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SIMULATION_PASSES) {
-        throw new RangeError(`simulation passes must list 1 to ${MAX_SIMULATION_PASSES} function names.`);
+        throw new RangeError(`simulation passes must list 1 to ${MAX_SIMULATION_PASSES} passes.`);
       }
-      for (const pass of value) {
-        if (typeof pass !== 'string' || !/^[A-Za-z_]\w*$/.test(pass)) throw new TypeError('simulation passes must be WGSL function names.');
-      }
-      if (new Set(value).size !== value.length) throw new SyntaxError('simulation passes must be distinct.');
-      return [...value] as SimulationSettings[K];
+      const passes = value.map(passInput);
+      const names = passes.map(pass => typeof pass === 'string' ? pass : pass.name);
+      if (new Set(names).size !== names.length) throw new SyntaxError('simulation passes must be distinct.');
+      return passes as SimulationInput[K];
+    }
     case 'width':
     case 'height':
-      return integer(value, `simulation ${name}`, 1, MAX_SIMULATION_SIZE) as SimulationSettings[K];
+      return integer(value, `simulation ${name}`, 1, MAX_SIMULATION_SIZE) as SimulationInput[K];
     case 'rate':
       if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1000) {
         throw new RangeError('simulation rate must be a finite number of steps per second in (0, 1000].');
       }
-      return value as SimulationSettings[K];
+      return value as SimulationInput[K];
+    case 'inputs':
+      if (!Array.isArray(value) || value.length > SIMULATION_INPUTS * 4 || value.some(item => typeof item !== 'number' || !Number.isFinite(item))) {
+        throw new RangeError(`simulation inputs must be up to ${SIMULATION_INPUTS * 4} finite numbers.`);
+      }
+      return [...value] as SimulationInput[K];
     default:
       throw new TypeError(`simulation has no property '${String(name)}'.`);
   }
 }
 
-/** Checks the pass code, its pass functions, the grid size and the step rate. */
+/** Checks the pass code, its pass functions, the buffer sizes and the step rate. */
 export function validateSimulationSettings(value: unknown): SimulationSettings {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError('simulation must be an object.');
-  const input = value as Partial<Record<keyof SimulationSettings, unknown>>;
+  const input = value as Partial<Record<keyof SimulationInput, unknown>>;
   const code = validateSimulationProperty('code', input.code);
   const stripped = stripWgslComments(code);
   const names = checkUserWgsl(stripped, 'simulation');
-  const reserved = names.find(name => (SIMULATION_HELPERS as readonly string[]).includes(name) || /^mx[A-Z_]/.test(name));
+  const reserved = names.find(name => (SIMULATION_HELPERS as readonly string[]).includes(name)
+    || (ENVIRONMENT_HELPERS as readonly string[]).includes(name) || /^mx[A-Z_]/.test(name));
   if (reserved) throw new SyntaxError(`simulation WGSL cannot declare reserved name '${reserved}'.`);
-  const passes = validateSimulationProperty('passes', input.passes);
-  for (const name of passes) {
-    if (!names.includes(name) || !passSignature(name).test(stripped)) {
-      throw new SyntaxError(`simulation pass must be declared as fn ${name}(pos: vec2f, frame: u32, time: f32) -> vec4f (or vec4u).`);
-    }
-  }
   const width = validateSimulationProperty('width', input.width);
   const height = validateSimulationProperty('height', input.height);
-  if (width * height * passes.length > MAX_SIMULATION_CELLS) {
-    throw new RangeError(`simulation width × height × passes exceeds ${MAX_SIMULATION_CELLS} cells.`);
-  }
+  const passes = validateSimulationProperty('passes', input.passes).map((pass): SimulationPass => {
+    const entry = typeof pass === 'string' ? { name: pass } : pass;
+    const depth = entry.depth ?? 1;
+    if (!names.includes(entry.name) || !passSignature(entry.name, depth).test(stripped)) {
+      throw new SyntaxError(`simulation pass must be declared as fn ${entry.name}(pos: vec${depth > 1 ? 3 : 2}f, frame: u32, time: f32) -> vec4f (or vec4u).`);
+    }
+    return { name: entry.name, width: entry.width ?? width, height: entry.height ?? height, depth, once: entry.once ?? false };
+  });
+  const cells = passes.reduce((sum, pass) => sum + pass.width * pass.height * pass.depth, 0);
+  if (cells > MAX_SIMULATION_CELLS) throw new RangeError(`simulation buffers exceed ${MAX_SIMULATION_CELLS} cells.`);
   const rate = validateSimulationProperty('rate', input.rate ?? SIMULATION_DEFAULTS.rate);
-  return { code, passes, width, height, rate };
+  const inputs = validateSimulationProperty('inputs', input.inputs ?? []);
+  return { code, passes, width, height, rate, inputs };
 }
 
 /** Steps whose results make up the state shown at `seconds`: step k runs with frame k and time k / rate. */
@@ -100,16 +156,27 @@ export function simulationStepCount(settings: Pick<SimulationSettings, 'rate'>, 
   return Math.min(MAX_SIMULATION_STEPS, Math.floor(seconds * settings.rate + 1e-6) + 1);
 }
 
+/** Identity of a simulation: everything but its live inputs. */
 export const simulationKey = (settings: SimulationSettings): string =>
   JSON.stringify([settings.code, settings.passes, settings.width, settings.height, settings.rate]);
 
-/** Cell range of a simulation's buffers inside the shared grid buffer. */
-export interface SimulationGrid {
-  /** First cell (vec4u index) of buffer 0; buffer k starts at base + k × width × height. */
-  base: number;
+export interface SimulationBuffer {
+  /** First cell, relative to the simulation's base. */
+  offset: number;
   width: number;
   height: number;
-  buffers: number;
+  depth: number;
+}
+
+/** Cell ranges of a simulation inside the shared grid buffer. */
+export interface SimulationGrid {
+  base: number;
+  /** Default size (gridSize()). */
+  width: number;
+  height: number;
+  buffers: SimulationBuffer[];
+  /** First of the SIMULATION_INPUTS input cells, relative to base. */
+  inputs: number;
 }
 
 export interface SimulationLayout {
@@ -130,10 +197,15 @@ export function simulationLayout(sources: Iterable<{ simulation?: SimulationSett
     if (!simulation) continue;
     const key = simulationKey(simulation);
     if (simulations.some(entry => entry.key === key)) continue;
-    const size = simulation.width * simulation.height;
-    simulations.push({ key, settings: simulation, grid: { base: cells, width: simulation.width, height: simulation.height, buffers: simulation.passes.length } });
-    cells += size * simulation.passes.length;
-    scratchCells = Math.max(scratchCells, size);
+    let offset = 0;
+    const buffers = simulation.passes.map(({ width, height, depth }) => {
+      const buffer = { offset, width, height, depth };
+      offset += width * height * depth;
+      scratchCells = Math.max(scratchCells, width * height * depth);
+      return buffer;
+    });
+    simulations.push({ key, settings: simulation, grid: { base: cells, width: simulation.width, height: simulation.height, buffers, inputs: offset } });
+    cells += offset + SIMULATION_INPUTS;
   }
   if (!simulations.length) return undefined;
   return { key: JSON.stringify(simulations.map(entry => entry.key)), simulations, cells, scratchCells };
@@ -151,27 +223,73 @@ export function simulationGridBindingWgsl(group: number): string {
 }
 
 /**
- * `gridSize()`, `gridLoadBits(b, p)`, `gridLoad(b, p)` and `gridSample(b, uv)` over one simulation's
- * buffers in `mxGrid`. Cell p covers [p, p + 1) (origin bottom-left, like fragCoord). Loads outside
- * the grid read zeros (like WebGL texelFetch); `gridSample` filters bilinearly between cell centres
- * over uv in [0, 1] and clamps to the edge cells.
+ * Grid helpers over one simulation's buffers in `mxGrid`. Cell p covers [p, p + 1) (origin
+ * bottom-left, like fragCoord). Loads outside a buffer read zeros (like WebGL texelFetch);
+ * `gridSample`/`gridSample3` filter (bi/tri)linearly between cell centres over uv in [0, 1] and
+ * clamp to the edge cells. 2D loads read the first layer of a 3D buffer.
  */
 export function simulationHelpersWgsl(grid: SimulationGrid): string {
   const { base, width, height, buffers } = grid;
-  return /* wgsl */ `fn gridSize() -> vec2f { return vec2f(${width}.0, ${height}.0); }
-fn gridLoadBits(b: u32, p: vec2i) -> vec4u {
-  if (any(p < vec2i(0)) || any(p >= vec2i(${width}, ${height}))) { return vec4u(0u); }
-  return mxGrid[${base}u + min(b, ${buffers - 1}u) * ${width * height}u + u32(p.y) * ${width}u + u32(p.x)];
+  const cases = buffers.slice(0, -1).map((buffer, index) =>
+    `    case ${index}u: { return vec4u(${buffer.offset}u, ${buffer.width}u, ${buffer.height}u, ${buffer.depth}u); }`);
+  const last = buffers[buffers.length - 1]!;
+  return /* wgsl */ `fn mxBuffer(b: u32) -> vec4u {
+  switch b {
+${cases.join('\n')}
+    default: { return vec4u(${last.offset}u, ${last.width}u, ${last.height}u, ${last.depth}u); }
+  }
 }
-fn gridLoad(b: u32, p: vec2i) -> vec4f { return bitcast<vec4f>(gridLoadBits(b, p)); }
+fn gridSize() -> vec2f { return vec2f(${width}.0, ${height}.0); }
+fn bufferSize(b: u32) -> vec3f { return vec3f(mxBuffer(b).yzw); }
+fn gridLoadBits3(b: u32, p: vec3i) -> vec4u {
+  let d = mxBuffer(b);
+  if (any(p < vec3i(0)) || any(vec3u(p) >= d.yzw)) { return vec4u(0u); }
+  return mxGrid[${base}u + d.x + (u32(p.z) * d.z + u32(p.y)) * d.y + u32(p.x)];
+}
+fn gridLoadBits(b: u32, p: vec2i) -> vec4u { return gridLoadBits3(b, vec3i(p, 0)); }
+fn gridLoad3(b: u32, p: vec3i) -> vec4f { return bitcast<vec4f>(gridLoadBits3(b, p)); }
+fn gridLoad(b: u32, p: vec2i) -> vec4f { return bitcast<vec4f>(gridLoadBits3(b, vec3i(p, 0))); }
 fn gridSample(b: u32, uv: vec2f) -> vec4f {
-  let x = uv * gridSize() - 0.5;
+  let size = vec2i(mxBuffer(b).yz);
+  let x = uv * vec2f(size) - 0.5;
   let f = x - floor(x);
-  let lo = clamp(vec2i(floor(x)), vec2i(0), vec2i(${width - 1}, ${height - 1}));
-  let hi = clamp(vec2i(floor(x)) + 1, vec2i(0), vec2i(${width - 1}, ${height - 1}));
-  let bottom = mix(gridLoad(b, lo), gridLoad(b, vec2i(hi.x, lo.y)), f.x);
-  let top = mix(gridLoad(b, vec2i(lo.x, hi.y)), gridLoad(b, hi), f.x);
-  return mix(bottom, top, f.y);
+  let lo = clamp(vec2i(floor(x)), vec2i(0), size - 1);
+  let hi = clamp(vec2i(floor(x)) + 1, vec2i(0), size - 1);
+  // One load call site: drivers that inline every call keep the helper small.
+  var sum = vec4f(0.0);
+  for (var k = 0u; k < 4u; k++) {
+    let corner = vec2u(k & 1u, k >> 1u) == vec2u(1u);
+    let w = select(1.0 - f, f, corner);
+    sum += w.x * w.y * gridLoad(b, select(lo, hi, corner));
+  }
+  return sum;
+}
+fn gridSample3(b: u32, uvw: vec3f) -> vec4f {
+  let size = vec3i(mxBuffer(b).yzw);
+  let x = uvw * vec3f(size) - 0.5;
+  let f = x - floor(x);
+  let lo = clamp(vec3i(floor(x)), vec3i(0), size - 1);
+  let hi = clamp(vec3i(floor(x)) + 1, vec3i(0), size - 1);
+  var sum = vec4f(0.0);
+  for (var k = 0u; k < 8u; k++) {
+    let corner = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u) == vec3u(1u);
+    let w = select(1.0 - f, f, corner);
+    sum += w.x * w.y * w.z * gridLoad3(b, select(lo, hi, corner));
+  }
+  return sum;
+}
+fn gridInput(i: u32) -> vec4f { return bitcast<vec4f>(mxGrid[${base + grid.inputs}u + min(i, ${SIMULATION_INPUTS - 1}u)]); }
+`;
+}
+
+/** `envSize()` and `envSample(d, lod)` (or the given names): latlong lookups (the viewer's mapping) of the scene's environment map. */
+export function environmentHelpersWgsl(texture: string, sampler: string, enabled: string, size = 'envSize', sample = 'envSample'): string {
+  return /* wgsl */ `fn ${size}() -> vec2f { return vec2f(textureDimensions(${texture})); }
+fn ${sample}(d: vec3f, lod: f32) -> vec3f {
+  if (!(${enabled})) { return vec3f(0.0); }
+  let n = normalize(d);
+  let uv = vec2f(atan2(n.z, n.x) * 0.15915494 + 0.5, acos(clamp(n.y, -1.0, 1.0)) * 0.31830989);
+  return textureSampleLevel(${texture}, ${sampler}, uv, clamp(lod, 0.0, f32(textureNumLevels(${texture}) - 1u))).rgb;
 }
 `;
 }
@@ -183,24 +301,29 @@ export const SIMULATION_STEP_STRIDE = 256;
 
 /**
  * Compute module of one simulation: binding 0 reads the shared grid, binding 1 receives the pass
- * output (copied to the pass's buffer afterwards), binding 2 holds (frame, time) at a dynamic offset.
+ * output (copied to the pass's buffer afterwards), binding 2 holds (frame, time, environment flag)
+ * at a dynamic offset, bindings 3 and 4 the scene's environment map and its sampler.
  */
 export function simulationComputeWgsl(settings: SimulationSettings, grid: SimulationGrid): string {
   const stripped = stripWgslComments(settings.code);
-  const entries = settings.passes.map((name, index) => {
-    const bits = passSignature(name).exec(stripped)![1]!.includes('u');
-    const value = `${name}(vec2f(id.xy) + 0.5, mxStep.frame, mxStep.time)`;
-    return `@compute @workgroup_size(${SIMULATION_WORKGROUP_SIZE}, ${SIMULATION_WORKGROUP_SIZE})
+  const entries = settings.passes.map((pass, index) => {
+    const bits = passSignature(pass.name, pass.depth).exec(stripped)![1]!.includes('u');
+    const pos = pass.depth > 1 ? 'vec3f(id) + 0.5' : 'vec2f(id.xy) + 0.5';
+    const value = `${pass.name}(${pos}, mxStep.frame, mxStep.time)`;
+    return `@compute @workgroup_size(${SIMULATION_WORKGROUP_SIZE}, ${SIMULATION_WORKGROUP_SIZE}, 1)
 fn ${simulationEntryPoint(index)}(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= ${grid.width}u || id.y >= ${grid.height}u) { return; }
-  mxSimOut[id.y * ${grid.width}u + id.x] = ${bits ? value : `bitcast<vec4u>(${value})`};
+  if (id.x >= ${pass.width}u || id.y >= ${pass.height}u || id.z >= ${pass.depth}u) { return; }
+  mxSimOut[(id.z * ${pass.height}u + id.y) * ${pass.width}u + id.x] = ${bits ? value : `bitcast<vec4u>(${value})`};
 }`;
   });
   return /* wgsl */ `@group(0) @binding(0) var<storage, read> mxGrid: array<vec4u>;
 @group(0) @binding(1) var<storage, read_write> mxSimOut: array<vec4u>;
-struct MxSimStep { frame: u32, time: f32 };
+struct MxSimStep { frame: u32, time: f32, environment: u32 };
 @group(0) @binding(2) var<uniform> mxStep: MxSimStep;
+@group(0) @binding(3) var mxEnvTexture: texture_2d<f32>;
+@group(0) @binding(4) var mxEnvSampler: sampler;
 ${simulationHelpersWgsl(grid)}
+${environmentHelpersWgsl('mxEnvTexture', 'mxEnvSampler', 'mxStep.environment != 0u')}
 ${stripped}
 ${entries.join('\n')}
 `;

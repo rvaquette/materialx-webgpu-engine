@@ -18,7 +18,7 @@ import { analyticLightsWgsl } from '../pathtracing/analytic-lights.ts';
 import { environmentSamplingWgsl } from '../../assets/environment-cdf.ts';
 import { SHADOW_SAMPLE_WGSL } from './shadows.ts';
 import { IMPLICIT_ATTRIBUTE_PRIMVAR, implicitLibraryWgsl, type ImplicitProgram } from '../../scene/implicit.ts';
-import { simulationGridBindingWgsl } from '../../scene/simulation.ts';
+import { environmentHelpersWgsl, simulationGridBindingWgsl } from '../../scene/simulation.ts';
 
 const ALL_FEATURES: SurfaceFeatures = { coat: true, transmission: true, dispersion: true, thinFilm: true, lobeKinds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] };
 
@@ -455,6 +455,7 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
   let roWorld = select(fu.eye.xyz, proxy.worldPos - forward * dot(proxy.worldPos - fu.eye.xyz, forward), orthographic);
   let roObject = (fu.inverseModel * vec4f(roWorld, 1.0)).xyz + fu.implicitOffset.xyz;
   let rdObject = (fu.inverseModel * vec4f(rdWorld, 0.0)).xyz;
+  mx_implicit_eye = (fu.inverseModel * vec4f(fu.eye.xyz, 1.0)).xyz + fu.implicitOffset.xyz;
   let span = mx_implicit_box(roObject, rdObject, fu.implicitLow.xyz + fu.implicitOffset.xyz, fu.implicitHigh.xyz + fu.implicitOffset.xyz);
   let traced = mx_implicit_trace(0u, roObject, rdObject, max(span.x, 0.0), span.y, span.x > 0.0, true,
     fu.implicitSettings.z, vec4f(fu.implicitLow.w, fu.implicitHigh.w, fu.implicitSettings.x, fu.implicitSettings.y));${implicitProgram?.hasShade ? `
@@ -638,6 +639,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
     surfaceCode.trimEnd(),
     frameBlock(features, rasterQuality, implicit),
     ...(options.implicit ? [`${options.implicit.grid ? simulationGridBindingWgsl(IR_FORWARD_FRAME_GROUP) : ''}
+${environmentHelpersWgsl('forwardEnv', 'forwardEnvSampler', 'fu.envMap.w != 0.0', 'mx_implicit_env_size', 'mx_implicit_env')}
 ${implicitLibraryWgsl([options.implicit])}`] : []),
     ...(options.shadows ? [SHADOW_SAMPLE_WGSL] : []),
     ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),

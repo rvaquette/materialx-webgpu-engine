@@ -220,6 +220,7 @@ async function main(): Promise<void> {
     addCameraKeyframe: time => readyHost().addCameraKeyframe?.(time) ?? Promise.resolve(),
     removeCameraKeyframe: time => readyHost().removeCameraKeyframe?.(time) ?? Promise.resolve(),
     setCameraTime: time => readyHost().setCameraTime?.(time) ?? Promise.resolve(),
+    setSimulationInputs: (key, values) => readyHost().setSimulationInputs?.(key, values) ?? Promise.resolve(),
     variants: () => viewerHost?.variants() ?? [],
     setVariant: (path, set, variant) => readyHost().setVariant(path, set, variant),
     materialParameters: object => viewerHost?.materialParameters(object) ?? [],
@@ -2604,6 +2605,7 @@ async function main(): Promise<void> {
     async setCameraTime(time) {
       await editCamera('Temps de caméra', () => applyCameraTime(time));
     },
+    async setSimulationInputs(key, values) { viewer.setSimulationInputs(key, values); },
     variants: () => viewer.variantSets,
     async setVariant(path, set, variant) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');

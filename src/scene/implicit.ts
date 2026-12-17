@@ -7,7 +7,7 @@ import type { RawMesh } from '../geometry/prepare.ts';
 import type { SceneAsset } from './types.ts';
 import { validateSdfBounds, type SdfBounds } from './sdf.ts';
 import {
-  SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, validateSimulationSettings,
+  ENVIRONMENT_HELPERS, MAX_USER_WGSL_LENGTH, SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, validateSimulationSettings,
   type SimulationGrid, type SimulationLayout, type SimulationSettings,
 } from './simulation.ts';
 import { checkUserWgsl, stripWgslComments, wgslTopLevelDeclarations } from './wgsl-source.ts';
@@ -40,7 +40,8 @@ export const IMPLICIT_RECORD_VEC4 = 9;
 export const IMPLICIT_PROXY_SENTINEL = -1.0e30;
 /** Custom USD attribute holding the JSON-encoded ImplicitSurfaceSettings on the proxy Mesh. */
 export const IMPLICIT_USD_ATTRIBUTE = 'engine:implicit';
-const MAX_CODE_LENGTH = 65536;
+/** Functions every field can call: the scene's environment map and the camera position. */
+export const IMPLICIT_HELPERS = [...ENVIRONMENT_HELPERS, 'cameraEye'] as const;
 
 const SDF_SIGNATURE = /\bfn\s+sdf\s*\(\s*\w+\s*:\s*vec3(?:f|<f32>)\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*f32\b/;
 const ATTRIBUTES_SIGNATURE = /\bfn\s+attributes\s*\(\s*\w+\s*:\s*vec3(?:f|<f32>)\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec4(?:f|<f32>)/;
@@ -51,10 +52,12 @@ const SKY_SIGNATURE = new RegExp(String.raw`\bfn\s+sky\s*\(\s*${V3}\s*,\s*${F}\s
 /** Checks the field source and reports which optional hooks it declares. */
 export function validateImplicitCode(value: unknown): { code: string } & Omit<ImplicitProgram, 'code'> {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError('sdf must be a WGSL source string.');
-  if (value.length > MAX_CODE_LENGTH) throw new RangeError(`sdf WGSL exceeds ${MAX_CODE_LENGTH} characters.`);
+  if (value.length > MAX_USER_WGSL_LENGTH) throw new RangeError(`sdf WGSL exceeds ${MAX_USER_WGSL_LENGTH} characters.`);
   const code = stripWgslComments(value);
   if (!SDF_SIGNATURE.test(code)) throw new SyntaxError('sdf WGSL must declare fn sdf(p: vec3f, time: f32) -> f32.');
   const names = checkUserWgsl(code, 'sdf');
+  const helper = names.find(name => (IMPLICIT_HELPERS as readonly string[]).includes(name));
+  if (helper) throw new SyntaxError(`sdf WGSL cannot declare '${helper}': the engine provides it.`);
   const hasAttributes = names.includes('attributes');
   if (hasAttributes && !ATTRIBUTES_SIGNATURE.test(code)) {
     throw new SyntaxError('attributes must be declared as fn attributes(p: vec3f, time: f32) -> vec4f.');
@@ -184,13 +187,19 @@ export interface ImplicitProgram {
  * `mx_implicit_attributes` (and raster `mx_implicit_shade` / `mx_implicit_sky`)
  * dispatchers and `mx_implicit_trace`. The field is called from a single site; the
  * four gradient probes reuse the marching loop so drivers that inline every call do
- * not duplicate the user code. Fields linked to a simulation get its `grid*` helpers;
- * the host shader then declares `mxGrid` (simulationGridBindingWgsl), which the
+ * not duplicate the user code. Every field gets `envSample`, `envSize` and `cameraEye`:
+ * the host shader defines `mx_implicit_env(d, lod)` and `mx_implicit_env_size()` and sets
+ * `mx_implicit_eye` (object space) before tracing. Fields linked to a simulation get its
+ * `grid*` helpers; the host then declares `mxGrid` (simulationGridBindingWgsl), which the
  * dispatcher always references so auto layouts keep the binding.
  */
 export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): string {
+  const helpers = /* wgsl */ `fn envSize() -> vec2f { return mx_implicit_env_size(); }
+fn envSample(d: vec3f, lod: f32) -> vec3f { return mx_implicit_env(d, lod); }
+fn cameraEye() -> vec3f { return mx_implicit_eye; }
+`;
   const user = programs.map((program, index) => prefixImplicitCode(
-    program.grid ? `${simulationHelpersWgsl(program.grid)}\n${program.code}` : program.code, `mxi${index}_`));
+    `${program.grid ? simulationHelpersWgsl(program.grid) : ''}${helpers}${program.code}`, `mxi${index}_`));
   const grid = programs.some(program => program.grid);
   const cases = programs.map((_, index) => `    case ${index}u: { return mxi${index}_sdf(p, time); }`);
   const attributeCases = programs.flatMap((program, index) => program.hasAttributes
@@ -199,7 +208,8 @@ export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): strin
     ? [`    case ${index}u: { return mxi${index}_shade(p, n, rd, t, time, uv); }`] : []);
   const skyCases = programs.flatMap((program, index) => program.hasSky
     ? [`    case ${index}u: { return mxi${index}_sky(rd, time, uv); }`] : []);
-  return /* wgsl */ `${user.join('\n')}
+  return /* wgsl */ `var<private> mx_implicit_eye: vec3f;
+${user.join('\n')}
 fn mx_implicit_sdf(index: u32, p: vec3f, time: f32) -> f32 {
   switch index {
 ${cases.join('\n')}

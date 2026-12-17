@@ -40,7 +40,7 @@ import { parseCustomAov, pathTraceViewIndex, type PathTraceView } from './displa
 import {
   IMPLICIT_ATTRIBUTE_PRIMVAR, IMPLICIT_RECORD_VEC4, implicitLibraryWgsl, MAX_IMPLICIT_INSTANCES, type ImplicitProgram,
 } from '../../scene/implicit.ts';
-import { simulationGridBindingWgsl } from '../../scene/simulation.ts';
+import { environmentHelpersWgsl, simulationGridBindingWgsl } from '../../scene/simulation.ts';
 import { packPathTraceImplicits } from './scene-buffers.ts';
 
 /** Compute workgroup tile edge (threads per dimension). */
@@ -1893,9 +1893,14 @@ export interface PathTraceComputeOptions {
 }
 
 /** Ray-tracing side of implicit surfaces (path tracer, raster volume pass): world ray -> object ray,
- *  box clip, shared trace. Callers declare `U.implicitHeader` / `U.implicit` (PT_IMPLICIT_UNIFORM_OFFSET layout). */
-export function implicitHitWgsl(programs: readonly ImplicitProgram[]): string {
+ *  box clip, shared trace. Callers declare `U.implicitHeader` / `U.implicit` (PT_IMPLICIT_UNIFORM_OFFSET layout),
+ *  give the world camera position `eye` and, when bound, the environment texture/sampler for `envSample`. */
+export function implicitHitWgsl(programs: readonly ImplicitProgram[], eye: string,
+  environment?: { texture: string; sampler: string }): string {
   return /* wgsl */ `${programs.some(program => program.grid) ? simulationGridBindingWgsl(0) : ''}
+${environment
+    ? environmentHelpersWgsl(environment.texture, environment.sampler, 'true', 'mx_implicit_env_size', 'mx_implicit_env')
+    : 'fn mx_implicit_env_size() -> vec2f { return vec2f(1.0); }\nfn mx_implicit_env(d: vec3f, lod: f32) -> vec3f { return vec3f(0.0); }'}
 ${implicitLibraryWgsl(programs)}
 struct MxImplicitRayHit { t: f32, normal: vec3f, position: vec3f, objectNormal: vec3f, tri: u32 };
 // s.w is the instance's first proxy triangle: material/transform lookups, and its tag
@@ -1913,6 +1918,7 @@ fn mx_implicit_hit(proxy: u32, ro: vec3f, rd: vec3f, tMin: f32, tMax: f32, anyHi
   let hi = U.implicit[b + 7u];
   let o = vec3f(dot(r0, vec4f(ro, 1.0)), dot(r1, vec4f(ro, 1.0)), dot(r2, vec4f(ro, 1.0)));
   let d = vec3f(dot(r0.xyz, rd), dot(r1.xyz, rd), dot(r2.xyz, rd));
+  mx_implicit_eye = vec3f(dot(r0, vec4f(${eye}, 1.0)), dot(r1, vec4f(${eye}, 1.0)), dot(r2, vec4f(${eye}, 1.0)));
   let span = mx_implicit_box(o, d, lo.xyz, hi.xyz);
   let t0 = max(span.x, tMin);
   let t1 = min(span.y, tMax);
@@ -1977,7 +1983,8 @@ export function pathTraceComputeWgsl(options: PathTraceComputeOptions = {}): str
   const code = [
     wgslStructsAndBindings(textures, varyings !== undefined, environment, implicit !== undefined),
     wgslRng(),
-    ...(implicit ? [bvhTraversalWgsl(options.volumeDomains !== undefined, true), implicitHitWgsl(implicit)]
+    ...(implicit ? [bvhTraversalWgsl(options.volumeDomains !== undefined, true),
+      implicitHitWgsl(implicit, 'U.eye.xyz', environment ? { texture: 'envTex', sampler: 'envSampler' } : undefined)]
       : [options.volumeDomains ? bvhTraversalWgsl(true) : BVH_TRAVERSAL_WGSL]),
     wgslClosureSurface(textures, maxLobes, options.closureDispatch),
     volumeFieldWgsl(options.volumeGrid ?? false),

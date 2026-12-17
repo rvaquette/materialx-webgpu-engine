@@ -49,7 +49,9 @@ import {
 import {
   IMPLICIT_DEFAULTS, implicitProxyMesh, validateImplicitCode, validateImplicitSettings, type ImplicitSurfaceSettings,
 } from '../scene/implicit.ts';
-import { SIMULATION_DEFAULTS, validateSimulationProperty, type SimulationSettings } from '../scene/simulation.ts';
+import {
+  SIMULATION_DEFAULTS, simulationKey, validateSimulationProperty, validateSimulationSettings, type SimulationInput,
+} from '../scene/simulation.ts';
 
 const IMPLICIT_SETTING_PROPERTIES = ['maxSteps', 'precision', 'stepScale', 'normalEpsilon', 'follow'] as const;
 
@@ -937,6 +939,8 @@ export interface ScriptHost {
   addCameraKeyframe?(time: number): Promise<void>;
   removeCameraKeyframe?(time: number): Promise<void>;
   setCameraTime?(time: number): Promise<void>;
+  /** Live inputs (gridInput) of the running simulation `key` (simulationKey), without a rebuild. */
+  setSimulationInputs?(key: string, values: readonly number[]): Promise<void>;
   variants(): readonly { path: string; set: string; variants: readonly string[]; selection?: string }[];
   setVariant(path: string, set: string, variant: string): Promise<void>;
   materialParameters(objectPath: string): readonly { id: string; label: string; type: string; value: readonly number[]; min?: readonly number[]; max?: readonly number[] }[];
@@ -1852,7 +1856,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const objectReferences = new WeakMap<ScriptObject, object>();
   const deformers = new WeakMap<object, Deformer>();
   /** `Simulation` handles and their (possibly incomplete) settings, validated when the stage is built. */
-  const simulationDrafts = new WeakMap<object, Partial<SimulationSettings>>();
+  const simulationDrafts = new WeakMap<object, Partial<SimulationInput>>();
   const fieldSources = new Map<object, FieldSource>();
   const velocityFields = new WeakMap<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
   const velocitySources = new Map<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
@@ -2535,7 +2539,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           if (scatterVisibility.has(object)) scatterVisibility.set(object, value);
         } else if (primitive?.usdType === 'DomeLight' && key === 'texture') {
           if (typeof value !== 'string' || !value || /[@\r\n]/.test(value)) throw new ScriptError(`${label(key)} expects a texture path.`);
-          object.texture = resolveAsset(value);
+          // Relative paths follow the page like other script assets, not the generated USD layer.
+          object.texture = resolveUrl(value);
         } else if (light && key === 'color') {
           const color = finiteNumbers(value, 3, label(key));
           if (color.some(component => component < 0)) throw new ScriptError(`${label(key)} components must be non-negative.`);
@@ -3374,8 +3379,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     if (identifier === 'Simulation') {
       const create = function (this: unknown, init?: unknown): object {
         if (!new.target) throw new ScriptError('Use "new Simulation()".');
-        const draft: Partial<SimulationSettings> = { rate: SIMULATION_DEFAULTS.rate };
-        const properties: readonly (keyof SimulationSettings)[] = ['code', 'passes', 'width', 'height', 'rate'];
+        const draft: Partial<SimulationInput> = { rate: SIMULATION_DEFAULTS.rate };
+        const properties: readonly (keyof SimulationInput)[] = ['code', 'passes', 'width', 'height', 'rate', 'inputs'];
         const handle: object = new Proxy(Object.create(null) as object, {
           get: (_target, key) => {
             if (typeof key !== 'string' || key === 'then') return undefined;
@@ -3383,19 +3388,29 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (!(properties as readonly string[]).includes(key)) {
               throw new ScriptError(`Simulation has no property "${key}". Properties: ${properties.join(', ')}.`);
             }
-            const value = draft[key as keyof SimulationSettings];
-            return Array.isArray(value) ? [...value] : value;
+            const value = draft[key as keyof SimulationInput];
+            return Array.isArray(value) ? structuredClone(value) : value;
           },
           set: (_target, key, value) => {
             if (typeof key !== 'string' || !(properties as readonly string[]).includes(key)) {
               throw new ScriptError(`Simulation has no editable property "${String(key)}". Properties: ${properties.join(', ')}.`);
             }
+            const name = key as keyof SimulationInput;
             try {
-              (draft as Record<string, unknown>)[key] = validateSimulationProperty(key as keyof SimulationSettings, value);
+              (draft as Record<string, unknown>)[name] = validateSimulationProperty(name, value);
             } catch (error) {
               throw new ScriptError(`Simulation.${key}: ${error instanceof Error ? error.message : String(error)}`);
             }
-            if (liveObjects().some(object => object.implicitSimulation === handle)) stageDirty = true;
+            if (!liveObjects().some(object => object.implicitSimulation === handle)) return true;
+            if (name !== 'inputs') {
+              stageDirty = true;
+              return true;
+            }
+            // Live inputs reach the running simulation without rebuilding the scene.
+            let simulationId: string;
+            try { simulationId = simulationKey(validateSimulationSettings(draft)); } catch { return true; }
+            const values = [...draft.inputs!];
+            void action(target => target.setSimulationInputs?.(simulationId, values) ?? Promise.resolve());
             return true;
           },
         });
