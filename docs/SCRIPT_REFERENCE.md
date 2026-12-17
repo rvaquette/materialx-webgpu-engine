@@ -744,6 +744,22 @@ l'animation tourne à 60 images par seconde.
 |---|---|
 | ![Original](images/p44/p44-bunny-shadertoy-original.png) | ![Moteur](images/p44/p44-iridescent-bunny.png) |
 
+`examples/scripts/p44-volume-attractor.js` porte « VOLUME ATTRACTOR » d'alro
+([Shadertoy fXKSDw](https://www.shadertoy.com/view/fXKSDw), CC BY-NC-SA 4.0) : la trajectoire de
+l'attracteur d'Aizawa (6 000 pas de Runge-Kutta 4) devient un tube doré dont la distance est
+stockée dans un volume 128³. Comme l'original, la passe 3D en calcule une tranche par pas pendant
+les 32 premiers pas (le volume se remplit en 0,55 s), puis garde ses valeurs ; chaque pas est
+soumis à part, pour qu'un pas lourd ne déclenche pas le chien de garde du pilote. Son Buffer A
+(la caméra à la souris) disparaît au profit de `cameraEye()`, et la cubemap de la galerie des
+Offices (Emil Persson, CC BY 3.0) est convertie en carte latlong
+(`public/examples/environments/uffizi-gallery.hdr`). Le niveau de mip que `texture()` déduisait
+des dérivées d'écran est estimé par la rotation de la normale sur l'empreinte d'un pixel.
+60 images par seconde en 1280 × 720 sur une NVIDIA T500.
+
+| Shadertoy (348 × 192, 2,7 s) | Moteur (1280 × 720, 2 s) |
+|---|---|
+| ![Original](images/p44/p44-attractor-shadertoy-original.png) | ![Moteur](images/p44/p44-volume-attractor.png) |
+
 ### Poils et cheveux (`HairSystem`)
 
 `new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la

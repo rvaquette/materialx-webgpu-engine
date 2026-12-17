@@ -10,7 +10,7 @@ import {
   simulationStepCount, type SimulationGrid, type SimulationLayout, type SimulationSettings,
 } from '../scene/simulation.ts';
 
-/** Steps encoded per queue submission (and per-step uniforms written at once). */
+/** Steps whose uniforms are written at once (each step is still its own submission). */
 const STEPS_PER_SUBMIT = 128;
 const CELL_BYTES = 16;
 
@@ -153,6 +153,8 @@ export class SimulationRuntime {
           data.setUint32(step * SIMULATION_STEP_STRIDE + 8, this.#environment ? 1 : 0, true);
         }
         device.queue.writeBuffer(program.uniform, 0, data.buffer);
+        // One submission per step: a heavy step (a baked volume) never joins others in a
+        // command buffer long enough to trip the driver's watchdog.
         for (let step = 0; step < count; step++) {
           const frame = program.steps + step;
           program.pipelines.forEach((pipeline, index) => {
@@ -168,9 +170,9 @@ export class SimulationRuntime {
             const cells = buffer.width * buffer.height * buffer.depth;
             encoder.copyBufferToBuffer(this.#scratch, 0, this.buffer, (base + buffer.offset) * CELL_BYTES, cells * CELL_BYTES);
           });
+          device.queue.submit([encoder.finish()]);
+          encoder = device.createCommandEncoder({ label: 'Simulation steps' });
         }
-        device.queue.submit([encoder.finish()]);
-        encoder = device.createCommandEncoder({ label: 'Simulation steps' });
         program.steps += count;
       }
       if (target === 0) device.queue.submit([encoder.finish()]);

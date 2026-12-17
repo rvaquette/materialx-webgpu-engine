@@ -84,6 +84,28 @@ Sur NVIDIA T500, la première image s'affiche en moins de 5 s et la vue tourne
 l'original (`fwidth`, interdit en flux de contrôle non uniforme en WGSL) est
 omis.
 
+### Troisième démonstration : attracteur d'Aizawa en volume
+
+**Réalisation :** [script](../examples/scripts/p44-volume-attractor.js),
+[image](images/p44/p44-volume-attractor.png) et
+[vidéo raster 1280×720, 30 i/s, 4 s, remplissage du volume](images/p44/p44-volume-attractor.mp4).
+Le script porte « VOLUME ATTRACTOR » d'alro
+([Shadertoy fXKSDw](https://www.shadertoy.com/view/fXKSDw), CC BY-NC-SA 4.0)
+avec les fonctions déjà disponibles : une passe 3D 128³ qui calcule la
+distance au tube de l'attracteur une tranche par pas (6 000 pas de Runge-Kutta
+par voxel), `cameraEye()` à la place du Buffer A de caméra, et la cubemap de la
+galerie des Offices (Emil Persson, CC BY 3.0) en carte latlong. Seul ajout au
+moteur : chaque pas de simulation est soumis séparément, pour que les pas
+lourds de la construction du volume ne s'accumulent pas dans un même tampon de
+commandes (chien de garde des pilotes). 60 images par seconde en 1280 × 720 sur
+NVIDIA T500.
+
+![Tube doré de l'attracteur d'Aizawa enroulé en sphère](images/p44/p44-volume-attractor.png)
+
+| Shadertoy (348 × 192, 2,7 s) | Moteur (1280 × 720, 2 s) |
+|---|---|
+| ![Original](images/p44/p44-attractor-shadertoy-original.png) | ![Moteur](images/p44/p44-volume-attractor.png) |
+
 Limites : pas d'`iMouse` (remplacé par les `inputs`), d'`iChannel` de texture
 plane ou d'audio, ni de buffers cubiques ; une scène reconstruite recalcule ses
 pas jusqu'à l'instant courant.
