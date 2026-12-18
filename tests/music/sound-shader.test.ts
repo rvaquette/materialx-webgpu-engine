@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  isSpatialSound, soundListener, soundShaderEnd, soundSpaceData, SOUND_LIBRARY_WGSL, validateSoundShader,
+  isSpatialSound, soundListener, soundShaderEnd, soundShaderWgsl, soundSpaceData, soundStages, SOUND_LIBRARY_WGSL, validateSoundShader,
 } from '../../src/music/sound-shader.ts';
 
 const code = 'fn mainSound(samp: i32, time: f32) -> vec2f { return spatialScore(PIANO, samp); }';
@@ -53,5 +53,27 @@ describe('spatial sound shaders', () => {
     // The engine library declares the spatial helpers next to the instruments.
     for (const name of ['fn spatial(position: vec3f, time: f32) -> vec4f', 'fn spatialScore(instrument: i32, samp: i32) -> vec2f',
       'fn emitterPosition(i: u32, time: f32) -> vec3f', 'fn listenerPosition(time: f32) -> vec3f']) expect(SOUND_LIBRARY_WGSL).toContain(name);
+  });
+
+  it('accepts stateful voices and effects, with or without mainSound, and rings them for their tail', () => {
+    const voice = 'fn voice(note: vec4f, index: u32, n: i32) -> vec2f { return vec2f(pluck(note, n, 0u, 1.0)); }';
+    const effects = 'fn effects(input: vec2f, samp: i32, time: f32) -> vec2f { return echo(0u, 1000u, input, 0.01, 0.5, 0.5); }';
+    const notes = [{ time: 0, duration: 1, midi: 60 }];
+    const sound = validateSoundShader({ code: `${voice}\n${effects}`, notes, tail: 3 });
+    expect(soundStages(sound.code)).toEqual({ main: false, voice: true, effects: true });
+    expect(sound.tail).toBe(3);
+    expect(validateSoundShader({ code: voice })).not.toHaveProperty('tail');
+    // The note ends at 1 s; voices and effects ring 3 s more.
+    expect(soundShaderEnd(sound)).toBe(4);
+    const wgsl = soundShaderWgsl(sound.code);
+    expect(wgsl).toContain('fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }');
+    expect(wgsl).toContain('fn mxSoundVoicesMain(');
+    expect(wgsl).toContain('fn mxSoundBusMain(');
+    expect(soundShaderWgsl(code)).not.toContain('fn mxSoundVoicesMain(');
+    expect(() => validateSoundShader({ code: effects })).toThrow(/must declare fn mainSound\(samp: i32, time: f32\) -> vec2f \(or fn voice/);
+    expect(() => validateSoundShader({ code: 'fn voice(note: vec4f, n: i32) -> vec2f { return vec2f(0.0); }' })).toThrow(/voice must be declared/);
+    expect(() => validateSoundShader({ code: `${code}\nfn effects(input: vec2f) -> vec2f { return input; }` })).toThrow(/effects must be declared/);
+    expect(() => validateSoundShader({ code: `${code}\nfn echo() {}` })).toThrow(/cannot declare 'echo'/);
+    expect(() => validateSoundShader({ code, tail: 31 })).toThrow(/tail must be/);
   });
 });

@@ -1216,7 +1216,7 @@ celle-ci continue avec le nouveau son à partir de l'instant courant.
 
 | Propriété | Défaut | Effet |
 |---|---|---|
-| `code` | — | Source WGSL déclarant `mainSound` ; les autres fonctions et constantes sont libres. |
+| `code` | — | Source WGSL déclarant `mainSound`, ou `voice`, et facultativement `effects` (voir [Synthèse avec état](#synthèse-avec-état-voix-et-effets)) ; les autres fonctions et constantes sont libres. |
 | `notes` | `[]` | Notes `{ time, duration, midi, velocity, position }` (secondes, hauteur MIDI éventuellement fractionnaire, vélocité 0 à 1 par défaut 1, position `[x, y, z]` facultative d'où la note est entendue), par exemple `score.animation.notes` ; les autres champs sont ignorés. |
 | `duration` | — | Durée en secondes (au plus 3600) ; sans elle, le son dure jusqu'à l'extinction de la dernière note, ou sans fin s'il n'y a pas de note (la barre de temps couvre alors 10 minutes). |
 | `sampleRate` | `44100` | Échantillons par seconde (8000 à 96000). |
@@ -1224,6 +1224,7 @@ celle-ci continue avec le nouveau son à partir de l'instant courant.
 | `emitters` | `[]` | Sources mobiles lues par `emitterPosition(i, time)` : objets scriptés (leur `translate`, ou leurs `translateKeyframes`) ou positions `[x, y, z]`, au plus 64, lus à l'appel de `soundtrack()` (voir [Son spatialisé](#son-spatialisé-3d)). |
 | `speedOfSound` | `343` | Vitesse du son en unités de scène par seconde : retards d'arrivée et effet Doppler. Une grande valeur les supprime. |
 | `elevation` | `false` | Indice de hauteur : échos de l'oreille externe et de l'épaule (`spatialEcho`), environ 7 fois plus de calcul par son placé. |
+| `tail` | `1` | Secondes pendant lesquelles une voix à état (`voice`) sonne encore après sa note, et les effets (`effects`) après la dernière note (0 à 30). |
 
 Le moteur déclare pour chaque shader de son (ces noms sont réservés) :
 
@@ -1366,6 +1367,64 @@ pied depuis le point où il se pose, en contrebas.
 | Raster (10 s) |
 |---|
 | ![Raster](images/p46/p46-ronde-sonore.png) |
+
+### Synthèse avec état (voix et effets)
+
+`mainSound` est évalué pour chaque échantillon indépendamment : il ne peut ni filtrer (filtre
+récursif), ni réinjecter (écho), ni faire circuler une onde dans une corde. Deux fonctions
+facultatives du code le permettent, chacune avec sa **mémoire d'état** :
+
+- `fn voice(note: vec4f, index: u32, n: i32) -> vec2f` : appelée pour chaque note de `notes`, de son
+  début jusqu'à `tail` secondes après sa fin, **échantillon après échantillon** (`n` = échantillons
+  depuis le début de la note, `index` = son rang, pour `notePosition`). Un thread GPU par note
+  (128 notes simultanées au plus) ; sa mémoire (4096 nombres, nulle au début de la note) est la
+  sienne ;
+- `fn effects(input: vec2f, samp: i32, time: f32) -> vec2f` : reçoit le mélange (`mainSound` plus
+  les voix) **dans l'ordre du temps depuis 0**, avec une mémoire de 131 072 nombres.
+
+Avec `voice`, `mainSound` devient facultatif. La mémoire se lit et s'écrit par `stateLoad(i)`,
+`stateStore(i, v)` et `stateSize()` (dans `voice` et `effects` seulement : `mainSound` calcule
+tous les échantillons à la fois). Les fonctions du moteur prennent une adresse `base` dans cette
+mémoire ; deux appels doivent utiliser des zones distinctes :
+
+| Fonction | Zone | Effet |
+|---|---|---|
+| `pluck(note, n, base, decay) -> f32` | `rate / f + 4` | Corde pincée (Karplus-Strong) : une salve de bruit circule dans une ligne d'une période, moyennée et accordée à chaque passage ; s'éteint de 60 dB en `decay` secondes, puis en 70 ms après la note. |
+| `reed(note, n, base) -> f32` | `rate / (2 f) + 1` | Clarinette (guide d'onde d'après STK) : colonne d'air, table de réflexion de l'anche, souffle avec attaque, vibrato et bruit, coupé à la fin de la note. |
+| `svf(base, input, cutoff, q) -> vec3f` | 2 | Filtre à variables d'état résonant : passe-bas (`x`), passe-bande (`y`), passe-haut (`z`) à `cutoff` Hz, résonance `q` (0,5 doux, 10 sonnant). |
+| `echo(base, size, input, seconds, feedback, wet) -> vec2f` | `1 + 2 size` | Écho stéréo réinjecté : ajoute `wet` × le son d'il y a `seconds` (moins de `size / rate`), réinjecté avec `feedback` (< 1). |
+| `chorus(base, size, input, time, rate, depth, wet) -> vec2f` | `1 + 2 size` | Chorus : chaque canal relit le son d'il y a 7 à 7 + `depth` ms, en balançant à `rate` Hz en opposition de phase. |
+| `compress(base, input, threshold, ratio, attack, release) -> vec2f` | 1 | Compresseur : au-dessus de `threshold` dB, le niveau monte `ratio` fois moins vite ; enveloppe de crête (`attack`, `release` en secondes). |
+
+```js
+sound = new SoundShader({ notes, tail: 1.5 });
+sound.code = `
+fn voice(note: vec4f, index: u32, n: i32) -> vec2f {
+  // Corde pincée, puis filtre résonant à 1,5 kHz (zones 0 et 1000 de la mémoire de la voix).
+  return vec2f(svf(1000u, pluck(note, n, 0u, 2.0), 1500.0, 2.0).x);
+}
+fn effects(input: vec2f, samp: i32, time: f32) -> vec2f {
+  let spaced = echo(0u, 40000u, input, 0.3, 0.4, 0.3);
+  return compress(80001u, spaced, -18.0, 3.0, 0.005, 0.25);
+}`;
+await soundtrack(sound);
+```
+
+**Reproductibilité** : la voix d'une note continue d'un bloc de son au suivant et, après un saut dans
+la barre de temps, est recalculée depuis le début de sa note ; les effets reprennent du dernier état
+enregistré (toutes les 4,5 s environ) au-delà duquel ils recalculent dans l'ordre. Lecture,
+déplacement et export vidéo produisent donc exactement les mêmes échantillons. Le rendu reste
+rapide (environ 8 fois le temps réel sur un GPU intégré pour une harpe et une clarinette avec
+effets) ; une note très longue coûte son recalcul après un saut, et un long son avec effets son
+calcul depuis 0 au premier saut lointain.
+
+`examples/scripts/p47-harpe.js` fait jouer une harpe de 12 cordes pincées et une clarinette filtrée,
+avec chorus, écho et compresseur ; à l'image, chaque corde vibre selon l'énergie du son à sa
+hauteur (`audioSpectrum`).
+
+| Raster (9,1 s) |
+|---|
+| ![Raster](images/p47/p47-harpe.png) |
 
 ### Analyse du son (visuels audio-réactifs)
 

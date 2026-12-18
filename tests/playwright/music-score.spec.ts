@@ -558,3 +558,105 @@ test('spatial sound shaders place notes and moving emitters around the listener'
     await browser.close();
   }
 });
+
+// Stateful sound runs voices and effects sample after sample on WebGPU, the same in any render order.
+test('stateful sound shaders play strings, reeds, filters and effects, the same in any render order', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await page.goto(`${baseURL}/music-test-blank`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
+    const result = await page.evaluate(async () => {
+      const modulePath = '/src/music/sound-shader.ts';
+      const m = await import(/* @vite-ignore */ modulePath);
+      const device = await (await navigator.gpu.requestAdapter())!.requestDevice();
+      const rate = 44_100;
+      const create = (input: object) => m.SoundShaderRenderer.create(device, m.validateSoundShader(input));
+      const peak = (data: Float32Array, from: number, to: number) => {
+        let value = 0;
+        for (let i = Math.floor(from * rate); i < Math.floor(to * rate); i++) value = Math.max(value, Math.abs(data[2 * i]!));
+        return value;
+      };
+      const pitch = (data: Float32Array, from: number): number => {
+        const start = Math.floor(from * rate);
+        const sums: number[] = [];
+        for (let lag = 0; lag < 800; lag++) {
+          let sum = 0;
+          for (let i = 0; i < 4096; i++) sum += data[(start + i) * 2]! * data[(start + i + lag) * 2]!;
+          sums.push(sum);
+        }
+        const dip = sums.findIndex(sum => sum < 0);
+        const best = Math.max(...sums.slice(dip));
+        return rate / sums.findIndex((sum, i) => i > dip && sum >= 0.8 * best && sum >= sums[i - 1]! && sum >= (sums[i + 1] ?? -Infinity));
+      };
+      const note = [{ time: 0.05, duration: 1.5, midi: 69 }];
+      const string = await (await create({ notes: note, tail: 0.5,
+        code: 'fn voice(note: vec4f, index: u32, n: i32) -> vec2f { return vec2f(pluck(note, n, 0u, 1.0)); }' })).render(0, 2 * rate);
+      const clarinet = await (await create({ notes: note,
+        code: 'fn voice(note: vec4f, index: u32, n: i32) -> vec2f { return vec2f(reed(note, n, 0u)); }' })).render(0, rate);
+      // 200 Hz and 5 kHz through the same 500 Hz low-pass.
+      const lowPass = async (hz: number) => peak(await (await create({ notes: note,
+        code: `fn voice(note: vec4f, index: u32, n: i32) -> vec2f {
+  return vec2f(svf(0u, sin(6.2831853 * fract(${hz}.0 * f32(n) / sampleRate())), 500.0, 0.7071).x);
+}` })).render(0, rate), 0.5, 0.9);
+      // A click at 0.1 s through a 0.25 s echo fed back at one half.
+      const echoes = await (await create({ duration: 1.2, code: `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(select(0.0, 1.0, samp == 4410)); }
+fn effects(input: vec2f, samp: i32, time: f32) -> vec2f { return echo(0u, 20000u, input, 0.25, 0.5, 1.0); }` })).render(0, 1.2 * rate);
+      // A full-scale tone compressed above -20 dB at 4:1 settles near -15 dB.
+      const squeezed = await (await create({ duration: 1, code: `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(sin(6.2831853 * fract(220.0 * time))); }
+fn effects(input: vec2f, samp: i32, time: f32) -> vec2f { return compress(0u, input, -20.0, 4.0, 0.002, 0.2); }` })).render(0, rate);
+      // Voices and effects rendered in one piece, then by jumps back and forth: the same samples.
+      const piece = { notes: [0, 0.3, 0.9, 1.4, 2.2].map((time, i) => ({ time, duration: 0.8, midi: 57 + 3 * i })), duration: 3.2, code: `
+fn voice(note: vec4f, index: u32, n: i32) -> vec2f { return vec2f(pluck(note, n, 0u, 2.0), reed(note, n, 2048u)); }
+fn effects(input: vec2f, samp: i32, time: f32) -> vec2f {
+  let wide = chorus(0u, 2000u, input, time, 0.8, 4.0, 0.5);
+  return echo(4001u, 60000u, wide, 0.37, 0.6, 0.6);
+}` };
+      const whole = await (await create(piece)).render(0, 3.2 * rate);
+      const jumper = await create(piece);
+      const parts = [[2.6, 0.5], [0.4, 0.7], [1.1, 1.2], [1.1, 1.2], [0, 0.2]];
+      const differences: number[] = [];
+      for (const [from, length] of parts) {
+        const samples = await jumper.render(Math.round(from! * rate), Math.round(length! * rate));
+        let difference = 0;
+        for (let i = 0; i < samples.length; i++) difference = Math.max(difference, Math.abs(samples[i]! - whole[Math.round(from! * rate) * 2 + i]!));
+        differences.push(difference);
+      }
+      // Ten seconds of effects: a jump back resumes from the checkpoint saved near 4.5 s.
+      const long = { duration: 10, code: `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.2 * noiseAt(samp) * step(0.5, fract(time))); }
+fn effects(input: vec2f, samp: i32, time: f32) -> vec2f { return echo(0u, 60000u, input, 1.3, 0.7, 0.8); }` };
+      const longWhole = await (await create(long)).render(0, 10 * rate);
+      const longJumper = await create(long);
+      await longJumper.render(8 * rate, rate);
+      const resumed = await longJumper.render(6 * rate, rate);
+      let longDifference = 0;
+      for (let i = 0; i < resumed.length; i++) longDifference = Math.max(longDifference, Math.abs(resumed[i]! - longWhole[12 * rate + i]!));
+      differences.push(longDifference);
+      return {
+        string: { pitch: pitch(string, 0.3), early: peak(string, 0.2, 0.3), late: peak(string, 1.2, 1.3), damped: peak(string, 1.8, 1.9) },
+        clarinet: { pitch: pitch(clarinet, 0.4), level: peak(clarinet, 0.4, 0.6) },
+        lowPass: [await lowPass(200), await lowPass(5000)],
+        echoes: [0.1, 0.35, 0.6, 0.85].map(t => peak(echoes, t - 0.002, t + 0.002)), between: peak(echoes, 0.15, 0.3),
+        squeezed: peak(squeezed, 0.8, 1), differences,
+      };
+    });
+    // Plucked A4: in tune, fading over its 1 s decay, damped after the note.
+    expect(result.string.pitch).toBeCloseTo(440, -1);
+    expect(result.string.late).toBeLessThan(0.5 * result.string.early);
+    expect(result.string.damped).toBeLessThan(0.01);
+    expect(Math.abs(result.clarinet.pitch / 440 - 1)).toBeLessThan(0.03);
+    expect(result.clarinet.level).toBeGreaterThan(0.05);
+    expect(result.lowPass[0]).toBeGreaterThan(0.9);
+    expect(result.lowPass[1]).toBeLessThan(0.02);
+    // The click, its first echo (wet 1), then each pass fed back at one half.
+    result.echoes.forEach((value, i) => expect(value).toBeCloseTo([1, 1, 0.5, 0.25][i]!, 2));
+    expect(result.between).toBeLessThan(1e-6);
+    expect(result.squeezed).toBeCloseTo(10 ** (-15 / 20), 1);
+    for (const difference of result.differences) expect(difference).toBe(0);
+  } finally {
+    await browser.close();
+  }
+});

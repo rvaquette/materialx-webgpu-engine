@@ -48,10 +48,10 @@ Le service du tunnel HTTPS ne remplace pas celui du serveur de rendu.
   par GPU dans le guide de grille. Valider un rendu distant de bout en bout
   après redémarrage de Windows, puis les commandes d'arrêt et de reprise.
 
-## Priorités 47 à 50 : aller plus loin avec le son
+## Priorités 48 à 50 : aller plus loin avec le son
 
-Les priorités 45 (visuels pilotés par le son) et 46 (son spatialisé 3D) sont
-réalisées ; leur historique et leur rendu sont dans
+Les priorités 45 (visuels pilotés par le son), 46 (son spatialisé 3D) et 47
+(synthèse avec état) sont réalisées ; leur historique et leur rendu sont dans
 [ROADMAP_DONE.md](ROADMAP_DONE.md).
 
 Le `SoundShader` ([sound-shader.ts](../src/music/sound-shader.ts)) évalue en
@@ -59,10 +59,9 @@ WGSL sur GPU `mainSound(samp, time)` pour chaque échantillon, lit la partition
 dans un storage buffer, puis passe par Web Audio (`AudioContext` en lecture,
 `OfflineAudioContext` pour l'export vidéo, `ConvolverNode` pour la
 réverbération). Il entend désormais la scène depuis la caméra (sources
-placées, Doppler) et pilote les visuels par son analyse. Restent deux limites :
-chaque échantillon est calculé sans état (pas de filtre récursif ni de
-rétroaction), et le son ignore la géométrie et les matériaux (collisions,
-acoustique).
+placées, Doppler), pilote les visuels par son analyse et calcule des voix et
+des effets à état (cordes, guides d'onde, filtres, écho). Reste une limite : le
+son ignore la géométrie et les matériaux (collisions, acoustique).
 
 Contraintes communes :
 
@@ -73,19 +72,10 @@ Contraintes communes :
 - documenter chaque ajout dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md) et le
   skill `skills/materialx-scene-script/SKILL.md`.
 
-### Priorité 47 : synthèse avec état (modélisation physique et filtres)
-
-- Ajouter un mode où un thread GPU par voix parcourt son bloc séquentiellement
-  et conserve son état d'un bloc à l'autre dans un buffer, en restant
-  reproductible lors d'un déplacement dans la barre de temps (reprise depuis un
-  état connu ou pré-roulement).
-- Ouvrir les cordes Karplus-Strong, guides d'onde (vents, cuivres), filtres
-  résonants, delay et chorus à rétroaction, compression.
-- Comparer à un traitement CPU en `AudioWorklet` et justifier le choix.
-
 ### Priorité 48 : sons d'impact liés aux matériaux et à la physique
 
-Dépend de la priorité 47 pour l'amortissement réaliste.
+S'appuie sur les voix à état de la priorité 47 (`voice`, mémoire par note)
+pour l'amortissement réaliste.
 
 - Transformer les contacts de la simulation en événements sonores (instant,
   position, énergie d'impact) sans composition manuelle.

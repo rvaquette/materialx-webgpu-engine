@@ -3,6 +3,55 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 47 : synthèse avec état (modélisation physique et filtres)
+
+Le `SoundShader` calcule désormais aussi des sons qui dépendent de leur passé :
+cordes pincées, guides d'onde, filtres résonants, écho réinjecté, chorus,
+compression, tout en restant identique en lecture, après un déplacement dans la
+barre de temps et en export vidéo.
+
+**Réalisation :** [script](../examples/scripts/p47-harpe.js) et
+[image](images/p47/p47-harpe.png). Une harpe de 12 cordes pincées accompagne
+une clarinette passée dans un filtre résonant qui s'ouvre et se ferme ; le
+mélange passe par un chorus, un écho et un compresseur. À l'image, chaque corde
+vibre selon l'énergie du son à sa hauteur (`audioSpectrum`, priorité 45).
+
+![Harpe de bois aux cordes dorées, trois cordes lumineuses et élargies](images/p47/p47-harpe.png)
+
+- **Voix :** `fn voice(note, index, n)` est appelée pour chaque note,
+  échantillon après échantillon, par un thread GPU par note (128 simultanées),
+  avec une mémoire de 4096 nombres remise à zéro au début de la note. Les voix
+  écrivent dans des voies (une par note), sommées en parallèle au mélange.
+- **Effets :** `fn effects(input, samp, time)` traite le mélange dans l'ordre
+  du temps depuis 0, par un seul thread, avec 131 072 nombres de mémoire.
+- **Reproductibilité :** le rendu avance par blocs de 16 384 échantillons
+  alignés. Une voix continue d'un bloc au suivant, ou est recalculée depuis le
+  début de sa note après un saut ; l'état des effets est enregistré tous les
+  12 blocs (environ 4,5 s, 64 états gardés) et repris du dernier état
+  antérieur après un saut en arrière. Les mêmes opérations dans le même ordre
+  donnent les mêmes échantillons, au bit près (vérifié).
+- **Bibliothèque :** `pluck` (Karplus-Strong accordé par un passe-tout),
+  `reed` (clarinette en guide d'onde d'après STK), `svf` (filtre à variables
+  d'état de Simper), `echo`, `chorus`, `compress`, et `stateLoad`,
+  `stateStore`, `stateSize` pour des modèles écrits dans le script.
+- **Décision, GPU plutôt qu'`AudioWorklet` :** un traitement CPU en
+  `AudioWorklet` aurait une latence plus faible, mais il faudrait écrire les
+  voix en JavaScript, hors du code WGSL du son, les rejouer à part pour
+  l'export, et un seul thread audio calculerait toutes les notes. Sur GPU, les
+  voix et les effets restent dans le même shader et le même rendu par blocs que
+  `mainSound`, l'export et l'analyse (P45) les reçoivent sans code
+  supplémentaire, et les notes simultanées se calculent en parallèle. Mesure :
+  environ 8 fois le temps réel sur le GPU intégré de développement pour le
+  morceau d'exemple (81 notes, chorus, écho, compresseur).
+- **Limites :** 128 notes simultanées au plus ; une note très longue est
+  recalculée depuis son début après un saut ; un long son avec effets est
+  calculé depuis 0 au premier saut lointain, puis repris des états enregistrés.
+- **Tests :** validation et code généré (vitest) ; sur GPU : justesse et
+  extinction de la corde, justesse de la clarinette, filtre, échos réinjectés,
+  niveau compressé, et échantillons identiques au bit près entre un rendu d'un
+  seul tenant et des rendus par sauts, y compris depuis un état enregistré
+  (Playwright, WebGPU).
+
 ## Priorité 46 : son spatialisé 3D
 
 Le `SoundShader` entend la scène depuis la caméra : chaque note peut être

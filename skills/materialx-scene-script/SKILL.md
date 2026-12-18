@@ -997,5 +997,5 @@ Si l'utilisateur te fournit `SCRIPT_REFERENCE.md` (référence exhaustive des co
 foi pour les détails : shaders d'environnement et de post-traitement (`environment()`,
 `postprocess()`), buffers 3D et lectures binaires des simulations, cheveux (`HairSystem`), son
 (`SoundShader` ; son spatialisé depuis la caméra : notes avec `position`, `sound.emitters = [objet]`,
-`spatial()`, `spatialScore()`, `emitterSpatial()`, indice de hauteur `elevation: true` et `spatialEcho()`), partitions (`scoreImage`), chargement de scènes USD/glTF (`scene()`), variantes et
+`spatial()`, `spatialScore()`, `emitterSpatial()`, indice de hauteur `elevation: true` et `spatialEcho()` ; synthèse avec état : `fn voice(note, index, n)` par note, `fn effects(input, samp, time)` sur le mélange, `pluck`, `reed`, `svf`, `echo`, `chorus`, `compress`), partitions (`scoreImage`), chargement de scènes USD/glTF (`scene()`), variantes et
 paramètres de matériaux.

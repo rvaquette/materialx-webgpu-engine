@@ -4,8 +4,11 @@
 // the shader through a storage buffer, with an engine library of instruments to play them.
 // Spatial sound: notes may carry a position and the sound may follow scene objects (emitters); the
 // listener is the camera along its keyframes (a SoundListener track), so `spatial()` gives each ear
-// its gain and arrival delay, the same in playback and export.
-import { checkUserWgsl, MAX_USER_WGSL_LENGTH, stripWgslComments } from '../scene/wgsl-source.ts';
+// its gain and arrival delay, the same in playback and export. Stateful sound: `voice` runs one GPU
+// thread per sounding note, sample after sample, with its own state memory (strings, waveguides,
+// resonant filters); `effects` runs once over the mix in time order (feedback echo, chorus,
+// compression). Both resume from their saved states, so any order of renders gives the same samples.
+import { checkUserWgsl, MAX_USER_WGSL_LENGTH, stripWgslComments, wgslTopLevelDeclarations } from '../scene/wgsl-source.ts';
 
 export type SoundVector = [number, number, number];
 
@@ -44,6 +47,8 @@ export interface SoundShaderDefinition {
   speedOfSound?: number;
   /** Outer-ear and shoulder echoes telling the elevation (spatialEcho); absent when off. */
   elevation?: boolean;
+  /** Seconds a stateful voice keeps sounding after its note, and the effects after the last note; absent at the default (1). */
+  tail?: number;
 }
 
 export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'emitters'>> & {
@@ -52,8 +57,8 @@ export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'em
   emitters?: readonly (readonly SoundEmitterKey[])[];
 };
 
-export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0, speedOfSound: 343, emitters: [], elevation: false } as const;
-export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation'] as const;
+export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0, speedOfSound: 343, emitters: [], elevation: false, tail: 1 } as const;
+export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation', 'tail'] as const;
 export type SoundShaderProperty = typeof SOUND_SHADER_PROPERTIES[number];
 export const MAX_SOUND_SECONDS = 3600;
 /** Timeline length given to a sound without end. */
@@ -64,6 +69,13 @@ export const MAX_SOUND_EMITTERS = 64;
 const MAX_EMITTER_KEYS = 100_000;
 /** Arrival delays are capped (1 s: 343 m at the speed of sound in air). */
 export const MAX_SOUND_DELAY = 1;
+/** Samples per pass of a stateful sound (voice lanes hold one sub-block each); blocks are aligned on multiples. */
+export const SOUND_STATE_BLOCK = 16384;
+/** Stateful voices (notes) sounding together; later notes beyond are not played. */
+export const MAX_SOUND_VOICES = 128;
+/** State floats of each voice, and of the effects bus. */
+export const SOUND_VOICE_MEMORY = 4096;
+export const SOUND_BUS_MEMORY = 131072;
 /** Library voices die away within this time after the written end of their note. */
 const NOTE_TAIL_SECONDS = 0.5;
 const REVERB_SECONDS = 1.8;
@@ -73,17 +85,34 @@ export const SOUND_HELPERS = [
   'sampleRate', 'noteCount', 'noteAt', 'firstNoteFrom', 'firstActiveNote', 'midiHz', 'noiseAt',
   'instrumentVoice', 'scoreInstrument', 'listenerPosition', 'emitterCount', 'emitterPosition', 'notePosition',
   'spatial', 'spatialDirection', 'spatialEchoCount', 'spatialEcho', 'emitterSource', 'emitterSpatial', 'spatialVoice', 'spatialScore',
-  ...SOUND_INSTRUMENTS,
+  'stateSize', 'stateLoad', 'stateStore', 'pluck', 'reed', 'svf', 'echo', 'chorus', 'compress', ...SOUND_INSTRUMENTS,
 ] as const;
 
 const MAIN_SOUND_SIGNATURE = /\bfn\s+mainSound\s*\(\s*\w+\s*:\s*i32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec2(?:f|<f32>)/;
+const VOICE_SIGNATURE = /\bfn\s+voice\s*\(\s*\w+\s*:\s*vec4(?:f|<f32>)\s*,\s*\w+\s*:\s*u32\s*,\s*\w+\s*:\s*i32\s*\)\s*->\s*vec2(?:f|<f32>)/;
+const EFFECTS_SIGNATURE = /\bfn\s+effects\s*\(\s*\w+\s*:\s*vec2(?:f|<f32>)\s*,\s*\w+\s*:\s*i32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec2(?:f|<f32>)/;
+
+/** Which stages a sound declares: mainSound (stateless, per sample), voice (per note) and effects (over the mix). */
+export function soundStages(code: string): { main: boolean; voice: boolean; effects: boolean } {
+  const names = wgslTopLevelDeclarations(stripWgslComments(code));
+  return { main: names.includes('mainSound'), voice: names.includes('voice'), effects: names.includes('effects') };
+}
+
+/** Seconds a stateful voice sounds after its note (SoundShaderDefinition.tail). */
+export const soundVoiceTail = (sound: Pick<SoundShaderDefinition, 'tail'>): number => sound.tail ?? SOUND_SHADER_DEFAULTS.tail;
 
 function checkSoundCode(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError('code must be a WGSL source string.');
   if (value.length > MAX_USER_WGSL_LENGTH) throw new RangeError(`sound WGSL exceeds ${MAX_USER_WGSL_LENGTH} characters.`);
   const code = stripWgslComments(value);
-  if (!MAIN_SOUND_SIGNATURE.test(code)) throw new SyntaxError('sound WGSL must declare fn mainSound(samp: i32, time: f32) -> vec2f.');
   const names = checkUserWgsl(code, 'sound');
+  if (names.includes('voice') && !VOICE_SIGNATURE.test(code)) throw new SyntaxError('voice must be declared as fn voice(note: vec4f, index: u32, n: i32) -> vec2f.');
+  if (names.includes('effects') && !EFFECTS_SIGNATURE.test(code)) {
+    throw new SyntaxError('effects must be declared as fn effects(input: vec2f, samp: i32, time: f32) -> vec2f.');
+  }
+  if (!MAIN_SOUND_SIGNATURE.test(code) && !names.includes('voice')) {
+    throw new SyntaxError('sound WGSL must declare fn mainSound(samp: i32, time: f32) -> vec2f (or fn voice(note: vec4f, index: u32, n: i32) -> vec2f).');
+  }
   const reserved = names.find(name => (SOUND_HELPERS as readonly string[]).includes(name) || /^mx_?sound/i.test(name));
   if (reserved) throw new SyntaxError(`sound WGSL cannot declare '${reserved}': the engine provides it.`);
   return value.replace(/\r\n?/g, '\n');
@@ -156,6 +185,9 @@ export function validateSoundShaderProperty<K extends SoundShaderProperty>(name:
     case 'elevation':
       if (typeof value !== 'boolean') throw new TypeError('elevation must be a boolean.');
       return value as SoundShaderInput[K];
+    case 'tail':
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 30) throw new RangeError('tail must be a number of seconds from 0 to 30.');
+      return value as SoundShaderInput[K];
     default:
       throw new TypeError(`SoundShader has no property '${String(name)}'.`);
   }
@@ -166,6 +198,7 @@ export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinit
   const duration = validateSoundShaderProperty('duration', input.duration);
   const emitters = validateSoundShaderProperty('emitters', input.emitters ?? [])!;
   const speedOfSound = validateSoundShaderProperty('speedOfSound', input.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound)!;
+  const tail = validateSoundShaderProperty('tail', input.tail ?? SOUND_SHADER_DEFAULTS.tail)!;
   return {
     code: validateSoundShaderProperty('code', input.code)!,
     sampleRate: validateSoundShaderProperty('sampleRate', input.sampleRate ?? SOUND_SHADER_DEFAULTS.sampleRate)!,
@@ -176,6 +209,7 @@ export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinit
     ...(emitters.length ? { emitters } : {}),
     ...(speedOfSound === SOUND_SHADER_DEFAULTS.speedOfSound ? {} : { speedOfSound }),
     ...(validateSoundShaderProperty('elevation', input.elevation ?? false) ? { elevation: true } : {}),
+    ...(tail === SOUND_SHADER_DEFAULTS.tail ? {} : { tail }),
   };
 }
 
@@ -189,12 +223,14 @@ export function soundShaderEnd(sound: SoundShaderDefinition): number | undefined
   if (sound.duration !== undefined) return sound.duration;
   if (!sound.notes.length) return undefined;
   const last = Math.max(...sound.notes.map(note => note.time + note.duration));
-  return Math.min(MAX_SOUND_SECONDS, last + NOTE_TAIL_SECONDS + (sound.reverb > 0 ? REVERB_SECONDS : 0) + (isSpatialSound(sound) ? MAX_SOUND_DELAY : 0));
+  const stages = soundStages(sound.code);
+  const ring = Math.max(NOTE_TAIL_SECONDS, stages.voice || stages.effects ? soundVoiceTail(sound) : 0);
+  return Math.min(MAX_SOUND_SECONDS, last + ring + (sound.reverb > 0 ? REVERB_SECONDS : 0) + (isSpatialSound(sound) ? MAX_SOUND_DELAY : 0));
 }
 
 /** Engine declarations appended to the user code (so compiler line numbers stay the user's). */
 export const SOUND_LIBRARY_WGSL = /* wgsl */ `
-struct MxSoundParams { start: i32, count: u32, rate: f32, noteCount: u32, longest: f32, pad0: f32, pad1: f32, pad2: f32 }
+struct MxSoundParams { start: i32, count: u32, rate: f32, noteCount: u32, longest: f32, voiceCount: u32, tail: f32, pad: f32 }
 @group(0) @binding(0) var<uniform> mxSound: MxSoundParams;
 @group(0) @binding(1) var<storage, read_write> mxSoundOut: array<vec2f>;
 @group(0) @binding(2) var<storage, read> mxSoundNotes: array<vec4f>;
@@ -204,6 +240,17 @@ struct MxSoundParams { start: i32, count: u32, rate: f32, noteCount: u32, longes
 @group(0) @binding(3) var<storage, read> mxSoundSpace: array<vec4f>;
 // Listener track (SoundListener): header (frames, frames per second), then eye, right and forward per frame.
 @group(0) @binding(4) var<storage, read> mxSoundListener: array<vec4f>;
+// Stateful sound: voice memories (one per lane), then the effects memory; voice lanes (one block each);
+// voices of the block (note, lane, first sample to run, 1 to clear the memory first).
+@group(0) @binding(5) var<storage, read_write> mxSoundState: array<f32>;
+@group(0) @binding(6) var<storage, read_write> mxSoundLanes: array<vec2f>;
+@group(0) @binding(7) var<storage, read> mxSoundVoices: array<vec4i>;
+const mxSoundVoiceMemory = ${SOUND_VOICE_MEMORY}u;
+const mxSoundBusMemory = ${SOUND_BUS_MEMORY}u;
+const mxSoundBlock = ${SOUND_STATE_BLOCK}u;
+const mxSoundMaxVoices = ${MAX_SOUND_VOICES}u;
+var<private> mxSoundStateBase: u32;
+var<private> mxSoundStateSize: u32 = 1u;
 
 const SINE = 0;
 const TRIANGLE = 1;
@@ -480,6 +527,118 @@ fn spatialScore(instrument: i32, samp: i32) -> vec2f {
   return out;
 }
 
+// State memory of the running voice (stateSize() floats, zero when its note starts) or of the
+// effects (kept from time 0). Only voice() and effects() may use it: mainSound runs every sample at once.
+fn stateSize() -> u32 { return mxSoundStateSize; }
+fn stateLoad(i: u32) -> f32 { return mxSoundState[mxSoundStateBase + min(i, mxSoundStateSize - 1u)]; }
+fn stateStore(i: u32, value: f32) { mxSoundState[mxSoundStateBase + min(i, mxSoundStateSize - 1u)] = value; }
+
+// Plucked string (Karplus-Strong) for voice(): a burst of noise circulates in a delay line one period
+// long, averaged at each pass and tuned by an all-pass; it fades in decay seconds (60 dB), then within
+// 70 ms after its note. State [base, base + rate / f + 4).
+fn pluck(note: vec4f, n: i32, base: u32, decay: f32) -> f32 {
+  let period = mxSound.rate / midiHz(note.z);
+  let length = u32(clamp(floor(period - 0.5), 2.0, f32(mxSoundStateSize - base - 4u)));
+  let c = (1.0 - (period - 0.5 - f32(length))) / (1.0 + (period - 0.5 - f32(length)));
+  let ring = base + 3u + u32(n) % length;
+  if (u32(n) < length) {
+    let y = note.w * noiseAt(n * 7919 + i32(note.z * 131.0) + i32(note.x * 1000.0));
+    stateStore(ring, y);
+    return 0.3 * y;
+  }
+  let x = f32(n) / mxSound.rate;
+  let fade = select(decay, 0.07, x > note.y);
+  let old = stateLoad(ring);
+  let average = 0.5 * (old + stateLoad(base));
+  stateStore(base, old);
+  let tuned = c * average + stateLoad(base + 1u) - c * stateLoad(base + 2u);
+  stateStore(base + 1u, average);
+  stateStore(base + 2u, tuned);
+  let y = tuned * exp2(-9.965784 * period / (max(fade, 1e-3) * mxSound.rate));
+  stateStore(ring, y);
+  return 0.3 * y;
+}
+
+// Clarinet-like reed (waveguide, after STK) for voice(): a bore delay line half a period long, a reed
+// reflection table driven by the breath (attack, vibrato on held notes, breath noise) and a low-pass
+// at the bell; the breath stops at the end of the note. State [base, base + rate / (2 f)).
+fn reed(note: vec4f, n: i32, base: u32) -> f32 {
+  let length = u32(clamp(round(mxSound.rate / midiHz(note.z) * 0.5 - 1.5), 2.0, f32(mxSoundStateSize - base - 2u)));
+  let x = f32(n) / mxSound.rate;
+  var breath = (0.55 + 0.25 * note.w) * clamp(x / 0.02, 0.0, 1.0) * clamp(1.0 + (note.y - x) / 0.05, 0.0, 1.0);
+  breath *= 1.0 + 0.04 * sin(mxSoundTau * fract(5.0 * x)) * smoothstep(0.2, 0.6, x);
+  breath += breath * 0.08 * noiseAt(n + i32(note.z * 977.0));
+  let ring = base + 1u + u32(n) % length;
+  let bore = stateLoad(ring);
+  let filtered = 0.5 * (bore + stateLoad(base));
+  stateStore(base, bore);
+  let pressure = -0.95 * filtered - breath;
+  stateStore(ring, breath + pressure * clamp(0.7 - 0.3 * pressure, -1.0, 1.0));
+  return 0.5 * bore;
+}
+
+// Resonant state-variable filter (Simper, trapezoidal): low-pass (x), band-pass (y) and high-pass (z)
+// of input at cutoff Hz with resonance q (0.5: soft, 10: ringing). State [base, base + 2).
+fn svf(base: u32, input: f32, cutoff: f32, q: f32) -> vec3f {
+  let g = tan(3.14159265 * clamp(cutoff, 10.0, 0.45 * mxSound.rate) / mxSound.rate);
+  let k = 1.0 / max(q, 0.05);
+  let a1 = 1.0 / (1.0 + g * (g + k));
+  let ic1 = stateLoad(base);
+  let ic2 = stateLoad(base + 1u);
+  let v1 = a1 * ic1 + g * a1 * (input - ic2);
+  let v2 = ic2 + g * v1;
+  stateStore(base, 2.0 * v1 - ic1);
+  stateStore(base + 1u, 2.0 * v2 - ic2);
+  return vec3f(v2, v1, input - k * v1 - v2);
+}
+
+// Stereo delay line of size samples: the sound of lag samples ago (between two samples); then write the new one.
+fn mxSoundDelay(base: u32, size: u32, lag: f32) -> vec2f {
+  let w = u32(stateLoad(base)) % size;
+  let r = f32(w + size) - clamp(lag, 1.0, f32(size - 1u));
+  let r0 = u32(floor(r)) % size;
+  let r1 = (r0 + 1u) % size;
+  let a = vec2f(stateLoad(base + 1u + 2u * r0), stateLoad(base + 2u + 2u * r0));
+  let b = vec2f(stateLoad(base + 1u + 2u * r1), stateLoad(base + 2u + 2u * r1));
+  return mix(a, b, fract(r));
+}
+fn mxSoundDelayWrite(base: u32, size: u32, value: vec2f) {
+  let w = u32(stateLoad(base)) % size;
+  stateStore(base + 1u + 2u * w, value.x);
+  stateStore(base + 2u + 2u * w, value.y);
+  stateStore(base, f32((w + 1u) % size));
+}
+
+// Feedback echo: input plus wet × the sound of seconds ago, fed back with feedback (< 1).
+// State [base, base + 1 + 2 size), seconds below size / rate.
+fn echo(base: u32, size: u32, input: vec2f, seconds: f32, feedback: f32, wet: f32) -> vec2f {
+  let delayed = mxSoundDelay(base, size, seconds * mxSound.rate);
+  mxSoundDelayWrite(base, size, input + feedback * delayed);
+  return input + wet * delayed;
+}
+
+// Chorus: the left and right channels read the recent sound 7 to 7 + depth ms ago, swinging at rate Hz
+// in opposite phases (time: the current time). State [base, base + 1 + 2 size), size above (0.007 + depth / 1000) × rate.
+fn chorus(base: u32, size: u32, input: vec2f, time: f32, rate: f32, depth: f32, wet: f32) -> vec2f {
+  let swing = 0.5 + 0.5 * sin(mxSoundTau * fract(rate * time) + vec2f(0.0, 3.14159265));
+  let lag = (0.007 + 0.001 * depth * swing) * mxSound.rate;
+  let left = mxSoundDelay(base, size, lag.x).x;
+  let right = mxSoundDelay(base, size, lag.y).y;
+  mxSoundDelayWrite(base, size, input);
+  return input + wet * (vec2f(left, right) - input);
+}
+
+// Compressor: above threshold dB, the level rises ratio times more slowly; the envelope follows the
+// peaks with attack and release in seconds. State [base, base + 1).
+fn compress(base: u32, input: vec2f, threshold: f32, ratio: f32, attack: f32, release: f32) -> vec2f {
+  let peak = max(abs(input.x), abs(input.y));
+  var envelope = stateLoad(base);
+  envelope = peak + exp(-1.0 / (max(select(release, attack, peak > envelope), 1e-4) * mxSound.rate)) * (envelope - peak);
+  stateStore(base, envelope);
+  let over = max(6.0206 * log2(max(envelope, 1e-6)) - threshold, 0.0);
+  return input * exp2(-over * (1.0 - 1.0 / max(ratio, 1.0)) / 6.0206);
+}
+
 @compute @workgroup_size(64)
 fn mxSoundMain(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= mxSound.count) { return; }
@@ -488,8 +647,61 @@ fn mxSoundMain(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
+/** Entry points of stateful sounds: one thread per sounding note, the sum of their lanes, and the effects. */
+const SOUND_VOICES_WGSL = /* wgsl */ `
+@compute @workgroup_size(64)
+fn mxSoundVoicesMain(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= mxSound.voiceCount) { return; }
+  let entry = mxSoundVoices[id.x];
+  let index = u32(entry.x);
+  let lane = u32(entry.y);
+  mxSoundStateBase = lane * mxSoundVoiceMemory;
+  mxSoundStateSize = mxSoundVoiceMemory;
+  if (entry.w != 0) {
+    for (var j = 0u; j < mxSoundVoiceMemory; j++) { mxSoundState[mxSoundStateBase + j] = 0.0; }
+  }
+  let note = mxSoundNotes[index];
+  let onset = i32(round(note.x * mxSound.rate));
+  let end = onset + i32(round((note.y + mxSound.tail) * mxSound.rate));
+  let stop = mxSound.start + i32(mxSound.count);
+  // Sample after sample: from the block start, or from the note start when it is replayed.
+  for (var s = entry.z; s < stop; s++) {
+    var out = vec2f(0.0);
+    if (s >= onset && s < end) { out = voice(note, index, s - onset); }
+    if (s >= mxSound.start) { mxSoundLanes[lane * mxSoundBlock + u32(s - mxSound.start)] = out; }
+  }
+}
+
+@compute @workgroup_size(64)
+fn mxSoundGather(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= mxSound.count) { return; }
+  var sum = mxSoundOut[id.x];
+  for (var k = 0u; k < mxSound.voiceCount; k++) { sum += mxSoundLanes[u32(mxSoundVoices[k].y) * mxSoundBlock + id.x]; }
+  mxSoundOut[id.x] = sum;
+}
+`;
+const SOUND_EFFECTS_WGSL = /* wgsl */ `
+@compute @workgroup_size(1)
+fn mxSoundBusMain() {
+  mxSoundStateBase = mxSoundMaxVoices * mxSoundVoiceMemory;
+  mxSoundStateSize = mxSoundBusMemory;
+  for (var i = 0u; i < mxSound.count; i++) {
+    let samp = mxSound.start + i32(i);
+    mxSoundOut[i] = effects(mxSoundOut[i], samp, f32(samp) / mxSound.rate);
+  }
+}
+`;
+
 export function soundShaderWgsl(code: string): string {
-  return `${code}\n${SOUND_LIBRARY_WGSL}`;
+  const stages = soundStages(code);
+  // The engine library follows the user code, so compiler line numbers stay the user's.
+  return [
+    code,
+    stages.main ? '' : 'fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }',
+    SOUND_LIBRARY_WGSL,
+    stages.voice ? SOUND_VOICES_WGSL : '',
+    stages.effects ? SOUND_EFFECTS_WGSL : '',
+  ].join('\n');
 }
 
 /** A listener pose: the camera eye and the point it looks at (Y up). */
@@ -537,22 +749,24 @@ export function soundSpaceData(sound: SoundShaderDefinition): Float32Array {
   return data;
 }
 
-/** Samples per GPU dispatch (64-thread workgroups, under the 65535 workgroup limit). */
+/** Samples per GPU dispatch of a stateless sound (64-thread workgroups, under the 65535 workgroup limit). */
 const CHUNK_SAMPLES = 1 << 18;
+/** Effects state saved every SOUND_CHECKPOINT_BLOCKS blocks (about 4.5 s at 44.1 kHz), at most MAX_CHECKPOINTS kept. */
+const SOUND_CHECKPOINT_BLOCKS = 12;
+const MAX_CHECKPOINTS = 64;
 
 // Explicit layout: an automatic one drops the notes binding when the shader does not read the notes.
 const bindGroupLayouts = new WeakMap<GPUDevice, GPUBindGroupLayout>();
 function soundBindGroupLayout(device: GPUDevice): GPUBindGroupLayout {
   let layout = bindGroupLayouts.get(device);
   if (!layout) {
+    const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry =>
+      ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } });
     layout = device.createBindGroupLayout({
       label: 'sound shader',
       entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        storage(0, 'uniform'), storage(1, 'storage'), storage(2, 'read-only-storage'), storage(3, 'read-only-storage'),
+        storage(4, 'read-only-storage'), storage(5, 'storage'), storage(6, 'storage'), storage(7, 'read-only-storage'),
       ],
     });
     bindGroupLayouts.set(device, layout);
@@ -563,22 +777,39 @@ function soundPipelineLayout(device: GPUDevice): GPUPipelineLayout {
   return device.createPipelineLayout({ label: 'sound shader', bindGroupLayouts: [soundBindGroupLayout(device)] });
 }
 
-/** Evaluates a sound shader on one device; blocks render one after another. */
+interface SoundPipelines { main: GPUComputePipeline; voices?: GPUComputePipeline; gather?: GPUComputePipeline; bus?: GPUComputePipeline }
+
+/**
+ * Evaluates a sound shader on one device; blocks render one after another. Stateful sounds keep
+ * each voice's state in a lane while its note sounds (continued block after block, or replayed from
+ * the note start after a jump) and the effects state from time 0 (resumed from the nearest saved
+ * checkpoint after a jump back): any order of renders gives the same samples.
+ */
 export class SoundShaderRenderer {
   readonly device: GPUDevice;
   readonly sound: SoundShaderDefinition;
-  readonly #pipeline: GPUComputePipeline;
+  readonly #pipelines: SoundPipelines;
   readonly #notes: GPUBuffer;
   readonly #space: GPUBuffer;
   readonly #params: GPUBuffer;
+  readonly #state: GPUBuffer;
+  readonly #lanes: GPUBuffer;
+  readonly #voices: GPUBuffer;
+  readonly #longest: number;
+  readonly #tail: number;
   #listener: GPUBuffer | undefined;
   #listenerData: SoundListener | undefined;
   #queue: Promise<unknown> = Promise.resolve();
+  /** Note sounding in each voice lane and the next sample its state is at. */
+  #laneNotes: Array<{ note: number; next: number } | undefined> = [];
+  /** Sample the effects state is at, and saved states by sample. */
+  #busNext = 0;
+  #checkpoints = new Map<number, GPUBuffer>();
 
-  private constructor(device: GPUDevice, sound: SoundShaderDefinition, pipeline: GPUComputePipeline) {
+  private constructor(device: GPUDevice, sound: SoundShaderDefinition, pipelines: SoundPipelines) {
     this.device = device;
     this.sound = sound;
-    this.#pipeline = pipeline;
+    this.#pipelines = pipelines;
     const notes = new Float32Array(Math.max(1, sound.notes.length) * 4);
     sound.notes.forEach((note, i) => notes.set([note.time, note.duration, note.midi, note.velocity], i * 4));
     this.#notes = device.createBuffer({ label: 'sound shader notes', size: notes.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -587,6 +818,13 @@ export class SoundShaderRenderer {
     this.#space = device.createBuffer({ label: 'sound shader space', size: space.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.#space, 0, space);
     this.#params = device.createBuffer({ label: 'sound shader params', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const stateful = Boolean(pipelines.voices || pipelines.bus);
+    const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+    this.#state = device.createBuffer({ label: 'sound shader state', size: stateful ? (MAX_SOUND_VOICES * SOUND_VOICE_MEMORY + SOUND_BUS_MEMORY) * 4 : 16, usage: storage });
+    this.#lanes = device.createBuffer({ label: 'sound shader voice lanes', size: pipelines.voices ? MAX_SOUND_VOICES * SOUND_STATE_BLOCK * 8 : 16, usage: storage });
+    this.#voices = device.createBuffer({ label: 'sound shader voices', size: MAX_SOUND_VOICES * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.#longest = Math.max(0, ...sound.notes.map(note => note.duration));
+    this.#tail = soundVoiceTail(sound);
   }
 
   /** Compiles the shader; WGSL errors are reported with the line numbers of the user code. */
@@ -598,8 +836,16 @@ export class SoundShaderRenderer {
       throw new SyntaxError(`sound WGSL: ${errors.slice(0, 5).map(message =>
         message.lineNum > userLines ? message.message : `line ${message.lineNum}: ${message.message}`).join(' | ')}`);
     }
-    const pipeline = await device.createComputePipelineAsync({ label: 'sound shader', layout: soundPipelineLayout(device), compute: { module, entryPoint: 'mxSoundMain' } });
-    return new SoundShaderRenderer(device, sound, pipeline);
+    const stages = soundStages(sound.code);
+    const pipeline = (entryPoint: string): Promise<GPUComputePipeline> =>
+      device.createComputePipelineAsync({ label: `sound shader ${entryPoint}`, layout: soundPipelineLayout(device), compute: { module, entryPoint } });
+    const [main, voices, gather, bus] = await Promise.all([
+      pipeline('mxSoundMain'),
+      stages.voice ? pipeline('mxSoundVoicesMain') : undefined,
+      stages.voice ? pipeline('mxSoundGather') : undefined,
+      stages.effects ? pipeline('mxSoundBusMain') : undefined,
+    ]);
+    return new SoundShaderRenderer(device, sound, { main, ...(voices ? { voices, gather: gather! } : {}), ...(bus ? { bus } : {}) });
   }
 
   /** Stereo samples [start, start + count) of the shader, interleaved (left, right), heard by `listener`. */
@@ -630,61 +876,163 @@ export class SoundShaderRenderer {
 
   async #render(start: number, count: number): Promise<Float32Array> {
     const out = new Float32Array(count * 2);
-    const longest = Math.max(0, ...this.sound.notes.map(note => note.duration));
-    for (let offset = 0; offset < count; offset += CHUNK_SAMPLES) {
-      const size = Math.min(CHUNK_SAMPLES, count - offset);
-      const params = new DataView(new ArrayBuffer(32));
-      params.setInt32(0, start + offset, true);
-      params.setUint32(4, size, true);
-      params.setFloat32(8, this.sound.sampleRate, true);
-      params.setUint32(12, this.sound.notes.length, true);
-      params.setFloat32(16, longest, true);
-      this.device.queue.writeBuffer(this.#params, 0, params.buffer);
-      const output = this.device.createBuffer({ label: 'sound shader output', size: size * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-      const readback = this.device.createBuffer({ label: 'sound shader readback', size: size * 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-      try {
-        this.device.pushErrorScope('validation');
-        const bindGroup = this.device.createBindGroup({
-          layout: soundBindGroupLayout(this.device),
-          entries: [
-            { binding: 0, resource: { buffer: this.#params } },
-            { binding: 1, resource: { buffer: output } },
-            { binding: 2, resource: { buffer: this.#notes } },
-            { binding: 3, resource: { buffer: this.#space } },
-            { binding: 4, resource: { buffer: this.#listener! } },
-          ],
-        });
-        const encoder = this.device.createCommandEncoder({ label: 'sound shader' });
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(this.#pipeline);
-        pass.setBindGroup(0, bindGroup);
-        pass.dispatchWorkgroups(Math.ceil(size / 64));
-        pass.end();
-        encoder.copyBufferToBuffer(output, 0, readback, 0, size * 8);
-        this.device.queue.submit([encoder.finish()]);
-        const error = await this.device.popErrorScope();
-        if (error) throw new Error(`Sound shader: ${error.message}`);
-        await readback.mapAsync(GPUMapMode.READ);
-        const samples = new Float32Array(readback.getMappedRange());
-        // A NaN or infinite sample would silence the whole output: muted, then clipped to [-1, 1].
-        for (let i = 0; i < samples.length; i++) {
-          const value = samples[i]!;
-          out[offset * 2 + i] = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+    const { voices, bus } = this.#pipelines;
+    const end = start + count;
+    let from = start;
+    if (bus) from = this.#restoreBus(start);
+    // Stateful blocks are aligned on SOUND_STATE_BLOCK so that checkpoints fall on block edges.
+    const block = voices || bus ? SOUND_STATE_BLOCK : CHUNK_SAMPLES;
+    const output = this.device.createBuffer({ label: 'sound shader output', size: Math.max(16, Math.min(block, end - from) * 8), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const readback = this.device.createBuffer({ label: 'sound shader readback', size: output.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    try {
+      for (let a = from; a < end;) {
+        const b = voices || bus ? Math.min(end, (Math.floor(a / block) + 1) * block) : Math.min(end, a + block);
+        const keep = Math.max(a, start);
+        await this.#renderBlock(a, b, output, keep < b ? readback : undefined);
+        if (keep < b) {
+          await readback.mapAsync(GPUMapMode.READ, 0, (b - a) * 8);
+          const samples = new Float32Array(readback.getMappedRange(0, (b - a) * 8));
+          // A NaN or infinite sample would silence the whole output: muted, then clipped to [-1, 1].
+          for (let i = (keep - a) * 2; i < samples.length; i++) {
+            const value = samples[i]!;
+            out[(a - start) * 2 + i] = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+          }
+          readback.unmap();
         }
-        readback.unmap();
-      } finally {
-        output.destroy();
-        readback.destroy();
+        a = b;
       }
+    } finally {
+      output.destroy();
+      readback.destroy();
     }
     return out;
   }
 
+  /** Puts the effects state at `start` or before (nearest checkpoint, or time 0); returns the sample it is at. */
+  #restoreBus(start: number): number {
+    if (this.#busNext <= start) return this.#busNext;
+    const saved = Math.max(0, ...[...this.#checkpoints.keys()].filter(sample => sample <= start));
+    const encoder = this.device.createCommandEncoder({ label: 'sound shader effects restore' });
+    const offset = MAX_SOUND_VOICES * SOUND_VOICE_MEMORY * 4;
+    const checkpoint = this.#checkpoints.get(saved);
+    if (checkpoint) encoder.copyBufferToBuffer(checkpoint, 0, this.#state, offset, SOUND_BUS_MEMORY * 4);
+    else encoder.clearBuffer(this.#state, offset, SOUND_BUS_MEMORY * 4);
+    this.device.queue.submit([encoder.finish()]);
+    this.#busNext = checkpoint ? saved : 0;
+    return this.#busNext;
+  }
+
+  /** Voices of the notes sounding in [a, b): their lanes, and where each one's state starts from. */
+  #voiceTable(a: number, b: number): { table: Int32Array; count: number } {
+    const rate = this.sound.sampleRate;
+    const notes = this.sound.notes;
+    const sounding: number[] = [];
+    // Sorted by start: skip the notes ended before a, stop at the first one starting after b.
+    const earliest = a / rate - this.#longest - this.#tail - 1;
+    let lo = 0;
+    let hi = notes.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (notes[mid]!.time < earliest) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < notes.length && sounding.length < MAX_SOUND_VOICES; i++) {
+      const note = notes[i]!;
+      if (note.time * rate - 2 >= b) break;
+      if ((note.time + note.duration + this.#tail) * rate + 2 > a) sounding.push(i);
+    }
+    const lanes = this.#laneNotes;
+    const continued = new Map<number, number>();
+    lanes.forEach((entry, lane) => { if (entry && entry.next === a && sounding.includes(entry.note)) continued.set(entry.note, lane); });
+    const taken = new Set(continued.values());
+    const table = new Int32Array(MAX_SOUND_VOICES * 4);
+    let free = 0;
+    sounding.forEach((note, i) => {
+      let lane = continued.get(note);
+      let resume = a;
+      let reset = 0;
+      if (lane === undefined) {
+        while (taken.has(free)) free++;
+        lane = free++;
+        // A note met mid-way (a jump) is replayed from its start; its samples before a are not kept.
+        resume = Math.min(a, Math.round(notes[note]!.time * rate) - 2);
+        reset = 1;
+      }
+      table.set([note, lane, resume, reset], i * 4);
+    });
+    this.#laneNotes = [];
+    sounding.forEach((note, i) => { this.#laneNotes[table[i * 4 + 1]!] = { note, next: b }; });
+    return { table, count: sounding.length };
+  }
+
+  /** Encodes and submits the passes of [a, b) into `output` (then into `readback` when given). */
+  async #renderBlock(a: number, b: number, output: GPUBuffer, readback: GPUBuffer | undefined): Promise<void> {
+    const { main, voices, gather, bus } = this.#pipelines;
+    const count = b - a;
+    let voiceCount = 0;
+    if (voices) {
+      const { table, count: sounding } = this.#voiceTable(a, b);
+      voiceCount = sounding;
+      this.device.queue.writeBuffer(this.#voices, 0, table);
+    }
+    const params = new DataView(new ArrayBuffer(32));
+    params.setInt32(0, a, true);
+    params.setUint32(4, count, true);
+    params.setFloat32(8, this.sound.sampleRate, true);
+    params.setUint32(12, this.sound.notes.length, true);
+    params.setFloat32(16, this.#longest, true);
+    params.setUint32(20, voiceCount, true);
+    params.setFloat32(24, this.#tail, true);
+    this.device.queue.writeBuffer(this.#params, 0, params.buffer);
+    this.device.pushErrorScope('validation');
+    const bindGroup = this.device.createBindGroup({
+      layout: soundBindGroupLayout(this.device),
+      entries: [this.#params, output, this.#notes, this.#space, this.#listener!, this.#state, this.#lanes, this.#voices]
+        .map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
+    const encoder = this.device.createCommandEncoder({ label: 'sound shader' });
+    const pass = encoder.beginComputePass();
+    pass.setBindGroup(0, bindGroup);
+    pass.setPipeline(main);
+    pass.dispatchWorkgroups(Math.ceil(count / 64));
+    if (voices && voiceCount) {
+      pass.setPipeline(voices);
+      pass.dispatchWorkgroups(Math.ceil(voiceCount / 64));
+      pass.setPipeline(gather!);
+      pass.dispatchWorkgroups(Math.ceil(count / 64));
+    }
+    if (bus) {
+      pass.setPipeline(bus);
+      pass.dispatchWorkgroups(1);
+    }
+    pass.end();
+    if (bus) {
+      this.#busNext = b;
+      if (b % (SOUND_STATE_BLOCK * SOUND_CHECKPOINT_BLOCKS) === 0 && !this.#checkpoints.has(b)) {
+        if (this.#checkpoints.size >= MAX_CHECKPOINTS) {
+          const oldest = this.#checkpoints.keys().next().value!;
+          this.#checkpoints.get(oldest)!.destroy();
+          this.#checkpoints.delete(oldest);
+        }
+        const checkpoint = this.device.createBuffer({ label: 'sound shader effects checkpoint', size: SOUND_BUS_MEMORY * 4, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+        encoder.copyBufferToBuffer(this.#state, MAX_SOUND_VOICES * SOUND_VOICE_MEMORY * 4, checkpoint, 0, SOUND_BUS_MEMORY * 4);
+        this.#checkpoints.set(b, checkpoint);
+      }
+    }
+    if (readback) encoder.copyBufferToBuffer(output, 0, readback, 0, count * 8);
+    this.device.queue.submit([encoder.finish()]);
+    const error = await this.device.popErrorScope();
+    if (error) {
+      // The states no longer match the bookkeeping: start them over.
+      this.#laneNotes = [];
+      this.#busNext = Number.POSITIVE_INFINITY;
+      throw new Error(`Sound shader: ${error.message}`);
+    }
+  }
+
   destroy(): void {
-    this.#notes.destroy();
-    this.#space.destroy();
+    for (const buffer of [this.#notes, this.#space, this.#params, this.#state, this.#lanes, this.#voices, ...this.#checkpoints.values()]) buffer.destroy();
     this.#listener?.destroy();
-    this.#params.destroy();
   }
 }
 
