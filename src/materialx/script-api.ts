@@ -2095,13 +2095,22 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       deformPosition(object.deform ? object.deform(position, uv, normal) : position, stack,
         (deformer, point) => fields.get(deformer)!(point)), object.baseMesh !== undefined);
   };
-  const urlDocument = (url: string): Promise<{ name: string; text: string }> => {
+  /**
+   * A material document given by URL: `doc.mtlx#name` picks the material `name`, otherwise its first
+   * `surfacematerial` (or other `material` node, e.g. LamaSurface). `url` is the document without fragment.
+   */
+  const urlDocument = (url: string): Promise<{ name: string; text: string; url: string }> => {
     let document = urlDocuments.get(url);
     if (!document) {
-      document = fetchText(url).then(text => {
-        const name = /<surfacematerial\b[^>]*\bname="([^"]+)"/.exec(text)?.[1];
-        if (!name) throw new ScriptError(`${url} has no surfacematerial.`);
-        return { name, text };
+      const hash = url.indexOf('#');
+      const file = hash < 0 ? url : url.slice(0, hash);
+      const wanted = hash < 0 ? '' : decodeURIComponent(url.slice(hash + 1));
+      document = fetchText(file).then(text => {
+        const materials = [...text.matchAll(/<(\w+)\b[^>]*?\bname="([^"]+)"[^>]*?\btype="material"|<surfacematerial\b[^>]*?\bname="([^"]+)"/g)]
+          .map(match => match[3] ?? match[2]!);
+        const name = wanted ? materials.find(candidate => candidate === wanted) : materials[0];
+        if (!name) throw new ScriptError(wanted ? `${file} has no material "${wanted}".` : `${file} has no surfacematerial.`);
+        return { name, text, url: file };
       });
       document.catch(() => {});
       urlDocuments.set(url, document);
@@ -2129,7 +2138,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (typeof material === 'string') {
         const prim = prims.get(material);
         if (prim) return prim;
-        const created = primFor(material, material.split(/[\\/]/).at(-1)!.replace(/\.mtlx$/i, '') || 'material');
+        const created = primFor(material, decodeURIComponent(material.split('#')[1] ?? '')
+          || material.split('#')[0]!.split(/[\\/]/).at(-1)!.replace(/\.mtlx$/i, '') || 'material');
         urls.set(created, material);
         return created;
       }
@@ -2404,9 +2414,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       written.set(`${prim}.mtlx`, xml);
     }
     for (const [prim, url] of snapshot.urls) {
-      const { name, text } = await urlDocument(url);
-      materials.push({ prim, name, assetPath: url });
-      texts.set(url, text);
+      const { name, text, url: file } = await urlDocument(url);
+      materials.push({ prim, name, assetPath: file });
+      texts.set(file, text);
     }
     const usda = writeStageUsda(snapshot.objects, materials, { instancers: snapshot.instancers });
     const structure = `${writeStageUsda(snapshot.objects, materials, { transforms: false, instancers: snapshot.instancers })}\n${[...texts].map(([path, text]) => `${path}\n${text}`).join('\n')}\n${JSON.stringify(snapshot.objects.map(object => [object.translateKeyframes ?? null, object.visibilityKeyframes ?? null, object.scaleKeyframes ?? null]))}`;
