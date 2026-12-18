@@ -1637,6 +1637,32 @@ lazy = new Noise3d("float");
     await rejects('await soundtrack({ code: "" });', /expects a SoundShader/);
   });
 
+  it('resolves SoundShader emitters from scripted objects and positions', async () => {
+    const sounds: unknown[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async () => undefined, setSoundtrack: async sound => { sounds.push(sound); } };
+    const code = 'fn mainSound(samp: i32, time: f32) -> vec2f { return spatial(emitterPosition(0u, time), time).xy; }';
+    await runScript(`bee = new Sphere();
+      bee.translateKeyframes = [{ time: 0, translate: [0, 1, -4] }, { time: 48, translate: [4, 1, 0] }];
+      post = new Cube(); post.translate = [1, 2, 3];
+      sound = new SoundShader({ code: \`${code}\`, speedOfSound: 100 });
+      sound.notes = [{ time: 0, duration: 1, midi: 60, position: [2, 0, 0] }];
+      sound.emitters = [bee, post, [5, 6, 7]];
+      check(sound.emitters.length === 3, "emitters");
+      await soundtrack(sound);`, EXPRESSIONS, { host });
+    expect(sounds.at(-1)).toMatchObject({
+      speedOfSound: 100,
+      notes: [{ time: 0, duration: 1, midi: 60, velocity: 1, position: [2, 0, 0] }],
+      emitters: [
+        [{ time: 0, position: [0, 1, -4] }, { time: 2, position: [4, 1, 0] }],
+        [{ time: 0, position: [1, 2, 3] }],
+        [{ time: 0, position: [5, 6, 7] }],
+      ],
+    });
+    const rejects = (script: string, message: RegExp) => expect(runScript(script, EXPRESSIONS, { host })).rejects.toThrow(message);
+    await rejects('s = new SoundShader(); s.emitters = [[1, 2]];', /emitters expects at most 64 scene objects/);
+    await rejects('s = new SoundShader(); s.notes = [{ time: 0, duration: 1, midi: 60, position: "here" }];', /position must be 3 finite numbers/);
+  });
+
   it('keeps a soundtrack given before the scripted scene is loaded', async () => {
     const calls: string[] = [];
     const host: ScriptHost = {

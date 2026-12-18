@@ -48,7 +48,8 @@ import {
   type CameraKeyframe, type CameraPose, type CameraView,
 } from './scene/camera-timeline.ts';
 import {
-  ENDLESS_SOUND_SECONDS, renderSoundShaderAudio, soundShaderEnd, soundShaderRenderer, SoundShaderPlayback, type SoundShaderDefinition,
+  ENDLESS_SOUND_SECONDS, MAX_SOUND_SECONDS, renderSoundShaderAudio, SOUND_LISTENER_RATE, soundListener, soundShaderEnd, soundShaderRenderer,
+  SoundShaderPlayback, type SoundListener, type SoundShaderDefinition,
 } from './music/sound-shader.ts';
 
 /** In-memory entry of the scene built by a script's primitives (never fetched). */
@@ -151,6 +152,22 @@ async function main(): Promise<void> {
   let turntableController: AbortController | undefined;
   // Replaced once the UI state exists (state is declared further down): a soundtrack gives the scene a playable clock.
   let refreshSoundTimeline = (): void => {};
+  // Sounds are heard from the camera: along its keyframes (sampled at 60 Hz), else where it is now.
+  let listenerCache: { keys: CameraKeyframe[]; timeCodes: number; listener: SoundListener } | undefined;
+  function soundtrackListener(): SoundListener {
+    const timeCodes = state.animation?.timeline?.timeCodesPerSecond ?? 24;
+    if (cameraKeyframes.length < 2) {
+      const pose = activeCameraPose();
+      return soundListener([{ eye: pose.eye, target: pose.target }]);
+    }
+    if (listenerCache?.keys !== cameraKeyframes || listenerCache.timeCodes !== timeCodes) {
+      const end = Math.min(MAX_SOUND_SECONDS, Math.max(0, cameraKeyframes.at(-1)!.time / timeCodes));
+      const poses = Array.from({ length: Math.ceil(end * SOUND_LISTENER_RATE) + 1 }, (_, i) =>
+        sampleCameraKeyframes(cameraKeyframes, i / SOUND_LISTENER_RATE * timeCodes)!);
+      listenerCache = { keys: cameraKeyframes, timeCodes, listener: soundListener(poses.map(pose => ({ eye: pose.eye, target: pose.target }))) };
+    }
+    return listenerCache.listener;
+  }
   async function replaceSoundtrack(next?: SoundShaderDefinition): Promise<void> {
     // Compiles first: a WGSL error rejects the script's soundtrack() and keeps the current sound.
     if (next) await soundShaderRenderer(currentGpu.device, next);
@@ -162,7 +179,7 @@ async function main(): Promise<void> {
     await previous?.close();
     soundtrackPlayback = next
       ? new SoundShaderPlayback(next, () => soundShaderRenderer(currentGpu.device, next),
-        error => setStatus(`Echec de la lecture audio : ${error instanceof Error ? error.message : String(error)}`))
+        error => setStatus(`Echec de la lecture audio : ${error instanceof Error ? error.message : String(error)}`), soundtrackListener)
       : undefined;
     if (soundtrackPlayback) soundtrackPlayback.muted = soundtrackMuted;
     refreshSoundTimeline();
@@ -2533,7 +2550,7 @@ async function main(): Promise<void> {
         const mp4 = /\.mp4$/i.test(name);
         const soundtrackBuffer = soundtrack
           ? await renderSoundShaderAudio(await soundShaderRenderer(currentGpu.device, soundtrack), options.start / timeCodesPerSecond,
-            (options.end - options.start) / timeCodesPerSecond)
+            (options.end - options.start) / timeCodesPerSecond, soundtrackListener())
           : undefined;
         check();
         const buffer = new BufferTarget();

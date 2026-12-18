@@ -835,7 +835,8 @@ path tracing). L'interface du script (`addChoice`, `addButton`, `addText`, `onCl
 vue, le suivi caméra, un mode Recherche où chaque clic au sol prolonge le chemin, et un nouveau
 parcours ; la barre de temps sert d'horloge à la marche. « Play with sound » fait entendre chaque
 pied qui se pose : un `SoundShader` synthétise un pas sourd (vue Corps) ou un petit choc métallique
-sans hauteur (Squelette, Robot), placé à gauche ou à droite selon la patte, aux instants de pose
+sans hauteur (Squelette, Robot), entendu depuis le point où le pied se pose par rapport à la caméra
+(notes avec `position`, `spatial()`), aux instants de pose
 calculés par la marche JavaScript ; le script le remplace quand la vue ou le parcours change.
 
 Quatre scènes originales illustrent d'autres usages de la cinématique inverse (IK) avec le même
@@ -1216,10 +1217,13 @@ celle-ci continue avec le nouveau son à partir de l'instant courant.
 | Propriété | Défaut | Effet |
 |---|---|---|
 | `code` | — | Source WGSL déclarant `mainSound` ; les autres fonctions et constantes sont libres. |
-| `notes` | `[]` | Notes `{ time, duration, midi, velocity }` (secondes, hauteur MIDI éventuellement fractionnaire, vélocité 0 à 1 par défaut 1), par exemple `score.animation.notes` ; les autres champs sont ignorés. |
+| `notes` | `[]` | Notes `{ time, duration, midi, velocity, position }` (secondes, hauteur MIDI éventuellement fractionnaire, vélocité 0 à 1 par défaut 1, position `[x, y, z]` facultative d'où la note est entendue), par exemple `score.animation.notes` ; les autres champs sont ignorés. |
 | `duration` | — | Durée en secondes (au plus 3600) ; sans elle, le son dure jusqu'à l'extinction de la dernière note, ou sans fin s'il n'y a pas de note (la barre de temps couvre alors 10 minutes). |
 | `sampleRate` | `44100` | Échantillons par seconde (8000 à 96000). |
 | `reverb` | `0` | Réverbération de salle synthétique et déterministe appliquée après le shader (0 à 1). |
+| `emitters` | `[]` | Sources mobiles lues par `emitterPosition(i, time)` : objets scriptés (leur `translate`, ou leurs `translateKeyframes`) ou positions `[x, y, z]`, au plus 64, lus à l'appel de `soundtrack()` (voir [Son spatialisé](#son-spatialisé-3d)). |
+| `speedOfSound` | `343` | Vitesse du son en unités de scène par seconde : retards d'arrivée et effet Doppler. Une grande valeur les supprime. |
+| `elevation` | `false` | Indice de hauteur : échos de l'oreille externe et de l'épaule (`spatialEcho`), environ 7 fois plus de calcul par son placé. |
 
 Le moteur déclare pour chaque shader de son (ces noms sont réservés) :
 
@@ -1257,6 +1261,7 @@ d'échantillon : un morceau reste juste après des heures de lecture. Un code qu
 absolu (`time` en `f32`) perd de la précision au fil des minutes ; dériver plutôt le temps local
 d'une mesure ou d'une note de `samp`, comme le fait l'exemple suivant.
 
+
 `examples/scripts/rainbow-spektrum.js` porte « Rainbow Spektrum » de Wolle60
 ([Shadertoy ffScDd](https://www.shadertoy.com/view/ffScDd), WTFPL) : des barres néon aux couleurs du
 spectre suivent chacune une bande de fréquences au-dessus d'un sol de dalles de verre qui les reflète.
@@ -1280,6 +1285,143 @@ Les scripts musicaux d'exemple (`p41-korobeiniki.js`, `p41-trainees.js`, `p42-ko
 `SoundShader` : instruments de la bibliothèque, ou instruments composés dans le script, comme l'orgue
 de `p43-orgue.js` (jeu de fonds doublé d'un bourdon 16', chaque tuyau placé dans l'image stéréo comme
 sur la façade).
+
+### Son spatialisé (3D)
+
+Un `SoundShader` peut placer ses sons dans la scène : l'**auditeur est la caméra**. Le long de ses
+clés (`addCameraKeyframe`), sa trajectoire est échantillonnée à 60 Hz et la lecture comme l'export
+vidéo entendent exactement la même chose ; sans clés, c'est la caméra du moment, relue à chaque
+bloc de son (un déplacement à la souris s'entend donc avec 1 à 2 s de retard). L'analyse
+(`soundAnalysis`) entend depuis l'origine, tournée vers −Z. Le moteur déclare :
+
+- `spatial(position: vec3f, time: f32) -> vec4f` : pour un son émis en `position` et entendu à
+  `time`, gains des oreilles gauche et droite (`xy`) et retards d'arrivée en secondes (`zw`).
+  Le gain décroît en 1/distance au-delà d'une unité ; l'oreille opposée est atténuée (jusqu'à
+  9,5 dB) et un son de dos un peu assourdi ; le retard est distance / `speedOfSound` (au plus 1 s)
+  plus la différence interaurale d'une tête de 8,75 cm de rayon (jusqu'à 0,66 ms). Jouer chaque
+  oreille à `time - retard` produit l'effet Doppler quand la distance varie ;
+- `notePosition(i) -> vec4f` (`xyz`, et `w` = 1 si la note a une position) ;
+- `spatialScore(instrument, samp) -> vec2f` : toutes les notes, celles qui ont une position
+  entendues depuis elle, les autres au milieu ; `spatialVoice(instrument, note, position, samp)` ;
+- `emitterCount()`, `emitterPosition(i, time) -> vec3f` (sources de `emitters`, interpolées entre
+  leurs clés) et `emitterSpatial(i, time) -> vec4f`, qui prend la position de la source à l'instant
+  où le son l'a quittée (effet Doppler exact d'une source en mouvement) ;
+- `listenerPosition(time) -> vec3f` ;
+- `spatialDirection(position, time) -> vec2f` : azimut (`x`, radians depuis l'avant, positif à droite)
+  et élévation (`y`, positive au-dessus) dans le repère de la caméra ;
+- `emitterSource(i, time) -> vec3f` : position de la source i quand le son entendu à `time` l'a
+  quittée (`emitterSpatial(i, time)` vaut `spatial(emitterSource(i, time), time)`) ;
+- `spatialEchoCount()` et `spatialEcho(direction, n) -> vec2f` : écho `n` (retard supplémentaire en
+  secondes, gain) ; l'écho 0 est le son direct, seul sans `elevation`.
+
+**Indice de hauteur** (`elevation: true`) : la hauteur d'une source ne s'entend pas par les écarts
+entre oreilles mais par les replis de l'oreille externe, dont les échos très brefs (0,05 à 0,4 ms)
+creusent dans les aigus des creux qui se déplacent avec la hauteur, et par l'écho de l'épaule
+(jusqu'à 1,2 ms, sources au-dessus seulement). Le moteur reprend le modèle structurel de Brown et
+Duda (1998) : cinq échos d'oreille et un d'épaule, dont les retards dépendent de l'élévation et de
+l'azimut. `spatialScore` et `spatialVoice` les appliquent ; une voix écrite dans le script parcourt
+`spatialEcho` (une seule boucle, donc un seul appel de la voix) :
+
+```wgsl
+let source = emitterSource(0u, time);
+let ears = spatial(source, time);
+let direction = spatialDirection(source, time);
+var heard = vec2f(0.0);
+for (var k = 0u; k < 2u * spatialEchoCount(); k++) {
+  let echo = spatialEcho(direction, k / 2u);
+  heard[k % 2u] += echo.y * voice(time - ears[2u + k % 2u] - echo.x);
+}
+return heard * ears.xy;
+```
+
+L'effet est réel mais plus faible que la latéralisation : le modèle est générique (non adapté à une
+oreille), il s'entend surtout au casque sur des sons riches en aigus (bruit, chocs, bourdonnement),
+à peine sur une note pure, et mieux quand la caméra bouge. Une source derrière a les mêmes échos
+d'oreille qu'une source au-dessus.
+
+```js
+bee = new Sphere({ radius: 0.1 });
+bee.translateKeyframes = [{ time: 0, translate: [-20, 1, -2] }, { time: 96, translate: [20, 1, -2] }];
+sound = new SoundShader({ duration: 4 });
+sound.emitters = [bee];
+sound.notes = [{ time: 0, duration: 1, midi: 72, position: [3, 1, -4] }];
+sound.code = `fn mainSound(samp: i32, time: f32) -> vec2f {
+  // La note sonne à droite devant ; l'abeille passe devant la caméra, de gauche à droite.
+  let ears = emitterSpatial(0u, time);
+  var buzz = vec2f(0.0);
+  for (var ear = 0; ear < 2; ear++) { buzz[ear] = sin(6.2831853 * fract(220.0 * (time - ears[2 + ear]))); }
+  return spatialScore(PIANO, samp) + 0.3 * buzz * ears.xy;
+}`;
+await soundtrack(sound);
+```
+
+Les trajectoires des `emitters` sont lues à l'appel de `soundtrack()` : rappeler `soundtrack(sound)`
+après avoir changé leurs clés. Écouter au casque.
+
+`examples/scripts/p46-ronde-sonore.js` fait sonner tour à tour huit cloches en cercle autour d'une
+caméra qui tourne, pendant qu'une luciole bourdonnante décrit un huit qui la frôle (effet Doppler),
+au-dessus puis en dessous d'elle (`elevation`) ; `examples/scripts/araignee.js` fait entendre chaque
+pied depuis le point où il se pose, en contrebas.
+
+| Raster (10 s) |
+|---|
+| ![Raster](images/p46/p46-ronde-sonore.png) |
+
+### Analyse du son (visuels audio-réactifs)
+
+Le son d'un `SoundShader` est déterministe : le moteur le rend sur GPU puis en mesure, toujours sur
+GPU, le **niveau** et le **spectre** à 60 images par seconde. L'image k décrit la fenêtre de son qui
+se termine à k/60 s (46 ms ; quatre fois plus longue pour les bandes sous environ 220 Hz, pour
+séparer les notes de basse). Les valeurs ne dépendent que de l'instant : lecture, déplacement dans la
+barre de temps et export vidéo voient les mêmes. Elles sont dans [0, 1], interpolées entre images :
+
+- **niveau** : RMS du son, 0 = −60 dB, 1 = 0 dB (sinusoïde pleine échelle) ;
+- **spectre** à la position `x` dans [0, 1] : amplitude de la bande de fréquence
+  `30 Hz × (16000 / 30)^x` (64 bandes logarithmiques, interpolées), 0 = −75 dB, 1 = −15 dB.
+
+L'analyse porte sur le son sec, avant la réverbération de salle, mélangé en mono, et sur ses
+10 premières minutes (un son sans fin : toute sa barre de temps) ; au-delà, les valeurs sont nulles.
+Elle est calculée une fois par son (environ 2 s pour 10 minutes) et partagée.
+
+En **WGSL**, donner le son à une `ImplicitSurface` (`sound: sound`) ou à une `Simulation`
+(`sim.sound = sound`, alors lu aussi par l'`ImplicitSurface` liée) : son code dispose de
+`audioLevel(time: f32) -> f32` et `audioSpectrum(time: f32, x: f32) -> f32`. Un matériau MaterialX
+y accède par `attributes()` (`geompropvalue` « sdf »). Une surface ne peut pas recevoir un son à la
+fois directement et par sa simulation.
+
+En **JavaScript**, `analysis = await soundAnalysis(sound)` renvoie `analysis.level(t)`,
+`analysis.spectrum(t, x)` (mêmes valeurs qu'en WGSL, `t` en secondes), `analysis.frequency(x)` (Hz),
+ainsi que `rate` (60), `bands` (64), `frames` et `duration` (secondes analysées). Graver ces valeurs
+en clés (`scaleKeyframes`, `translateKeyframes`, caméra) anime n'importe quel objet en restant
+synchrone à l'export.
+
+```js
+sound = new SoundShader({ notes: score.animation.notes });
+sound.code = `fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.6 * scoreInstrument(PIANO, samp)); }`;
+await soundtrack(sound);
+// Une barre par bande, dont la hauteur suit le spectre.
+bars = new ImplicitSurface({
+  sound, bounds: { min: [-4, 0, -0.2], max: [4, 3, 0.2] },
+  sdf: `fn sdf(p: vec3f, time: f32) -> f32 {
+  let x = clamp(p.x / 8.0 + 0.5, 0.0, 1.0);
+  let h = 0.1 + 2.5 * audioSpectrum(time, x);
+  let q = vec3f(abs(fract(p.x * 4.0) - 0.5) - 0.35, abs(p.y - 0.5 * h) - 0.5 * h, abs(p.z) - 0.15);
+  return length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}`,
+});
+// Une sphère qui bat au niveau du son, 30 clés par seconde.
+analysis = await soundAnalysis(sound);
+ball = new Sphere({ radius: 0.4 });
+ball.translate = [0, 3.5, 0];
+ball.scaleKeyframes = Array.from({ length: 24 * 30 + 1 }, (_, i) => ({ time: i / 30 * 24, scale: 0.5 + analysis.level(i / 30) }));
+```
+
+`examples/scripts/p45-anneau-spectral.js` fait danser un anneau de 72 barres (une bande chacune,
+graves devant) autour d'une sphère qui bat au niveau du son, sur Korobeiniki.
+
+| Raster (10,25 s) |
+|---|
+| ![Raster](images/p45/p45-anneau-spectral.png) |
 
 ## Rendu
 

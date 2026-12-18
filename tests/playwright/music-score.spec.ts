@@ -470,3 +470,91 @@ test('sound analysis measures the level and the spectrum of a sound shader on th
     await browser.close();
   }
 });
+
+// Spatial sound runs in the sound shader on WebGPU: ear gains, arrival delays and Doppler shift.
+test('spatial sound shaders place notes and moving emitters around the listener', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await page.goto(`${baseURL}/music-test-blank`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
+    const result = await page.evaluate(async () => {
+      const modulePath = '/src/music/sound-shader.ts';
+      const m = await import(/* @vite-ignore */ modulePath);
+      const device = await (await navigator.gpu.requestAdapter())!.requestDevice();
+      const rate = 44_100;
+      const render = async (input: object, seconds: number, listener?: object) =>
+        (await m.SoundShaderRenderer.create(device, m.validateSoundShader(input))).render(0, seconds * rate, listener);
+      const onset = (data: Float32Array, ear: number) => { let i = 0; while (Math.abs(data[2 * i + ear]!) < 1e-4) i++; return i; };
+      const rms = (data: Float32Array, ear: number, from: number, to: number) => {
+        let sum = 0;
+        for (let i = from * rate; i < to * rate; i++) sum += data[2 * i + ear]! ** 2;
+        return Math.sqrt(sum / ((to - from) * rate));
+      };
+      // Upward zero crossings per second.
+      const pitch = (data: Float32Array, from: number, to: number) => {
+        let crossings = 0;
+        for (let i = from * rate; i < to * rate; i++) if (data[2 * i]! <= 0 && data[2 * i + 2]! > 0) crossings++;
+        return crossings / (to - from);
+      };
+      // A note 5 units to the right of the default listener (origin, looking down -Z).
+      const right = await render({ code: 'fn mainSound(samp: i32, time: f32) -> vec2f { return spatialScore(SINE, samp); }',
+        notes: [{ time: 0, duration: 1, midi: 69, position: [5, 0, 0] }] }, 0.8);
+      // The same note heard by a listener at (5, 0, 5) looking at it: in front, from 5 units.
+      const facing = await render({ code: 'fn mainSound(samp: i32, time: f32) -> vec2f { return spatialScore(SINE, samp); }',
+        notes: [{ time: 0, duration: 1, midi: 69, position: [5, 0, 0] }] }, 0.8, m.soundListener([{ eye: [5, 0, 5], target: [5, 0, 0] }]));
+      // A 440 Hz emitter coming at 100 units per second (speed of sound 343) from 200 units ahead.
+      const doppler = await render({
+        code: `fn mainSound(samp: i32, time: f32) -> vec2f {
+  let ears = emitterSpatial(0u, time);
+  return 0.5 * vec2f(sin(6.2831853 * fract(440.0 * (time - ears.z))), sin(6.2831853 * fract(440.0 * (time - ears.w))));
+}`, emitters: [[{ time: 0, position: [0, 0, -200] }, { time: 2, position: [0, 0, 0] }]], duration: 1.5 }, 1.5);
+      // The echoes (delay, gain) of a direction, written as samples: sample n is echo n.
+      const echoes = async (position: number[], elevation = true) => {
+        const samples = await render({ elevation, code: `fn mainSound(samp: i32, time: f32) -> vec2f {
+  let n = u32(samp);
+  if (n >= spatialEchoCount()) { return vec2f(9.0); }
+  return spatialEcho(spatialDirection(vec3f(${position.map(v => v.toFixed(1)).join(', ')}), 0.0), n);
+}` }, 16 / rate);
+        const list: number[][] = [];
+        for (let n = 0; n < 16 && samples[2 * n] !== 1; n++) list.push([samples[2 * n]!, samples[2 * n + 1]!]);
+        return list;
+      };
+      const directions = [[0, 5, -0.01], [0, 0, -5], [0, -4, -3], [0, 0, 5]];
+      const lists = await Promise.all(directions.map(position => echoes(position)));
+      return {
+        plain: await echoes([0, 5, 0], false), mainEcho: lists.map(list => list[2]![0]! * 44_100),
+        gains: lists[1]!.slice(0, 6).map(([, gain]) => gain), shoulder: lists.map(list => list[6]![1]),
+        onsets: [onset(right, 0), onset(right, 1)], levels: [rms(right, 0, 0.3, 0.6), rms(right, 1, 0.3, 0.6)],
+        facing: [rms(facing, 0, 0.3, 0.6), rms(facing, 1, 0.3, 0.6)], doppler: pitch(doppler, 1.2, 1.4),
+      };
+    });
+    // 5 units at 343 per second: 14.6 ms, less half the interaural delay for the near (right) ear.
+    expect(result.onsets[1]).toBeCloseTo((5 / 343 - 0.5 * 0.0875 / 343 * (Math.PI / 2 + 1)) * 44_100, -1);
+    // The far ear hears it 0.66 ms later and about 9.5 dB softer.
+    expect(result.onsets[0]! - result.onsets[1]!).toBeCloseTo(0.0875 / 343 * (Math.PI / 2 + 1) * 44_100, -1);
+    expect(result.levels[1]! / result.levels[0]!).toBeCloseTo(3, 1);
+    expect(result.facing[0]).toBeCloseTo(result.facing[1]!, 4);
+    expect(result.facing[0]! / result.levels[1]!).toBeCloseTo(1 / Math.sqrt(1.8), 1);
+    // Moving source: 440 / (1 - 100 / 343) = 621 Hz.
+    expect(result.doppler).toBeGreaterThan(612);
+    expect(result.doppler).toBeLessThan(630);
+    // Elevation cues off: the direct sound alone.
+    expect(result.plain).toEqual([[0, 1]]);
+    // The main outer-ear echo (gain -1) comes later as the source goes down, which lowers the notch it
+    // carves (A cos(θ / 2) sin(D (90° - φ)) + B samples at 44.1 kHz); behind, it is as short as above.
+    const [above, front, below, behind] = result.mainEcho;
+    expect(above).toBeCloseTo(4, 1);
+    expect(front).toBeCloseTo(5 * Math.SQRT1_2 + 4, 1);
+    expect(below).toBeCloseTo(5 * Math.sin(0.5 * (Math.PI / 2 + Math.atan2(4, 3))) + 4, 1);
+    expect(behind).toBeCloseTo(4, 1);
+    expect(result.gains).toEqual([1, 0.5, -1, 0.5, -0.25, 0.25]);
+    expect(result.shoulder[0]).toBeGreaterThan(0.1);
+    expect(result.shoulder[2]).toBe(0);
+  } finally {
+    await browser.close();
+  }
+});

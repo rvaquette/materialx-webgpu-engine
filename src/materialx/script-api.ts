@@ -40,8 +40,8 @@ import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
 import { createHairMesh, HAIR_DEFAULTS, validateHairSettings, type HairSettings } from '../scene/hair.ts';
 import {
-  SOUND_SHADER_DEFAULTS, SOUND_SHADER_PROPERTIES, validateSoundShader, validateSoundShaderProperty,
-  type SoundShaderDefinition, type SoundShaderInput, type SoundShaderProperty,
+  MAX_SOUND_EMITTERS, SOUND_SHADER_DEFAULTS, SOUND_SHADER_PROPERTIES, validateSoundShader, validateSoundShaderProperty,
+  type SoundEmitterKey, type SoundShaderDefinition, type SoundShaderInput, type SoundShaderProperty, type SoundVector,
 } from '../music/sound-shader.ts';
 import {
   AUDIO_ANALYSIS_RATE, AUDIO_BANDS, audioAnalysisFrames, audioAnalysisSeconds, audioFrequency, audioLevelAt, audioSpectrumAt,
@@ -1916,12 +1916,32 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const simulationDrafts = new WeakMap<object, Partial<SimulationInput>>();
   /** `SoundShader` handles and their properties, validated by soundtrack(). */
   const soundDrafts = new WeakMap<object, SoundShaderInput>();
+  /** `SoundShader.emitters` as written: scripted objects or fixed [x, y, z] positions. */
+  const soundEmitters = new WeakMap<object, unknown[]>();
+  /** A sound's properties, its emitters resolved to trajectories (seconds) from their current placement. */
+  const soundInputOf = (handle: object): SoundShaderInput => {
+    const emitters = soundEmitters.get(handle);
+    if (!emitters?.length) return { ...soundDrafts.get(handle)! };
+    return {
+      ...soundDrafts.get(handle)!,
+      emitters: emitters.map((emitter, index): SoundEmitterKey[] => {
+        const object = objectHandles.get(emitter as object);
+        if (!object) return [{ time: 0, position: [...emitter as number[]] as SoundVector }];
+        if (object.removed) throw new ScriptError(`SoundShader.emitters[${index}]: the scene object was removed.`);
+        // Script keyframes are USD time codes, 24 per second.
+        if (object.translateKeyframes?.length) {
+          return object.translateKeyframes.map(key => ({ time: key.time / 24, position: [...key.translate] as SoundVector }));
+        }
+        return [{ time: 0, position: [...object.translate] as SoundVector }];
+      }),
+    };
+  };
   /** `SoundShader` handle linked to a `Simulation` handle (its `sound` property). */
   const simulationSounds = new WeakMap<object, object>();
   /** A simulation's settings as written, with its linked sound's properties. */
   const simulationInput = (handle: object): Partial<SimulationInput> => {
     const sound = simulationSounds.get(handle);
-    return { ...simulationDrafts.get(handle), ...(sound ? { sound: soundDrafts.get(sound)! } : {}) };
+    return { ...simulationDrafts.get(handle), ...(sound ? { sound: soundInputOf(sound) } : {}) };
   };
   /** The value of a `sound` property: a SoundShader handle, or null/undefined to unlink. */
   const soundHandle = (label: string, value: unknown): object | undefined => {
@@ -2086,7 +2106,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (!object.implicitSettings.bounds) throw new ScriptError(`${object.name!}.bounds must define the finite marching domain.`);
         try {
           const draft = object.implicitSimulation && simulationInput(object.implicitSimulation);
-          const sound = object.implicitSound && soundDrafts.get(object.implicitSound);
+          const sound = object.implicitSound && soundInputOf(object.implicitSound);
           implicit = validateImplicitSettings({ ...object.implicitSettings, ...(draft ? { simulation: draft } : {}), ...(sound ? { sound } : {}) });
         } catch (error) {
           throw new ScriptError(`${object.name!}: ${error instanceof Error ? error.message : String(error)}`);
@@ -2970,7 +2990,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         runSoundtrack = undefined;
         return action(target => target.setSoundtrack?.(undefined) ?? Promise.resolve());
       }
-      const draft = typeof sound === 'object' ? soundDrafts.get(sound as object) : undefined;
+      const draft = typeof sound === 'object' && soundDrafts.has(sound as object) ? soundInputOf(sound as object) : undefined;
       if (!draft) throw new ScriptError('soundtrack(sound) expects a SoundShader (or null to remove the sound).');
       let definition: SoundShaderDefinition;
       try {
@@ -2982,7 +3002,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       return action(target => target.setSoundtrack?.(definition) ?? Promise.resolve());
     },
     soundAnalysis: async (sound: unknown): Promise<object> => {
-      const draft = typeof sound === 'object' && sound !== null ? soundDrafts.get(sound) : undefined;
+      const draft = typeof sound === 'object' && sound !== null && soundDrafts.has(sound) ? soundInputOf(sound) : undefined;
       if (!draft) throw new ScriptError('soundAnalysis(sound) expects a SoundShader.');
       let definition: SoundShaderDefinition;
       try {
@@ -3615,6 +3635,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (typeof key !== 'string' || key === 'then') return undefined;
             if (key === 'toString') return () => 'SoundShader';
             if (!properties.includes(key)) throw new ScriptError(`SoundShader has no property "${key}". Properties: ${properties.join(', ')}.`);
+            if (key === 'emitters') return [...soundEmitters.get(handle) ?? []];
             const value = draft[key as SoundShaderProperty] ?? (SOUND_SHADER_DEFAULTS as Record<string, unknown>)[key];
             return Array.isArray(value) ? structuredClone(value) : value;
           },
@@ -3622,10 +3643,18 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (typeof key !== 'string' || !properties.includes(key)) {
               throw new ScriptError(`SoundShader has no editable property "${String(key)}". Properties: ${properties.join(', ')}.`);
             }
-            try {
-              (draft as Record<string, unknown>)[key] = validateSoundShaderProperty(key as SoundShaderProperty, value);
-            } catch (error) {
-              throw new ScriptError(`SoundShader.${key}: ${error instanceof Error ? error.message : String(error)}`);
+            if (key === 'emitters') {
+              if (!Array.isArray(value) || value.length > MAX_SOUND_EMITTERS || !value.every(item => objectHandles.has(item as object)
+                || (Array.isArray(item) && item.length === 3 && item.every(component => typeof component === 'number' && Number.isFinite(component))))) {
+                throw new ScriptError(`SoundShader.emitters expects at most ${MAX_SOUND_EMITTERS} scene objects or [x, y, z] positions.`);
+              }
+              soundEmitters.set(handle, value.map(item => (Array.isArray(item) ? [...item] : item)));
+            } else {
+              try {
+                (draft as Record<string, unknown>)[key] = validateSoundShaderProperty(key as SoundShaderProperty, value);
+              } catch (error) {
+                throw new ScriptError(`SoundShader.${key}: ${error instanceof Error ? error.message : String(error)}`);
+              }
             }
             // Fields and simulations reading its analysis are rebuilt with the new sound.
             if (liveObjects().some(object => object.implicitSound === handle

@@ -2,7 +2,12 @@
 // every audio sample on the GPU. Playback renders it ahead of the Web Audio clock in short blocks
 // (sample-exact, without end); video export renders the exported interval offline. Score notes reach
 // the shader through a storage buffer, with an engine library of instruments to play them.
+// Spatial sound: notes may carry a position and the sound may follow scene objects (emitters); the
+// listener is the camera along its keyframes (a SoundListener track), so `spatial()` gives each ear
+// its gain and arrival delay, the same in playback and export.
 import { checkUserWgsl, MAX_USER_WGSL_LENGTH, stripWgslComments } from '../scene/wgsl-source.ts';
+
+export type SoundVector = [number, number, number];
 
 export interface SoundNote {
   /** Start, in seconds. */
@@ -13,6 +18,14 @@ export interface SoundNote {
   midi: number;
   /** Normalized velocity, 0 to 1. */
   velocity: number;
+  /** Scene position the note is heard from (notePosition, spatialScore). */
+  position?: SoundVector;
+}
+
+/** Position of an emitter from `time` seconds (linear between keys, held before the first and after the last). */
+export interface SoundEmitterKey {
+  time: number;
+  position: SoundVector;
 }
 
 export interface SoundShaderDefinition {
@@ -25,18 +38,32 @@ export interface SoundShaderDefinition {
   notes: readonly SoundNote[];
   /** Wet level of the synthetic room reverberation applied after the shader, 0 (dry) to 1. */
   reverb: number;
+  /** Trajectories read by emitterPosition(i, time); absent when empty. */
+  emitters?: readonly (readonly SoundEmitterKey[])[];
+  /** Scene units per second travelled by sound (arrival delays, Doppler); absent at the default. */
+  speedOfSound?: number;
+  /** Outer-ear and shoulder echoes telling the elevation (spatialEcho); absent when off. */
+  elevation?: boolean;
 }
 
-export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes'>> & { notes?: readonly SoundNote[] };
+export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'emitters'>> & {
+  /** Velocity defaults to 1. */
+  notes?: readonly (Omit<SoundNote, 'velocity'> & { velocity?: number })[];
+  emitters?: readonly (readonly SoundEmitterKey[])[];
+};
 
-export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0 } as const;
-export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb'] as const;
+export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0, speedOfSound: 343, emitters: [], elevation: false } as const;
+export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation'] as const;
 export type SoundShaderProperty = typeof SOUND_SHADER_PROPERTIES[number];
 export const MAX_SOUND_SECONDS = 3600;
 /** Timeline length given to a sound without end. */
 export const ENDLESS_SOUND_SECONDS = 600;
 export const MAX_SOUND_EXPORT_SECONDS = 180;
 const MAX_SOUND_NOTES = 100_000;
+export const MAX_SOUND_EMITTERS = 64;
+const MAX_EMITTER_KEYS = 100_000;
+/** Arrival delays are capped (1 s: 343 m at the speed of sound in air). */
+export const MAX_SOUND_DELAY = 1;
 /** Library voices die away within this time after the written end of their note. */
 const NOTE_TAIL_SECONDS = 0.5;
 const REVERB_SECONDS = 1.8;
@@ -44,7 +71,9 @@ export const SOUND_INSTRUMENTS = ['SINE', 'TRIANGLE', 'SQUARE', 'PIANO', 'ORGAN'
 /** Functions and constants the engine declares for every sound shader. */
 export const SOUND_HELPERS = [
   'sampleRate', 'noteCount', 'noteAt', 'firstNoteFrom', 'firstActiveNote', 'midiHz', 'noiseAt',
-  'instrumentVoice', 'scoreInstrument', ...SOUND_INSTRUMENTS,
+  'instrumentVoice', 'scoreInstrument', 'listenerPosition', 'emitterCount', 'emitterPosition', 'notePosition',
+  'spatial', 'spatialDirection', 'spatialEchoCount', 'spatialEcho', 'emitterSource', 'emitterSpatial', 'spatialVoice', 'spatialScore',
+  ...SOUND_INSTRUMENTS,
 ] as const;
 
 const MAIN_SOUND_SIGNATURE = /\bfn\s+mainSound\s*\(\s*\w+\s*:\s*i32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec2(?:f|<f32>)/;
@@ -60,18 +89,40 @@ function checkSoundCode(value: unknown): string {
   return value.replace(/\r\n?/g, '\n');
 }
 
+const isVector = (value: unknown): value is SoundVector =>
+  Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item));
+
+function checkEmitters(value: unknown): SoundEmitterKey[][] {
+  if (!Array.isArray(value) || value.length > MAX_SOUND_EMITTERS) throw new RangeError(`emitters must be an array of at most ${MAX_SOUND_EMITTERS} trajectories.`);
+  let total = 0;
+  return value.map((keys, index) => {
+    if (!Array.isArray(keys) || !keys.length) throw new TypeError(`emitters[${index}] must be a non-empty array of { time, position } keys.`);
+    total += keys.length;
+    if (total > MAX_EMITTER_KEYS) throw new RangeError(`emitters hold at most ${MAX_EMITTER_KEYS} keys.`);
+    return keys.map((key: unknown, k): SoundEmitterKey => {
+      const { time, position } = (typeof key === 'object' && key !== null ? key : {}) as Record<string, unknown>;
+      if (typeof time !== 'number' || !Number.isFinite(time) || time < 0 || !isVector(position)
+        || (k > 0 && time <= (keys[k - 1] as SoundEmitterKey).time)) {
+        throw new RangeError(`emitters[${index}][${k}] needs a time >= 0 after the previous key and a position of 3 finite numbers.`);
+      }
+      return { time, position: [...position] as SoundVector };
+    });
+  });
+}
+
 function checkNotes(value: unknown): SoundNote[] {
   if (!Array.isArray(value) || value.length > MAX_SOUND_NOTES) throw new RangeError(`notes must be an array of at most ${MAX_SOUND_NOTES} notes.`);
   const notes = value.map((item, index): SoundNote => {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new TypeError(`notes[${index}] must be an object.`);
-    const { time, duration, midi, velocity = 1 } = item as Record<string, unknown>;
+    const { time, duration, midi, velocity = 1, position } = item as Record<string, unknown>;
     if (typeof time !== 'number' || !Number.isFinite(time) || time < 0
       || typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0 || time + duration > MAX_SOUND_SECONDS
       || typeof midi !== 'number' || !Number.isFinite(midi) || midi < 0 || midi > 127
       || typeof velocity !== 'number' || !Number.isFinite(velocity) || velocity < 0 || velocity > 1) {
       throw new RangeError(`notes[${index}] needs time >= 0, duration > 0 (ending by ${MAX_SOUND_SECONDS} s), midi 0 to 127 and velocity 0 to 1.`);
     }
-    return { time, duration, midi, velocity };
+    if (position !== undefined && !isVector(position)) throw new RangeError(`notes[${index}].position must be 3 finite numbers.`);
+    return { time, duration, midi, velocity, ...(position === undefined ? {} : { position: [...position] as SoundVector }) };
   });
   return notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
 }
@@ -95,6 +146,16 @@ export function validateSoundShaderProperty<K extends SoundShaderProperty>(name:
     case 'reverb':
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw new RangeError('reverb must be a number from 0 to 1.');
       return value as SoundShaderInput[K];
+    case 'emitters':
+      return checkEmitters(value) as unknown as SoundShaderInput[K];
+    case 'speedOfSound':
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1e9) {
+        throw new RangeError('speedOfSound must be a positive number of scene units per second.');
+      }
+      return value as SoundShaderInput[K];
+    case 'elevation':
+      if (typeof value !== 'boolean') throw new TypeError('elevation must be a boolean.');
+      return value as SoundShaderInput[K];
     default:
       throw new TypeError(`SoundShader has no property '${String(name)}'.`);
   }
@@ -103,13 +164,24 @@ export function validateSoundShaderProperty<K extends SoundShaderProperty>(name:
 export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinition {
   if (input.code === undefined) throw new TypeError('SoundShader needs code declaring fn mainSound(samp: i32, time: f32) -> vec2f.');
   const duration = validateSoundShaderProperty('duration', input.duration);
+  const emitters = validateSoundShaderProperty('emitters', input.emitters ?? [])!;
+  const speedOfSound = validateSoundShaderProperty('speedOfSound', input.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound)!;
   return {
     code: validateSoundShaderProperty('code', input.code)!,
     sampleRate: validateSoundShaderProperty('sampleRate', input.sampleRate ?? SOUND_SHADER_DEFAULTS.sampleRate)!,
     ...(duration === undefined ? {} : { duration }),
-    notes: validateSoundShaderProperty('notes', input.notes ?? [])!,
+    notes: checkNotes(input.notes ?? []),
     reverb: validateSoundShaderProperty('reverb', input.reverb ?? SOUND_SHADER_DEFAULTS.reverb)!,
+    // Defaults stay implicit: a sound without spatial settings keeps its identity (caches, saved scenes).
+    ...(emitters.length ? { emitters } : {}),
+    ...(speedOfSound === SOUND_SHADER_DEFAULTS.speedOfSound ? {} : { speedOfSound }),
+    ...(validateSoundShaderProperty('elevation', input.elevation ?? false) ? { elevation: true } : {}),
   };
+}
+
+/** Whether the sound places notes or emitters in the scene (their arrival delays lengthen it). */
+export function isSpatialSound(sound: SoundShaderDefinition): boolean {
+  return !!sound.emitters?.length || sound.notes.some(note => note.position);
 }
 
 /** End of the sound in seconds (with the reverberation tail), or undefined for a sound without end. */
@@ -117,7 +189,7 @@ export function soundShaderEnd(sound: SoundShaderDefinition): number | undefined
   if (sound.duration !== undefined) return sound.duration;
   if (!sound.notes.length) return undefined;
   const last = Math.max(...sound.notes.map(note => note.time + note.duration));
-  return Math.min(MAX_SOUND_SECONDS, last + NOTE_TAIL_SECONDS + (sound.reverb > 0 ? REVERB_SECONDS : 0));
+  return Math.min(MAX_SOUND_SECONDS, last + NOTE_TAIL_SECONDS + (sound.reverb > 0 ? REVERB_SECONDS : 0) + (isSpatialSound(sound) ? MAX_SOUND_DELAY : 0));
 }
 
 /** Engine declarations appended to the user code (so compiler line numbers stay the user's). */
@@ -126,6 +198,12 @@ struct MxSoundParams { start: i32, count: u32, rate: f32, noteCount: u32, longes
 @group(0) @binding(0) var<uniform> mxSound: MxSoundParams;
 @group(0) @binding(1) var<storage, read_write> mxSoundOut: array<vec2f>;
 @group(0) @binding(2) var<storage, read> mxSoundNotes: array<vec4f>;
+// Spatial data (SoundSpace): header (emitters, notes, speed of sound, first note position), options
+// (elevation cues), emitter directory (first key, key count), keys (time, position), note positions
+// (xyz, 1 when placed).
+@group(0) @binding(3) var<storage, read> mxSoundSpace: array<vec4f>;
+// Listener track (SoundListener): header (frames, frames per second), then eye, right and forward per frame.
+@group(0) @binding(4) var<storage, read> mxSoundListener: array<vec4f>;
 
 const SINE = 0;
 const TRIANGLE = 1;
@@ -136,6 +214,11 @@ const SAX = 5;
 const mxSoundTau = 6.283185307;
 const mxSoundPianoPartials = array<f32, 12>(1.0, 0.55, 0.32, 0.22, 0.14, 0.1, 0.07, 0.05, 0.035, 0.025, 0.018, 0.012);
 const mxSoundOrganPartials = array<f32, 8>(1.0, 0.62, 0.34, 0.42, 0.12, 0.2, 0.0, 0.16);
+// Outer-ear echoes (Brown & Duda 1998): gains, delay amplitudes and offsets (samples at 44.1 kHz), elevation scale.
+const mxSoundPinnaGain = array<f32, 5>(0.5, -1.0, 0.5, -0.25, 0.25);
+const mxSoundPinnaA = array<f32, 5>(1.0, 5.0, 5.0, 5.0, 5.0);
+const mxSoundPinnaB = array<f32, 5>(2.0, 4.0, 7.0, 11.0, 13.0);
+const mxSoundPinnaD = array<f32, 5>(1.0, 0.5, 0.5, 0.5, 0.5);
 const mxSoundSaxPartials = array<f32, 15>(1.0, 0.9, 0.62, 0.55, 0.42, 0.33, 0.27, 0.2, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04, 0.03);
 
 fn sampleRate() -> f32 { return mxSound.rate; }
@@ -270,6 +353,133 @@ fn scoreInstrument(instrument: i32, samp: i32) -> f32 {
   return s;
 }
 
+// Listener at time: eye (k = 0), right (1) or forward (2), linear between the frames of its track.
+fn mxSoundListen(time: f32, k: u32) -> vec3f {
+  let head = mxSoundListener[0];
+  let last = max(u32(head.x), 1u) - 1u;
+  let x = clamp(time * head.y, 0.0, f32(last));
+  let i = min(u32(x), last);
+  let j = min(i + 1u, last);
+  return mix(mxSoundListener[1u + 3u * i + k].xyz, mxSoundListener[1u + 3u * j + k].xyz, x - f32(i));
+}
+fn listenerPosition(time: f32) -> vec3f { return mxSoundListen(time, 0u); }
+fn emitterCount() -> u32 { return u32(mxSoundSpace[0].x); }
+// Position of emitter i (sound.emitters) at time, linear between its keys.
+fn emitterPosition(i: u32, time: f32) -> vec3f {
+  if (i >= emitterCount()) { return vec3f(0.0); }
+  let entry = mxSoundSpace[2u + i];
+  let first = u32(entry.x);
+  let count = u32(entry.y);
+  var lo = 0u;
+  var hi = count;
+  loop {
+    if (lo >= hi) { break; }
+    let mid = (lo + hi) / 2u;
+    if (mxSoundSpace[first + mid].x <= time) { lo = mid + 1u; } else { hi = mid; }
+  }
+  let a = mxSoundSpace[first + max(lo, 1u) - 1u];
+  let b = mxSoundSpace[first + min(lo, count - 1u)];
+  return mix(a.yzw, b.yzw, clamp((time - a.x) / max(b.x - a.x, 1e-6), 0.0, 1.0));
+}
+// Position of note i (xyz) and 1 when the note has one, else 0.
+fn notePosition(i: u32) -> vec4f {
+  if (i >= mxSound.noteCount) { return vec4f(0.0); }
+  return mxSoundSpace[u32(mxSoundSpace[0].w) + i];
+}
+// A sound emitted at position and heard at time: ear gains (x: left, y: right) and arrival delays in
+// seconds (z, w). Gains fall as 1 / distance beyond 1 unit, the far ear is shadowed and sources
+// behind are a little duller; delays are distance / speed of sound (capped at 1 s) plus the
+// interaural time difference of a 8.75 cm head (Woodworth). A delay that changes gives the Doppler shift.
+fn spatial(position: vec3f, time: f32) -> vec4f {
+  let offset = position - mxSoundListen(time, 0u);
+  let d = length(offset);
+  let forward = mxSoundListen(time, 2u);
+  let dir = select(forward, offset / d, d > 1e-4);
+  let side = clamp(dot(dir, mxSoundListen(time, 1u)), -1.0, 1.0);
+  let itd = 0.0875 / 343.0 * (asin(side) + side);
+  let delay = min(d / mxSoundSpace[0].z, 1.0);
+  let gain = (0.85 + 0.15 * smoothstep(-1.0, 0.0, dot(dir, forward))) / max(d, 1.0);
+  return vec4f(gain * sqrt(1.0 - 0.8 * side), gain * sqrt(1.0 + 0.8 * side), max(delay + 0.5 * itd, 0.0), max(delay - 0.5 * itd, 0.0));
+}
+// Direction of a sound emitted at position and heard at time, in the listener's frame: azimuth
+// (x, radians from the front, positive to the right, -π to π) and elevation (y, positive above).
+fn spatialDirection(position: vec3f, time: f32) -> vec2f {
+  let forward = mxSoundListen(time, 2u);
+  let right = mxSoundListen(time, 1u);
+  let offset = position - mxSoundListen(time, 0u);
+  let d = length(offset);
+  let dir = select(forward, offset / d, d > 1e-4);
+  return vec2f(atan2(dot(dir, right), dot(dir, forward)), asin(clamp(dot(dir, cross(right, forward)), -1.0, 1.0)));
+}
+// Echoes heard per ear: 1 (the direct sound), or 7 with sound.elevation.
+fn spatialEchoCount() -> u32 { return select(1u, 7u, mxSoundSpace[1].x > 0.5); }
+// Echo n of a sound coming from direction (spatialDirection): extra delay in seconds (x) and gain (y).
+// Echo 0 is the direct sound. With sound.elevation, echoes 1 to 5 are the reflections of the outer
+// ear and 6 the shoulder's (Brown & Duda structural model, 1998): their delays move with the
+// elevation and the azimuth, carving the spectral notches that tell above from below and front from back.
+fn spatialEcho(direction: vec2f, n: u32) -> vec2f {
+  if (n == 0u) { return vec2f(0.0, 1.0); }
+  if (n >= spatialEchoCount()) { return vec2f(0.0); }
+  if (n <= 5u) {
+    let k = n - 1u;
+    // Delay in samples at 44.1 kHz: A cos(θ / 2) sin(D (90° - φ)) + B.
+    let samples = mxSoundPinnaA[k] * cos(0.5 * direction.x) * sin(mxSoundPinnaD[k] * (1.5707963 - direction.y)) + mxSoundPinnaB[k];
+    return vec2f(samples / 44100.0, mxSoundPinnaGain[k]);
+  }
+  // Shoulder: 1.2 ms (180° - θ) / 180° (1 - 0.00004 ((φ - 80°) 180° / (180° + θ))²), none from below.
+  let theta = degrees(abs(direction.x));
+  let ratio = (degrees(direction.y) - 80.0) * 180.0 / (180.0 + theta);
+  let ms = 1.2 * (180.0 - theta) / 180.0 * (1.0 - 0.00004 * ratio * ratio);
+  return vec2f(max(ms, 0.0) * 0.001, 0.25 * smoothstep(-0.6, -0.2, direction.y) * smoothstep(0.05, 0.2, ms));
+}
+// Where emitter i was when the sound heard at time left it: the delay is solved by fixed-point steps
+// (exact Doppler shift for a moving source slower than sound).
+fn emitterSource(i: u32, time: f32) -> vec3f {
+  let eye = mxSoundListen(time, 0u);
+  var delay = 0.0;
+  for (var k = 0; k < 4; k++) { delay = min(distance(emitterPosition(i, time - delay), eye) / mxSoundSpace[0].z, 1.0); }
+  return emitterPosition(i, time - delay);
+}
+// Ears of emitter i heard at time (spatial() from emitterSource()).
+fn emitterSpatial(i: u32, time: f32) -> vec4f { return spatial(emitterSource(i, time), time); }
+// A library note heard through ears s (spatial()) and echoes from direction (spatialEcho): each ear
+// plays each echo delayed, between two samples.
+fn mxSoundEars(instrument: i32, note: vec4f, s: vec4f, direction: vec2f, echoes: u32, samp: i32) -> vec2f {
+  var out = vec2f(0.0);
+  // One voice call site (drivers inline every call): k = 4 × echo + 2 × ear + neighbour sample.
+  for (var k = 0u; k < 4u * echoes; k++) {
+    let echo = spatialEcho(direction, k / 4u);
+    let ear = (k / 2u) % 2u;
+    let delayed = f32(samp) - (s[2u + ear] + echo.x) * mxSound.rate;
+    let base = floor(delayed);
+    let w = select(1.0 - (delayed - base), delayed - base, k % 2u == 1u) * echo.y;
+    if (w != 0.0) { out[ear] += s[ear] * w * instrumentVoice(instrument, note, i32(base) + i32(k % 2u)); }
+  }
+  return out;
+}
+// One note of a library instrument at sample samp, heard from position.
+fn spatialVoice(instrument: i32, note: vec4f, position: vec3f, samp: i32) -> vec2f {
+  let t = f32(samp) / mxSound.rate;
+  return mxSoundEars(instrument, note, spatial(position, t), spatialDirection(position, t), spatialEchoCount(), samp);
+}
+// Every score note at sample samp: notes with a position are heard from it, the others in the middle.
+fn spatialScore(instrument: i32, samp: i32) -> vec2f {
+  let t = f32(samp) / mxSound.rate;
+  var i = firstNoteFrom(t - mxSound.longest - ${(NOTE_TAIL_SECONDS + MAX_SOUND_DELAY).toFixed(1)});
+  var out = vec2f(0.0);
+  for (var k = 0; k < 1024; k++) {
+    if (i >= mxSound.noteCount) { break; }
+    let note = mxSoundNotes[i];
+    if (note.x > t) { break; }
+    let place = notePosition(i);
+    let placed = place.w > 0.0;
+    out += mxSoundEars(instrument, note, select(vec4f(1.0, 1.0, 0.0, 0.0), spatial(place.xyz, t), placed),
+      spatialDirection(place.xyz, t), select(1u, spatialEchoCount(), placed), samp);
+    i++;
+  }
+  return out;
+}
+
 @compute @workgroup_size(64)
 fn mxSoundMain(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= mxSound.count) { return; }
@@ -280,6 +490,51 @@ fn mxSoundMain(@builtin(global_invocation_id) id: vec3u) {
 
 export function soundShaderWgsl(code: string): string {
   return `${code}\n${SOUND_LIBRARY_WGSL}`;
+}
+
+/** A listener pose: the camera eye and the point it looks at (Y up). */
+export interface SoundListenerPose { eye: SoundVector; target: SoundVector }
+
+/** Listener track: `frames` holds eye, right and forward (vec4 each) per frame, `rate` frames per second. */
+export interface SoundListener { rate: number; frames: Float32Array }
+
+/** Listener frames per second of a moving camera. */
+export const SOUND_LISTENER_RATE = 60;
+
+/** Track of listener poses taken every 1 / rate seconds from 0 (one pose: a still listener). */
+export function soundListener(poses: readonly SoundListenerPose[], rate = SOUND_LISTENER_RATE): SoundListener {
+  if (!poses.length) throw new RangeError('A sound listener needs at least one pose.');
+  const frames = new Float32Array(poses.length * 12);
+  poses.forEach(({ eye, target }, i) => {
+    let forward = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
+    let length = Math.hypot(...forward);
+    forward = length > 1e-9 ? forward.map(value => value / length) : [0, 0, -1];
+    // right = forward × up (Y up); looking straight up or down keeps +X.
+    let right = [-forward[2]!, 0, forward[0]!];
+    length = Math.hypot(...right);
+    right = length > 1e-6 ? right.map(value => value / length) : [1, 0, 0];
+    frames.set([...eye, 0, ...right, 0, ...forward, 0], i * 12);
+  });
+  return { rate, frames };
+}
+
+/** At the origin, looking down -Z: the listener of renders without a camera (analysis). */
+export const DEFAULT_SOUND_LISTENER = soundListener([{ eye: [0, 0, 0], target: [0, 0, -1] }]);
+
+/** Spatial data of a sound (see mxSoundSpace): emitters, their keys and the note positions. */
+export function soundSpaceData(sound: SoundShaderDefinition): Float32Array {
+  const emitters = sound.emitters ?? [];
+  const keys = emitters.reduce((sum, track) => sum + track.length, 0);
+  const notesAt = 2 + emitters.length + keys;
+  const data = new Float32Array((notesAt + Math.max(1, sound.notes.length)) * 4);
+  data.set([emitters.length, sound.notes.length, sound.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound, notesAt, sound.elevation ? 1 : 0]);
+  let next = 2 + emitters.length;
+  emitters.forEach((track, i) => {
+    data.set([next, track.length], (2 + i) * 4);
+    for (const key of track) data.set([key.time, ...key.position], 4 * next++);
+  });
+  sound.notes.forEach((note, i) => { if (note.position) data.set([...note.position, 1], (notesAt + i) * 4); });
+  return data;
 }
 
 /** Samples per GPU dispatch (64-thread workgroups, under the 65535 workgroup limit). */
@@ -296,6 +551,8 @@ function soundBindGroupLayout(device: GPUDevice): GPUBindGroupLayout {
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
       ],
     });
     bindGroupLayouts.set(device, layout);
@@ -312,7 +569,10 @@ export class SoundShaderRenderer {
   readonly sound: SoundShaderDefinition;
   readonly #pipeline: GPUComputePipeline;
   readonly #notes: GPUBuffer;
+  readonly #space: GPUBuffer;
   readonly #params: GPUBuffer;
+  #listener: GPUBuffer | undefined;
+  #listenerData: SoundListener | undefined;
   #queue: Promise<unknown> = Promise.resolve();
 
   private constructor(device: GPUDevice, sound: SoundShaderDefinition, pipeline: GPUComputePipeline) {
@@ -323,6 +583,9 @@ export class SoundShaderRenderer {
     sound.notes.forEach((note, i) => notes.set([note.time, note.duration, note.midi, note.velocity], i * 4));
     this.#notes = device.createBuffer({ label: 'sound shader notes', size: notes.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.#notes, 0, notes);
+    const space = soundSpaceData(sound);
+    this.#space = device.createBuffer({ label: 'sound shader space', size: space.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.#space, 0, space);
     this.#params = device.createBuffer({ label: 'sound shader params', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -339,14 +602,30 @@ export class SoundShaderRenderer {
     return new SoundShaderRenderer(device, sound, pipeline);
   }
 
-  /** Stereo samples [start, start + count) of the shader, interleaved (left, right). */
-  render(start: number, count: number): Promise<Float32Array> {
+  /** Stereo samples [start, start + count) of the shader, interleaved (left, right), heard by `listener`. */
+  render(start: number, count: number, listener: SoundListener = DEFAULT_SOUND_LISTENER): Promise<Float32Array> {
     if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(count) || count < 0 || start + count > 2 ** 31 - 1) {
       return Promise.reject(new RangeError('Sound sample range is outside the supported range.'));
     }
-    const result = this.#queue.then(() => this.#render(start, count));
+    const result = this.#queue.then(() => {
+      this.#setListener(listener);
+      return this.#render(start, count);
+    });
     this.#queue = result.catch(() => {});
     return result;
+  }
+
+  #setListener(listener: SoundListener): void {
+    if (listener === this.#listenerData) return;
+    const data = new Float32Array(4 + listener.frames.length);
+    data.set([listener.frames.length / 12, listener.rate]);
+    data.set(listener.frames, 4);
+    if (!this.#listener || this.#listener.size < data.byteLength) {
+      this.#listener?.destroy();
+      this.#listener = this.device.createBuffer({ label: 'sound shader listener', size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    }
+    this.device.queue.writeBuffer(this.#listener, 0, data);
+    this.#listenerData = listener;
   }
 
   async #render(start: number, count: number): Promise<Float32Array> {
@@ -371,6 +650,8 @@ export class SoundShaderRenderer {
             { binding: 0, resource: { buffer: this.#params } },
             { binding: 1, resource: { buffer: output } },
             { binding: 2, resource: { buffer: this.#notes } },
+            { binding: 3, resource: { buffer: this.#space } },
+            { binding: 4, resource: { buffer: this.#listener! } },
           ],
         });
         const encoder = this.device.createCommandEncoder({ label: 'sound shader' });
@@ -401,6 +682,8 @@ export class SoundShaderRenderer {
 
   destroy(): void {
     this.#notes.destroy();
+    this.#space.destroy();
+    this.#listener?.destroy();
     this.#params.destroy();
   }
 }
@@ -474,6 +757,7 @@ export class SoundShaderPlayback {
   readonly #sound: SoundShaderDefinition;
   readonly #renderer: () => Promise<SoundShaderRenderer>;
   readonly #onError: (error: unknown) => void;
+  readonly #listener: () => SoundListener;
   #context: AudioContext | undefined;
   #output: GainNode | undefined;
   #input: GainNode | undefined;
@@ -484,10 +768,13 @@ export class SoundShaderPlayback {
   #playing = false;
   #muted = false;
 
-  constructor(sound: SoundShaderDefinition, renderer: () => Promise<SoundShaderRenderer>, onError: (error: unknown) => void = () => {}) {
+  /** `listener` gives the listener track of each block as it is rendered (the camera, see soundListener). */
+  constructor(sound: SoundShaderDefinition, renderer: () => Promise<SoundShaderRenderer>, onError: (error: unknown) => void = () => {},
+    listener: () => SoundListener = () => DEFAULT_SOUND_LISTENER) {
     this.#sound = sound;
     this.#renderer = renderer;
     this.#onError = onError;
+    this.#listener = listener;
   }
 
   get playing(): boolean {
@@ -567,7 +854,7 @@ export class SoundShaderPlayback {
     const rate = this.#sound.sampleRate;
     const end = this.#sound.duration ?? soundShaderEnd(this.#sound);
     const count = Math.min(Math.round(BLOCK_SECONDS * rate), end === undefined ? Infinity : Math.round(end * rate) - sample);
-    return count > 0 ? renderer.render(sample, count) : Promise.resolve(undefined);
+    return count > 0 ? renderer.render(sample, count, this.#listener()) : Promise.resolve(undefined);
   }
 
   /** Starts a block at context time `at` (skipping what is already late); returns the next block's time. */
@@ -618,8 +905,9 @@ export class SoundShaderPlayback {
   }
 }
 
-/** Offline render of [start, start + duration) seconds, reverberation included, for video export. */
-export async function renderSoundShaderAudio(renderer: SoundShaderRenderer, start: number, duration: number): Promise<AudioBuffer> {
+/** Offline render of [start, start + duration) seconds heard by `listener`, reverberation included, for video export. */
+export async function renderSoundShaderAudio(renderer: SoundShaderRenderer, start: number, duration: number,
+  listener: SoundListener = DEFAULT_SOUND_LISTENER): Promise<AudioBuffer> {
   if (!Number.isFinite(start) || start < 0 || !Number.isFinite(duration) || duration <= 0 || duration > MAX_SOUND_EXPORT_SECONDS) {
     throw new Error(`Audio export duration must be in (0, ${MAX_SOUND_EXPORT_SECONDS}] seconds.`);
   }
@@ -633,7 +921,7 @@ export async function renderSoundShaderAudio(renderer: SoundShaderRenderer, star
   // The reverberation of what played just before the interval is heard at its start.
   const preroll = sound.reverb > 0 ? Math.min(first, Math.ceil(REVERB_SECONDS * rate)) : 0;
   const last = Math.min(first + frames, end === undefined ? Infinity : Math.round(end * rate));
-  const samples = await renderer.render(first - preroll, Math.max(0, last - first + preroll));
+  const samples = await renderer.render(first - preroll, Math.max(0, last - first + preroll), listener);
   const context = new Offline(2, preroll + frames, rate);
   const source = context.createBufferSource();
   source.buffer = audioBuffer(context, samples, rate);

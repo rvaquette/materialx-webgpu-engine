@@ -3,6 +3,58 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 46 : son spatialisé 3D
+
+Le `SoundShader` entend la scène depuis la caméra : chaque note peut être
+placée, des objets peuvent émettre, et chaque oreille reçoit son gain et son
+retard. Tout est calculé en WGSL dans le shader de son, si bien que la lecture
+et l'export vidéo produisent le même son.
+
+**Réalisation :** [script](../examples/scripts/p46-ronde-sonore.js) et
+[image](images/p46/p46-ronde-sonore.png). Huit cloches en cercle sonnent tour à
+tour autour d'une caméra qui tourne : la ronde passe d'une oreille à l'autre et
+derrière la tête. Une luciole bourdonnante décrit un huit qui frôle la caméra,
+avec son effet Doppler, et passe au-dessus puis en dessous d'elle (indice de
+hauteur). Les pas de [araignee.js](../examples/scripts/araignee.js) s'entendent
+depuis le point où chaque pied se pose, en contrebas.
+
+![Cloches dorées en cercle et trajectoire en huit d'une luciole](images/p46/p46-ronde-sonore.png)
+
+- **Auditeur :** la caméra. Sa trajectoire le long des clés est échantillonnée
+  à 60 Hz dans un storage buffer (œil, droite, avant) ; sans clés, c'est la
+  caméra du moment, relue à chaque bloc de son.
+- **Sources :** `position` facultative des notes, et `sound.emitters` (objets
+  scriptés, de leur `translate` ou leurs `translateKeyframes`, ou positions
+  fixes), placés avec les notes dans un second storage buffer.
+- **WGSL :** `spatial(position, time)` donne gains et retards par oreille :
+  atténuation en 1/distance, ombre de la tête (jusqu'à 9,5 dB), son de dos
+  assourdi, retard distance / `speedOfSound` plus différence interaurale de
+  Woodworth (0,66 ms au plus). `emitterSpatial(i, time)` résout le retard par
+  point fixe à partir de la position au départ du son : Doppler exact d'une
+  source en mouvement. `spatialScore` et `spatialVoice` jouent les instruments
+  de la bibliothèque, chaque oreille interpolée entre deux échantillons, avec un
+  seul site d'appel des voix (compilation rapide).
+- **Indice de hauteur** (`sound.elevation`) : modèle structurel de Brown et
+  Duda (1998), cinq échos d'oreille externe (0,05 à 0,4 ms) et un écho d'épaule
+  dont les retards suivent l'élévation et l'azimut ; ils creusent les creux
+  spectraux qui distinguent le haut du bas et l'avant de l'arrière.
+  `spatialDirection`, `spatialEcho` et `emitterSource` servent aux voix écrites
+  dans le script, une seule boucle gardant un seul appel de la voix. Coût
+  environ ×7 par son placé ; effet générique, surtout audible au casque sur des
+  sons riches en aigus.
+- **Décision :** pas de `PannerNode` HRTF. Il aurait donné une réponse plus
+  immédiate à la souris, mais pas le même son en lecture et en export, ni de
+  Doppler ; la proposition `x.sound = …` est devenue `sound.emitters`, `sound`
+  désignant déjà sur une `ImplicitSurface` le son qu'elle analyse.
+- **Limites :** pas de filtrage spectral de l'ombre de la tête ; échos d'oreille
+  identiques devant-dessus et derrière ; retards plafonnés à 1 s ; l'analyse
+  (P45) entend depuis l'origine.
+- **Tests :** validation, données GPU et repère de l'auditeur (vitest), API de
+  script (`emitters` résolus depuis des objets animés), et sur GPU : écart
+  interaural de temps et de niveau, gain en distance, Doppler à 621 Hz pour une
+  source à 440 Hz approchant à 100 unités/s, retards des échos d'oreille selon
+  la hauteur et écho d'épaule des seules sources au-dessus (Playwright, WebGPU).
+
 ## Priorité 45 : visuels pilotés par le son (audio-réactif)
 
 Le son d'un `SoundShader` étant déterministe, son niveau et son spectre sont

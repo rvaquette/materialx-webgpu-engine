@@ -338,6 +338,7 @@ Options de `new ImplicitSurface({ … })` :
 | `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005) | Pas maximum par rayon, tolérance de contact relative à la distance, réduction des pas (0,6–0,9 pour un champ non exact : `smin`, déformations, ellipsoïdes), écart des sondes de la normale. |
 | `follow: true` | La boîte suit la caméra en X/Z, le champ reste fixe dans le monde : un sol ou un relief défini partout paraît **infini** sans agrandir la boîte (ex. `bounds: { min: [-30, -0.05, -30], max: [30, 6, 30] }`). Les rayons un peu sous l'horizon sortent alors par les côtés de la boîte **avant** de toucher le sol et arrivent dans `sky()` avec `rd.y < 0` : `sky` doit rester continu de part et d'autre de l'horizon (jamais de `select(…, rd.y >= 0.0)`), et la brume de `shade` doit être totale avant le bord (distance de brume ≈ 2/3 de la demi-largeur de la boîte). |
 | `simulation: sim` | Lit les buffers d'une `Simulation` (§11) : `gridLoad`, `gridInput`… disponibles dans `sdf`, `attributes`, `shade`, `sky`. |
+| `sound: s` | Lit l'analyse d'un `SoundShader` : `audioLevel(time)` et `audioSpectrum(time, x)` dans [0, 1] (x = position logarithmique de 30 Hz à 16 kHz), mêmes valeurs en lecture et en export ; aussi propriété de `Simulation`. En JavaScript : `a = await soundAnalysis(s)`, puis `a.level(t)`, `a.spectrum(t, x)` pour des clés. |
 | `material`, `translate`, `rotate`, `scale`, `visible` | Comme une primitive. |
 
 Fonctions WGSL optionnelles supplémentaires (raster seulement ; le path tracer les ignore et éclaire
@@ -995,5 +996,6 @@ la libérer) et par une clé par image pour la vidéo (§7).
 Si l'utilisateur te fournit `SCRIPT_REFERENCE.md` (référence exhaustive des commandes), elle fait
 foi pour les détails : shaders d'environnement et de post-traitement (`environment()`,
 `postprocess()`), buffers 3D et lectures binaires des simulations, cheveux (`HairSystem`), son
-(`SoundShader`), partitions (`scoreImage`), chargement de scènes USD/glTF (`scene()`), variantes et
+(`SoundShader` ; son spatialisé depuis la caméra : notes avec `position`, `sound.emitters = [objet]`,
+`spatial()`, `spatialScore()`, `emitterSpatial()`, indice de hauteur `elevation: true` et `spatialEcho()`), partitions (`scoreImage`), chargement de scènes USD/glTF (`scene()`), variantes et
 paramètres de matériaux.

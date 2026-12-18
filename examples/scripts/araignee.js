@@ -33,8 +33,10 @@
 // hors Recherche (Play : marche, Stop : arrêt, curseur : instant, boucle sur le parcours).
 // Touches : V vue suivante, F suivi caméra, R nouveau parcours.
 // Son (« Play with sound ») : un léger bruit à chaque pied qui se pose, sourd en vue corps,
-// métallique en vues squelette et robot ; chaque patte sonne de son côté (stéréo). Un SoundShader
-// WGSL le synthétise à partir des instants de pose calculés par la marche JavaScript.
+// métallique en vues squelette et robot ; chaque pied s'entend depuis l'endroit où il se pose, par
+// rapport à la caméra (son spatialisé : notes avec position, spatial(), indice de hauteur par les
+// échos de l'oreille, spatialEcho). Un SoundShader WGSL le
+// synthétise à partir des instants et des points de pose calculés par la marche JavaScript.
 const mobile = capabilities()?.mobile === true;
 const VIEW = "corps"; // vue de départ : "corps", "squelette" ou "robot" (liste Vue ou touche V ensuite)
 const MODE = "raster"; // moteur des vues animées : "raster" ou "pathtracing" (le robot est en path tracing)
@@ -1139,7 +1141,8 @@ clockKeeper = new Sphere({ radius: 0.01, translate: [0, -1, 0], visible: false, 
 // Un pied se pose quand raw / STRIDE + décalage de sa patte franchit un entier (fin du vol), s'il
 // s'est déplacé : à l'arrêt, au bout du chemin, les pattes ne sonnent plus. Les instants viennent de
 // la marche JavaScript sur le parcours aléatoire (celui de la barre de temps). Chaque pose est une
-// note : début, durée, hauteur = 60 + indice de patte (0..3 gauche, 4..7 droite), vélocité.
+// note : début, durée, hauteur = 60 + indice de patte (0..3 gauche, 4..7 droite), vélocité, et
+// position du pied posé.
 const STEP_VOLUME = 0.5;
 const STEP_RING = 0.3; // secondes : durée d'un pas sonore (assez pour l'extinction des deux timbres)
 const travelledJs = t => SPEED * (t + 0.6 * Math.sin(0.9 * t) / 0.9);
@@ -1165,13 +1168,14 @@ const footfallNotes = () => {
         if (travelledJs(mid) < landing) lo = mid;
         else hi = mid;
       }
-      if (hi + STEP_RING < end) notes.push({ time: hi, duration: STEP_RING, midi: 60 + leg, velocity: 0.7 + 0.3 * hash01Js(seed * 977 + leg * 131 + n) });
+      if (hi + STEP_RING < end) notes.push({ time: hi, duration: STEP_RING, midi: 60 + leg, velocity: 0.7 + 0.3 * hash01Js(seed * 977 + leg * 131 + n), position: to });
     }
   }
   return notes;
 };
 // Synthèse : coup grave et frottement étouffé (corps), ou petits chocs métalliques sans hauteur
-// (squelette, robot) ; la patte gauche sonne à gauche, la droite à droite.
+// (squelette, robot) ; chaque oreille entend le pied avec son gain et son retard (spatial()),
+// depuis la caméra, à travers les échos de l'oreille externe qui le placent en contrebas.
 const stepSoundCode = metallic => /* wgsl */ `
 const TAU: f32 = 6.283185307;
 const GAIN: f32 = ${STEP_VOLUME.toFixed(3)};
@@ -1216,14 +1220,20 @@ fn mainSound(samp: i32, time: f32) -> vec2f {
   for (var i = firstActiveNote(time); i < noteCount(); i++) {
     let note = noteAt(i);
     if (note.x > time) { break; }
-    let x = f32(samp - i32(round(note.x * sampleRate()))) / sampleRate();
-    if (x < 0.0 || x > note.y) { continue; }
+    let ears = spatial(notePosition(i).xyz, time);
+    let direction = spatialDirection(notePosition(i).xyz, time);
     let leg = note.z - 60.0;
-    let rightSide = select(0.0, 1.0, leg > 3.5);
-    var voice = 0.0;
-    if (METALLIC) { voice = clink(x, samp, u32(note.x * 997.0) * 8u + u32(leg)); } else { voice = thud(x, samp, leg); }
-    voice *= note.w * clamp((note.y - x) / 0.05, 0.0, 1.0);
-    mixed += voice * vec2f(0.8 - 0.4 * rightSide, 0.4 + 0.4 * rightSide);
+    // k = 2 × écho + oreille : un seul site d'appel du timbre (compilation rapide).
+    for (var k = 0u; k < 2u * spatialEchoCount(); k++) {
+      let echo = spatialEcho(direction, k / 2u);
+      let ear = k % 2u;
+      let heard = samp - i32(round((ears[2u + ear] + echo.x) * sampleRate()));
+      let x = f32(heard - i32(round(note.x * sampleRate()))) / sampleRate();
+      if (x < 0.0 || x > note.y) { continue; }
+      var voice = 0.0;
+      if (METALLIC) { voice = clink(x, heard, u32(note.x * 997.0) * 8u + u32(leg)); } else { voice = thud(x, heard, leg); }
+      mixed[ear] += ears[ear] * echo.y * voice * note.w * clamp((note.y - x) / 0.05, 0.0, 1.0);
+    }
   }
   return mixed * GAIN;
 }`;
@@ -1235,7 +1245,7 @@ const applyStepSound = force => {
   metallic = skeletonView || robotView;
   if (!force && metallic === stepMetallic) return undefined;
   stepMetallic = metallic;
-  footsteps = new SoundShader({ notes: stepNotes, duration: clockKeys()[1].time / TC, code: stepSoundCode(metallic) });
+  footsteps = new SoundShader({ notes: stepNotes, duration: clockKeys()[1].time / TC, code: stepSoundCode(metallic), elevation: true });
   return soundtrack(footsteps);
 };
 await applyStepSound(true);

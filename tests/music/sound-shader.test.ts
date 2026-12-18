@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import {
+  isSpatialSound, soundListener, soundShaderEnd, soundSpaceData, SOUND_LIBRARY_WGSL, validateSoundShader,
+} from '../../src/music/sound-shader.ts';
+
+const code = 'fn mainSound(samp: i32, time: f32) -> vec2f { return spatialScore(PIANO, samp); }';
+
+describe('spatial sound shaders', () => {
+  it('keeps default spatial settings implicit and validates note positions, emitters and the speed of sound', () => {
+    expect(validateSoundShader({ code })).toEqual({ code, sampleRate: 44_100, notes: [], reverb: 0 });
+    const sound = validateSoundShader({
+      code, speedOfSound: 100,
+      notes: [{ time: 1, duration: 0.5, midi: 60, position: [1, 2, 3] }, { time: 0, duration: 0.5, midi: 62 }],
+      emitters: [[{ time: 0, position: [0, 0, -2] }, { time: 2, position: [4, 0, -2] }], [{ time: 0, position: [1, 1, 1] }]],
+    });
+    expect(sound.notes).toEqual([{ time: 0, duration: 0.5, midi: 62, velocity: 1 }, { time: 1, duration: 0.5, midi: 60, velocity: 1, position: [1, 2, 3] }]);
+    expect(sound.speedOfSound).toBe(100);
+    expect(isSpatialSound(sound)).toBe(true);
+    // The last note ends at 1.5 s, then the library tail (0.5 s) and the longest arrival delay (1 s).
+    expect(soundShaderEnd(sound)).toBe(3);
+    expect(() => validateSoundShader({ code, notes: [{ time: 0, duration: 1, midi: 60, position: [0, 0] as never }] })).toThrow(/position must be 3 finite/);
+    expect(() => validateSoundShader({ code, emitters: [[{ time: 1, position: [0, 0, 0] }, { time: 1, position: [1, 0, 0] }]] }))
+      .toThrow(/emitters\[0\]\[1\] needs a time/);
+    expect(() => validateSoundShader({ code, emitters: [[]] })).toThrow(/non-empty array/);
+    expect(() => validateSoundShader({ code, speedOfSound: 0 })).toThrow(/speedOfSound/);
+    expect(validateSoundShader({ code, elevation: true }).elevation).toBe(true);
+    expect(validateSoundShader({ code, elevation: false })).not.toHaveProperty('elevation');
+    expect(() => validateSoundShader({ code, elevation: 1 as never })).toThrow(/elevation must be a boolean/);
+  });
+
+  it('packs emitters, their keys and the note positions for the shader', () => {
+    const sound = validateSoundShader({
+      code, speedOfSound: 340, elevation: true,
+      notes: [{ time: 0, duration: 1, midi: 60 }, { time: 1, duration: 1, midi: 64, position: [5, 0, 0] }],
+      emitters: [[{ time: 0, position: [0, 1, 2] }, { time: 3, position: [3, 1, 2] }]],
+    });
+    expect([...soundSpaceData(sound)]).toEqual([
+      1, 2, 340, 5, // emitters, notes, speed of sound, first note position
+      1, 0, 0, 0, // elevation cues
+      3, 2, 0, 0, // emitter 0: keys from vec4 3, two keys
+      0, 0, 1, 2,
+      3, 3, 1, 2,
+      0, 0, 0, 0, // note 0 has no position
+      5, 0, 0, 1,
+    ]);
+  });
+
+  it('orients the listener from the camera eye towards its target, Y up', () => {
+    const { rate, frames } = soundListener([{ eye: [1, 2, 3], target: [1, 2, 0] }, { eye: [0, 0, 0], target: [4, 0, 0] }, { eye: [0, 0, 0], target: [0, 5, 0] }]);
+    expect(rate).toBe(60);
+    // Looking down -Z: right is +X; looking down +X: right is +Z; looking straight up keeps +X.
+    expect([...frames].map(value => value + 0)).toEqual([1, 2, 3, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]);
+    // The engine library declares the spatial helpers next to the instruments.
+    for (const name of ['fn spatial(position: vec3f, time: f32) -> vec4f', 'fn spatialScore(instrument: i32, samp: i32) -> vec2f',
+      'fn emitterPosition(i: u32, time: f32) -> vec3f', 'fn listenerPosition(time: f32) -> vec3f']) expect(SOUND_LIBRARY_WGSL).toContain(name);
+  });
+});
