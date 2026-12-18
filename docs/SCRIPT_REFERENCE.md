@@ -835,6 +835,57 @@ pied qui se pose : un `SoundShader` synthétise un pas sourd (vue Corps) ou un p
 sans hauteur (Squelette, Robot), placé à gauche ou à droite selon la patte, aux instants de pose
 calculés par la marche JavaScript ; le script le remplace quand la vue ou le parcours change.
 
+Quatre scènes originales illustrent d'autres usages de la cinématique inverse (IK) avec le même
+principe : une Simulation `stateless` résout l'IK en WGSL à chaque instant, une seule
+`ImplicitSurface` lit la pose, et une vue Squelette montre ce que fait le solveur.
+
+`examples/scripts/ik-bras-robot.js` : un bras industriel trie des cubes et des palets vers deux tours.
+La pince reste verticale, l'IK vise donc le poignet. FABRIK place dans le plan du bras une chaîne
+redondante de trois segments, chaque angle relatif borné par sa limite. La vue Squelette montre les
+arcs des limites, l'enveloppe de portée et la cible : verte si elle est atteinte, rouge sinon. Elle
+montre aussi les étapes du solveur : pose de repos, chaîne détachée de l'épaule après la passe
+arrière, puis les itérations. En mode Commande, chaque clic au sol pose un objet que le bras va
+trier.
+
+`examples/scripts/ik-comparaison-solveurs.js` : trois bras de 1 m poursuivent la même cible sur une
+courbe de Lissajous qui sort parfois de leur portée :
+- IK analytique à deux segments : coude sur son cercle, choisi par le pôle ;
+- CCD à cinq segments ;
+- FABRIK à cinq segments.
+
+La liste Itérations fixe le budget des solveurs itératifs. Les fantômes montrent la chaîne après une,
+deux et trois itérations, et les jauges ainsi que le panneau de texte donnent l'erreur de chaque
+extrémité.
+
+`examples/scripts/ik-pieuvre.js` : huit tentacules de vingt segments, résolues par FABRIK avec
+collisions. À chaque passe avant, les articulations sont repoussées hors du rocher et au-dessus du
+sable. Deux tentacules s'enroulent ainsi autour du rocher, et les autres chassent les poissons ou
+l'appât déposé d'un clic.
+
+`examples/scripts/ik-bipede-escalier.js` : IK du corps entier d'un mannequin qui monte un escalier,
+traverse un palier et descend une rampe :
+- jambes à deux segments vers des appuis calculés au démarrage ;
+- pieds à plat sur les marches et sur la pente ;
+- bassin abaissé tant qu'une cheville sortirait de la portée de sa hanche ;
+- main droite sur la main courante ;
+- regard (look-at) borné en lacet et en tangage, partagé entre buste, tête et yeux.
+
+| Bras robotique | Squelette : limites, portée, étapes de FABRIK |
+|---|---|
+| ![Bras robotique](images/ik/ik-bras-robot.png) | ![Squelette du bras](images/ik/ik-bras-robot-squelette.png) |
+
+| Comparaison analytique / CCD / FABRIK (3 itérations) |
+|---|
+| ![Comparaison des solveurs](images/ik/ik-comparaison-solveurs.png) |
+
+| Pieuvre | Squelette : articulations, cibles, sphère de collision |
+|---|---|
+| ![Pieuvre](images/ik/ik-pieuvre.png) | ![Squelette de la pieuvre](images/ik/ik-pieuvre-squelette.png) |
+
+| Mannequin dans l'escalier | Squelette sur la rampe : appuis, main courante, regard |
+|---|---|
+| ![Mannequin](images/ik/ik-bipede-escalier.png) | ![Squelette du mannequin](images/ik/ik-bipede-escalier-squelette.png) |
+
 ### Poils et cheveux (`HairSystem`)
 
 `new HairSystem({ emitter, material, ... })` crée un seul maillage triangulé à partir de la
