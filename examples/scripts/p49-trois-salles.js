@@ -13,7 +13,9 @@ const DURATION = 14;
 const TC = 24;
 const WALL = 0.2;
 const RAYS = 5000;
-const PATH_TRACED = true;
+// Raster : la scène reste jouable pendant le rendu (« Play with sound » pendant un rendu path tracing
+// en relance l'accumulation). true pour l'image de la documentation.
+const PATH_TRACED = false;
 const RESOLUTION = [1280, 720];
 const mobile = capabilities()?.mobile === true;
 
