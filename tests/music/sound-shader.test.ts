@@ -35,9 +35,10 @@ describe('spatial sound shaders', () => {
       emitters: [[{ time: 0, position: [0, 1, 2] }, { time: 3, position: [3, 1, 2] }]],
     });
     expect([...soundSpaceData(sound)]).toEqual([
-      1, 2, 340, 5, // emitters, notes, speed of sound, first note position
-      1, 0, 0, 0, // elevation cues
-      3, 2, 0, 0, // emitter 0: keys from vec4 3, two keys
+      1, 2, 340, 6, // emitters, notes, speed of sound, first note position
+      1, 0, 8, 8, // elevation cues, impacts (none), first impact, first material
+      0, 0, 0, 0, // seconds an impact sounds
+      4, 2, 0, 0, // emitter 0: keys from vec4 4, two keys
       0, 0, 1, 2,
       3, 3, 1, 2,
       0, 0, 0, 0, // note 0 has no position

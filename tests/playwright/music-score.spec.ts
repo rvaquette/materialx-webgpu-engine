@@ -660,3 +660,89 @@ fn effects(input: vec2f, samp: i32, time: f32) -> vec2f { return echo(0u, 60000u
     await browser.close();
   }
 });
+
+// Impact sounds: particle bounces computed on WebGPU with the view's steps, heard as material modes.
+test('impact sounds follow particle bounces and ring with the modes of the struck material', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await page.goto(`${baseURL}/music-test-blank`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
+    const result = await page.evaluate(async () => {
+      const shaderPath = '/src/music/sound-shader.ts';
+      const impactPath = '/src/music/sound-impact.ts';
+      const particlePath = '/src/render/particle-compute.ts';
+      const [s, i, p] = await Promise.all([import(/* @vite-ignore */ shaderPath), import(/* @vite-ignore */ impactPath), import(/* @vite-ignore */ particlePath)]);
+      const device = await (await navigator.gpu.requestAdapter())!.requestDevice();
+      const rate = 44_100;
+      const drop = {
+        count: 1, seed: 1, emission: { kind: 'burst' }, lifetime: 2.5, origin: [0, 2, 0], positionSpread: [0, 0, 0], velocity: [0, 0, 0],
+        velocitySpread: [0, 0, 0], gravity: [0, -9.8, 0], wind: [0, 0, 0], turbulence: 0, step: 0.012, restitution: 0.5, ground: 0,
+      };
+      const ground = (await p.computeParticleContacts(device, drop, 2, 0.5)).contacts;
+      // The view at the first contact shows the particle on the ground.
+      const shown = await p.computeParticleSamples(device, drop, ground[0].time, ground[0].time);
+      const sphere = (await p.computeParticleContacts(device, { ...drop, ground: undefined, sphere: { center: [0, 0, 0], radius: 0.5 } }, 1, 0.5)).contacts;
+      // Goertzel power of the left channel around one frequency over [from, to).
+      const power = (data: Float32Array, hz: number, from: number, to: number) => {
+        let s1 = 0, s2 = 0;
+        const k = 2 * Math.cos(2 * Math.PI * hz / rate);
+        for (let n = from * rate; n < to * rate; n++) { const s0 = data[2 * n]! + k * s1 - s2; s2 = s1; s1 = s0; }
+        return (s1 * s1 + s2 * s2 - k * s1 * s2) / ((to - from) * rate) ** 2;
+      };
+      const peak = (data: Float32Array, from: number, to: number) => {
+        let value = 0;
+        for (let n = Math.floor(from * rate); n < to * rate; n++) value = Math.max(value, Math.abs(data[2 * n]!));
+        return value;
+      };
+      const hit = async (material: string) => {
+        const renderer = await s.SoundShaderRenderer.create(device, s.validateSoundShader({
+          duration: 1.5, code: 'fn mainSound(samp: i32, time: f32) -> vec2f { return impactScore(samp); }',
+          impacts: [{ hits: [{ time: 0.1, position: [0, 0, -1], speed: 5 }], ground: i.soundMaterial(material) }],
+        }));
+        return renderer.render(0, 1.5 * rate);
+      };
+      const metal = await hit('metal');
+      const wood = await hit('wood');
+      // End to end: the bounces of the drop become the impacts of a sound.
+      const bouncing = await s.SoundShaderRenderer.create(device, s.validateSoundShader({
+        duration: 2, code: 'fn mainSound(samp: i32, time: f32) -> vec2f { return impactScore(samp); }',
+        impacts: [{ particles: drop, ground: i.soundMaterial('stone') }],
+      }));
+      const heard = await bouncing.render(0, 2 * rate);
+      return {
+        ground: ground.slice(0, 2).map(contact => [contact.time, contact.speed, contact.surface]), shownY: shown.positions[1],
+        sphere: sphere.slice(0, 1).map(contact => [contact.time, contact.speed, contact.surface, contact.position[1]]),
+        metal: { mode: power(metal, 520, 0.2, 0.4), off: power(metal, 400, 0.2, 0.4), early: peak(metal, 0.15, 0.25), late: peak(metal, 1.0, 1.1), before: peak(metal, 0, 0.09) },
+        wood: { early: peak(wood, 0.1, 0.15), late: peak(wood, 0.6, 0.7) },
+        events: bouncing.impacts.events.map((event: { time: number; amplitude: number }) => [event.time, event.amplitude]),
+        onset: peak(heard, ground[0].time - 0.03, ground[0].time - 0.006), struck: peak(heard, ground[0].time, ground[0].time + 0.05),
+      };
+    });
+    // Free fall from 2 m: sqrt(2 h / g) = 0.639 s at sqrt(2 g h) = 6.26 m/s, then half as fast 0.639 s later.
+    expect(result.ground[0]![0]).toBeCloseTo(0.639, 1);
+    expect(result.ground[0]![1]).toBeCloseTo(6.26, 0);
+    expect(result.ground[1]![0]! - result.ground[0]![0]!).toBeCloseTo(0.639, 1);
+    expect(result.ground[1]![1]).toBeCloseTo(3.13, 0);
+    expect(result.shownY).toBeCloseTo(0, 1);
+    // Onto the sphere of radius 0.5: 1.5 m of fall.
+    expect(result.sphere[0]![0]).toBeCloseTo(Math.sqrt(3 / 9.8), 1);
+    expect(result.sphere[0]![2]).toBe(1);
+    expect(result.sphere[0]![3]).toBeCloseTo(0.5, 2);
+    // Metal rings on its first mode (520 Hz) and long; wood dies within half a second; nothing before the hit.
+    expect(result.metal.mode).toBeGreaterThan(20 * result.metal.off);
+    expect(result.metal.late).toBeGreaterThan(0.3 * result.metal.early);
+    expect(result.metal.before).toBe(0);
+    expect(result.wood.late).toBeLessThan(0.01 * result.wood.early);
+    // Bounces at 6.26 then 3.13 m/s (speedScale 5): full, then 0.63 strength; heard when they strike.
+    expect(result.events[0]![1]).toBe(1);
+    expect(result.events[1]![1]).toBeCloseTo(0.63, 1);
+    expect(result.onset).toBe(0);
+    expect(result.struck).toBeGreaterThan(0.01);
+  } finally {
+    await browser.close();
+  }
+});

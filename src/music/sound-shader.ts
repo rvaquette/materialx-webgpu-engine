@@ -9,6 +9,8 @@
 // resonant filters); `effects` runs once over the mix in time order (feedback echo, chorus,
 // compression). Both resume from their saved states, so any order of renders gives the same samples.
 import { checkUserWgsl, MAX_USER_WGSL_LENGTH, stripWgslComments, wgslTopLevelDeclarations } from '../scene/wgsl-source.ts';
+import { computeParticleContacts } from '../render/particle-compute.ts';
+import { soundImpactData, validateSoundImpacts, type SoundImpactData, type SoundImpacts } from './sound-impact.ts';
 
 export type SoundVector = [number, number, number];
 
@@ -49,16 +51,19 @@ export interface SoundShaderDefinition {
   elevation?: boolean;
   /** Seconds a stateful voice keeps sounding after its note, and the effects after the last note; absent at the default (1). */
   tail?: number;
+  /** Particle bounces heard as impacts on their materials (impactScore); absent when empty. */
+  impacts?: readonly SoundImpacts[];
 }
 
-export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'emitters'>> & {
+export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'emitters' | 'impacts'>> & {
+  impacts?: readonly unknown[];
   /** Velocity defaults to 1. */
   notes?: readonly (Omit<SoundNote, 'velocity'> & { velocity?: number })[];
   emitters?: readonly (readonly SoundEmitterKey[])[];
 };
 
-export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0, speedOfSound: 343, emitters: [], elevation: false, tail: 1 } as const;
-export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation', 'tail'] as const;
+export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0, speedOfSound: 343, emitters: [], elevation: false, tail: 1, impacts: [] } as const;
+export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation', 'tail', 'impacts'] as const;
 export type SoundShaderProperty = typeof SOUND_SHADER_PROPERTIES[number];
 export const MAX_SOUND_SECONDS = 3600;
 /** Timeline length given to a sound without end. */
@@ -85,7 +90,8 @@ export const SOUND_HELPERS = [
   'sampleRate', 'noteCount', 'noteAt', 'firstNoteFrom', 'firstActiveNote', 'midiHz', 'noiseAt',
   'instrumentVoice', 'scoreInstrument', 'listenerPosition', 'emitterCount', 'emitterPosition', 'notePosition',
   'spatial', 'spatialDirection', 'spatialEchoCount', 'spatialEcho', 'emitterSource', 'emitterSpatial', 'spatialVoice', 'spatialScore',
-  'stateSize', 'stateLoad', 'stateStore', 'pluck', 'reed', 'svf', 'echo', 'chorus', 'compress', ...SOUND_INSTRUMENTS,
+  'stateSize', 'stateLoad', 'stateStore', 'pluck', 'reed', 'svf', 'echo', 'chorus', 'compress',
+  'impactCount', 'impactAt', 'impactPosition', 'impactSound', 'impactScore', ...SOUND_INSTRUMENTS,
 ] as const;
 
 const MAIN_SOUND_SIGNATURE = /\bfn\s+mainSound\s*\(\s*\w+\s*:\s*i32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec2(?:f|<f32>)/;
@@ -188,6 +194,8 @@ export function validateSoundShaderProperty<K extends SoundShaderProperty>(name:
     case 'tail':
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 30) throw new RangeError('tail must be a number of seconds from 0 to 30.');
       return value as SoundShaderInput[K];
+    case 'impacts':
+      return validateSoundImpacts(value) as unknown as SoundShaderInput[K];
     default:
       throw new TypeError(`SoundShader has no property '${String(name)}'.`);
   }
@@ -199,6 +207,7 @@ export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinit
   const emitters = validateSoundShaderProperty('emitters', input.emitters ?? [])!;
   const speedOfSound = validateSoundShaderProperty('speedOfSound', input.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound)!;
   const tail = validateSoundShaderProperty('tail', input.tail ?? SOUND_SHADER_DEFAULTS.tail)!;
+  const impacts = validateSoundImpacts(input.impacts ?? []);
   return {
     code: validateSoundShaderProperty('code', input.code)!,
     sampleRate: validateSoundShaderProperty('sampleRate', input.sampleRate ?? SOUND_SHADER_DEFAULTS.sampleRate)!,
@@ -210,12 +219,13 @@ export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinit
     ...(speedOfSound === SOUND_SHADER_DEFAULTS.speedOfSound ? {} : { speedOfSound }),
     ...(validateSoundShaderProperty('elevation', input.elevation ?? false) ? { elevation: true } : {}),
     ...(tail === SOUND_SHADER_DEFAULTS.tail ? {} : { tail }),
+    ...(impacts.length ? { impacts } : {}),
   };
 }
 
 /** Whether the sound places notes or emitters in the scene (their arrival delays lengthen it). */
 export function isSpatialSound(sound: SoundShaderDefinition): boolean {
-  return !!sound.emitters?.length || sound.notes.some(note => note.position);
+  return !!sound.emitters?.length || !!sound.impacts?.length || sound.notes.some(note => note.position);
 }
 
 /** End of the sound in seconds (with the reverberation tail), or undefined for a sound without end. */
@@ -235,8 +245,10 @@ struct MxSoundParams { start: i32, count: u32, rate: f32, noteCount: u32, longes
 @group(0) @binding(1) var<storage, read_write> mxSoundOut: array<vec2f>;
 @group(0) @binding(2) var<storage, read> mxSoundNotes: array<vec4f>;
 // Spatial data (SoundSpace): header (emitters, notes, speed of sound, first note position), options
-// (elevation cues), emitter directory (first key, key count), keys (time, position), note positions
-// (xyz, 1 when placed).
+// (elevation cues, impacts, first impact, first material), impacts (seconds an impact sounds), emitter
+// directory (first key, key count), keys (time, position), note positions (xyz, 1 when placed),
+// impacts ((time, position), (amplitude, material, random, 0)), materials ((modes, noise), modes
+// (frequency, decay, gain)) of 9 vec4 each.
 @group(0) @binding(3) var<storage, read> mxSoundSpace: array<vec4f>;
 // Listener track (SoundListener): header (frames, frames per second), then eye, right and forward per frame.
 @group(0) @binding(4) var<storage, read> mxSoundListener: array<vec4f>;
@@ -414,7 +426,7 @@ fn emitterCount() -> u32 { return u32(mxSoundSpace[0].x); }
 // Position of emitter i (sound.emitters) at time, linear between its keys.
 fn emitterPosition(i: u32, time: f32) -> vec3f {
   if (i >= emitterCount()) { return vec3f(0.0); }
-  let entry = mxSoundSpace[2u + i];
+  let entry = mxSoundSpace[3u + i];
   let first = u32(entry.x);
   let count = u32(entry.y);
   var lo = 0u;
@@ -523,6 +535,61 @@ fn spatialScore(instrument: i32, samp: i32) -> vec2f {
     out += mxSoundEars(instrument, note, select(vec4f(1.0, 1.0, 0.0, 0.0), spatial(place.xyz, t), placed),
       spatialDirection(place.xyz, t), select(1u, spatialEchoCount(), placed), samp);
     i++;
+  }
+  return out;
+}
+
+fn impactCount() -> u32 { return u32(mxSoundSpace[1].y); }
+// Impact i, by time: (time in seconds, amplitude 0 to 1, material, random 0 to 1).
+fn impactAt(i: u32) -> vec4f {
+  let at = u32(mxSoundSpace[1].z) + 2u * min(i, max(impactCount(), 1u) - 1u);
+  let b = mxSoundSpace[at + 1u];
+  return vec4f(mxSoundSpace[at].x, b.x, b.y, b.z);
+}
+fn impactPosition(i: u32) -> vec3f { return mxSoundSpace[u32(mxSoundSpace[1].z) + 2u * min(i, max(impactCount(), 1u) - 1u)].yzw; }
+// Impact i heard x seconds after it struck (0 before): its material's modes, each fading in its own
+// time and slightly detuned per hit, the higher ones duller for softer hits, over a short contact noise.
+fn impactSound(i: u32, x: f32) -> f32 {
+  if (x < 0.0 || i >= impactCount()) { return 0.0; }
+  let hit = impactAt(i);
+  let at = u32(mxSoundSpace[1].w) + 9u * u32(hit.z);
+  let head = mxSoundSpace[at];
+  let count = u32(head.x);
+  var s = 0.0;
+  for (var k = 0u; k < count; k++) {
+    let mode = mxSoundSpace[at + 1u + k];
+    let detune = 1.0 + 0.03 * (fract(hit.w * 7.13 + f32(k) * 0.618) - 0.5);
+    let bright = mix(1.0, sqrt(hit.y), f32(k) / max(f32(count) - 1.0, 1.0));
+    s += mode.z * bright * exp(-x / mode.y) * mxSoundSin(mode.x * detune * x + hit.w);
+  }
+  s += head.y * exp(-x / 0.003) * noiseAt(i32(x * mxSound.rate) + i32(hit.w * 1048576.0));
+  return 0.3 * hit.y * s * smoothstep(0.0, 0.0005, x);
+}
+// Every impact sounding at sample samp, each heard from where it struck (spatial(), echoes of
+// spatialEcho with sound.elevation).
+fn impactScore(samp: i32) -> vec2f {
+  let t = f32(samp) / mxSound.rate;
+  let count = impactCount();
+  var lo = 0u;
+  var hi = count;
+  let earliest = t - mxSoundSpace[2].x - ${MAX_SOUND_DELAY.toFixed(1)};
+  loop {
+    if (lo >= hi) { break; }
+    let mid = (lo + hi) / 2u;
+    if (impactAt(mid).x < earliest) { lo = mid + 1u; } else { hi = mid; }
+  }
+  var out = vec2f(0.0);
+  for (var i = lo; i < min(count, lo + 4096u); i++) {
+    let struck = impactAt(i).x;
+    if (struck > t) { break; }
+    let place = impactPosition(i);
+    let ears = spatial(place, t);
+    let direction = spatialDirection(place, t);
+    // One impactSound call site: k = 2 × echo + ear.
+    for (var k = 0u; k < 2u * spatialEchoCount(); k++) {
+      let echo = spatialEcho(direction, k / 2u);
+      out[k % 2u] += ears[k % 2u] * echo.y * impactSound(i, t - struck - ears[2u + k % 2u] - echo.x);
+    }
   }
   return out;
 }
@@ -733,20 +800,40 @@ export function soundListener(poses: readonly SoundListenerPose[], rate = SOUND_
 /** At the origin, looking down -Z: the listener of renders without a camera (analysis). */
 export const DEFAULT_SOUND_LISTENER = soundListener([{ eye: [0, 0, 0], target: [0, 0, -1] }]);
 
-/** Spatial data of a sound (see mxSoundSpace): emitters, their keys and the note positions. */
-export function soundSpaceData(sound: SoundShaderDefinition): Float32Array {
+/** Spatial data of a sound (see mxSoundSpace): emitters, their keys, the note positions, impacts and their materials. */
+export function soundSpaceData(sound: SoundShaderDefinition, impacts?: SoundImpactData): Float32Array {
   const emitters = sound.emitters ?? [];
   const keys = emitters.reduce((sum, track) => sum + track.length, 0);
-  const notesAt = 2 + emitters.length + keys;
-  const data = new Float32Array((notesAt + Math.max(1, sound.notes.length)) * 4);
-  data.set([emitters.length, sound.notes.length, sound.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound, notesAt, sound.elevation ? 1 : 0]);
-  let next = 2 + emitters.length;
+  const notesAt = 3 + emitters.length + keys;
+  const impactsAt = notesAt + Math.max(1, sound.notes.length);
+  const events = impacts?.events ?? [];
+  const materialsAt = impactsAt + 2 * events.length;
+  const data = new Float32Array((materialsAt + 9 * (impacts?.materials.length ?? 0)) * 4);
+  data.set([emitters.length, sound.notes.length, sound.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound, notesAt,
+    sound.elevation ? 1 : 0, events.length, impactsAt, materialsAt, impacts?.ring ?? 0]);
+  let next = 3 + emitters.length;
   emitters.forEach((track, i) => {
-    data.set([next, track.length], (2 + i) * 4);
+    data.set([next, track.length], (3 + i) * 4);
     for (const key of track) data.set([key.time, ...key.position], 4 * next++);
   });
   sound.notes.forEach((note, i) => { if (note.position) data.set([...note.position, 1], (notesAt + i) * 4); });
+  events.forEach((event, i) => data.set([event.time, ...event.position, event.amplitude, event.material, event.seed], (impactsAt + 2 * i) * 4));
+  impacts?.materials.forEach((material, i) => {
+    data.set([material.modes.length, material.noise], (materialsAt + 9 * i) * 4);
+    material.modes.forEach((mode, k) => data.set([mode.frequency, mode.decay, mode.gain], (materialsAt + 9 * i + 1 + k) * 4));
+  });
   return data;
+}
+
+/** Impacts of a sound's particle sources, from their contacts on the GPU over the sound (10 minutes without end). */
+export async function soundImpacts(device: GPUDevice, sound: SoundShaderDefinition): Promise<SoundImpactData | undefined> {
+  if (!sound.impacts?.length) return undefined;
+  const seconds = Math.min(MAX_SOUND_SECONDS, sound.duration ?? soundShaderEnd(sound) ?? ENDLESS_SOUND_SECONDS);
+  // Hits given by the script strike the ground material, in order.
+  const contacts = await Promise.all(sound.impacts.map(async source => source.particles
+    ? (await computeParticleContacts(device, source.particles, seconds, source.minSpeed)).contacts
+    : (source.hits ?? []).map((hit, particle) => ({ ...hit, surface: 0 as const, particle }))));
+  return soundImpactData(sound.impacts, contacts);
 }
 
 /** Samples per GPU dispatch of a stateless sound (64-thread workgroups, under the 65535 workgroup limit). */
@@ -806,7 +893,10 @@ export class SoundShaderRenderer {
   #busNext = 0;
   #checkpoints = new Map<number, GPUBuffer>();
 
-  private constructor(device: GPUDevice, sound: SoundShaderDefinition, pipelines: SoundPipelines) {
+  /** Impacts heard (particle bounces); undefined without impact sources. */
+  readonly impacts: SoundImpactData | undefined;
+
+  private constructor(device: GPUDevice, sound: SoundShaderDefinition, pipelines: SoundPipelines, impacts: SoundImpactData | undefined) {
     this.device = device;
     this.sound = sound;
     this.#pipelines = pipelines;
@@ -814,7 +904,8 @@ export class SoundShaderRenderer {
     sound.notes.forEach((note, i) => notes.set([note.time, note.duration, note.midi, note.velocity], i * 4));
     this.#notes = device.createBuffer({ label: 'sound shader notes', size: notes.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.#notes, 0, notes);
-    const space = soundSpaceData(sound);
+    this.impacts = impacts;
+    const space = soundSpaceData(sound, impacts);
     this.#space = device.createBuffer({ label: 'sound shader space', size: space.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.#space, 0, space);
     this.#params = device.createBuffer({ label: 'sound shader params', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -839,13 +930,14 @@ export class SoundShaderRenderer {
     const stages = soundStages(sound.code);
     const pipeline = (entryPoint: string): Promise<GPUComputePipeline> =>
       device.createComputePipelineAsync({ label: `sound shader ${entryPoint}`, layout: soundPipelineLayout(device), compute: { module, entryPoint } });
-    const [main, voices, gather, bus] = await Promise.all([
+    const [main, voices, gather, bus, impacts] = await Promise.all([
       pipeline('mxSoundMain'),
       stages.voice ? pipeline('mxSoundVoicesMain') : undefined,
       stages.voice ? pipeline('mxSoundGather') : undefined,
       stages.effects ? pipeline('mxSoundBusMain') : undefined,
+      soundImpacts(device, sound),
     ]);
-    return new SoundShaderRenderer(device, sound, { main, ...(voices ? { voices, gather: gather! } : {}), ...(bus ? { bus } : {}) });
+    return new SoundShaderRenderer(device, sound, { main, ...(voices ? { voices, gather: gather! } : {}), ...(bus ? { bus } : {}) }, impacts);
   }
 
   /** Stereo samples [start, start + count) of the shader, interleaved (left, right), heard by `listener`. */

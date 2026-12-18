@@ -81,7 +81,17 @@ export function validateParticleSimulation(settings: ParticleSimulation): void {
   }
 }
 
-const SHADER = `
+/**
+ * Particle WGSL: `simulate` integrates one particle life from its birth (seeded by slot and emission
+ * cycle) in fixed steps, bouncing on the ground plane and the sphere. The sampling variant evaluates
+ * every slot at two times; the contact variant replays every life of every slot up to a time and
+ * records the bounces faster than a minimum speed (same steps, so the same instants as the view).
+ */
+function particleWgsl(contacts: boolean): string {
+  const record = (surface: number, speed: string): string => contacts
+    ? `if (${speed} >= u.forces.w) { recordContact(birth + elapsed + dt, position, ${speed}, ${surface}.0, id); }`
+    : '';
+  return `
 struct Settings {
   originTime: vec4f,
   velocityPrevious: vec4f,
@@ -96,8 +106,17 @@ struct Settings {
 struct Sample { current: vec4f, previous: vec4f, info: vec4f }
 struct State { position: vec4f, birth: f32, age: f32 }
 @group(0) @binding(0) var<uniform> u: Settings;
-@group(0) @binding(1) var<storage, read_write> output: array<Sample>;
 @group(0) @binding(2) var<storage, read> bursts: array<f32>;
+${contacts ? `// Contacts: (time, position), (speed, surface: 0 ground or 1 sphere, slot, 0).
+@group(0) @binding(1) var<storage, read_write> contactEvents: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> contactCount: atomic<u32>;
+fn recordContact(time: f32, position: vec3f, speed: f32, surface: f32, id: u32) {
+  let slot = atomicAdd(&contactCount, 1u);
+  if (slot < arrayLength(&contactEvents) / 2u) {
+    contactEvents[2u * slot] = vec4f(time, position);
+    contactEvents[2u * slot + 1u] = vec4f(speed, surface, f32(id), 0.0);
+  }
+}` : '@group(0) @binding(1) var<storage, read_write> output: array<Sample>;'}
 
 fn hash(value: u32) -> u32 {
   var x = value;
@@ -107,18 +126,8 @@ fn hash(value: u32) -> u32 {
 }
 fn random(value: u32) -> f32 { return f32(hash(value) >> 8u) / 16777216.0; }
 
-fn sample(id: u32, time: f32) -> State {
-  var birth = 0.0;
-  let burstCount = u32(u.positionSpread.w);
-  if (u.config.z == 1u && burstCount > 0u) { birth = bursts[id % burstCount]; }
-  if (u.config.z == 0u) {
-    let first = f32(id) / u.windRate.w;
-    if (time < first) { return State(vec4f(0.0), 0.0, 0.0); }
-    let period = f32(u.config.y) / u.windRate.w;
-    birth = first + floor((time - first) / period) * period;
-  }
-  let age = time - birth;
-  if (age < 0.0 || age >= u.gravityLifetime.w) { return State(vec4f(0.0), birth, 0.0); }
+// Position of slot id at age seconds of the life born at birth.
+fn simulate(id: u32, birth: f32, age: f32) -> vec3f {
   let cycle = u32(max(0.0, floor(birth * u.windRate.w + 0.5)));
   let seed = hash(u.config.x ^ hash(id + 0x9e3779b9u) ^ hash(cycle));
   var position = u.originTime.xyz + u.positionSpread.xyz * (2.0 * vec3f(
@@ -135,7 +144,10 @@ fn sample(id: u32, time: f32) -> State {
     position += velocity * dt;
     if (u.config.w != 0u && position.y < u.forces.z) {
       position.y = u.forces.z;
-      if (velocity.y < 0.0) { velocity.y = -velocity.y * u.forces.y; }
+      if (velocity.y < 0.0) {
+        ${record(0, '-velocity.y')}
+        velocity.y = -velocity.y * u.forces.y;
+      }
     }
     if (u.sphere.w > 0.0) {
       let delta = position - u.sphere.xyz;
@@ -145,12 +157,51 @@ fn sample(id: u32, time: f32) -> State {
         if (distance > 1e-8) { normal = delta / distance; }
         position = u.sphere.xyz + normal * u.sphere.w;
         let toward = dot(velocity, normal);
-        if (toward < 0.0) { velocity -= (1.0 + u.forces.y) * toward * normal; }
+        if (toward < 0.0) {
+          ${record(1, '-toward')}
+          velocity -= (1.0 + u.forces.y) * toward * normal;
+        }
       }
     }
     elapsed += dt;
   }
-  return State(vec4f(position, 1.0), birth, age / u.gravityLifetime.w);
+  return position;
+}
+${contacts ? `
+// Every life of slot id born before u.originTime.w, simulated up to that time.
+@compute @workgroup_size(${WORKGROUP_SIZE})
+fn contacts(@builtin(global_invocation_id) gid: vec3u) {
+  let id = gid.x;
+  if (id >= u.config.y) { return; }
+  let end = u.originTime.w;
+  let burstCount = u32(u.positionSpread.w);
+  if (u.config.z == 1u) {
+    var birth = 0.0;
+    if (burstCount > 0u) { birth = bursts[id % burstCount]; }
+    if (birth < end) { _ = simulate(id, birth, min(u.gravityLifetime.w, end - birth)); }
+    return;
+  }
+  let first = f32(id) / u.windRate.w;
+  let period = f32(u.config.y) / u.windRate.w;
+  for (var k = 0u; k < 1000000u; k++) {
+    let birth = first + f32(k) * period;
+    if (birth >= end) { break; }
+    _ = simulate(id, birth, min(u.gravityLifetime.w, end - birth));
+  }
+}` : `
+fn sample(id: u32, time: f32) -> State {
+  var birth = 0.0;
+  let burstCount = u32(u.positionSpread.w);
+  if (u.config.z == 1u && burstCount > 0u) { birth = bursts[id % burstCount]; }
+  if (u.config.z == 0u) {
+    let first = f32(id) / u.windRate.w;
+    if (time < first) { return State(vec4f(0.0), 0.0, 0.0); }
+    let period = f32(u.config.y) / u.windRate.w;
+    birth = first + floor((time - first) / period) * period;
+  }
+  let age = time - birth;
+  if (age < 0.0 || age >= u.gravityLifetime.w) { return State(vec4f(0.0), birth, 0.0); }
+  return State(vec4f(simulate(id, birth, age), 1.0), birth, age / u.gravityLifetime.w);
 }
 @compute @workgroup_size(${WORKGROUP_SIZE})
 fn particles(@builtin(global_invocation_id) id: vec3u) {
@@ -162,13 +213,14 @@ fn particles(@builtin(global_invocation_id) id: vec3u) {
     previous = vec4f(0.0);
   }
   output[id.x] = Sample(current.position, previous, vec4f(current.age, 0.0, 0.0, 0.0));
-}`;
+}`}`;
+}
 
 function pipelineFor(device: GPUDevice): Promise<GPUComputePipeline> {
   let pipeline = pipelines.get(device);
   if (!pipeline) {
     pipeline = (async () => {
-      const module = device.createShaderModule({ label: 'particle simulation', code: SHADER });
+      const module = device.createShaderModule({ label: 'particle simulation', code: particleWgsl(false) });
       const info = await module.getCompilationInfo();
       const errors = info.messages.filter(message => message.type === 'error');
       if (errors.length) throw new Error(`Particle compute WGSL: ${errors.map(error => error.message).join('\n')}`);
@@ -178,6 +230,112 @@ function pipelineFor(device: GPUDevice): Promise<GPUComputePipeline> {
     void pipeline.catch(() => { pipelines.delete(device); });
   }
   return pipeline;
+}
+
+/** Uniforms (Settings) and burst times of a system; `extra` fills the unused forces.w (contacts: minimum speed). */
+function particleUniforms(settings: ParticleSimulation, time: number, previousTime: number, extra = 0): { parameters: Float32Array; burstTimes: Float32Array } {
+  const parameters = new Float32Array(36);
+  parameters.set([...settings.origin, time], 0);
+  parameters.set([...settings.velocity, previousTime], 4);
+  parameters.set([...settings.gravity, settings.lifetime], 8);
+  parameters.set([...settings.wind, settings.emission.kind === 'continuous' ? settings.emission.rate : 0], 12);
+  parameters.set([...settings.velocitySpread, settings.step], 16);
+  parameters.set(settings.sphere ? [...settings.sphere.center, settings.sphere.radius] : [0, 0, 0, 0], 20);
+  parameters.set([settings.turbulence, settings.restitution, settings.ground ?? 0, extra], 24);
+  new Uint32Array(parameters.buffer).set([settings.seed, settings.count, settings.emission.kind === 'burst' ? 1 : 0, settings.ground === undefined ? 0 : 1], 28);
+  const times = settings.emission.kind === 'burst' ? settings.emission.times ?? [] : [];
+  parameters.set([...settings.positionSpread, times.length], 32);
+  const burstTimes = new Float32Array(Math.max(4, times.length));
+  burstTimes.set(times);
+  return { parameters, burstTimes };
+}
+
+/** A bounce of a particle on the ground plane (surface 0) or the sphere (1). */
+export interface ParticleContact {
+  /** Seconds (end of the step that resolved it). */
+  time: number;
+  position: [number, number, number];
+  /** Speed towards the surface before the bounce. */
+  speed: number;
+  surface: 0 | 1;
+  /** Particle slot. */
+  particle: number;
+}
+
+/** Contacts recorded at most per call; later ones are dropped. */
+export const MAX_PARTICLE_CONTACTS = 65536;
+const contactPipelines = new WeakMap<GPUDevice, Promise<GPUComputePipeline>>();
+
+/**
+ * Bounces of every particle life born before `seconds`, faster than `minSpeed`, sorted by time (then
+ * slot). The same steps as the view: a bounce happens at the instant the view shows it.
+ */
+export async function computeParticleContacts(device: GPUDevice, settings: ParticleSimulation, seconds: number, minSpeed: number):
+  Promise<{ contacts: ParticleContact[]; dropped: number }> {
+  validateParticleSimulation(settings);
+  if (!(Number.isFinite(seconds) && seconds >= 0 && seconds <= 100000) || !(Number.isFinite(minSpeed) && minSpeed >= 0)) {
+    throw new RangeError('Particle contacts need a duration in [0, 100000] seconds and a non-negative minimum speed.');
+  }
+  let pipeline = contactPipelines.get(device);
+  if (!pipeline) {
+    pipeline = (async () => {
+      const module = device.createShaderModule({ label: 'particle contacts', code: particleWgsl(true) });
+      const errors = (await module.getCompilationInfo()).messages.filter(message => message.type === 'error');
+      if (errors.length) throw new Error(`Particle contacts WGSL: ${errors.map(error => error.message).join('\n')}`);
+      return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'contacts' } });
+    })();
+    contactPipelines.set(device, pipeline);
+    void pipeline.catch(() => { contactPipelines.delete(device); });
+  }
+  const compute = await pipeline;
+  const { parameters, burstTimes } = particleUniforms(settings, seconds, 0, minSpeed);
+  const buffers: GPUBuffer[] = [];
+  const make = (size: number, usage: GPUBufferUsageFlags): GPUBuffer => {
+    const buffer = device.createBuffer({ size, usage });
+    buffers.push(buffer);
+    return buffer;
+  };
+  try {
+    const eventBytes = MAX_PARTICLE_CONTACTS * 32;
+    let readback!: GPUBuffer;
+    await withGpuValidation(device, () => {
+      const uniform = make(parameters.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      const bursts = make(burstTimes.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+      const events = make(eventBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+      const counter = make(16, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+      readback = make(16 + eventBytes, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
+      device.queue.writeBuffer(uniform, 0, parameters);
+      device.queue.writeBuffer(bursts, 0, burstTimes);
+      device.queue.writeBuffer(counter, 0, new Uint32Array(4));
+      const encoder = device.createCommandEncoder({ label: 'particle contacts' });
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(compute);
+      pass.setBindGroup(0, device.createBindGroup({ layout: compute.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: { buffer: events } },
+        { binding: 2, resource: { buffer: bursts } }, { binding: 3, resource: { buffer: counter } },
+      ] }));
+      pass.dispatchWorkgroups(Math.ceil(settings.count / WORKGROUP_SIZE));
+      pass.end();
+      encoder.copyBufferToBuffer(counter, 0, readback, 0, 16);
+      encoder.copyBufferToBuffer(events, 0, readback, 16, eventBytes);
+      device.queue.submit([encoder.finish()]);
+    });
+    await readback.mapAsync(GPUMapMode.READ);
+    const mapped = readback.getMappedRange();
+    const total = new Uint32Array(mapped, 0, 1)[0]!;
+    const data = new Float32Array(mapped, 16, Math.min(total, MAX_PARTICLE_CONTACTS) * 8);
+    const contacts: ParticleContact[] = [];
+    for (let i = 0; i < data.length; i += 8) {
+      contacts.push({ time: data[i]!, position: [data[i + 1]!, data[i + 2]!, data[i + 3]!], speed: data[i + 4]!,
+        surface: data[i + 5]! > 0.5 ? 1 : 0, particle: data[i + 6]! });
+    }
+    readback.unmap();
+    // Slots record concurrently: sort for a reproducible order.
+    contacts.sort((a, b) => a.time - b.time || a.particle - b.particle || a.surface - b.surface);
+    return { contacts, dropped: Math.max(0, total - MAX_PARTICLE_CONTACTS) };
+  } finally {
+    for (const buffer of buffers) buffer.destroy();
+  }
 }
 
 /** Re-evaluates both times from emission, so timeline seeking does not depend on frame order. Times are seconds. */
@@ -204,20 +362,7 @@ export async function computeParticleSamplesBatch(
     assertSceneStorageSize(device, bytes, 'particle samples');
     const groups = Math.ceil(settings.count / WORKGROUP_SIZE);
     if (groups > device.limits.maxComputeWorkgroupsPerDimension) throw new RangeError('Particle compute exceeds maxComputeWorkgroupsPerDimension.');
-    const parameters = new Float32Array(36);
-    parameters.set([...settings.origin, time], 0);
-    parameters.set([...settings.velocity, previousTime], 4);
-    parameters.set([...settings.gravity, settings.lifetime], 8);
-    parameters.set([...settings.wind, settings.emission.kind === 'continuous' ? settings.emission.rate : 0], 12);
-    parameters.set([...settings.velocitySpread, settings.step], 16);
-    parameters.set(settings.sphere ? [...settings.sphere.center, settings.sphere.radius] : [0, 0, 0, 0], 20);
-    parameters.set([settings.turbulence, settings.restitution, settings.ground ?? 0, 0], 24);
-    new Uint32Array(parameters.buffer).set([settings.seed, settings.count, settings.emission.kind === 'burst' ? 1 : 0, settings.ground === undefined ? 0 : 1], 28);
-    const times = settings.emission.kind === 'burst' ? settings.emission.times ?? [] : [];
-    parameters.set([...settings.positionSpread, times.length], 32);
-    const burstTimes = new Float32Array(Math.max(4, times.length));
-    burstTimes.set(times);
-    return { count: settings.count, bytes, groups, parameters, burstTimes };
+    return { count: settings.count, bytes, groups, ...particleUniforms(settings, time, previousTime) };
   });
   const offsets: number[] = [];
   let total = 0;

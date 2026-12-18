@@ -48,6 +48,10 @@ import {
   type SoundAnalysis,
 } from '../music/sound-analysis.ts';
 import {
+  MAX_SOUND_IMPACT_SOURCES, SOUND_MATERIAL_NAMES, soundMaterial, soundMaterialName, validateSoundMaterial,
+  type SoundMaterial, type SoundMaterialName,
+} from '../music/sound-impact.ts';
+import {
   DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
   type SdfBounds, type SdfDistanceFunction,
 } from '../scene/sdf.ts';
@@ -1900,6 +1904,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     removed: boolean;
   }
   const stageParticles: ScriptParticles[] = [];
+  const particleHandles = new WeakMap<object, ScriptParticles>();
   interface ScatterBinding {
     root: ScriptNode;
     shader: unknown;
@@ -1916,14 +1921,91 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const simulationDrafts = new WeakMap<object, Partial<SimulationInput>>();
   /** `SoundShader` handles and their properties, validated by soundtrack(). */
   const soundDrafts = new WeakMap<object, SoundShaderInput>();
+  /** A particle system's simulation, its sphere taken from its collider (the stage's copy when building it). */
+  const particleSettingsOf = (particle: ScriptParticles,
+    collider: { className: string; translate: readonly number[]; scale: readonly number[]; parameters: ScriptObject['parameters']; removed?: boolean } | undefined = particle.collider): ParticleSimulation => {
+    const settings = structuredClone(particle.settings);
+    if (particle.collider) {
+      if (!collider || collider.removed || collider.className !== 'Sphere' || collider.scale.some(value => value <= 0 || value !== collider.scale[0])) {
+        throw new ScriptError(`${particle.name}: collider must be a live uniformly scaled Sphere.`);
+      }
+      const center = collider.translate;
+      settings.sphere = { center: [center[0]!, center[1]!, center[2]!],
+        radius: Number(collider.parameters.radius ?? SCRIPT_PRIMITIVES.Sphere!.defaults.radius) * collider.scale[0]! };
+    }
+    try { validateParticleSimulation(settings); }
+    catch (error) { throw new ScriptError(`${particle.name}: ${error instanceof Error ? error.message : String(error)}`); }
+    return settings;
+  };
+  /** Size across of a scripted object (its largest dimension, scaled), for the pitch of its impacts. */
+  const objectSize = (object: ScriptObject): number => {
+    const parameters = object.parameters as Record<string, unknown>;
+    const radius = Number(parameters.radius ?? SCRIPT_PRIMITIVES[object.className]?.defaults.radius ?? NaN);
+    const extents = ['width', 'length', 'height', 'size', 'depth'].map(key => Number(parameters[key] ?? SCRIPT_PRIMITIVES[object.className]?.defaults[key as PrimitiveParameter] ?? NaN));
+    const size = Math.max(...[2 * radius, ...extents].filter(Number.isFinite), 0) || 1;
+    return size * Math.max(...object.scale.map(Math.abs));
+  };
+  /** The MaterialX surface inputs that tell an object's sound material (default inputs when unset or connected). */
+  const surfaceOf = (object: ScriptObject): Parameters<typeof soundMaterialName>[0] => {
+    const node = sourceOf(object.material)?.node;
+    if (!node) return {};
+    const read = (...names: string[]): unknown => {
+      for (const name of names) {
+        if (!node.def.inputs.some(port => port.name === name)) continue;
+        const assigned = node.inputs.get(name);
+        return assigned && 'value' in assigned ? assigned.value : inputDef(node, name).default;
+      }
+      return undefined;
+    };
+    const number = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
+    const color = read('base_color');
+    return {
+      metalness: number(read('metalness', 'base_metalness')), transmission: number(read('transmission', 'transmission_weight')),
+      roughness: number(read('specular_roughness', 'roughness')), ...(Array.isArray(color) ? { color: color as number[] } : {}),
+    };
+  };
+  /** A struck surface's sound: a preset name, a scripted object (its MaterialX surface and size) or { modes, noise }. */
+  const soundMaterialOf = (value: unknown, label: string, size: number): SoundMaterial => {
+    if (typeof value === 'string') {
+      if (!(SOUND_MATERIAL_NAMES as readonly string[]).includes(value)) throw new ScriptError(`${label}: unknown material "${value}"; use ${SOUND_MATERIAL_NAMES.join(', ')}.`);
+      return soundMaterial(value as SoundMaterialName, size);
+    }
+    const object = objectOf(value);
+    if (object) return soundMaterial(soundMaterialName(surfaceOf(object)), objectSize(object));
+    try { return validateSoundMaterial(value, label); }
+    catch (error) { throw new ScriptError(`${error instanceof Error ? error.message : String(error)}`); }
+  };
+  /** `SoundShader.impacts` as written, resolved with the current particle systems and surfaces. */
+  const soundImpactsOf = (sources: unknown[]): unknown[] => sources.map((source, i) => {
+    const { particles, ground, sphere, minSpeed, speedScale, hits, material } = source as Record<string, unknown>;
+    // Hits given by the script: the struck surface is `material`.
+    if (hits !== undefined) {
+      if (material === undefined) throw new ScriptError(`SoundShader.impacts[${i}] with hits needs a material.`);
+      return { hits, ground: soundMaterialOf(material, `SoundShader.impacts[${i}].material`, 1), ...(minSpeed === undefined ? {} : { minSpeed }),
+        ...(speedScale === undefined ? {} : { speedScale }) };
+    }
+    const system = typeof particles === 'object' && particles !== null ? particleHandles.get(particles) : undefined;
+    if (!system || system.removed) throw new ScriptError(`SoundShader.impacts[${i}].particles expects a live ParticleSystem.`);
+    const settings = particleSettingsOf(system);
+    return {
+      particles: settings,
+      ...(ground === undefined ? {} : { ground: soundMaterialOf(ground, `SoundShader.impacts[${i}].ground`, 1) }),
+      ...(sphere === undefined ? {} : { sphere: soundMaterialOf(sphere, `SoundShader.impacts[${i}].sphere`, 2 * (settings.sphere?.radius ?? 0.5)) }),
+      ...(minSpeed === undefined ? {} : { minSpeed }), ...(speedScale === undefined ? {} : { speedScale }),
+    };
+  });
+  /** `SoundShader.impacts` as written (particle system handles, material names or objects). */
+  const soundImpactSources = new WeakMap<object, unknown[]>();
   /** `SoundShader.emitters` as written: scripted objects or fixed [x, y, z] positions. */
   const soundEmitters = new WeakMap<object, unknown[]>();
   /** A sound's properties, its emitters resolved to trajectories (seconds) from their current placement. */
   const soundInputOf = (handle: object): SoundShaderInput => {
     const emitters = soundEmitters.get(handle);
-    if (!emitters?.length) return { ...soundDrafts.get(handle)! };
+    const impacts = soundImpactSources.get(handle);
+    const draft = { ...soundDrafts.get(handle)!, ...(impacts?.length ? { impacts: soundImpactsOf(impacts) } : {}) };
+    if (!emitters?.length) return draft;
     return {
-      ...soundDrafts.get(handle)!,
+      ...draft,
       emitters: emitters.map((emitter, index): SoundEmitterKey[] => {
         const object = objectHandles.get(emitter as object);
         if (!object) return [{ time: 0, position: [...emitter as number[]] as SoundVector }];
@@ -2231,18 +2313,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           || !(Number.isFinite(particle.duration) && particle.duration > 0 && particle.duration <= 2400000)) {
         throw new ScriptError(`${particle.name}: invalid size, trail, fade or duration.`);
       }
-      const settings = structuredClone(particle.settings);
-      if (particle.collider) {
-        const collider = byObject.get(particle.collider);
-        if (!collider || collider.className !== 'Sphere' || collider.scale.some(value => value <= 0 || value !== collider.scale[0])) {
-          throw new ScriptError(`${particle.name}: collider must be a live uniformly scaled Sphere.`);
-        }
-        const center = collider.translate;
-        settings.sphere = { center: [center[0]!, center[1]!, center[2]!],
-          radius: Number(collider.parameters.radius ?? SCRIPT_PRIMITIVES.Sphere!.defaults.radius) * collider.scale[0]! };
-      }
-      try { validateParticleSimulation(settings); }
-      catch (error) { throw new ScriptError(`${particle.name}: ${error instanceof Error ? error.message : String(error)}`); }
+      const settings = particleSettingsOf(particle, byObject.get(particle.collider!));
       prototype.visible = false;
       instancers.push({
         name: particle.name, prototype,
@@ -3636,6 +3707,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (key === 'toString') return () => 'SoundShader';
             if (!properties.includes(key)) throw new ScriptError(`SoundShader has no property "${key}". Properties: ${properties.join(', ')}.`);
             if (key === 'emitters') return [...soundEmitters.get(handle) ?? []];
+            if (key === 'impacts') return [...soundImpactSources.get(handle) ?? []];
             const value = draft[key as SoundShaderProperty] ?? (SOUND_SHADER_DEFAULTS as Record<string, unknown>)[key];
             return Array.isArray(value) ? structuredClone(value) : value;
           },
@@ -3649,6 +3721,12 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
                 throw new ScriptError(`SoundShader.emitters expects at most ${MAX_SOUND_EMITTERS} scene objects or [x, y, z] positions.`);
               }
               soundEmitters.set(handle, value.map(item => (Array.isArray(item) ? [...item] : item)));
+            } else if (key === 'impacts') {
+              if (!Array.isArray(value) || value.length > MAX_SOUND_IMPACT_SOURCES
+                || !value.every(item => typeof item === 'object' && item !== null && !Array.isArray(item))) {
+                throw new ScriptError(`SoundShader.impacts expects at most ${MAX_SOUND_IMPACT_SOURCES} sources { particles, ground, sphere } or { hits, material }.`);
+              }
+              soundImpactSources.set(handle, value.map(item => ({ ...item as object })));
             } else {
               try {
                 (draft as Record<string, unknown>)[key] = validateSoundShaderProperty(key as SoundShaderProperty, value);
@@ -3763,6 +3841,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           },
         });
         stageParticles.push(system);
+        particleHandles.set(handle, system);
         stageDirty = true;
         if (init !== undefined) {
           if (typeof init !== 'object' || init === null || Array.isArray(init)) throw new ScriptError('new ParticleSystem(properties) expects an object.');

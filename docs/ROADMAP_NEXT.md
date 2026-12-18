@@ -94,16 +94,6 @@ pour l'amortissement réaliste.
   scène ou la position d'écoute change, et la convoluer à l'export.
 - Valider sur des volumes contrastés (pièce meublée, couloir, grand hall).
 
-### Priorité 50 : interactivité et entrées audio
-
-- Chemin à faible latence pour les sons déclenchés par `onKey`, boutons ou
-  événements de scène, sans recompiler le shader ni attendre l'avance de 1,5 s.
-- Jeu en direct au clavier MIDI (Web MIDI), notes ajoutées au buffer de
-  partition.
-- Export audio seul (WAV) et par pistes (stems).
-- Optionnel, à décider : entrée micro ou fichier audio, en écart avec le
-  principe actuel « sans fichiers d'instruments externes ».
-
 ## Vérifications d'exploitation de la grille de rendu
 
 La priorité 39 est implémentée ; son historique et son rendu sont dans
