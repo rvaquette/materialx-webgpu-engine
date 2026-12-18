@@ -1723,7 +1723,18 @@ async function main(): Promise<void> {
   const actions: ViewerUiActions = {
     undo: () => traverseHistory('undo'),
     redo: () => traverseHistory('redo'),
-    scene: entry => { void loadEntry(entry); },
+    // A scene opened from the menu starts from its own look: a script's environment (`environment()`)
+    // and image shader (`postprocess()`, lens) would otherwise stay on it. Lighting presets stay.
+    scene: entry => {
+      void (async () => {
+        if (identifyLightingSource(viewer.projectShaders.environment) === 'custom') await viewer.setEnvironmentShader(undefined);
+        if (viewer.projectShaders.image) {
+          viewer.setImageShader(undefined);
+          refreshCameraControls();
+        }
+        await loadEntry(entry);
+      })();
+    },
     resolution: size => { void operation('Redimensionnement du rendu...', async () => {
       await resizeViewer(size);
     }); },

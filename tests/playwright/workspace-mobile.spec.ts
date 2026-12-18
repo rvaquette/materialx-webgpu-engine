@@ -235,3 +235,39 @@ test('atelier mobile : navigation et commandes du rendu interactif', async ({ ba
     await browser.close();
   }
 });
+
+test('ouvrir une scène depuis le menu retire l’environnement et l’image shader d’un script', async ({ baseURL }) => {
+  test.setTimeout(300_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await page.goto(`${baseURL}/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda&backend=pathtracing&res=128`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    // A script's look (npr-toon.js style): procedural environment, toon image shader and a lens.
+    const ran = await page.evaluate(async () => {
+      const run = (globalThis as { __mxRunScript?: (code: string) => Promise<{ ok: boolean; message?: string }> }).__mxRunScript;
+      if (!run) throw new Error('Exécution de script indisponible.');
+      return run(`sky = new EnvironmentShader(); sky.model = "studio"; sky.sunIntensity = 2.5;
+        await environment(sky.out);
+        look = new ImageShader(); look.toon = true; look.apertureRadius = 0.05; look.focusDistance = 3;
+        await postprocess(look.out);`);
+    });
+    expect(ran).toMatchObject({ ok: true });
+    const aperture = page.locator('#camera-aperture');
+    await expect(aperture).toHaveValue('0.05');
+    await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
+    const scene = page.locator('#mobile-scene-select');
+    await scene.selectOption({ label: 'Pathtracer - test veach' }, { timeout: 30_000 });
+    await expect(scene).toBeEnabled({ timeout: 120_000 });
+    await expect(aperture).toHaveValue('0');
+    await tapMobileNavigation(page, '[data-panel="render"]');
+    const lighting = page.getByRole('combobox', { name: 'Lighting' });
+    await expect(lighting.locator('option:checked')).not.toHaveText('Custom procedural environment');
+  } finally {
+    await browser.close();
+  }
+});
