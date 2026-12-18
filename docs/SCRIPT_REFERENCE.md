@@ -5,6 +5,9 @@ Liste complète de ce qu'un script de matériau peut utiliser. Le guide d'ensemb
 dans [src/materialx/script-api.ts](../src/materialx/script-api.ts).
 Pour distinguer les nœuds standard, les extensions et leur portabilité, voir
 [MATERIALX_COMPATIBILITY.md](MATERIALX_COMPATIBILITY.md).
+Pour qu'un agent IA sans accès au code écrive des scripts de scène, lui fournir la skill
+[skills/materialx-scene-script/SKILL.md](../skills/materialx-scene-script/SKILL.md), puis
+éventuellement ce document ; la skill est à mettre à jour avec cette référence.
 
 Un script est du JavaScript (boucles, fonctions, `await`, objets). Les noms
 ci-dessous sont fournis par le moteur ; tout autre nom non déclaré produit
@@ -655,7 +658,7 @@ passes. Une `ImplicitSurface` le lit en recevant `simulation: sim`.
 | `width`, `height` | Taille par défaut des buffers (1 à 4096) et `gridSize()` ; le total des cellules de tous les buffers est limité à 4 194 304. |
 | `rate` | Pas par seconde de temps de scène (60 par défaut, au plus 1000). |
 | `inputs` | Jusqu'à 64 nombres lus par `gridInput(i)` (16 `vec4`), modifiables à tout moment, y compris dans `onKey`/`onFrame` : la valeur arrive à la simulation en cours **sans reconstruire la scène**. Ils remplacent `iMouse` et les commandes à l'écran. |
-| `stateless` | `true` quand chaque pas ne dépend que de son instant (rien n'est repris du pas précédent, par exemple une texture animée ou des ombres recalculées) : pour atteindre un instant, seul le dernier pas est calculé, après le pas 0 (passes `once`). Par défaut `false`. |
+| `stateless` | `true` quand chaque pas ne dépend que de son instant (rien n'est repris du pas précédent, par exemple une texture animée ou des ombres recalculées) : pour atteindre un instant, seul le dernier pas est calculé, après le pas 0 (passes `once`). De nouveaux `inputs` recalculent aussitôt le pas courant, même barre de temps arrêtée. Par défaut `false`. |
 
 Chaque cellule contient un `vec4` de 32 bits par composante (flottants ou entiers, sans
 conversion). À chaque pas, les passes s'exécutent dans l'ordre pour toutes les cellules de leur
@@ -818,6 +821,16 @@ D'autres leviers restent possibles : interpoler les ombres en tricubique (comme 
 lapin), préintégrer la fonction de transfert `abs(2n - 1)` du bruit, qui crée des fréquences plus
 hautes que le bruit lui-même, ou accumuler plusieurs décalages d'une image à l'autre (accumulation
 temporelle) pour effacer le grain du décalage.
+
+`examples/scripts/araignee.js` (scène originale) fait marcher une araignée à huit pattes le long
+d'un chemin tiré au hasard, par-dessus des rochers et des troncs. Une Simulation `stateless`
+rééchantillonne le chemin, place les obstacles et calcule la pose à chaque instant : cycle de
+marche en tétrapode alterné, pieds posés sur le relief et cinématique inverse à deux segments pour
+chaque patte. Une seule `ImplicitSurface` lit cette pose en vue Corps, Squelette (os et rotules,
+comme une armature Blender) ou Robot (chrome et perles de verre réfractantes en `Sphere`, rendu en
+path tracing). L'interface du script (`addChoice`, `addButton`, `addText`, `onClick`) propose la
+vue, le suivi caméra, un mode Recherche où chaque clic au sol prolonge le chemin, et un nouveau
+parcours ; la barre de temps sert d'horloge à la marche.
 
 ### Poils et cheveux (`HairSystem`)
 
@@ -1359,6 +1372,29 @@ seconde).
 |---|---|
 | `onFrame(({ dt, elapsed, keys }) => …)` | Après la fin du corps du script, appelée à chaque image jusqu'à l'arrêt du script, jamais en parallèle (une fonction `async` est attendue). `dt` et `elapsed` sont en secondes ; `keys` est le `Set` des codes physiques enfoncés (`"KeyW"`, `"ArrowUp"`…). |
 | `onKey(event => …)` | Reçoit chaque touche de la vue : `{ type: "down" \| "up", key, code, repeat, shift, ctrl, alt, meta, preventDefault() }` ; `preventDefault()` retire la touche du mode vol. |
+| `onClick(event => …)` | Reçoit chaque clic sur l'image (appui et relâchement à moins de 5 pixels : glisser fait toujours tourner la caméra) : `{ x, y, button, shift, ctrl, alt, meta, ray: { origin, direction } }`. `x`, `y` vont de 0 à 1 depuis le coin supérieur gauche de l'image ; `ray` est le rayon de la caméra par ce pixel, en espace monde (direction unitaire). Pas de clic en mode « Select object ». |
+| `b = addButton("libellé", b => …)` | Bouton affiché sur la vue, en haut à droite, dans l'ordre de création. La fonction reçoit le bouton à chaque appui. `b.label` change le libellé, `b.active = true` l'affiche enfoncé (bascule), `b.remove()` le retire. |
+| `c = addChoice("libellé", ["A", "B"], (valeur, c) => …)` | Liste déroulante parmi les boutons ; la première valeur est choisie au départ. La fonction reçoit la valeur choisie et la liste. `c.value = "B"` change la sélection sans appeler la fonction ; `c.choices`, `c.label`, `c.remove()` comme pour un bouton. |
+| `t = addText("texte")` | Texte flottant sur la vue, en haut à gauche (retours à la ligne conservés), pour expliquer la scène et ses commandes. `t.text` le remplace, `t.remove()` le retire ; un clic sur le panneau le replie sur sa première ligne. |
+
+Les boutons et listes n'existent que pendant l'exécution : ils disparaissent à l'arrêt du script.
+Les textes restent affichés jusqu'à l'exécution suivante, même pour un script sans session.
+`addButton`, `addChoice` et `onClick` ouvrent, comme `onFrame` et `onKey`, une session interactive.
+Dans les rappels, `time()` lit l'instant du viewer : la barre de temps (lecture, curseur) le
+déplace aussi.
+
+```js
+follow = true;
+followButton = addButton("Suivi caméra", b => { follow = !follow; b.active = follow; });
+followButton.active = true;
+addChoice("Vue", ["Corps", "Squelette"], value => log("vue", value));
+addText("Clic au sol : nouveau point\nBouton Suivi caméra : caméra libre");
+onClick(({ ray }) => {
+  if (ray.direction[1] >= 0) return; // vers le ciel
+  const t = -ray.origin[1] / ray.direction[1];
+  log("sol", ray.origin[0] + t * ray.direction[0], ray.origin[2] + t * ray.direction[2]);
+});
+```
 
 Le script reste « en cours » tant que la session dure : **Arrêter** la termine normalement. Les
 commandes du viewer appelées dans les rappels (`setCamera`, `setTransform`, `setLight`…) et les
@@ -1429,7 +1465,7 @@ déplacement d'un filtre de lumière effacent l'historique d'annulation.
   `stats`, `converge`, `video`, `importMesh`, `scoreImage`, `diagnostics`, `capabilities`, `timeline`, `setTime`, `setTransform`,
   `setVisibility`, `lights`, `setLight`, `setCamera`, `sceneCameras`, `selectSceneCamera`,
   `cameraViews`, `saveCameraView`, `goToCameraView`, `addCameraKeyframe`, `removeCameraKeyframe`,
-  `setCameraTime`, `cameraPose`, `onFrame`, `onKey`,
+  `setCameraTime`, `cameraPose`, `onFrame`, `onKey`, `onClick`, `addButton`, `addChoice`, `addText`,
   `variants`, `setVariant`,
   `materialParameters`, `setMaterialParameters`, `expose`, `Math`, les classes de nœuds et les classes de
   primitives (`Sphere`, `Cube`, `Cylinder`, `Cone`, `Capsule`, `Torus`, `Plane`, `Disk`, `PointLight`,

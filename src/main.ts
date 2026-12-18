@@ -23,7 +23,8 @@ import { Workbench } from './ui/workbench.ts';
 import { describeInteractiveRender, interactiveTaskState, RenderControls } from './ui/render-controls.ts';
 import { TaskCenter, type TaskHandle } from './ui/tasks.ts';
 import { createRenderSettingsPanel, RenderSettingsPanel, renderPreset, type RenderPreset } from './ui/render-settings.ts';
-import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
+import { loadScriptLibrary, runScript, ScriptError, toXml, type ScriptButton, type ScriptHost, type ScriptStats } from './materialx/script-api.ts';
+import type { ViewClickEvent } from './scene/orbit-camera.ts';
 import { downloadBlob } from './assets/download.ts';
 import { DiagnosticJournal } from './diagnostics/journal.ts';
 import type { ResolvedGraph } from './materialx/graph.ts';
@@ -38,7 +39,7 @@ import type { ScriptStage } from './materialx/script-api.ts';
 import { History } from './history.ts';
 import { DEFAULT_IMAGE_SHADER } from './materialx/engine-shaders.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
-import { bindViewSelection } from './ui/view-selection.ts';
+import { bindViewClicks, bindViewSelection } from './ui/view-selection.ts';
 import { bindExportAssistant, disneyImageIssue, fileNameIssue, MAX_VIDEO_FRAMES } from './ui/export-assistant.ts';
 import { localCameraKey, readSceneCamera, saveSceneCamera, scriptCameraKey } from './scene/camera-storage.ts';
 import {
@@ -133,8 +134,11 @@ async function main(): Promise<void> {
     failViewerHost = reject;
   });
   viewerHostReady.catch(() => {});
-  /** Interactive script sessions (onFrame/onKey) in progress. */
+  /** Interactive script sessions (onFrame/onKey/onClick/addButton) in progress. */
   let scriptInteractive = 0;
+  /** Running interactive session: clicks over the view and presses on the script's buttons. */
+  let scriptClick: ((event: ViewClickEvent) => void) | undefined;
+  let scriptButtonPress: ((id: number, value?: string) => void) | undefined;
   let loadedSceneGraphHost: LoadedSceneGraphHost | undefined;
   let refreshLoadedSceneGraph = (): void => {};
   let namedCameraViews: CameraView[] = [];
@@ -246,6 +250,8 @@ async function main(): Promise<void> {
     setMaterialParameters: (object, values) => readyHost().setMaterialParameters(object, values),
     camera: () => viewerHost?.camera?.(),
     interact: (session, signal) => readyHost().interact?.(session, signal) ?? Promise.resolve(),
+    scriptButtons: buttons => viewerHost?.scriptButtons?.(buttons),
+    scriptTexts: texts => viewerHost?.scriptTexts?.(texts),
     log: message => console.info(`[script] ${message}`),
   };
   const scriptLibrary = loadScriptLibrary(new URL(`${import.meta.env.BASE_URL}materialx/libraries`, document.baseURI).href);
@@ -304,6 +310,17 @@ async function main(): Promise<void> {
   const timelineSound = required(viewContainer.querySelector<HTMLButtonElement>('#view-timeline-sound'));
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
   const timelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#view-timeline-value'));
+  const scriptButtonBar = required(viewContainer.querySelector<HTMLElement>('#view-script-buttons'));
+  scriptButtonBar.addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-script-button]');
+    if (button) scriptButtonPress?.(Number(button.dataset.scriptButton));
+  });
+  scriptButtonBar.addEventListener('change', event => {
+    const select = (event.target as HTMLElement).closest<HTMLSelectElement>('select[data-script-button]');
+    if (select) scriptButtonPress?.(Number(select.dataset.scriptButton), select.value);
+  });
+  const scriptTextPanel = required(viewContainer.querySelector<HTMLElement>('#view-script-texts'));
+  scriptTextPanel.addEventListener('click', () => { scriptTextPanel.toggleAttribute('data-folded'); });
   const sceneCameraSelect = required(cameraPanel.querySelector<HTMLSelectElement>('#camera-select'));
   const cameraProjection = required(cameraPanel.querySelector<HTMLSelectElement>('#camera-projection'));
   const cameraFov = required(cameraPanel.querySelector<HTMLInputElement>('#camera-fov'));
@@ -1215,6 +1232,15 @@ async function main(): Promise<void> {
       if (operationBusy || deviceLost) return;
       try { actions.object(viewer.pickObject(x, y) ?? ''); }
       catch (error) { setStatus(`Sélection : ${error instanceof Error ? error.message : String(error)}`); }
+    },
+  });
+  // Interactive scripts (onClick): registered after the selection, which consumes its own clicks.
+  bindViewClicks(canvas, {
+    enabled: () => scriptClick !== undefined && !selectingObjects,
+    click: (x, y, event) => {
+      if (deviceLost || !viewer.sceneOrbit) return;
+      scriptClick?.({ x, y, button: event.button, shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey,
+        meta: event.metaKey, ray: viewer.viewRay(x, y) });
     },
   });
   const activeCameraPointers = new Set<number>();
@@ -2643,6 +2669,8 @@ async function main(): Promise<void> {
         const finish = (error?: unknown): void => {
           cancelAnimationFrame(frame);
           target.setKeyHandler(undefined);
+          scriptClick = undefined;
+          scriptButtonPress = undefined;
           scriptInteractive--;
           signal.removeEventListener('abort', onAbort);
           if (error === undefined) resolve();
@@ -2660,9 +2688,38 @@ async function main(): Promise<void> {
         scriptInteractive++;
         signal.addEventListener('abort', onAbort, { once: true });
         target.setKeyHandler(event => session.key(event));
+        scriptClick = event => session.click(event);
+        scriptButtonPress = (id, value) => session.button(id, value);
         frame = requestAnimationFrame(tick);
         if (signal.aborted) finish();
       });
+    },
+    scriptButtons(buttons: readonly ScriptButton[]) {
+      scriptButtonBar.replaceChildren(...buttons.map(entry => {
+        if (entry.choices) {
+          const label = document.createElement('label');
+          const select = document.createElement('select');
+          select.dataset.scriptButton = String(entry.id);
+          select.append(...entry.choices.map(choice => new Option(choice, choice, false, choice === entry.value)));
+          label.append(entry.label, select);
+          return label;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = entry.label;
+        button.dataset.scriptButton = String(entry.id);
+        button.setAttribute('aria-pressed', String(entry.active));
+        return button;
+      }));
+      scriptButtonBar.hidden = buttons.length === 0;
+    },
+    scriptTexts(texts: readonly string[]) {
+      scriptTextPanel.replaceChildren(...texts.map(text => {
+        const block = document.createElement('div');
+        block.textContent = text;
+        return block;
+      }));
+      scriptTextPanel.hidden = texts.length === 0;
     },
     async setCamera(camera) {
       // Interactive scripts move the camera every frame: no undo entry, playback keeps running.

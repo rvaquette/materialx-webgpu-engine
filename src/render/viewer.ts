@@ -28,7 +28,7 @@ import { hashString } from '../compiler/cache.ts';
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
 import { transformAabb, type Aabb } from '../geometry/bvh.ts';
-import { createScenePicker } from './scene-picking.ts';
+import { createScenePicker, viewRay } from './scene-picking.ts';
 import { buildEnvCdf } from '../assets/environment-cdf.ts';
 import {
   bakePathTraceVolumeGridsGpu, buildCachedPathTraceScene, buildPathTraceScene, packPathTraceImplicits,
@@ -943,6 +943,11 @@ export class InteractiveViewer {
       throw new Error('Object selection requires the standard camera projection.');
     }
     return this.#current?.pickObject(this.#orbit.viewProj(), x, y);
+  }
+
+  /** World-space camera ray through image-relative coordinates (as `pickObject`), unit direction. */
+  viewRay(x: number, y: number): { origin: number[]; direction: number[] } {
+    return viewRay(this.#orbit.viewProj(), x, y);
   }
 
   setSelectedObjectPath(path: string | undefined): void {
@@ -5653,6 +5658,8 @@ export class InteractiveViewer {
       applyDynamics,
       setSimulationInputs: (key, values) => {
         if (!simulation?.setInputs(key, values)) return;
+        // stateless simulations show the new inputs at once, even with the timeline stopped
+        simulation.advance(implicitSeconds);
         pathTracer?.resetPathTrace();
         this.#rasterDirty = true;
         this.#ptDisplayDirty = true;

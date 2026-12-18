@@ -509,6 +509,21 @@ async function expectScript(e: Editor, text: string): Promise<void> {
   await expect.poll(() => scriptOf(e)).toBe(text);
 }
 
+/** Screenshot of the render view, which fills the screen in the unified layout (the results dialog closes). */
+async function viewShot(page: Page): Promise<Screenshot> {
+  if (await page.locator('#script-results-panel[open]').count()) await page.getByRole('button', { name: 'Close Script results' }).click();
+  await openRenderView(page);
+  await page.waitForTimeout(1000);
+  return page.locator('#view').screenshot();
+}
+
+/** Back to the declared parameters in the script results dialog. */
+async function openParameters(page: Page): Promise<void> {
+  await tapMobileNavigation(page, '[data-panel="script"]');
+  await openResults(page);
+  await page.getByTestId('script-tab-parameters').click();
+}
+
 async function expectCode(e: Editor, text: string): Promise<void> {
   if (!await e.panel.isVisible()) await tapMobileNavigation(e.panel.page(), '[data-panel="script"]');
   await expect.poll(() => scriptOf(e)).toContain(text);
@@ -748,7 +763,7 @@ test.describe('paramètres de shaders déclarés', () => {
       channel: 'chrome',
       args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: true });
     try {
       await page.goto(baseURL!);
       const webgpu = await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter()));
@@ -780,25 +795,25 @@ await render(1);`);
       const parameters = page.getByTestId('script-parameters');
       await expect(parameters.locator('label')).toHaveCount(2);
       await expect(parameters).not.toContainText('specular_roughness');
-      const canvas = page.locator('#view');
-      await page.waitForTimeout(1000);
-      const before = await canvas.screenshot();
+      const before = await viewShot(page);
+      await openParameters(page);
       const red = parameters.getByLabel('Couleur 1');
       await red.fill('0.9');
       await red.press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
       await expect(parameters.getByRole('alert')).toHaveCount(0);
-      await page.waitForTimeout(1000);
-      const afterSurface = await canvas.screenshot();
+      const afterSurface = await viewShot(page);
+      await openParameters(page);
       expect((await imageDifference(page, before, afterSurface)).mean).toBeGreaterThan(0.1);
       const exposure = parameters.getByLabel('Exposition image');
       await exposure.fill('-2');
       await exposure.press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
       await expect(parameters.getByRole('alert')).toHaveCount(0);
-      await page.waitForTimeout(1000);
-      const afterImage = await canvas.screenshot();
+      const afterImage = await viewShot(page);
+      await openParameters(page);
       expect((await imageDifference(page, afterSurface, afterImage)).mean).toBeGreaterThan(1);
+      await openParameters(page);
       await expect(page.getByTestId('script-console').getByText('exécution unique')).toHaveCount(1);
       await expectCode(e, 'surface.base_color = [0.1, 0.1, 0.9];');
     } finally {
@@ -812,7 +827,7 @@ await render(1);`);
       channel: 'chrome',
       args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: true });
     try {
       await page.goto(baseURL!);
       test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
@@ -844,35 +859,34 @@ log("dispersion unique"); await render(1);`);
       await openResults(page);
       await page.getByTestId('script-tab-parameters').click();
       const parameters = page.getByTestId('script-parameters');
-      const canvas = page.locator('#view');
       await parameters.getByLabel('Émission du volume').fill('10');
       await parameters.getByLabel('Émission du volume').press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
       expect(await parameters.getByRole('alert').allTextContents()).toEqual([]);
-      await page.waitForTimeout(1000);
-      const before = await canvas.screenshot();
+      const before = await viewShot(page);
+      await openParameters(page);
       const density = parameters.getByLabel('Densité');
       await density.fill('1');
       await density.press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
       await expect(parameters.getByRole('alert')).toHaveCount(0);
-      await page.waitForTimeout(1000);
-      const after = await canvas.screenshot();
+      const after = await viewShot(page);
+      await openParameters(page);
       expect((await imageDifference(page, before, after)).mean).toBeGreaterThan(0.1);
       const color = parameters.getByLabel('Couleur des instances 1');
       await color.fill('0.05');
       await color.press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
       await expect(parameters.getByRole('alert')).toHaveCount(0);
-      await page.waitForTimeout(1000);
-      const recolored = await canvas.screenshot();
+      const recolored = await viewShot(page);
+      await openParameters(page);
       expect((await imageDifference(page, after, recolored)).mean).toBeGreaterThan(0.1);
       await parameters.getByLabel('Densité').fill('0');
       await parameters.getByLabel('Densité').press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 120_000 });
       await expect(parameters.getByRole('alert')).toHaveCount(0);
-      await page.waitForTimeout(1000);
-      expect((await imageDifference(page, before, await canvas.screenshot())).mean).toBeLessThan(0.3);
+      expect((await imageDifference(page, before, await viewShot(page))).mean).toBeLessThan(0.3);
+      await openParameters(page);
       await expect(page.getByTestId('script-console').getByText('dispersion unique')).toHaveCount(1);
     } finally {
       await browser.close();
@@ -885,7 +899,7 @@ log("dispersion unique"); await render(1);`);
       channel: 'chrome',
       args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: true });
     try {
       await page.goto(baseURL!);
       test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
@@ -907,16 +921,14 @@ await render(1);`);
       await openResults(page);
       await page.getByTestId('script-tab-parameters').click();
       const parameters = page.getByTestId('script-parameters');
-      const canvas = page.locator('#view');
-      await page.waitForTimeout(1000);
-      const before = await canvas.screenshot();
+      const before = await viewShot(page);
+      await openParameters(page);
       const emission = parameters.getByLabel('Émission');
       await emission.fill('10');
       await emission.press('Tab');
       await expect(parameters.locator('fieldset')).toBeEnabled({ timeout: 180_000 });
       expect(await parameters.getByRole('alert').allTextContents()).toEqual([]);
-      await page.waitForTimeout(1000);
-      expect((await imageDifference(page, before, await canvas.screenshot())).mean).toBeGreaterThan(0.1);
+      expect((await imageDifference(page, before, await viewShot(page))).mean).toBeGreaterThan(0.1);
     } finally {
       await browser.close();
     }
@@ -928,7 +940,7 @@ await render(1);`);
       channel: 'chrome',
       args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--force_high_performance_gpu'],
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: true });
     try {
       await page.route('**/examples/scenes/p16-extension-light.usda', async route => {
         const response = await route.fetch();
@@ -977,6 +989,7 @@ log("filtre unique"); await render(1);`);
       await parameters.getByLabel('Lumière').fill('/World/Absent');
       await parameters.getByLabel('Lumière').press('Tab');
       await expect(parameters.getByRole('alert')).toContainText('Unknown light');
+      await openParameters(page);
       await expect(page.getByTestId('script-console').getByText('filtre unique')).toHaveCount(1);
     } finally {
       await browser.close();

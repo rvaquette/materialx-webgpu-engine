@@ -2,6 +2,14 @@ import { Box3, Matrix4, Ray, Vector3 } from 'three';
 import { refitBvh, type Bvh } from '../geometry/bvh.ts';
 import type { SceneResources } from './scene-resources.ts';
 
+/** World-space ray through image coordinates (0 to 1 from the top-left corner): from the near plane, unit direction. */
+export function viewRay(viewProj: readonly number[], x: number, y: number): { origin: number[]; direction: number[] } {
+  const inverse = new Matrix4().fromArray(viewProj).invert();
+  const near = new Vector3(x * 2 - 1, 1 - y * 2, 0).applyMatrix4(inverse);
+  const far = new Vector3(x * 2 - 1, 1 - y * 2, 1).applyMatrix4(inverse);
+  return { origin: near.toArray(), direction: far.sub(near).normalize().toArray() };
+}
+
 /** Reuses mesh BVHs, refitting a private copy only when animated positions change. */
 export function createScenePicker(resources: Pick<SceneResources, 'geometries' | 'instances'>) {
   const meshes = new Map([...resources.geometries].map(([id, geometry]) => [

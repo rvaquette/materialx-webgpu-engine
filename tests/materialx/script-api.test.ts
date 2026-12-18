@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   fromResolvedGraph, fromXml, inlineIncludes, MATERIALX_COLORSPACES, runScript, ScriptError, ScriptLibrary, SCRIPT_LIBRARY_FILES, toScript,
-  toXml, transformScript, type ScriptHost,
+  toXml, transformScript, type ScriptButton, type ScriptHost,
 } from '../../src/materialx/script-api.ts';
 import { ENGINE_SHADER_LIBRARY_XML } from '../../src/materialx/engine-shaders.ts';
 import type { ResolvedGraph, ResolvedNode } from '../../src/materialx/graph.ts';
@@ -2662,5 +2662,55 @@ onFrame(async ({ dt, elapsed, keys }) => {
       .rejects.toThrow(/boom/);
     await expect(runScript('onKey(() => {}); log("done");', LIBRARY, { host: idleHost() })).resolves.toMatchObject({ logs: ['done'] });
     await expect(runScript('onFrame(1);', LIBRARY)).rejects.toThrow(/onFrame\(handler\) expects a function/);
+  });
+
+  it('shows buttons, choices and texts, and routes presses and clicks to the script', async () => {
+    const controller = new AbortController();
+    const shown: ScriptButton[][] = [];
+    const texts: string[][] = [];
+    const host: ScriptHost = {
+      ...idleHost(),
+      scriptButtons: buttons => { shown.push(buttons.map(button => ({ ...button }))); },
+      scriptTexts: list => { texts.push([...list]); },
+      interact: async session => {
+        session.button(1);
+        session.button(2, 'Robot');
+        session.button(2, 'Unknown');
+        session.click({ x: 0.5, y: 0.25, button: 0, shift: true, ctrl: false, alt: false, meta: false,
+          ray: { origin: [0, 2, 0], direction: [0, -1, 0] } });
+        controller.abort();
+      },
+    };
+    const run = await runScript(`
+follow = addButton("Follow", b => { b.active = !b.active; log("follow", b.active); });
+view = addChoice("View", ["Body", "Robot"], (value, choice) => log("view", value, choice.value));
+note = addText("Hello");
+note.text = "Hello\\nClick the ground";
+onClick(e => log("click", e.x, e.shift, e.ray.direction[1]));`, LIBRARY, { host, signal: controller.signal });
+    expect(run.logs).toEqual(['follow true', 'view Robot Robot', 'click 0.5 true -1']);
+    expect(shown.at(-2)).toEqual([{ id: 1, label: 'Follow', active: true }, { id: 2, label: 'View', active: false, choices: ['Body', 'Robot'], value: 'Body' }]);
+    // the buttons end with the run, the texts stay until the next one
+    expect(shown.at(-1)).toEqual([]);
+    expect(texts[0]).toEqual([]);
+    expect(texts.at(-1)).toEqual(['Hello\nClick the ground']);
+    await expect(runScript('addChoice("View", ["A", "A"], () => {});', LIBRARY)).rejects.toThrow(/distinct choices/);
+    await expect(runScript('addButton("", () => {});', LIBRARY)).rejects.toThrow(/non-empty label/);
+  });
+
+  it('reads the viewer time in frames after the timeline moved', async () => {
+    let viewerTime = 0;
+    const controller = new AbortController();
+    const host: ScriptHost = {
+      ...idleHost(),
+      time: () => viewerTime,
+      setTime: async time => { viewerTime = time; },
+      interact: async session => {
+        viewerTime = 50;
+        await session.frame(0.1, new Set());
+        controller.abort();
+      },
+    };
+    const run = await runScript('await setTime(10); log(time()); onFrame(() => log(time()));', LIBRARY, { host, signal: controller.signal });
+    expect(run.logs).toEqual(['10', '50']);
   });
 });

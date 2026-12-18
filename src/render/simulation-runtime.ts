@@ -115,11 +115,15 @@ export class SimulationRuntime {
     }
   }
 
-  /** Replaces the live inputs of the simulation `key` (simulationKey); false when the scene has none. */
+  /**
+   * Replaces the live inputs of the simulation `key` (simulationKey); false when the scene has none.
+   * A stateless simulation recomputes its current step at the next `advance`, even at the same instant.
+   */
   setInputs(key: string, values: readonly number[]): boolean {
     const program = this.#programs.find(candidate => candidate.key === key);
     if (!program) return false;
     this.#writeInputs(program, values);
+    if (program.settings.stateless && program.steps > 0) program.steps--;
     return true;
   }
 

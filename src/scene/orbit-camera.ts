@@ -249,6 +249,21 @@ export interface ViewKeyEvent {
   meta: boolean;
 }
 
+/**
+ * A click over the view, as handed to scripts: image coordinates (0 to 1 from the top-left corner,
+ * letterboxing excluded), mouse button, modifiers and the camera ray through the pixel (world space).
+ */
+export interface ViewClickEvent {
+  x: number;
+  y: number;
+  button: number;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  meta: boolean;
+  ray: { origin: number[]; direction: number[] };
+}
+
 /** Physical keys of the fly mode: [forward, right, up] per key (WASD = ZQSD on AZERTY). */
 const FLY_KEYS: Readonly<Record<string, readonly [number, number, number]>> = {
   KeyW: [1, 0, 0], ArrowUp: [1, 0, 0], KeyS: [-1, 0, 0], ArrowDown: [-1, 0, 0],

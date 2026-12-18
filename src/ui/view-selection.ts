@@ -29,14 +29,48 @@ export function bindViewSelection(canvas: HTMLCanvasElement, options: {
     gesture = undefined;
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     if (event.type !== 'pointerup' || !options.enabled() || !click || click.moved || click.id !== event.pointerId) return;
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-    const width = canvas.width * scale, height = canvas.height * scale;
-    const x = (event.clientX - rect.left - (rect.width - width) / 2) / width;
-    const y = (event.clientY - rect.top - (rect.height - height) / 2) / height;
-    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) options.select(x, y);
+    const at = imageCoordinates(canvas, event);
+    if (at) options.select(at.x, at.y);
   };
   canvas.addEventListener('pointerup', finish, { capture: true });
   canvas.addEventListener('pointercancel', finish, { capture: true });
   canvas.addEventListener('lostpointercapture', finish, { capture: true });
+}
+
+/** Image-relative coordinates (0 to 1 from the top-left corner) of a pointer event, excluding letterboxing. */
+export function imageCoordinates(canvas: HTMLCanvasElement, event: PointerEvent): { x: number; y: number } | undefined {
+  const rect = canvas.getBoundingClientRect();
+  const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+  const width = canvas.width * scale, height = canvas.height * scale;
+  const x = (event.clientX - rect.left - (rect.width - width) / 2) / width;
+  const y = (event.clientY - rect.top - (rect.height - height) / 2) / height;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : undefined;
+}
+
+/**
+ * Clicks over the image (a single pointer pressed and released within 5 px), observed without
+ * taking the gesture from the orbit camera: dragging still orbits, a click is reported once released.
+ */
+export function bindViewClicks(canvas: HTMLCanvasElement, options: {
+  enabled(): boolean;
+  click(x: number, y: number, event: PointerEvent): void;
+}): void {
+  const presses = new Map<number, { x: number; y: number; moved: boolean }>();
+  canvas.addEventListener('pointerdown', event => {
+    if (!options.enabled()) return;
+    for (const press of presses.values()) press.moved = true;
+    presses.set(event.pointerId, { x: event.clientX, y: event.clientY, moved: presses.size > 0 });
+  }, { capture: true });
+  canvas.addEventListener('pointermove', event => {
+    const press = presses.get(event.pointerId);
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) press.moved = true;
+  }, { capture: true });
+  canvas.addEventListener('pointerup', event => {
+    const press = presses.get(event.pointerId);
+    presses.delete(event.pointerId);
+    if (!press || press.moved || !options.enabled()) return;
+    const at = imageCoordinates(canvas, event);
+    if (at) options.click(at.x, at.y, event);
+  }, { capture: true });
+  canvas.addEventListener('pointercancel', event => { presses.delete(event.pointerId); }, { capture: true });
 }

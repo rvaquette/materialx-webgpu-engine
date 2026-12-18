@@ -102,6 +102,12 @@ describe('grid simulations', () => {
       runtime!.advance(0.35);
       expect(gpu.log.splice(0)).toEqual(['mx_sim_pass1']);
       expect(gpu.frames.splice(0)).toEqual([3]);
+      // new inputs recompute the current step at the same instant
+      expect(runtime!.advance(0.35)).toBe(false);
+      runtime!.setInputs(simulationLayout([{ simulation }])!.simulations[0]!.key, [1]);
+      expect(runtime!.advance(0.35)).toBe(true);
+      expect(gpu.log.splice(0)).toEqual(['mx_sim_pass1']);
+      expect(gpu.frames.splice(0)).toEqual([3]);
     } finally {
       vi.unstubAllGlobals();
     }

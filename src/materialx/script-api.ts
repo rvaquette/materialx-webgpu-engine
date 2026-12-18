@@ -34,7 +34,7 @@ import { VIEWER_RESOLUTIONS } from '../render/resolutions.ts';
 import { checkPrimitiveShape, deformMesh, primitiveMesh, type PrimitiveAxis, type PrimitiveShape, type VertexDeformer } from '../scene/primitives.ts';
 import { DEFORMER_DEFAULTS, deformerAtTime, deformerKeyframes, deformPosition, validateDeformer, type Deformer, type DeformerKind } from '../scene/deformers.ts';
 import type { RawMesh } from '../geometry/prepare.ts';
-import type { ViewKeyEvent } from '../scene/orbit-camera.ts';
+import type { ViewClickEvent, ViewKeyEvent } from '../scene/orbit-camera.ts';
 import { booleanMesh, transformRawMesh } from '../scene/boolean.ts';
 import { transformPoint } from '../scene/transforms.ts';
 import { validateParticleSimulation, type ParticleSimulation } from '../render/particle-compute.ts';
@@ -951,9 +951,23 @@ export interface ScriptHost {
   /**
    * Interactive viewers: once the script body ends, call `session.frame` every animation frame (never
    * overlapping) and route view keys to `session.key` until `signal` aborts; rejects when a frame fails.
+   * Clicks over the view go to `session.click` and the buttons of `scriptButtons` to `session.button`.
    */
   interact?(session: ScriptInteraction, signal: AbortSignal): Promise<void>;
+  /** Shows the script's buttons (`addButton`) over the view, in order; an empty list removes them. */
+  scriptButtons?(buttons: readonly ScriptButton[]): void;
+  /** Shows the script's floating texts (`addText`) over the view, in order; an empty list removes them. */
+  scriptTexts?(texts: readonly string[]): void;
   log?(message: string): void;
+}
+
+/** A button of `addButton` (`active` shows it pressed) or a drop-down list of `addChoice` (`choices`, `value`). */
+export interface ScriptButton {
+  id: number;
+  label: string;
+  active: boolean;
+  choices?: readonly string[];
+  value?: string;
 }
 
 export interface ScriptCameraPose {
@@ -966,12 +980,16 @@ export interface ScriptCameraPose {
   projection: 'perspective' | 'orthographic';
 }
 
-/** Live callbacks registered by `onFrame` / `onKey`. */
+/** Live callbacks registered by `onFrame` / `onKey` / `onClick` / `addButton`. */
 export interface ScriptInteraction {
   /** `keys`: physical codes (KeyboardEvent.code) held over the view. */
   frame(seconds: number, keys: ReadonlySet<string>): Promise<void>;
   /** True when a handler called `preventDefault()`: the viewer's fly mode then ignores the key. */
   key(event: ViewKeyEvent): boolean;
+  /** A click (press and release without dragging) over the view. */
+  click(event: ViewClickEvent): void;
+  /** A press on the button `id` of `ScriptHost.scriptButtons`, or the `value` chosen in its drop-down list. */
+  button(id: number, value?: string): void;
 }
 
 export interface RunScriptOptions {
@@ -1036,7 +1054,8 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
-  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'cameraPose', 'onFrame', 'onKey']);
+  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'cameraPose', 'onFrame', 'onKey',
+  'onClick', 'addButton', 'addChoice', 'addText']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
@@ -1415,9 +1434,36 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
 
   // --- Viewer -----------------------------------------------------------------
   let queue: Promise<void> = Promise.resolve();
-  // Interactive callbacks (onFrame / onKey), run by the host after the script body.
+  // Interactive callbacks (onFrame / onKey / onClick / addButton), run by the host after the script body.
   const frameHandlers: Array<(frame: unknown) => unknown> = [];
   const keyHandlers: Array<(event: unknown) => unknown> = [];
+  const clickHandlers: Array<(event: unknown) => unknown> = [];
+  const buttons: Array<ScriptButton & { handler: (...args: unknown[]) => unknown; handle: object }> = [];
+  let buttonCount = 0;
+  const showButtons = (): void => {
+    if (!options.dryRun) {
+      options.host?.scriptButtons?.(buttons.map(({ id, label, active, choices, value }) =>
+        ({ id, label, active, ...(choices ? { choices: [...choices], value: value! } : {}) })));
+    }
+  };
+  const texts: Array<{ text: string }> = [];
+  const controlLabel = (signature: string, value: unknown): string => {
+    if (typeof value !== 'string' || !value.trim()) throw new ScriptError(`${signature} expects a non-empty label.`);
+    return value;
+  };
+  // `label` and `remove()` of the handles returned by addButton / addChoice.
+  const controlProperties = (signature: string, control: (typeof buttons)[number]): PropertyDescriptorMap => ({
+    label: { enumerable: true, get: () => control.label, set: (value: unknown) => { control.label = controlLabel(signature, value); showButtons(); } },
+    remove: { value: (): void => {
+      const index = buttons.indexOf(control);
+      if (index >= 0) { buttons.splice(index, 1); showButtons(); }
+    } },
+  });
+  const showTexts = (): void => {
+    if (!options.dryRun) options.host?.scriptTexts?.(texts.map(entry => entry.text));
+  };
+  // The previous run's floating texts stay over the view until this run.
+  showTexts();
   const settings = new Map<string, unknown>();
   const command = (): void => {
     flushStage();
@@ -3278,6 +3324,63 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (typeof handler !== 'function') throw new ScriptError('onKey(handler) expects a function receiving a key event.');
       keyHandlers.push(handler as (event: unknown) => unknown);
     },
+    onClick: (handler: unknown): void => {
+      if (typeof handler !== 'function') throw new ScriptError('onClick(handler) expects a function receiving a click event.');
+      clickHandlers.push(handler as (event: unknown) => unknown);
+    },
+    addButton: (label: unknown, handler: unknown): object => {
+      if (typeof handler !== 'function') throw new ScriptError('addButton(label, handler) expects a function called on each press.');
+      const button = { id: ++buttonCount, label: controlLabel('addButton(label, handler)', label), active: false,
+        handler: handler as (...args: unknown[]) => unknown, handle: {} };
+      Object.defineProperties(button.handle, {
+        ...controlProperties('addButton(label, handler)', button),
+        active: { enumerable: true, get: () => button.active, set: (value: unknown) => { button.active = value === true; showButtons(); } },
+      });
+      buttons.push(button);
+      showButtons();
+      return button.handle;
+    },
+    addChoice: (label: unknown, choices: unknown, handler: unknown): object => {
+      const signature = 'addChoice(label, choices, handler)';
+      if (!Array.isArray(choices) || choices.length === 0 || !choices.every(choice => typeof choice === 'string' && choice !== '')) {
+        throw new ScriptError(`${signature} expects a non-empty array of non-empty strings.`);
+      }
+      if (new Set(choices).size !== choices.length) throw new ScriptError(`${signature} expects distinct choices.`);
+      if (typeof handler !== 'function') throw new ScriptError(`${signature} expects a function receiving the chosen value.`);
+      const list = [...choices] as string[];
+      const choice = { id: ++buttonCount, label: controlLabel(signature, label), active: false, choices: list, value: list[0]!,
+        handler: handler as (...args: unknown[]) => unknown, handle: {} };
+      Object.defineProperties(choice.handle, {
+        ...controlProperties(signature, choice),
+        choices: { enumerable: true, get: () => [...list] },
+        value: { enumerable: true, get: () => choice.value, set: (value: unknown) => {
+          if (typeof value !== 'string' || !list.includes(value)) throw new ScriptError(`${signature}: value must be one of ${list.join(', ')}.`);
+          choice.value = value;
+          showButtons();
+        } },
+      });
+      buttons.push(choice);
+      showButtons();
+      return choice.handle;
+    },
+    addText: (text: unknown): object => {
+      const checkText = (value: unknown): string => {
+        if (typeof value !== 'string') throw new ScriptError('addText(text) expects a string.');
+        return value;
+      };
+      const entry = { text: checkText(text) };
+      const handle = {};
+      Object.defineProperties(handle, {
+        text: { enumerable: true, get: () => entry.text, set: (value: unknown) => { entry.text = checkText(value); showTexts(); } },
+        remove: { value: (): void => {
+          const index = texts.indexOf(entry);
+          if (index >= 0) { texts.splice(index, 1); showTexts(); }
+        } },
+      });
+      texts.push(entry);
+      showTexts();
+      return handle;
+    },
     sceneCameras: () => (sceneQueries()?.sceneCameras?.() ?? []).map(camera => ({ ...camera })),
     selectSceneCamera: (path: unknown): PromiseLike<void> => {
       if (typeof path !== 'string' || !path) throw new ScriptError('selectSceneCamera(path) expects a camera prim path.');
@@ -3715,8 +3818,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     flushStage();
     await abortable(queue);
     const interact = options.host?.interact;
-    if ((frameHandlers.length || keyHandlers.length) && interact && signal && !options.dryRun && !signal.aborted) {
-      options.host!.log?.('Script interactif : onFrame/onKey actifs jusqu’à l’arrêt du script.');
+    const interactive = frameHandlers.length || keyHandlers.length || clickHandlers.length || buttons.length;
+    if (interactive && interact && signal && !options.dryRun && !signal.aborted) {
+      options.host!.log?.('Script interactif : onFrame/onKey/onClick/addButton actifs jusqu’à l’arrêt du script.');
       let keyFailure: unknown;
       let elapsed = 0;
       const settle = (result: unknown): void => {
@@ -3724,10 +3828,17 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           (result as PromiseLike<unknown>).then(undefined, (error: unknown) => { keyFailure ??= error; });
         }
       };
+      const dispatch = (handlers: ReadonlyArray<(event: unknown) => unknown>, event: unknown): void => {
+        for (const handler of handlers) {
+          try { settle(handler(event)); } catch (error) { keyFailure ??= error; }
+        }
+      };
       try {
         await interact.call(options.host, {
           frame: async (seconds, keys) => {
             if (keyFailure !== undefined) throw keyFailure;
+            // The previous frame's commands are done: time() reads the viewer again (timeline playback, scrubbing).
+            scriptedTime = undefined;
             elapsed += seconds;
             for (const handler of frameHandlers) await handler({ dt: seconds, elapsed, keys: new Set(keys) });
             flushStage();
@@ -3735,11 +3846,21 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           },
           key: event => {
             let consumed = false;
-            const scripted = { ...event, preventDefault: () => { consumed = true; } };
-            for (const handler of keyHandlers) {
-              try { settle(handler(scripted)); } catch (error) { keyFailure ??= error; }
-            }
+            dispatch(keyHandlers, { ...event, preventDefault: () => { consumed = true; } });
             return consumed;
+          },
+          click: event => {
+            dispatch(clickHandlers, { ...event, ray: { origin: [...event.ray.origin], direction: [...event.ray.direction] } });
+          },
+          button: (id, value) => {
+            const control = buttons.find(candidate => candidate.id === id);
+            if (!control) return;
+            if (!control.choices) {
+              dispatch([control.handler], control.handle);
+            } else if (value !== undefined && control.choices.includes(value)) {
+              control.value = value;
+              dispatch([event => control.handler(event, control.handle)], value);
+            }
           },
         }, signal);
       } catch (error) {
@@ -3750,6 +3871,12 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   } catch (error) {
     if (error instanceof ScriptError && error.line !== undefined) throw error;
     throw new ScriptError(error instanceof Error ? error.message : String(error), errorLine(error) ?? (currentLine || undefined));
+  } finally {
+    // The buttons belong to the run: they disappear with it (texts stay until the next run).
+    if (buttons.length) {
+      buttons.length = 0;
+      showButtons();
+    }
   }
   for (const node of [...pending]) nameNode(node, node.def.category);
   exposedParameters();
