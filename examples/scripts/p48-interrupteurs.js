@@ -196,6 +196,9 @@ wall.scale = [9, 2.4, 0.04];
 const shelf = new Cube({ material: walnut });
 shelf.translate = [0, -0.03, 0.3];
 shelf.scale = [9, 0.06, 0.6];
+// Sol sombre sous l'étagère.
+const ground = new Plane({ width: 30, length: 30, material: walnut });
+ground.translate = [0, -0.9, 0];
 const slotColor = new StandardSurface();
 slotColor.base_color = [0.01, 0.01, 0.01];
 for (let k = 0; k < SWITCHES; k++) {

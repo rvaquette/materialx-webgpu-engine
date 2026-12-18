@@ -1716,6 +1716,43 @@ lazy = new Noise3d("float");
       .rejects.toThrow(/needs a viewer/);
   });
 
+  it('traces the scripted room for roomAcoustics() and resolves SoundShader.room sources', async () => {
+    const calls: string[] = [];
+    const requests: unknown[] = [];
+    const sounds: unknown[] = [];
+    const host: ScriptHost = {
+      ...idleHost(),
+      loadStage: async () => { calls.push('stage'); },
+      setSoundtrack: async sound => { sounds.push(sound); },
+      roomAcoustics: async request => {
+        calls.push('room');
+        requests.push(request);
+        return { histogram: [new Float32Array(1), new Float32Array(1), new Float32Array(1)], direct: 1, delay: 0, lineOfSight: false, rt60: [1.5, 1.2, 0.8], escaped: 3 };
+      },
+    };
+    const code = 'fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }';
+    const run = await runScript(`speaker = new Sphere(); speaker.translate = [1, 2, 3];
+      room = await roomAcoustics({ source: speaker, listener: [0, 1.6, 0], rays: 500 });
+      log(room.bands, room.rt60, room.lineOfSight, room.escaped, room.rays);
+      sound = new SoundShader({ code: \`${code}\` });
+      sound.room = { source: speaker, listener: [0, 1.6, 0], rays: 800 };
+      check(sound.room.source === speaker, "room source");
+      await soundtrack(sound);
+      sound.room = true;
+      await soundtrack(sound);`, EXPRESSIONS, { host });
+    // The scene built so far is loaded before the rays are traced.
+    expect(calls).toEqual(['stage', 'room']);
+    expect(requests).toEqual([{ source: [1, 2, 3], listener: [0, 1.6, 0], rays: 500 }]);
+    expect(run.logs).toEqual(['[250,1000,4000] [1.5,1.2,0.8] false 3 500', 'OK  room source']);
+    expect(sounds.map(sound => (sound as { room?: unknown }).room)).toEqual([{ source: [1, 2, 3], listener: [0, 1.6, 0], rays: 800 }, {}]);
+    const rejects = (script: string, message: RegExp) => expect(runScript(script, EXPRESSIONS, { host })).rejects.toThrow(message);
+    await rejects('await roomAcoustics({ source: [1, 2] });', /source expects a scene object or \[x, y, z\]/);
+    await rejects('await roomAcoustics({ rays: 5 });', /rays must be an integer/);
+    await rejects('await roomAcoustics({ wet: 1 });', /no setting "wet"/);
+    await rejects('s = new SoundShader(); s.room = { rays: 5 };', /SoundShader.room: room.rays/);
+    await expect(runScript('await roomAcoustics();', EXPRESSIONS, { host: idleHost() })).rejects.toThrow(/needs a viewer/);
+  });
+
   it('drives the viewer through the host, in order, and only validates without one', async () => {
     const calls: unknown[][] = [];
     const host: ScriptHost = {

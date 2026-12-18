@@ -47,6 +47,7 @@ import {
   AUDIO_ANALYSIS_RATE, AUDIO_BANDS, audioAnalysisFrames, audioAnalysisSeconds, audioFrequency, audioLevelAt, audioSpectrumAt,
   type SoundAnalysis,
 } from '../music/sound-analysis.ts';
+import { ROOM_BANDS_HZ, ROOM_DEFAULTS, type RoomResponse } from '../music/room-acoustics.ts';
 import {
   MAX_SOUND_IMPACT_SOURCES, SOUND_MATERIAL_NAMES, soundMaterial, soundMaterialName, validateSoundMaterial,
   type SoundMaterial, type SoundMaterialName,
@@ -920,6 +921,8 @@ export interface ScriptHost {
   setSoundtrack?(sound: SoundShaderDefinition | undefined): Promise<void>;
   /** Level and spectrum of a sound shader (sound-analysis.ts), rendered on the viewer's GPU. */
   analyzeSound?(sound: SoundShaderDefinition): Promise<SoundAnalysis>;
+  /** Room acoustics of the scene's visible meshes (room-acoustics.ts); positions default to the camera's eye and 1 m before it. */
+  roomAcoustics?(options: { source?: SoundVector; listener?: SoundVector; rays?: number; speedOfSound?: number }): Promise<RoomResponse>;
   /** Render a time interval to a single encoded video. */
   video(name: string, options: ScriptVideoOptions, signal?: AbortSignal): Promise<void>;
   /** Save the selected path-tracing AOV as a 32-bit float PFM. */
@@ -1064,7 +1067,7 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
-  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'soundAnalysis', 'cameraPose', 'onFrame', 'onKey',
+  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'soundAnalysis', 'roomAcoustics', 'cameraPose', 'onFrame', 'onKey',
   'onClick', 'addButton', 'addChoice', 'addText']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
@@ -1998,11 +2001,23 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const soundImpactSources = new WeakMap<object, unknown[]>();
   /** `SoundShader.emitters` as written: scripted objects or fixed [x, y, z] positions. */
   const soundEmitters = new WeakMap<object, unknown[]>();
+  /** `SoundShader.room` whose source or listener is a scripted object. */
+  const soundRooms = new WeakMap<object, Record<string, unknown>>();
+  /** `SoundShader.room` with its scripted objects replaced by their current position. */
+  const soundRoomOf = (room: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(room).map(([name, item]) => {
+    const object = objectHandles.get(item as object);
+    if (object?.removed) throw new ScriptError(`SoundShader.room.${name}: the scene object was removed.`);
+    return [name, object ? [...object.translate] : item];
+  }));
   /** A sound's properties, its emitters resolved to trajectories (seconds) from their current placement. */
   const soundInputOf = (handle: object): SoundShaderInput => {
     const emitters = soundEmitters.get(handle);
     const impacts = soundImpactSources.get(handle);
-    const draft = { ...soundDrafts.get(handle)!, ...(impacts?.length ? { impacts: soundImpactsOf(impacts) } : {}) };
+    const room = soundRooms.get(handle);
+    const draft = {
+      ...soundDrafts.get(handle)!, ...(impacts?.length ? { impacts: soundImpactsOf(impacts) } : {}),
+      ...(room ? { room: soundRoomOf(room) } : {}),
+    };
     if (!emitters?.length) return draft;
     return {
       ...draft,
@@ -3111,6 +3126,54 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         toString: () => 'SoundAnalysis',
       });
     },
+    roomAcoustics: async (settings?: unknown): Promise<object> => {
+      if (settings !== undefined && (typeof settings !== 'object' || settings === null || Array.isArray(settings))) {
+        throw new ScriptError('roomAcoustics({ source, listener, rays, speedOfSound }) expects an object.');
+      }
+      const { source, listener, rays, speedOfSound, ...rest } = (settings ?? {}) as Record<string, unknown>;
+      const extra = Object.keys(rest)[0];
+      if (extra) throw new ScriptError(`roomAcoustics has no setting "${extra}" (source, listener, rays, speedOfSound).`);
+      const point = (name: string, value: unknown): SoundVector | undefined => {
+        if (value === undefined) return undefined;
+        const object = objectHandles.get(value as object);
+        if (object && !object.removed) return [...object.translate] as SoundVector;
+        if (Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item))) {
+          return [...value] as SoundVector;
+        }
+        throw new ScriptError(`roomAcoustics: ${name} expects a scene object or [x, y, z].`);
+      };
+      if (rays !== undefined && (typeof rays !== 'number' || !Number.isInteger(rays) || rays < 100 || rays > 100_000)) {
+        throw new ScriptError('roomAcoustics: rays must be an integer from 100 to 100000.');
+      }
+      if (speedOfSound !== undefined && (typeof speedOfSound !== 'number' || !Number.isFinite(speedOfSound) || speedOfSound <= 0)) {
+        throw new ScriptError('roomAcoustics: speedOfSound must be a positive number of scene units per second.');
+      }
+      const request = {
+        ...(source === undefined ? {} : { source: point('source', source)! }), ...(listener === undefined ? {} : { listener: point('listener', listener)! }),
+        ...(rays === undefined ? {} : { rays }), ...(speedOfSound === undefined ? {} : { speedOfSound }),
+      };
+      let response: RoomResponse | undefined;
+      if (!options.dryRun) {
+        if (!options.host?.roomAcoustics) throw new ScriptError('roomAcoustics needs a viewer.');
+        // After the scene built so far is in the viewer.
+        await action(async target => {
+          try {
+            response = await target.roomAcoustics!(request);
+          } catch (error) {
+            throw new ScriptError(`roomAcoustics: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        });
+        signal?.throwIfAborted();
+      }
+      return Object.freeze({
+        bands: [...ROOM_BANDS_HZ],
+        rt60: response ? [...response.rt60] : [0, 0, 0],
+        lineOfSight: response?.lineOfSight ?? true,
+        escaped: response?.escaped ?? 0,
+        rays: request.rays ?? ROOM_DEFAULTS.rays,
+        toString: () => 'RoomAcoustics',
+      });
+    },
     loadVelocityField: async (url: unknown, gridName?: unknown): Promise<object> => {
       if (typeof url !== 'string' || !url || !/\.nvdb(?:\.gz)?(?:[?#]|$)/i.test(url)) {
         throw new ScriptError('loadVelocityField(url, gridName?) expects a .nvdb or .nvdb.gz URL.');
@@ -3708,6 +3771,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (!properties.includes(key)) throw new ScriptError(`SoundShader has no property "${key}". Properties: ${properties.join(', ')}.`);
             if (key === 'emitters') return [...soundEmitters.get(handle) ?? []];
             if (key === 'impacts') return [...soundImpactSources.get(handle) ?? []];
+            if (key === 'room') return soundRooms.has(handle) ? { ...soundRooms.get(handle) } : structuredClone(draft.room) ?? false;
             const value = draft[key as SoundShaderProperty] ?? (SOUND_SHADER_DEFAULTS as Record<string, unknown>)[key];
             return Array.isArray(value) ? structuredClone(value) : value;
           },
@@ -3727,12 +3791,24 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
                 throw new ScriptError(`SoundShader.impacts expects at most ${MAX_SOUND_IMPACT_SOURCES} sources { particles, ground, sphere } or { hits, material }.`);
               }
               soundImpactSources.set(handle, value.map(item => ({ ...item as object })));
+            } else if (key === 'room' && typeof value === 'object' && value !== null
+              && ['source', 'listener'].some(name => objectHandles.has((value as Record<string, unknown>)[name] as object))) {
+              // Scripted objects as source or listener: placed where they stand when the sound is used.
+              const placeholder = Object.fromEntries(Object.entries(value).map(([name, item]) => [name, objectHandles.has(item as object) ? [0, 0, 0] : item]));
+              try {
+                validateSoundShaderProperty('room', placeholder);
+              } catch (error) {
+                throw new ScriptError(`SoundShader.room: ${error instanceof Error ? error.message : String(error)}`);
+              }
+              soundRooms.set(handle, { ...value as object });
+              delete draft.room;
             } else {
               try {
                 (draft as Record<string, unknown>)[key] = validateSoundShaderProperty(key as SoundShaderProperty, value);
               } catch (error) {
                 throw new ScriptError(`SoundShader.${key}: ${error instanceof Error ? error.message : String(error)}`);
               }
+              if (key === 'room') soundRooms.delete(handle);
             }
             // Fields and simulations reading its analysis are rebuilt with the new sound.
             if (liveObjects().some(object => object.implicitSound === handle

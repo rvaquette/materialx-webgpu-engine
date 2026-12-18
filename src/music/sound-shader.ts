@@ -53,17 +53,37 @@ export interface SoundShaderDefinition {
   tail?: number;
   /** Particle bounces heard as impacts on their materials (impactScore); absent when empty. */
   impacts?: readonly SoundImpacts[];
+  /** Reverberation of the scene's own geometry (sound rays, replacing `reverb`); absent when off. */
+  room?: SoundRoom;
 }
 
-export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'emitters' | 'impacts'>> & {
+/**
+ * Room acoustics settings: the source of the traced rays (default: 1 m in front of the listener), the
+ * listener (default: the camera when the sound starts) and the ray count.
+ */
+export interface SoundRoom {
+  source?: SoundVector;
+  listener?: SoundVector;
+  rays?: number;
+}
+
+/** Stereo impulse response of the room's reflections relative to the dry sound, at `rate` samples per second. */
+export type SoundRoomImpulse = (rate: number) => Promise<readonly [Float32Array, Float32Array] | undefined>;
+
+export type SoundShaderInput = Partial<Omit<SoundShaderDefinition, 'notes' | 'emitters' | 'impacts' | 'room'>> & {
   impacts?: readonly unknown[];
+  /** true: traced room with the default settings. */
+  room?: SoundRoom | boolean | null;
   /** Velocity defaults to 1. */
   notes?: readonly (Omit<SoundNote, 'velocity'> & { velocity?: number })[];
   emitters?: readonly (readonly SoundEmitterKey[])[];
 };
 
 export const SOUND_SHADER_DEFAULTS = { sampleRate: 44_100, reverb: 0, speedOfSound: 343, emitters: [], elevation: false, tail: 1, impacts: [] } as const;
-export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation', 'tail', 'impacts'] as const;
+export const SOUND_SHADER_PROPERTIES = ['code', 'notes', 'duration', 'sampleRate', 'reverb', 'emitters', 'speedOfSound', 'elevation', 'tail', 'impacts', 'room'] as const;
+/** Seconds of room response traced (and heard after the sound's end). */
+export const SOUND_ROOM_SECONDS = 3;
+const MAX_ROOM_RAYS = 100_000;
 export type SoundShaderProperty = typeof SOUND_SHADER_PROPERTIES[number];
 export const MAX_SOUND_SECONDS = 3600;
 /** Timeline length given to a sound without end. */
@@ -196,6 +216,23 @@ export function validateSoundShaderProperty<K extends SoundShaderProperty>(name:
       return value as SoundShaderInput[K];
     case 'impacts':
       return validateSoundImpacts(value) as unknown as SoundShaderInput[K];
+    case 'room': {
+      if (value === undefined || value === null || value === false) return undefined as SoundShaderInput[K];
+      if (value === true) return {} as SoundShaderInput[K];
+      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('room must be true, false or { source, listener, rays }.');
+      const { source, listener, rays, ...rest } = value as Record<string, unknown>;
+      const extra = Object.keys(rest)[0];
+      if (extra) throw new TypeError(`room has no setting '${extra}' (source, listener, rays).`);
+      if (source !== undefined && !isVector(source)) throw new RangeError('room.source must be 3 finite numbers.');
+      if (listener !== undefined && !isVector(listener)) throw new RangeError('room.listener must be 3 finite numbers.');
+      if (rays !== undefined && (typeof rays !== 'number' || !Number.isInteger(rays) || rays < 100 || rays > MAX_ROOM_RAYS)) {
+        throw new RangeError(`room.rays must be an integer from 100 to ${MAX_ROOM_RAYS}.`);
+      }
+      return {
+        ...(source === undefined ? {} : { source: [...source] as SoundVector }),
+        ...(listener === undefined ? {} : { listener: [...listener] as SoundVector }), ...(rays === undefined ? {} : { rays }),
+      } as SoundShaderInput[K];
+    }
     default:
       throw new TypeError(`SoundShader has no property '${String(name)}'.`);
   }
@@ -208,6 +245,7 @@ export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinit
   const speedOfSound = validateSoundShaderProperty('speedOfSound', input.speedOfSound ?? SOUND_SHADER_DEFAULTS.speedOfSound)!;
   const tail = validateSoundShaderProperty('tail', input.tail ?? SOUND_SHADER_DEFAULTS.tail)!;
   const impacts = validateSoundImpacts(input.impacts ?? []);
+  const room = validateSoundShaderProperty('room', input.room) as SoundRoom | undefined;
   return {
     code: validateSoundShaderProperty('code', input.code)!,
     sampleRate: validateSoundShaderProperty('sampleRate', input.sampleRate ?? SOUND_SHADER_DEFAULTS.sampleRate)!,
@@ -220,7 +258,13 @@ export function validateSoundShader(input: SoundShaderInput): SoundShaderDefinit
     ...(validateSoundShaderProperty('elevation', input.elevation ?? false) ? { elevation: true } : {}),
     ...(tail === SOUND_SHADER_DEFAULTS.tail ? {} : { tail }),
     ...(impacts.length ? { impacts } : {}),
+    ...(room ? { room } : {}),
   };
+}
+
+/** Seconds the reverberation rings after the shader's samples: the traced room, else the synthetic one. */
+function reverbSeconds(sound: SoundShaderDefinition): number {
+  return sound.room ? SOUND_ROOM_SECONDS : sound.reverb > 0 ? REVERB_SECONDS : 0;
 }
 
 /** Whether the sound places notes or emitters in the scene (their arrival delays lengthen it). */
@@ -235,7 +279,7 @@ export function soundShaderEnd(sound: SoundShaderDefinition): number | undefined
   const last = Math.max(...sound.notes.map(note => note.time + note.duration));
   const stages = soundStages(sound.code);
   const ring = Math.max(NOTE_TAIL_SECONDS, stages.voice || stages.effects ? soundVoiceTail(sound) : 0);
-  return Math.min(MAX_SOUND_SECONDS, last + ring + (sound.reverb > 0 ? REVERB_SECONDS : 0) + (isSpatialSound(sound) ? MAX_SOUND_DELAY : 0));
+  return Math.min(MAX_SOUND_SECONDS, last + ring + reverbSeconds(sound) + (isSpatialSound(sound) ? MAX_SOUND_DELAY : 0));
 }
 
 /** Engine declarations appended to the user code (so compiler line numbers stay the user's). */
@@ -1159,11 +1203,22 @@ function roomImpulse(context: BaseAudioContext): AudioBuffer {
   return impulse;
 }
 
-/** Destination of the shader samples: dry, plus the room reverberation when requested. */
-function soundInput(context: BaseAudioContext, sound: SoundShaderDefinition, destination: AudioNode): GainNode {
+/** Destination of the shader samples: dry, plus the traced room's reflections (`impulse`) or the synthetic reverberation. */
+function soundInput(context: BaseAudioContext, sound: SoundShaderDefinition, destination: AudioNode,
+  impulse?: readonly [Float32Array, Float32Array]): GainNode {
   const input = context.createGain();
   input.connect(destination);
-  if (sound.reverb > 0) {
+  if (impulse) {
+    // Relative to the direct sound already: no normalization, unit wet level.
+    const room = context.createConvolver();
+    room.normalize = false;
+    const buffer = context.createBuffer(2, Math.max(1, impulse[0].length), context.sampleRate);
+    buffer.copyToChannel(impulse[0] as Float32Array<ArrayBuffer>, 0);
+    buffer.copyToChannel(impulse[1] as Float32Array<ArrayBuffer>, 1);
+    room.buffer = buffer;
+    input.connect(room);
+    room.connect(destination);
+  } else if (sound.reverb > 0) {
     const room = context.createConvolver();
     room.normalize = true;
     room.buffer = roomImpulse(context);
@@ -1198,6 +1253,7 @@ export class SoundShaderPlayback {
   readonly #renderer: () => Promise<SoundShaderRenderer>;
   readonly #onError: (error: unknown) => void;
   readonly #listener: () => SoundListener;
+  readonly #room: SoundRoomImpulse | undefined;
   #context: AudioContext | undefined;
   #output: GainNode | undefined;
   #input: GainNode | undefined;
@@ -1208,13 +1264,17 @@ export class SoundShaderPlayback {
   #playing = false;
   #muted = false;
 
-  /** `listener` gives the listener track of each block as it is rendered (the camera, see soundListener). */
+  /**
+   * `listener` gives the listener track of each block as it is rendered (the camera, see soundListener);
+   * `room` the impulse response of the scene when the sound sets `room`.
+   */
   constructor(sound: SoundShaderDefinition, renderer: () => Promise<SoundShaderRenderer>, onError: (error: unknown) => void = () => {},
-    listener: () => SoundListener = () => DEFAULT_SOUND_LISTENER) {
+    listener: () => SoundListener = () => DEFAULT_SOUND_LISTENER, room?: SoundRoomImpulse) {
     this.#sound = sound;
     this.#renderer = renderer;
     this.#onError = onError;
     this.#listener = listener;
+    this.#room = room;
   }
 
   get playing(): boolean {
@@ -1262,10 +1322,11 @@ export class SoundShaderPlayback {
     }
     await context.resume();
     const renderer = await this.#renderer();
+    const impulse = this.#sound.room && this.#room ? await this.#room(context.sampleRate) : undefined;
     let sample = Math.round(time * rate);
     const first = await this.#block(renderer, sample);
     if (generation !== this.#generation) return;
-    this.#input = soundInput(context, this.#sound, this.#output);
+    this.#input = soundInput(context, this.#sound, this.#output, impulse);
     this.#soundStart = time;
     this.#contextStart = context.currentTime + 0.03;
     let at = this.#contextStart;
@@ -1337,7 +1398,7 @@ export class SoundShaderPlayback {
       input.gain.setValueAtTime(input.gain.value, now);
       input.gain.linearRampToValueAtTime(0, now + 0.012);
       // Lets the reverberation tail fade, then frees this playback's audio graph.
-      setTimeout(() => input.disconnect(), 2500);
+      setTimeout(() => input.disconnect(), 1000 * reverbSeconds(this.#sound) + 700);
       this.#input = undefined;
     }
     for (const source of this.#sources) source.stop(now + 0.012);
@@ -1345,9 +1406,12 @@ export class SoundShaderPlayback {
   }
 }
 
-/** Offline render of [start, start + duration) seconds heard by `listener`, reverberation included, for video export. */
+/**
+ * Offline render of [start, start + duration) seconds heard by `listener`, reverberation included (the
+ * traced room's `impulse` at the sound's rate when the sound sets `room`), for video export.
+ */
 export async function renderSoundShaderAudio(renderer: SoundShaderRenderer, start: number, duration: number,
-  listener: SoundListener = DEFAULT_SOUND_LISTENER): Promise<AudioBuffer> {
+  listener: SoundListener = DEFAULT_SOUND_LISTENER, impulse?: readonly [Float32Array, Float32Array]): Promise<AudioBuffer> {
   if (!Number.isFinite(start) || start < 0 || !Number.isFinite(duration) || duration <= 0 || duration > MAX_SOUND_EXPORT_SECONDS) {
     throw new Error(`Audio export duration must be in (0, ${MAX_SOUND_EXPORT_SECONDS}] seconds.`);
   }
@@ -1359,13 +1423,14 @@ export async function renderSoundShaderAudio(renderer: SoundShaderRenderer, star
   const frames = Math.ceil(duration * rate);
   const first = Math.round(start * rate);
   // The reverberation of what played just before the interval is heard at its start.
-  const preroll = sound.reverb > 0 ? Math.min(first, Math.ceil(REVERB_SECONDS * rate)) : 0;
+  const room = sound.room ? impulse : undefined;
+  const preroll = Math.min(first, Math.ceil((room ? SOUND_ROOM_SECONDS : sound.reverb > 0 ? REVERB_SECONDS : 0) * rate));
   const last = Math.min(first + frames, end === undefined ? Infinity : Math.round(end * rate));
   const samples = await renderer.render(first - preroll, Math.max(0, last - first + preroll), listener);
   const context = new Offline(2, preroll + frames, rate);
   const source = context.createBufferSource();
   source.buffer = audioBuffer(context, samples, rate);
-  source.connect(soundInput(context, sound, context.destination));
+  source.connect(soundInput(context, sound, context.destination, room));
   source.start(0);
   const rendered = await context.startRendering();
   if (!preroll) return rendered;

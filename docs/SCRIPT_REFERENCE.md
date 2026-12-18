@@ -215,6 +215,7 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
 | `sound = new SoundShader({ code, notes: score.animation.notes }); await soundtrack(sound)` | — | Joue un shader de son WGSL sur la barre de temps et dans les vidéos exportées (voir [Son](#son-soundshader)). Le bouton « Play with sound » démarre la lecture après le clic utilisateur, et le bouton « Sound on / Sound off » voisin coupe ou rétablit le son sans arrêter la lecture. `soundtrack(null)` retire le son. |
 | `analysis = await soundAnalysis(sound)` | `{ rate, bands, frames, duration, level(t), spectrum(t, x), frequency(x) }` | Niveau et spectre d'un `SoundShader` à chaque instant, dans [0, 1] (voir [Analyse du son](#analyse-du-son-visuels-audio-réactifs)). |
+| `room = await roomAcoustics({ source, listener, rays })` | `{ bands, rt60, lineOfSight, escaped, rays }` | Temps de réverbération de la scène par lancer de rayons sonores, en trois bandes (voir [Acoustique de salle](#acoustique-de-salle-lancer-de-rayons-sonores)). |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
@@ -1224,7 +1225,9 @@ celle-ci continue avec le nouveau son à partir de l'instant courant.
 | `emitters` | `[]` | Sources mobiles lues par `emitterPosition(i, time)` : objets scriptés (leur `translate`, ou leurs `translateKeyframes`) ou positions `[x, y, z]`, au plus 64, lus à l'appel de `soundtrack()` (voir [Son spatialisé](#son-spatialisé-3d)). |
 | `speedOfSound` | `343` | Vitesse du son en unités de scène par seconde : retards d'arrivée et effet Doppler. Une grande valeur les supprime. |
 | `elevation` | `false` | Indice de hauteur : échos de l'oreille externe et de l'épaule (`spatialEcho`), environ 7 fois plus de calcul par son placé. |
+| `impacts` | `[]` | Sources d'impacts (8 au plus) : rebonds d'un `ParticleSystem` `{ particles, ground, sphere, minSpeed, speedScale }`, ou frappes données par le script `{ hits: [{ time, position, speed }], material }`, entendus par `impactScore` (voir [Sons d'impact](#sons-dimpact-matières)). |
 | `tail` | `1` | Secondes pendant lesquelles une voix à état (`voice`) sonne encore après sa note, et les effets (`effects`) après la dernière note (0 à 30). |
+| `room` | `false` | Réverbération calculée sur la géométrie de la scène, à la place de `reverb` : `true`, ou `{ source, listener, rays }` (positions `[x, y, z]` ou objets scriptés) ; voir [Acoustique de salle](#acoustique-de-salle-lancer-de-rayons-sonores). |
 
 Le moteur déclare pour chaque shader de son (ces noms sont réservés) :
 
@@ -1425,6 +1428,116 @@ hauteur (`audioSpectrum`).
 | Raster (9,1 s) |
 |---|
 | ![Raster](images/p47/p47-harpe.png) |
+
+### Sons d'impact (matières)
+
+Un impact sonne comme la **matière** frappée : quelques modes propres (fréquence, amortissement,
+gain), plus graves et plus longs pour un objet plus grand, les aigus s'éteignant d'abord, sur un
+court bruit de contact. La matière se donne par un nom (`"metal"`, `"glass"`, `"wood"`, `"stone"`,
+`"plastic"`), par un **objet scripté**, dont le matériau MaterialX et la taille décident (métal s'il
+est métallique, verre s'il est transmissif, bois s'il est chaud et mat, pierre s'il est rugueux,
+plastique sinon ; `standard_surface` ou `open_pbr_surface`, valeurs non connectées), ou par des
+modes explicites `{ modes: [{ frequency, decay, gain }], noise }` (8 modes au plus).
+
+`sound.impacts` liste les sources :
+
+- `{ particles: système, ground, sphere, minSpeed: 0.5, speedScale: 5 }` : les **rebonds** d'un
+  `ParticleSystem` sur son sol (`ground`) et sa sphère (`collider`), calculés sur GPU avec les mêmes
+  pas que l'affichage (un rebond s'entend à l'instant où on le voit). Chaque surface sonne avec sa
+  matière (muette sans) ; les rebonds plus lents que `minSpeed` sont muets (une particule posée
+  touche le sol à chaque pas), et `speedScale` est la vitesse d'un coup de pleine force ;
+- `{ hits: [{ time, position, speed }], material }` : des **frappes** calculées par le script (un
+  mécanisme, une main, des pas).
+
+Le moteur déclare `impactScore(samp) -> vec2f` (tous les impacts, chacun entendu depuis son point,
+voir [Son spatialisé](#son-spatialisé-3d)), et pour un traitement propre au script `impactCount()`,
+`impactAt(i)` (`vec4f(instant, force 0 à 1, matière, aléa)`), `impactPosition(i)` et
+`impactSound(i, x)` (le son de l'impact `x` secondes après lui). Les rebonds sont calculés une fois,
+à la création du son, sur sa durée (10 minutes sans fin), 65 536 au plus par source.
+
+```js
+floor = new StandardSurface(); floor.base_color = [0.45, 0.28, 0.14]; floor.specular_roughness = 0.6;
+bell = new StandardSurface(); bell.base_color = [0.9, 0.65, 0.3]; bell.metalness = 1;
+dome = new Sphere({ radius: 0.5, material: bell });
+marbles = new ParticleSystem({ prototype: new Sphere({ radius: 0.03 }), collider: dome, ground: -0.5, restitution: 0.6 });
+marbles.origin = [0, 1.5, 0]; marbles.positionSpread = [0.4, 0, 0.4]; marbles.rate = 8;
+sound = new SoundShader({ duration: 10 });
+// Le dôme sonne comme son matériau (métal), le sol comme du bois.
+sound.impacts = [{ particles: marbles, sphere: dome, ground: "wood" }];
+sound.code = `fn mainSound(samp: i32, time: f32) -> vec2f { return impactScore(samp); }`;
+await soundtrack(sound);
+```
+
+La synthèse modale est linéaire : le son de plusieurs coups est la somme des réponses de chaque coup,
+si bien que les impacts se calculent sans état, échantillon par échantillon, et se placent un par un
+dans l'espace ; un modèle non linéaire (choc qui sature, ressort) s'écrit avec `voice` et la mémoire
+d'état ([Synthèse avec état](#synthèse-avec-état-voix-et-effets)).
+
+`examples/scripts/p48-interrupteurs.js` reprend « Lightswitch polyrhythm » de Polyfjord : huit bras
+articulés basculent huit interrupteurs à deux faces, chacun à son tempo (polyrythmie), et chaque appui
+claque comme le plastique du basculeur sur le bois de sa plaque. `examples/scripts/p48-xylophone-matieres.js`
+fait jouer à un bras un « xylophone » de sept matières (acier, laiton, verre, chêne, ardoise, marbre,
+plastique) : chaque barre sonne comme son matériau MaterialX et sa longueur.
+
+| Interrupteurs (path tracing) | Xylophone de matières (path tracing) |
+|---|---|
+| ![Interrupteurs](images/p48/p48-interrupteurs.png) | ![Xylophone](images/p48/p48-xylophone-matieres.png) |
+
+### Acoustique de salle (lancer de rayons sonores)
+
+Le moteur calcule la réverbération **de la scène elle-même** : des rayons sonores partent de la source
+dans toutes les directions et rebondissent sur les maillages visibles (les mêmes BVH que le path
+tracer ; les `ImplicitSurface` sont ignorées). Chaque surface absorbe une part de l'énergie selon son
+matériau MaterialX, en trois bandes (250, 1000 et 4000 Hz), et en diffuse une partie ; l'air absorbe
+les aigus avec la distance. L'énergie qui traverse une sphère de 0,5 m autour de l'auditeur, rangée
+par instant d'arrivée (1 ms), forme l'histogramme de la salle ; sa décroissance de Schroeder donne le
+temps de réverbération **RT60** (de −5 à −35 dB, ou −25 dB, prolongé à 60 dB). Une salle fermée suit
+les formules de Sabine et d'Eyring ; en plein air, les rayons s'échappent.
+
+| Matière (déduite du matériau) | Absorption 250 / 1000 / 4000 Hz | Exemple |
+|---|---|---|
+| tissu (rugosité ≥ 0,85 ou `sheen` ≥ 0,3, non métal ni verre) | 0,20 / 0,55 / 0,70 | rideaux, tapis, canapé |
+| bois (chaud, saturé, rugosité ≥ 0,35) | 0,15 / 0,10 / 0,08 | parquet, lambris |
+| pierre (rugosité ≥ 0,5) | 0,02 / 0,04 / 0,07 | murs, marbre, plâtre |
+| verre (`transmission` ≥ 0,5) | 0,18 / 0,06 / 0,04 | vitrages |
+| métal (`metalness` ≥ 0,5) | 0,03 / 0,03 / 0,04 | tôles |
+| plastique (le reste, ou sans matériau) | 0,05 / 0,05 / 0,08 | — |
+
+`room = await roomAcoustics({ source, listener, rays })` trace la scène construite jusque-là et
+renvoie `bands` (`[250, 1000, 4000]`), `rt60` (secondes par bande, 0 si l'énergie s'échappe trop vite
+pour mesurer), `lineOfSight` (chemin direct libre), `escaped` (rayons sortis de la scène) et `rays`.
+`source` et `listener` sont des positions `[x, y, z]` ou des objets scriptés (leur `translate`) ; par
+défaut, l'auditeur est l'œil de la caméra et la source 1 m devant lui. `rays` va de 100 à 100 000
+(6000 par défaut) ; le calcul est réparti sur les cœurs du processeur (Web Workers).
+
+`sound.room = { source, listener, rays }` (ou `true` pour les valeurs par défaut) fait **entendre**
+cette salle : la réponse impulsionnelle stéréo (3 s, oreilles décorrélées) est synthétisée à partir de
+l'histogramme, relative au son direct, et appliquée par convolution après le shader, en lecture comme
+à l'export vidéo. Elle remplace `reverb` et allonge la fin du son de 3 s. Elle est calculée au
+démarrage de la lecture, une fois par état de la scène et par placement (source, auditeur).
+
+```js
+// Une salle de pierre de 10 × 4 × 6 m, un tapis absorbant.
+stone = new StandardSurface(); stone.base_color = [0.5, 0.5, 0.52]; stone.specular_roughness = 0.7;
+wool = new StandardSurface(); wool.base_color = [0.3, 0.2, 0.5]; wool.specular_roughness = 0.95;
+for (const [c, s] of [[[0, -0.1, 0], [10.4, 0.2, 6.4]], [[0, 4.1, 0], [10.4, 0.2, 6.4]], [[0, 2, -3.1], [10, 4, 0.2]],
+  [[0, 2, 3.1], [10, 4, 0.2]], [[-5.1, 2, 0], [0.2, 4, 6]], [[5.1, 2, 0], [0.2, 4, 6]]]) {
+  wall = new Cube({ material: stone }); wall.translate = c; wall.scale = s;
+}
+rug = new Cube({ material: wool }); rug.translate = [0, 0.01, 0]; rug.scale = [4, 0.02, 3];
+room = await roomAcoustics({ source: [-3, 1.5, -1], listener: [3, 1.6, 1] });
+log(room.rt60);        // secondes à 250 / 1000 / 4000 Hz
+sound.room = { source: [-3, 1.5, -1], listener: [3, 1.6, 1] };
+await soundtrack(sound);
+```
+
+`examples/scripts/p49-trois-salles.js` compare trois volumes fermés vus par leur façade de verre : un
+salon meublé (≈ 0,5 s à 1 kHz), un couloir de marbre (≈ 1,7 s) et un grand hall de pierre (≈ 3,9 s) ;
+la liste « Salle » choisit celle que l'on entend (claquements de mains puis quelques notes).
+
+| Trois salles (path tracing) |
+|---|
+| ![Trois salles](images/p49/p49-trois-salles.png) |
 
 ### Analyse du son (visuels audio-réactifs)
 
@@ -1638,6 +1751,8 @@ seconde).
 | `t = addText("texte")` | Texte flottant sur la vue, en haut à gauche (retours à la ligne conservés), pour expliquer la scène et ses commandes. `t.text` le remplace, `t.remove()` le retire ; un clic sur le panneau le replie sur sa première ligne. |
 
 Les boutons et listes n'existent que pendant l'exécution : ils disparaissent à l'arrêt du script.
+Un appui ou un choix fait pendant le corps du script (par exemple pendant un `render()`) est traité
+à la fin du corps, à l'ouverture de la session ; pour une liste, seul le dernier choix compte.
 Les textes restent affichés jusqu'à l'exécution suivante, même pour un script sans session.
 `addButton`, `addChoice` et `onClick` ouvrent, comme `onFrame` et `onKey`, une session interactive.
 Dans les rappels, `time()` lit l'instant du viewer : la barre de temps (lecture, curseur) le

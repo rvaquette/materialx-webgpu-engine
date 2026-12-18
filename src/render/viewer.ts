@@ -27,7 +27,8 @@ import { SimulationRuntime } from './simulation-runtime.ts';
 import { hashString } from '../compiler/cache.ts';
 import { buildGeometry, createSceneBindGroups, uploadGeometry, type SceneDrawBuffers } from './scene-resources.ts';
 import { prepareMesh, type PreparedMesh } from '../geometry/prepare.ts';
-import { transformAabb, type Aabb } from '../geometry/bvh.ts';
+import { refitBvh, transformAabb, type Aabb, type Bvh } from '../geometry/bvh.ts';
+import { surfaceAcoustics, type AcousticMesh } from '../music/room-acoustics.ts';
 import { createScenePicker, viewRay } from './scene-picking.ts';
 import { buildEnvCdf } from '../assets/environment-cdf.ts';
 import {
@@ -357,6 +358,7 @@ interface SceneDynamicUpdate {
 /** A disposable per-scene GPU render set (raster + lazily built path tracer) for one loaded USD. */
 interface SceneRender {
   pickObject: (viewProj: readonly number[], x: number, y: number) => string | undefined;
+  acousticMeshes: () => AcousticMesh[];
   setSelectedObjectPath: (path: string | undefined) => void;
   setEnvironmentEnabled: (enabled: boolean) => void;
   setEnvironmentShader: (settings: EnvironmentShaderSettings | undefined, time: number, reset?: boolean) => Promise<void>;
@@ -943,6 +945,11 @@ export class InteractiveViewer {
       throw new Error('Object selection requires the standard camera projection.');
     }
     return this.#current?.pickObject(this.#orbit.viewProj(), x, y);
+  }
+
+  /** Visible meshes of the scene with their acoustic materials (room acoustics, P49); implicit surfaces are left out. */
+  acousticMeshes(): AcousticMesh[] {
+    return this.#current?.acousticMeshes() ?? [];
   }
 
   /** World-space camera ray through image-relative coordinates (as `pickObject`), unit direction. */
@@ -3124,6 +3131,22 @@ export class InteractiveViewer {
     const outputFormat = this.#outputFormat;
     const resources = { ...loaded.resources, materials: new Map(loaded.resources.materials) };
     const pick = createScenePicker(resources);
+    // Mesh BVHs for sound rays: the loaded one, refitted on a private copy once animated points move.
+    const acousticBvhCache = new Map<string, { positions: Float32Array; bvh: Bvh }>();
+    const acousticBvh = (geometry: GeometryResource, positions: Float32Array): Bvh => {
+      const cached = acousticBvhCache.get(geometry.prototypeId);
+      if (!cached) {
+        acousticBvhCache.set(geometry.prototypeId, { positions, bvh: geometry.blas });
+        return geometry.blas;
+      }
+      if (cached.positions !== positions) {
+        const bvh: Bvh = { ...geometry.blas, nodes: geometry.blas.nodes.map(node => ({ ...node, min: [...node.min], max: [...node.max] })) };
+        refitBvh(bvh, positions, geometry.indices);
+        acousticBvhCache.set(geometry.prototypeId, { positions, bvh });
+        return bvh;
+      }
+      return cached.bvh;
+    };
     // Dynamic scene state (setTime, transforms, visibility, lights): see applyDynamics.
     const hiddenInstances = new Set<string>();
     const callInstance = new WeakMap<SceneDrawCall, string>();
@@ -5559,6 +5582,17 @@ export class InteractiveViewer {
 
     return {
       pickObject: (viewProj, x, y) => pick(viewProj, x, y, hiddenInstances),
+      acousticMeshes: () => resources.instances.flatMap((instance): AcousticMesh[] => {
+        if (hiddenInstances.has(instance.id) || !instance.hasGeometry || resources.implicits?.has(instance.prototypeId)) return [];
+        const geometry = resources.geometries.get(instance.prototypeId);
+        const positions = geometry?.streams.find(stream => stream.name === 'position')?.data;
+        if (!geometry || !positions || !geometry.indices.length) return [];
+        const material = instance.materialKey ? resources.materials.get(instance.materialKey) : undefined;
+        return [{
+          positions, indices: geometry.indices, bvh: acousticBvh(geometry, positions), transform: instance.transform,
+          material: surfaceAcoustics(material?.resolvedSurface?.inputs),
+        }];
+      }),
       setSelectedObjectPath: (path) => {
         selectedObjectPath = path;
         selectionOutline.setSelectedPath(path);

@@ -3,6 +3,115 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 49 : acoustique de la scène par ray tracing sonore
+
+La réverbération n'est plus une queue synthétique : elle est calculée sur la
+géométrie et les matériaux de la scène, mesurée (RT60) et entendue en lecture
+comme à l'export vidéo.
+
+**Réalisation :**
+[p49-trois-salles.js](../examples/scripts/p49-trois-salles.js) compare trois
+volumes fermés vus par leur façade de verre : un salon meublé (tapis, canapé de
+velours, rideaux), un couloir de marbre et un grand hall de pierre au parquet de
+chêne. `roomAcoustics()` mesure chacun ; la liste « Salle » choisit celle que l'on
+entend (claquements de mains puis quelques notes de piano, et la queue de
+réverbération).
+
+| Salle | Volume | RT60 250 / 1000 / 4000 Hz | Sabine (1 kHz) |
+|---|---|---|---|
+| Salon meublé | 54 m³ | 0,81 / 0,48 / 0,35 s | — (mobilier) |
+| Couloir de marbre | 43 m³ | 2,57 / 1,69 / 0,92 s | ≈ 1,75 s |
+| Grand hall | 1344 m³ | 3,65 / 3,95 / 2,31 s | — (piliers) |
+
+| Trois salles (path tracing) |
+|---|
+| ![Salon, couloir et grand hall vus par leur façade de verre](images/p49/p49-trois-salles.png) |
+
+- **Ray tracing sonore** ([room-acoustics.ts](../src/music/room-acoustics.ts)) :
+  des rayons d'énergie partent de la source (directions stratifiées), traversent
+  un BVH de niveau supérieur sur les boîtes des maillages puis le BVH de chaque
+  maillage (celui du path tracer, rajusté si les points sont animés), et
+  rebondissent en partie de façon spéculaire, en partie selon Lambert. Trois
+  bandes (250, 1000, 4000 Hz) ; l'air absorbe les aigus. Un rayon s'arrête à
+  −60 dB, après 3 s ou 400 rebonds, ou quand il quitte la scène.
+- **Matériaux :** les classes de P48 (métal, verre, bois, pierre, plastique)
+  plus le tissu (très rugueux ou avec `sheen` / `fuzz_weight`), lues sur la
+  surface MaterialX résolue de chaque instance (`standard_surface`,
+  `open_pbr_surface`) ; coefficients d'absorption et de diffusion par bande.
+- **Réception :** une sphère de 0,5 m autour de l'auditeur reçoit l'énergie de
+  chaque segment qui la traverse (énergie × corde / volume, une intensité), en
+  cases de 1 ms ; le RT60 vient de la décroissance de Schroeder (−5 à −35 dB,
+  ou −25 dB). Validé contre Sabine et Eyring dans une boîte fermée, et contre
+  la seule réflexion du sol en plein air.
+- **Réponse impulsionnelle :** bruit filtré par bande (biquads RBJ), décorrélé
+  entre les oreilles, mis à l'échelle par la racine de l'énergie de chaque case,
+  relatif au son direct. `ConvolverNode` sans normalisation, au débit du
+  contexte audio en lecture et du son à l'export (avec 3 s de pré-roulement).
+- **Performances :** les rayons ont chacun leur suite aléatoire, si bien que des
+  parts tracées séparément s'additionnent au même résultat : le calcul est
+  réparti sur des Web Workers (repli sur le fil principal). Le cœur sans
+  allocation (BVH aplatis, triangles regroupés dans l'ordre des feuilles) est
+  2,7 fois plus rapide que la première version. La réponse est mise en cache par
+  état de la scène et placement.
+- **Script :** `await roomAcoustics({ source, listener, rays })` renvoie
+  `{ bands, rt60, lineOfSight, escaped, rays }` après le chargement de la scène
+  construite jusque-là ; `sound.room = true` ou `{ source, listener, rays }`
+  (positions ou objets scriptés) remplace `reverb`. Par défaut, l'auditeur est la
+  caméra et la source 1 m devant elle.
+- **Tests :** décroissance conforme à Sabine et Eyring et plus longue dans un
+  grand volume, échappement en plein air et instant de la réflexion du sol,
+  énergie et décorrélation de la réponse impulsionnelle, matières lues sur une
+  surface MaterialX, validation de `room`, et `roomAcoustics()` dans les scripts.
+
+## Priorité 48 : sons d'impact liés aux matériaux et à la physique
+
+Les rebonds des particules et les frappes calculées par un script sonnent comme
+la matière frappée, déduite de son matériau MaterialX, et s'entendent depuis
+leur point d'impact.
+
+**Réalisation :** deux scripts.
+[p48-interrupteurs.js](../examples/scripts/p48-interrupteurs.js) reprend
+« Lightswitch polyrhythm » de Polyfjord : huit bras articulés basculent huit
+interrupteurs à deux faces (face du haut pour allumer, du bas pour éteindre),
+chacun de 3 à 10 fois par cycle de 12 s ; chaque appui claque comme le plastique
+du basculeur sur le bois de sa plaque, et un servo ronronne pendant le geste.
+[p48-xylophone-matieres.js](../examples/scripts/p48-xylophone-matieres.js) fait
+jouer à un bras un « xylophone » de sept matières : chaque barre sonne comme son
+matériau MaterialX (acier, laiton, verre, chêne, ardoise, marbre, plastique) et
+sa longueur.
+
+| Interrupteurs (path tracing) | Xylophone de matières (path tracing) |
+|---|---|
+| ![Bras articulés devant des interrupteurs lumineux](images/p48/p48-interrupteurs.png) | ![Bras et mailloche au-dessus de barres de matières différentes](images/p48/p48-xylophone-matieres.png) |
+
+- **Contacts :** une variante GPU de la simulation de particules rejoue chaque
+  vie de chaque particule avec les mêmes pas et enregistre les rebonds sur le
+  sol et la sphère (instant, position, vitesse), triés pour un ordre
+  reproductible ; un rebond s'entend à l'instant où il est affiché (vérifié).
+- **Matières :** préréglages métal, verre, bois, pierre et plastique (rapports
+  de modes de barre, de coque, de planche, de bloc, de plaque), mis à l'échelle de
+  l'objet (plus grand : plus grave et plus long), amortissement croissant avec
+  la fréquence. Un objet scripté donne sa matière par son `standard_surface` ou
+  `open_pbr_surface` (métallique, transmissif, chaud et mat, rugueux) ; des modes
+  explicites restent possibles. Modes et impacts passent par le storage buffer
+  spatial du son.
+- **Synthèse :** `impactScore` somme pour chaque impact ses modes amortis,
+  légèrement désaccordés d'un coup à l'autre et plus sourds pour un coup faible,
+  chacun entendu depuis son point (gains, retards, échos de hauteur de P46).
+  Le modèle modal étant linéaire, la somme des réponses de chaque coup équivaut
+  à des résonateurs excités : pas besoin d'état, et chaque coup se place dans
+  l'espace ; les modèles non linéaires restent possibles avec `voice` (P47).
+- **Script :** `sound.impacts` reçoit des `ParticleSystem` (sol et sphère) ou des
+  frappes `{ time, position, speed }`, avec une matière par nom, objet ou modes.
+- **Limites :** rebonds des particules seulement (pas de contacts entre objets
+  ni de surfaces quelconques) ; 65 536 rebonds par source, 8 sources ; matières
+  déduites de valeurs non connectées du matériau.
+- **Tests :** préréglages, classement des surfaces, impacts et données GPU
+  (vitest) ; sur GPU : rebonds d'une chute libre (instants, vitesses, position
+  affichée) et sur une sphère, mode du métal à 520 Hz et son extinction lente,
+  bois éteint en moins d'une demi-seconde, et chaîne complète des particules aux
+  impacts entendus (Playwright, WebGPU).
+
 ## Priorité 47 : synthèse avec état (modélisation physique et filtres)
 
 Le `SoundShader` calcule désormais aussi des sons qui dépendent de leur passé :

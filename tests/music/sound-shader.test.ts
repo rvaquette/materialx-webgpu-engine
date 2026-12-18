@@ -28,6 +28,18 @@ describe('spatial sound shaders', () => {
     expect(() => validateSoundShader({ code, elevation: 1 as never })).toThrow(/elevation must be a boolean/);
   });
 
+  it('validates the traced room and rings its response after the sound', () => {
+    const notes = [{ time: 0, duration: 1, midi: 60 }];
+    expect(validateSoundShader({ code, room: false })).not.toHaveProperty('room');
+    expect(validateSoundShader({ code, room: true }).room).toEqual({});
+    expect(validateSoundShader({ code, room: { source: [1, 2, 3], rays: 2000 } }).room).toEqual({ source: [1, 2, 3], rays: 2000 });
+    expect(() => validateSoundShader({ code, room: { rays: 10 } })).toThrow(/room.rays/);
+    expect(() => validateSoundShader({ code, room: { source: [0, 0] as never } })).toThrow(/room.source/);
+    expect(() => validateSoundShader({ code, room: { wet: 1 } as never })).toThrow(/no setting 'wet'/);
+    // 1 s of note, the library tail (0.5 s), then the 3 s of traced response instead of the synthetic reverberation.
+    expect(soundShaderEnd(validateSoundShader({ code, notes, room: true, reverb: 0.5 }))).toBe(4.5);
+  });
+
   it('packs emitters, their keys and the note positions for the shader', () => {
     const sound = validateSoundShader({
       code, speedOfSound: 340, elevation: true,

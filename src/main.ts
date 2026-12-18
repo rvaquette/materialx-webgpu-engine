@@ -48,9 +48,10 @@ import {
   type CameraKeyframe, type CameraPose, type CameraView,
 } from './scene/camera-timeline.ts';
 import {
-  ENDLESS_SOUND_SECONDS, MAX_SOUND_SECONDS, renderSoundShaderAudio, SOUND_LISTENER_RATE, soundListener, soundShaderEnd, soundShaderRenderer,
-  SoundShaderPlayback, type SoundListener, type SoundShaderDefinition,
+  ENDLESS_SOUND_SECONDS, MAX_SOUND_SECONDS, renderSoundShaderAudio, SOUND_LISTENER_RATE, SOUND_ROOM_SECONDS, soundListener, soundShaderEnd,
+  soundShaderRenderer, SoundShaderPlayback, type SoundListener, type SoundRoomImpulse, type SoundShaderDefinition, type SoundVector,
 } from './music/sound-shader.ts';
+import type { RoomResponse } from './music/room-acoustics.ts';
 
 /** In-memory entry of the scene built by a script's primitives (never fetched). */
 const scriptStageEntry = (): string => new URL('./__script_stage__/scene.usda', document.baseURI).href;
@@ -168,6 +169,37 @@ async function main(): Promise<void> {
     }
     return listenerCache.listener;
   }
+  // Room acoustics (P49): rays traced over the visible meshes, once per scene revision and placement.
+  let roomCache: { key: string; response: Promise<RoomResponse> } | undefined;
+  function sceneRoom(options: { source?: SoundVector; listener?: SoundVector; rays?: number; speedOfSound?: number }): Promise<RoomResponse> {
+    const pose = activeCameraPose();
+    const listener = options.listener ?? pose.eye;
+    const forward = [0, 1, 2].map(axis => pose.target[axis]! - pose.eye[axis]!);
+    const length = Math.hypot(...forward) || 1;
+    // By default the sound plays 1 m in front of the listener.
+    const source = options.source ?? [0, 1, 2].map(axis => listener[axis]! + forward[axis]! / length) as unknown as SoundVector;
+    const key = JSON.stringify([sceneRevision, source, listener, options.rays, options.speedOfSound]);
+    if (roomCache?.key !== key) {
+      const meshes = viewer.acousticMeshes();
+      roomCache = {
+        key,
+        response: import('./music/room-acoustics-workers.ts').then(({ traceRoomInWorkers }) => traceRoomInWorkers(meshes, {
+          source, listener: [listener[0]!, listener[1]!, listener[2]!],
+          ...(options.rays === undefined ? {} : { rays: options.rays }),
+          ...(options.speedOfSound === undefined ? {} : { speedOfSound: options.speedOfSound }),
+          seconds: SOUND_ROOM_SECONDS,
+        })),
+      };
+      roomCache.response.catch(() => { roomCache = undefined; });
+    }
+    return roomCache.response;
+  }
+  /** Impulse response of the scene for a sound setting `room`, heard from the camera. */
+  const soundtrackRoom = (sound: SoundShaderDefinition): SoundRoomImpulse => async rate => {
+    if (!sound.room) return undefined;
+    const response = await sceneRoom({ ...sound.room, ...(sound.speedOfSound === undefined ? {} : { speedOfSound: sound.speedOfSound }) });
+    return (await import('./music/room-acoustics.ts')).roomImpulseResponse(response, rate);
+  };
   async function replaceSoundtrack(next?: SoundShaderDefinition): Promise<void> {
     // Compiles first: a WGSL error rejects the script's soundtrack() and keeps the current sound.
     if (next) await soundShaderRenderer(currentGpu.device, next);
@@ -179,7 +211,8 @@ async function main(): Promise<void> {
     await previous?.close();
     soundtrackPlayback = next
       ? new SoundShaderPlayback(next, () => soundShaderRenderer(currentGpu.device, next),
-        error => setStatus(`Echec de la lecture audio : ${error instanceof Error ? error.message : String(error)}`), soundtrackListener)
+        error => setStatus(`Echec de la lecture audio : ${error instanceof Error ? error.message : String(error)}`), soundtrackListener,
+        soundtrackRoom(next))
       : undefined;
     if (soundtrackPlayback) soundtrackPlayback.muted = soundtrackMuted;
     refreshSoundTimeline();
@@ -227,6 +260,7 @@ async function main(): Promise<void> {
     capture: (name, options) => scriptOperation(`Capture du script — ${name}`, 'Capture non interruptible ; relancer depuis le script.', () => readyHost().capture(name, options)),
     setSoundtrack: sound => replaceSoundtrack(sound),
     analyzeSound: async sound => (await import('./music/sound-analysis.ts')).soundAnalysis(currentGpu.device, sound),
+    roomAcoustics: options => sceneRoom(options),
     video: async (name, options, signal) => {
       const task = tasks.create(`Vidéo du script — ${name}`, 'Arrêter le script pour annuler la vidéo. La relance recommence au début.');
       task.update({ state: 'running', progress: 'Préparation de la vidéo…' });
@@ -332,13 +366,25 @@ async function main(): Promise<void> {
   const timelineTime = required(viewContainer.querySelector<HTMLInputElement>('#view-timeline-time'));
   const timelineValue = required(viewContainer.querySelector<HTMLOutputElement>('#view-timeline-value'));
   const scriptButtonBar = required(viewContainer.querySelector<HTMLElement>('#view-script-buttons'));
+  // Presses made while the script body still runs are kept and handled when its session starts.
+  const pendingScriptPresses: Array<{ id: number; value?: string }> = [];
+  const pressScriptButton = (id: number, value?: string): void => {
+    if (scriptButtonPress) {
+      scriptButtonPress(id, value);
+      return;
+    }
+    // A list only needs its last choice.
+    const previous = value === undefined ? -1 : pendingScriptPresses.findIndex(press => press.id === id);
+    if (previous >= 0) pendingScriptPresses.splice(previous, 1);
+    pendingScriptPresses.push(value === undefined ? { id } : { id, value });
+  };
   scriptButtonBar.addEventListener('click', event => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-script-button]');
-    if (button) scriptButtonPress?.(Number(button.dataset.scriptButton));
+    if (button) pressScriptButton(Number(button.dataset.scriptButton));
   });
   scriptButtonBar.addEventListener('change', event => {
     const select = (event.target as HTMLElement).closest<HTMLSelectElement>('select[data-script-button]');
-    if (select) scriptButtonPress?.(Number(select.dataset.scriptButton), select.value);
+    if (select) pressScriptButton(Number(select.dataset.scriptButton), select.value);
   });
   const scriptTextPanel = required(viewContainer.querySelector<HTMLElement>('#view-script-texts'));
   scriptTextPanel.addEventListener('click', () => { scriptTextPanel.toggleAttribute('data-folded'); });
@@ -2550,7 +2596,7 @@ async function main(): Promise<void> {
         const mp4 = /\.mp4$/i.test(name);
         const soundtrackBuffer = soundtrack
           ? await renderSoundShaderAudio(await soundShaderRenderer(currentGpu.device, soundtrack), options.start / timeCodesPerSecond,
-            (options.end - options.start) / timeCodesPerSecond, soundtrackListener())
+            (options.end - options.start) / timeCodesPerSecond, soundtrackListener(), await soundtrackRoom(soundtrack)(soundtrack.sampleRate))
           : undefined;
         check();
         const buffer = new BufferTarget();
@@ -2711,11 +2757,14 @@ async function main(): Promise<void> {
         target.setKeyHandler(event => session.key(event));
         scriptClick = event => session.click(event);
         scriptButtonPress = (id, value) => session.button(id, value);
+        for (const press of pendingScriptPresses.splice(0)) session.button(press.id, press.value);
         frame = requestAnimationFrame(tick);
         if (signal.aborted) finish();
       });
     },
     scriptButtons(buttons: readonly ScriptButton[]) {
+      // The run's controls are gone: presses waiting for its session are dropped.
+      if (!buttons.length) pendingScriptPresses.length = 0;
       scriptButtonBar.replaceChildren(...buttons.map(entry => {
         if (entry.choices) {
           const label = document.createElement('label');

@@ -382,6 +382,7 @@ export const SCRIPT_FUNCTIONS: Readonly<Record<string, { detail: string; insert:
   importMesh: { detail: 'await importMesh("objet.usda", "/World/Mesh") : géométrie USD en espace objet', insert: 'await importMesh("' },
   scoreImage: { detail: 'await scoreImage("partition.musicxml") : image PNG de la partition', insert: 'await scoreImage("' },
   soundAnalysis: { detail: 'await soundAnalysis(sound) : niveau level(t) et spectre spectrum(t, x) d’un SoundShader', insert: 'await soundAnalysis(' },
+  roomAcoustics: { detail: 'await roomAcoustics({ source, listener, rays }) : temps de réverbération rt60 [grave, médium, aigu] de la scène', insert: 'await roomAcoustics(' },
   loadVelocityField: { detail: 'await loadVelocityField("champ.nvdb", "vitesse") : grille vectorielle NanoVDB', insert: 'await loadVelocityField("' },
   diagnostics: { detail: 'diagnostics() : journal des diagnostics { level, code, message }', insert: 'diagnostics()' },
   capabilities: { detail: 'capabilities() : adaptateur, limites et backends pris en charge', insert: 'capabilities()' },

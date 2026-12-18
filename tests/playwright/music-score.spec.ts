@@ -714,8 +714,8 @@ test('impact sounds follow particle bounces and ring with the modes of the struc
       }));
       const heard = await bouncing.render(0, 2 * rate);
       return {
-        ground: ground.slice(0, 2).map(contact => [contact.time, contact.speed, contact.surface]), shownY: shown.positions[1],
-        sphere: sphere.slice(0, 1).map(contact => [contact.time, contact.speed, contact.surface, contact.position[1]]),
+        ground: ground.slice(0, 2).map((contact: { time: number; speed: number; surface: number }) => [contact.time, contact.speed, contact.surface]), shownY: shown.positions[1],
+        sphere: sphere.slice(0, 1).map((contact: { time: number; speed: number; surface: number; position: number[] }) => [contact.time, contact.speed, contact.surface, contact.position[1]]),
         metal: { mode: power(metal, 520, 0.2, 0.4), off: power(metal, 400, 0.2, 0.4), early: peak(metal, 0.15, 0.25), late: peak(metal, 1.0, 1.1), before: peak(metal, 0, 0.09) },
         wood: { early: peak(wood, 0.1, 0.15), late: peak(wood, 0.6, 0.7) },
         events: bouncing.impacts.events.map((event: { time: number; amplitude: number }) => [event.time, event.amplitude]),
