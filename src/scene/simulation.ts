@@ -6,7 +6,9 @@
 // latest buffers through the same `grid*` helpers. Every simulation of a scene lives in one storage
 // buffer of vec4u cells (SimulationLayout), followed by its live inputs (gridInput).
 
-import { checkUserWgsl, stripWgslComments } from './wgsl-source.ts';
+import { checkUserWgsl, MAX_USER_WGSL_LENGTH, stripWgslComments } from './wgsl-source.ts';
+import { validateSoundShader, type SoundShaderDefinition, type SoundShaderInput } from '../music/sound-shader.ts';
+import { AUDIO_FRAME_CELLS, AUDIO_HELPERS, audioAnalysisFrames, audioHelpersWgsl, type AudioRegion } from '../music/sound-analysis.ts';
 
 export interface SimulationPass {
   name: string;
@@ -32,14 +34,17 @@ export interface SimulationSettings {
   inputs: number[];
   /** Each step only depends on its instant (no state carried over): only the last step is computed. */
   stateless: boolean;
+  /** Sound whose analysis the passes (and linked fields) read with audioLevel / audioSpectrum. */
+  sound?: SoundShaderDefinition;
 }
 
 /** Pass as written in a script: a function name, or an object overriding the default size. */
 export interface SimulationPassInput { name: string; width?: number; height?: number; depth?: number; once?: boolean }
 
 /** Property values accepted from scripts and USD before cross-checks. */
-export interface SimulationInput extends Omit<SimulationSettings, 'passes'> {
+export interface SimulationInput extends Omit<SimulationSettings, 'passes' | 'sound'> {
   passes: Array<string | SimulationPassInput>;
+  sound?: SoundShaderInput;
 }
 
 export const SIMULATION_DEFAULTS = { rate: 60 } as const;
@@ -60,8 +65,7 @@ export const SIMULATION_HELPERS = [
 ] as const;
 /** Environment-map helpers of the passes (also given to implicit fields, see implicit.ts). */
 export const ENVIRONMENT_HELPERS = ['envSample', 'envSize'] as const;
-/** User WGSL limit (implicit fields and simulations). */
-export const MAX_USER_WGSL_LENGTH = 262144;
+export { MAX_USER_WGSL_LENGTH };
 
 const passSignature = (name: string, depth: number): RegExp =>
   new RegExp(String.raw`\bfn\s+${name}\s*\(\s*\w+\s*:\s*vec${depth > 1 ? 3 : 2}(?:f|<f32>)\s*,\s*\w+\s*:\s*u32\s*,\s*\w+\s*:\s*f32\s*\)\s*->\s*vec4(f|u|<f32>|<u32>)`);
@@ -123,6 +127,10 @@ export function validateSimulationProperty<K extends keyof SimulationInput>(name
     case 'stateless':
       if (typeof value !== 'boolean') throw new TypeError('simulation stateless must be a boolean.');
       return value as SimulationInput[K];
+    case 'sound':
+      if (value === undefined || value === null) return undefined as SimulationInput[K];
+      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('simulation sound must be a SoundShader.');
+      return validateSoundShader(value as SoundShaderInput) as SimulationInput[K];
     default:
       throw new TypeError(`simulation has no property '${String(name)}'.`);
   }
@@ -135,8 +143,10 @@ export function validateSimulationSettings(value: unknown): SimulationSettings {
   const code = validateSimulationProperty('code', input.code);
   const stripped = stripWgslComments(code);
   const names = checkUserWgsl(stripped, 'simulation');
+  const sound = validateSimulationProperty('sound', input.sound) as SoundShaderDefinition | undefined;
   const reserved = names.find(name => (SIMULATION_HELPERS as readonly string[]).includes(name)
-    || (ENVIRONMENT_HELPERS as readonly string[]).includes(name) || /^mx[A-Z_]/.test(name));
+    || (ENVIRONMENT_HELPERS as readonly string[]).includes(name) || /^mx[A-Z_]/.test(name)
+    || (sound !== undefined && (AUDIO_HELPERS as readonly string[]).includes(name)));
   if (reserved) throw new SyntaxError(`simulation WGSL cannot declare reserved name '${reserved}'.`);
   const width = validateSimulationProperty('width', input.width);
   const height = validateSimulationProperty('height', input.height);
@@ -153,7 +163,7 @@ export function validateSimulationSettings(value: unknown): SimulationSettings {
   const rate = validateSimulationProperty('rate', input.rate ?? SIMULATION_DEFAULTS.rate);
   const inputs = validateSimulationProperty('inputs', input.inputs ?? []);
   const stateless = validateSimulationProperty('stateless', input.stateless ?? false);
-  return { code, passes, width, height, rate, inputs, stateless };
+  return { code, passes, width, height, rate, inputs, stateless, ...(sound ? { sound } : {}) };
 }
 
 /** Steps whose results make up the state shown at `seconds`: step k runs with frame k and time k / rate. */
@@ -164,7 +174,8 @@ export function simulationStepCount(settings: Pick<SimulationSettings, 'rate'>, 
 
 /** Identity of a simulation: everything but its live inputs. */
 export const simulationKey = (settings: SimulationSettings): string =>
-  JSON.stringify([settings.code, settings.passes, settings.width, settings.height, settings.rate, settings.stateless]);
+  JSON.stringify([settings.code, settings.passes, settings.width, settings.height, settings.rate, settings.stateless,
+    ...(settings.sound ? [settings.sound] : [])]);
 
 export interface SimulationBuffer {
   /** First cell, relative to the simulation's base. */
@@ -183,24 +194,34 @@ export interface SimulationGrid {
   buffers: SimulationBuffer[];
   /** First of the SIMULATION_INPUTS input cells, relative to base. */
   inputs: number;
+  /** Analysis of the linked sound (absolute cells). */
+  audio?: AudioRegion;
 }
 
 export interface SimulationLayout {
   key: string;
   simulations: Array<{ key: string; settings: SimulationSettings; grid: SimulationGrid }>;
+  /** Analyses of the linked sounds, written by the runtime once computed. */
+  sounds: Array<{ key: string; sound: SoundShaderDefinition; region: AudioRegion }>;
   /** Cells of the shared grid buffer. */
   cells: number;
   /** Cells of the largest single buffer (the pass output scratch). */
   scratchCells: number;
 }
 
-/** Packs the distinct simulations of a scene, in first-use order, into one grid buffer. */
-export function simulationLayout(sources: Iterable<{ simulation?: SimulationSettings }>): SimulationLayout | undefined {
+/**
+ * Packs the distinct simulations of a scene, in first-use order, into one grid buffer, followed by
+ * the analyses of the distinct sounds linked to them or directly to implicit fields.
+ */
+export function simulationLayout(sources: Iterable<{ simulation?: SimulationSettings; sound?: SoundShaderDefinition }>): SimulationLayout | undefined {
   const simulations: SimulationLayout['simulations'] = [];
+  const linked: SoundShaderDefinition[] = [];
   let cells = 0;
   let scratchCells = 0;
-  for (const { simulation } of sources) {
+  for (const { simulation, sound } of sources) {
+    if (sound) linked.push(sound);
     if (!simulation) continue;
+    if (simulation.sound) linked.push(simulation.sound);
     const key = simulationKey(simulation);
     if (simulations.some(entry => entry.key === key)) continue;
     let offset = 0;
@@ -213,14 +234,37 @@ export function simulationLayout(sources: Iterable<{ simulation?: SimulationSett
     simulations.push({ key, settings: simulation, grid: { base: cells, width: simulation.width, height: simulation.height, buffers, inputs: offset } });
     cells += offset + SIMULATION_INPUTS;
   }
-  if (!simulations.length) return undefined;
-  return { key: JSON.stringify(simulations.map(entry => entry.key)), simulations, cells, scratchCells };
+  const sounds: SimulationLayout['sounds'] = [];
+  for (const sound of linked) {
+    const key = JSON.stringify(sound);
+    if (sounds.some(entry => entry.key === key)) continue;
+    const region = { base: cells, frames: audioAnalysisFrames(sound) };
+    sounds.push({ key, sound, region });
+    cells += region.frames * AUDIO_FRAME_CELLS;
+  }
+  for (const { settings, grid } of simulations) {
+    const audio = audioRegionOf(sounds, settings.sound);
+    if (audio) grid.audio = audio;
+  }
+  if (!simulations.length && !sounds.length) return undefined;
+  return { key: JSON.stringify([...simulations.map(entry => entry.key), ...sounds.map(entry => entry.key)]), simulations, sounds, cells, scratchCells };
+}
+
+function audioRegionOf(sounds: SimulationLayout['sounds'], sound: SoundShaderDefinition | undefined): AudioRegion | undefined {
+  if (!sound) return undefined;
+  const key = JSON.stringify(sound);
+  return sounds.find(entry => entry.key === key)?.region;
 }
 
 export function simulationGridOf(layout: SimulationLayout | undefined, settings: SimulationSettings | undefined): SimulationGrid | undefined {
   if (!layout || !settings) return undefined;
   const key = simulationKey(settings);
   return layout.simulations.find(entry => entry.key === key)?.grid;
+}
+
+/** Cells of a sound's analysis in the scene grid. */
+export function soundRegionOf(layout: SimulationLayout | undefined, sound: SoundShaderDefinition | undefined): AudioRegion | undefined {
+  return layout ? audioRegionOf(layout.sounds, sound) : undefined;
 }
 
 /** Declaration of the shared grid buffer read by implicit-surface shaders. */
@@ -285,7 +329,7 @@ fn gridSample3(b: u32, uvw: vec3f) -> vec4f {
   return sum;
 }
 fn gridInput(i: u32) -> vec4f { return bitcast<vec4f>(mxGrid[${base + grid.inputs}u + min(i, ${SIMULATION_INPUTS - 1}u)]); }
-`;
+${grid.audio ? audioHelpersWgsl(grid.audio) : ''}`;
 }
 
 /** `envSize()` and `envSample(d, lod)` (or the given names): latlong lookups (the viewer's mapping) of the scene's environment map. */

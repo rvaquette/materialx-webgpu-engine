@@ -17,6 +17,7 @@ import { evaluateSceneAt, sceneTimeline } from '../../src/scene/time.ts';
 import type { SceneResources } from '../../src/render/scene-resources.ts';
 import { resolveSceneAssetEntry, scriptSceneAssetPath } from '../../src/scene/scene-asset-url.ts';
 import { sceneImplicits } from '../../src/scene/implicit.ts';
+import { AUDIO_FRAME_VALUES } from '../../src/music/sound-analysis.ts';
 
 /** A host whose operations do nothing; tests override what they observe. */
 function idleHost(): ScriptHost {
@@ -1634,6 +1635,59 @@ lazy = new Noise3d("float");
     await rejects(`sound = new SoundShader(); sound.notes = [{ time: 0, duration: 1, midi: 128 }];`, /notes\[0\] needs/);
     await rejects('await soundtrack(new SoundShader());', /SoundShader needs code/);
     await rejects('await soundtrack({ code: "" });', /expects a SoundShader/);
+  });
+
+  it('keeps a soundtrack given before the scripted scene is loaded', async () => {
+    const calls: string[] = [];
+    const host: ScriptHost = {
+      ...idleHost(),
+      loadStage: async () => { calls.push('stage'); },
+      setSoundtrack: async sound => { calls.push(sound ? 'sound' : 'none'); },
+    };
+    await runScript(`sound = new SoundShader({ code: "fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }" });
+      await soundtrack(sound);
+      ball = new Sphere();
+      await render(1);`, EXPRESSIONS, { host });
+    // Loading the scene removes the soundtrack: the run gives its sound again.
+    expect(calls).toEqual(['sound', 'stage', 'sound']);
+  });
+
+  it('analyses a SoundShader for scripts and links it to implicit fields and simulations', async () => {
+    const analysed: unknown[] = [];
+    const stages: string[] = [];
+    const data = new Float32Array(2 * AUDIO_FRAME_VALUES);
+    data[AUDIO_FRAME_VALUES] = 0.5;
+    data[AUDIO_FRAME_VALUES + 1] = 0.75;
+    const host: ScriptHost = {
+      ...idleHost(),
+      loadStage: async stage => { stages.push(stage.usda); },
+      analyzeSound: async sound => { analysed.push(sound); return { frames: 2, data }; },
+    };
+    const code = 'fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }';
+    const run = await runScript(`sound = new SoundShader({ code: \`${code}\`, duration: 3 });
+      analysis = await soundAnalysis(sound);
+      log(analysis.rate, analysis.bands, analysis.frames, analysis.duration, analysis.level(0.5 / 60), analysis.spectrum(1 / 60, 0), analysis.frequency(0));
+      sim = new Simulation({ code: "fn a(pos: vec2f, frame: u32, time: f32) -> vec4f { return vec4f(audioLevel(time)); }", passes: ["a"], width: 4, height: 4 });
+      sim.sound = sound;
+      check(sim.sound === sound, "simulation sound");
+      own = new ImplicitSurface({ sound, bounds: { min: [-1, -1, -1], max: [1, 1, 1] },
+        sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return length(p) - audioSpectrum(time, 0.2); }" });
+      viaSim = new ImplicitSurface({ simulation: sim, bounds: { min: [-1, -1, -1], max: [1, 1, 1] },
+        sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return length(p) - audioLevel(time); }" });
+      await render(1);`, EXPRESSIONS, { host });
+    expect(analysed).toEqual([{ code, sampleRate: 44_100, duration: 3, notes: [], reverb: 0 }]);
+    expect(run.logs).toEqual(['60 64 181 3 0.25 0.75 30', 'OK  simulation sound']);
+    const implicits = sceneImplicits(await importUsdStage('sound.usda', { reader: { read: async () => stages[0]! } }));
+    expect(implicits.get('/World/own')?.sound).toMatchObject({ code, duration: 3 });
+    expect(implicits.get('/World/viaSim')).toMatchObject({ simulation: { sound: { code, duration: 3 } } });
+    expect(implicits.get('/World/viaSim')?.sound).toBeUndefined();
+    const rejects = (script: string, message: RegExp) => expect(runScript(script, EXPRESSIONS, { host })).rejects.toThrow(message);
+    await rejects('await soundAnalysis({ code: "" });', /expects a SoundShader/);
+    await rejects('f = new ImplicitSurface(); f.sound = 1;', /f.sound expects a SoundShader/);
+    await rejects('s = new Simulation(); s.sound = {};', /Simulation.sound expects a SoundShader/);
+    await rejects(`sound = new SoundShader({ code: \`${code}\` }); a = await soundAnalysis(sound); a.level("x");`, /level\(t\) expects a time/);
+    await expect(runScript(`sound = new SoundShader({ code: \`${code}\` }); await soundAnalysis(sound);`, EXPRESSIONS, { host: idleHost() }))
+      .rejects.toThrow(/needs a viewer/);
   });
 
   it('drives the viewer through the host, in order, and only validates without one', async () => {

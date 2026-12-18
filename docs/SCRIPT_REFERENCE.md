@@ -214,6 +214,7 @@ redirigées ; sans configuration, les chemins restent locaux.
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
 | `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
 | `sound = new SoundShader({ code, notes: score.animation.notes }); await soundtrack(sound)` | — | Joue un shader de son WGSL sur la barre de temps et dans les vidéos exportées (voir [Son](#son-soundshader)). Le bouton « Play with sound » démarre la lecture après le clic utilisateur, et le bouton « Sound on / Sound off » voisin coupe ou rétablit le son sans arrêter la lecture. `soundtrack(null)` retire le son. |
+| `analysis = await soundAnalysis(sound)` | `{ rate, bands, frames, duration, level(t), spectrum(t, x), frequency(x) }` | Niveau et spectre d'un `SoundShader` à chaque instant, dans [0, 1] (voir [Analyse du son](#analyse-du-son-visuels-audio-réactifs)). |
 
 Avec `animation: true`, `animation` contient `tempo` (noires par minute),
 `tempoDefault` (vrai si le tempo de 120 a été utilisé par défaut), `staffLines`
@@ -305,7 +306,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
-| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), `follow` (false), transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
+| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), `follow` (false), `simulation`, `sound`, transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
 | `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes`, `scaleKeyframes` ; contours plans extrudés selon +Y |
 | `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes`, `scaleKeyframes` ; tube ouvert le long d'une polyligne |
 
@@ -659,6 +660,7 @@ passes. Une `ImplicitSurface` le lit en recevant `simulation: sim`.
 | `rate` | Pas par seconde de temps de scène (60 par défaut, au plus 1000). |
 | `inputs` | Jusqu'à 64 nombres lus par `gridInput(i)` (16 `vec4`), modifiables à tout moment, y compris dans `onKey`/`onFrame` : la valeur arrive à la simulation en cours **sans reconstruire la scène**. Ils remplacent `iMouse` et les commandes à l'écran. |
 | `stateless` | `true` quand chaque pas ne dépend que de son instant (rien n'est repris du pas précédent, par exemple une texture animée ou des ombres recalculées) : pour atteindre un instant, seul le dernier pas est calculé, après le pas 0 (passes `once`). De nouveaux `inputs` recalculent aussitôt le pas courant, même barre de temps arrêtée. Par défaut `false`. |
+| `sound` | `SoundShader` dont les passes et l'`ImplicitSurface` liée lisent le niveau et le spectre avec `audioLevel(time)` et `audioSpectrum(time, x)` (voir [Analyse du son](#analyse-du-son-visuels-audio-réactifs)). |
 
 Chaque cellule contient un `vec4` de 32 bits par composante (flottants ou entiers, sans
 conversion). À chaque pas, les passes s'exécutent dans l'ordre pour toutes les cellules de leur
@@ -699,8 +701,9 @@ continue comme sur Shadertoy, avancer le temps à chaque image :
 le GPU a fini les pas qu'il a demandés : la boucle `onFrame` se cale sur la vitesse du GPU au
 lieu d'empiler du travail quand un pas dure plus d'une image. Les simulations identiques
 sont partagées ; une scène reconstruite recalcule ses pas jusqu'à l'instant courant. `iMouse`
-(remplacé par `inputs`), les `iChannel` de texture plane ou d'audio et les buffers cubiques ne
-sont pas pris en charge.
+(remplacé par `inputs`), les `iChannel` de texture plane et les buffers cubiques ne sont pas pris
+en charge ; un `iChannel` audio devient la propriété `sound` (voir
+[Analyse du son](#analyse-du-son-visuels-audio-réactifs)).
 
 Les pilotes de Chrome (Dawn/DXC) recopient chaque appel de fonction : le temps de compilation
 suit la taille du code une fois tous les appels développés. Garder un seul site d'appel pour les

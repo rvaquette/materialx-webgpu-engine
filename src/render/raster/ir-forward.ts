@@ -17,7 +17,7 @@ import {
 import { analyticLightsWgsl } from '../pathtracing/analytic-lights.ts';
 import { environmentSamplingWgsl } from '../../assets/environment-cdf.ts';
 import { SHADOW_SAMPLE_WGSL } from './shadows.ts';
-import { IMPLICIT_ATTRIBUTE_PRIMVAR, implicitLibraryWgsl, type ImplicitProgram } from '../../scene/implicit.ts';
+import { IMPLICIT_ATTRIBUTE_PRIMVAR, implicitLibraryWgsl, implicitUsesGrid, type ImplicitProgram } from '../../scene/implicit.ts';
 import { environmentHelpersWgsl, simulationGridBindingWgsl } from '../../scene/simulation.ts';
 
 const ALL_FEATURES: SurfaceFeatures = { coat: true, transmission: true, dispersion: true, thinFilm: true, lobeKinds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] };
@@ -638,7 +638,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
   const code = [
     surfaceCode.trimEnd(),
     frameBlock(features, rasterQuality, implicit),
-    ...(options.implicit ? [`${options.implicit.grid ? simulationGridBindingWgsl(IR_FORWARD_FRAME_GROUP) : ''}
+    ...(options.implicit ? [`${implicitUsesGrid(options.implicit) ? simulationGridBindingWgsl(IR_FORWARD_FRAME_GROUP) : ''}
 ${environmentHelpersWgsl('forwardEnv', 'forwardEnvSampler', 'fu.envMap.w != 0.0', 'mx_implicit_env_size', 'mx_implicit_env')}
 ${implicitLibraryWgsl([options.implicit])}`] : []),
     ...(options.shadows ? [SHADOW_SAMPLE_WGSL] : []),
@@ -656,7 +656,7 @@ ${implicitLibraryWgsl([options.implicit])}`] : []),
     rasterQuality,
     ...(options.shadows ? { shadows: true } : {}),
     ...(options.analyticLights ? { analyticLights: true } : {}),
-    ...(options.implicit?.grid ? { simulationGrid: true } : {}),
+    ...(options.implicit && implicitUsesGrid(options.implicit) ? { simulationGrid: true } : {}),
     ...(displacement ? { displacementGroup: IR_FORWARD_DISP_GROUP } : {}),
   };
 }

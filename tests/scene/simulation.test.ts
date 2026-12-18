@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { implicitLibraryWgsl, implicitProgram, validateImplicitCode, validateImplicitSettings } from '../../src/scene/implicit.ts';
+import { implicitLibraryWgsl, implicitProgram, implicitUsesGrid, validateImplicitCode, validateImplicitSettings } from '../../src/scene/implicit.ts';
 import {
-  simulationComputeWgsl, simulationLayout, simulationStepCount, validateSimulationSettings, type SimulationInput, type SimulationSettings,
+  simulationComputeWgsl, simulationKey, simulationLayout, simulationStepCount, validateSimulationSettings, type SimulationInput, type SimulationSettings,
 } from '../../src/scene/simulation.ts';
 import { SimulationRuntime } from '../../src/render/simulation-runtime.ts';
+import { validateSoundShader } from '../../src/music/sound-shader.ts';
+import { AUDIO_FRAME_VALUES } from '../../src/music/sound-analysis.ts';
 
 const pass = (name: string, returns = 'vec4f', pos = 'vec2f'): string =>
   `fn ${name}(pos: ${pos}, frame: u32, time: f32) -> ${returns} { return ${returns}(0); }`;
@@ -108,6 +110,44 @@ describe('grid simulations', () => {
       expect(runtime!.advance(0.35)).toBe(true);
       expect(gpu.log.splice(0)).toEqual(['mx_sim_pass1']);
       expect(gpu.frames.splice(0)).toEqual([3]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('places the analysis of each linked sound once in the grid, after the simulations', async () => {
+    const sound = validateSoundShader({ code: 'fn mainSound(samp: i32, time: f32) -> vec2f { return vec2f(0.0); }', duration: 2 });
+    const sdf = 'fn sdf(p: vec3f, time: f32) -> f32 { return length(p) - audioLevel(time); }';
+    const own = validateImplicitSettings({ code: sdf, bounds, sound });
+    const linked = validateImplicitSettings({ code: sdf, bounds, simulation: settings({ sound }) });
+    expect(simulationKey(linked.simulation!)).not.toBe(simulationKey(settings()));
+    const layout = simulationLayout([own, linked])!;
+    // 2 s at 60 frames per second, 17 cells (level + 64 bands) per frame, after the simulation's 64 + 16 cells.
+    expect(layout.sounds.map(entry => entry.region)).toEqual([{ base: 80, frames: 121 }]);
+    expect(layout.cells).toBe(80 + 121 * 17);
+    expect(layout.simulations[0]!.grid.audio).toEqual({ base: 80, frames: 121 });
+    const program = implicitProgram(own, layout);
+    expect(implicitUsesGrid(program)).toBe(true);
+    const library = implicitLibraryWgsl([program]);
+    expect(library).toContain('fn mxi0_audioLevel(time: f32) -> f32 { return mxi0_mxAudio(time, 0u); }');
+    expect(library).toContain('if (frame < 0 || frame >= 121) { return 0.0; }');
+    expect(library).toContain('return bitcast<vec4f>(mxGrid[80u + index / 4u])[index % 4u];');
+    expect(library).toContain('return length(p) - mxi0_audioLevel(time);');
+    expect(simulationComputeWgsl(linked.simulation!, layout.simulations[0]!.grid)).toContain('fn audioSpectrum(time: f32, x: f32) -> f32 {');
+    // Alone, a field linked to a sound still gets a grid for its analysis.
+    expect(simulationLayout([own])).toMatchObject({ simulations: [], sounds: [{ region: { base: 0, frames: 121 } }], cells: 121 * 17 });
+    expect(() => validateImplicitSettings({ code: sdf, bounds, sound, simulation: settings({ sound }) })).toThrow(/already given by the simulation/);
+    expect(() => validateImplicitSettings({ code: `${sdf}\nfn audioSpectrum() {}`, bounds, sound })).toThrow(/the linked sound provides it/);
+    expect(() => settings({ sound, code: `${pass('a')}\n${pass('b')}\nfn audioLevel() {}` })).toThrow(/reserved name 'audioLevel'/);
+    expect(() => settings({ sound: { code: '' } })).toThrow(/code must be a WGSL source/);
+
+    const gpu = fakeDevice();
+    try {
+      const { runtime } = await SimulationRuntime.create(gpu.device, layout);
+      const data = new Float32Array(121 * AUDIO_FRAME_VALUES).map((_, i) => i);
+      runtime!.writeAudio(layout.sounds[0]!.region, { frames: 121, data });
+      expect(gpu.writes.at(-1)).toEqual({ offset: 80 * 16, data: [0, 1, 2] });
+      expect(() => runtime!.writeAudio(layout.sounds[0]!.region, { frames: 2, data })).toThrow(/does not match/);
     } finally {
       vi.unstubAllGlobals();
     }

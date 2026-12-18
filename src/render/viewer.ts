@@ -21,7 +21,7 @@ import {
   type ScenePassKind,
   type SceneDrawCall,
 } from './raster/backend.ts';
-import { implicitFollowOffset, implicitProgram, implicitProgramKey, type ImplicitProgram } from '../scene/implicit.ts';
+import { implicitFollowOffset, implicitProgram, implicitProgramKey, implicitUsesGrid, type ImplicitProgram } from '../scene/implicit.ts';
 import { SIMULATION_GRID_BINDING, simulationLayout } from '../scene/simulation.ts';
 import { SimulationRuntime } from './simulation-runtime.ts';
 import { hashString } from '../compiler/cache.ts';
@@ -2316,7 +2316,7 @@ export class InteractiveViewer {
       const material = instance.materialKey && resources.materials.get(instance.materialKey);
       return material && material.parameters?.some(parameter => parameter.clock);
     }) || !!this.#environmentShader?.animationSpeed
-      || [...this.#loaded?.resources.implicits?.values() ?? []].some(settings => settings.simulation);
+      || [...this.#loaded?.resources.implicits?.values() ?? []].some(settings => settings.simulation || settings.sound);
   }
 
   get time(): number { return this.#time; }
@@ -3269,6 +3269,15 @@ export class InteractiveViewer {
       }
       simulation = track(created.runtime);
       for (const [key, values] of this.#simulationInputs) simulation.setInputs(key, values);
+      // Linked sounds: their analyses are rendered (or reused) before the first frame reads them.
+      if (simulations.sounds.length) {
+        const { soundAnalysis } = await import('../music/sound-analysis.ts');
+        for (const { sound, region } of simulations.sounds) {
+          const analysis = await soundAnalysis(device, sound);
+          if (disposed) throw new Error('Viewer disposed during resource preparation.');
+          simulation.writeAudio(region, analysis);
+        }
+      }
       simulation.advance(implicitSeconds);
     }
     const simulationGrid = simulation ? { simulationGrid: simulation.buffer } : {};
@@ -3815,7 +3824,7 @@ export class InteractiveViewer {
         if (volumeScene.implicit) {
           volumeImplicitUniform = track(device.createBuffer({ size: RASTER_VOLUME_IMPLICIT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
           volumeEntries.push({ binding: 11, resource: { buffer: volumeImplicitUniform } });
-          if (volumeScene.implicit.programs.some(program => program.grid)) {
+          if (volumeScene.implicit.programs.some(implicitUsesGrid)) {
             if (!simulation) throw new Error('Missing simulation grid buffer.');
             volumeEntries.push({ binding: SIMULATION_GRID_BINDING, resource: { buffer: simulation.buffer } });
           }
@@ -4179,7 +4188,7 @@ export class InteractiveViewer {
       checkBuild();
       const { dispatch, bindings } = packPtTextureArrays(sourceDispatch, sourceBindings, device.limits.maxTextureArrayLayers);
       const storageSlots = bindings.group0.filter(slot => slot.usage === 'storage').length;
-      const ptGrid = ptScene.implicit?.programs.some(program => program.grid) ?? false;
+      const ptGrid = ptScene.implicit?.programs.some(implicitUsesGrid) ?? false;
       if (ptGrid && !simulation) throw new Error('Missing simulation grid buffer.');
       // The environment CDF (group 3) and the simulation grid are more storage buffers in the same stage.
       assertStorageBufferCount(device, storageSlots + (hasEnvironmentImage() ? 1 : 0) + (ptGrid ? 1 : 0), 'Path tracing');

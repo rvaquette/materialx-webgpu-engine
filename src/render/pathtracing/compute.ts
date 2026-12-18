@@ -38,7 +38,7 @@ import { MAX_SSS_WALK_EVENTS, sssCoefficientsWgsl } from './subsurface.ts';
 import { pathTraceAdaptiveSamplingWgsl, PT_CONVERGENCE_TARGET_RELATIVE_ERROR } from './convergence.ts';
 import { parseCustomAov, pathTraceViewIndex, type PathTraceView } from './display.ts';
 import {
-  IMPLICIT_ATTRIBUTE_PRIMVAR, IMPLICIT_RECORD_VEC4, implicitLibraryWgsl, MAX_IMPLICIT_INSTANCES, type ImplicitProgram,
+  IMPLICIT_ATTRIBUTE_PRIMVAR, IMPLICIT_RECORD_VEC4, implicitLibraryWgsl, implicitUsesGrid, MAX_IMPLICIT_INSTANCES, type ImplicitProgram,
 } from '../../scene/implicit.ts';
 import { environmentHelpersWgsl, simulationGridBindingWgsl } from '../../scene/simulation.ts';
 import { packPathTraceImplicits } from './scene-buffers.ts';
@@ -1897,7 +1897,7 @@ export interface PathTraceComputeOptions {
  *  give the world camera position `eye` and, when bound, the environment texture/sampler for `envSample`. */
 export function implicitHitWgsl(programs: readonly ImplicitProgram[], eye: string,
   environment?: { texture: string; sampler: string }): string {
-  return /* wgsl */ `${programs.some(program => program.grid) ? simulationGridBindingWgsl(0) : ''}
+  return /* wgsl */ `${programs.some(implicitUsesGrid) ? simulationGridBindingWgsl(0) : ''}
 ${environment
     ? environmentHelpersWgsl(environment.texture, environment.sampler, 'true', 'mx_implicit_env_size', 'mx_implicit_env')
     : 'fn mx_implicit_env_size() -> vec2f { return vec2f(1.0); }\nfn mx_implicit_env(d: vec3f, lod: f32) -> vec3f { return vec3f(0.0); }'}

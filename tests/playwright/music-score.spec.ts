@@ -414,3 +414,59 @@ test('sound shader instruments play their pitch and envelopes, with reverberatio
     await browser.close();
   }
 });
+
+// The analysis of a sound shader runs on WebGPU (installed Chrome) and must not depend on its chunks.
+test('sound analysis measures the level and the spectrum of a sound shader on the GPU', async ({ baseURL }) => {
+  const browser = await chromium.launch({
+    channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.route('**/music-test-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await page.goto(`${baseURL}/music-test-blank`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible dans Chrome.');
+    const result = await page.evaluate(async () => {
+      const shaderPath = '/src/music/sound-shader.ts';
+      const analysisPath = '/src/music/sound-analysis.ts';
+      const s = await import(/* @vite-ignore */ shaderPath);
+      const a = await import(/* @vite-ignore */ analysisPath);
+      const device = await (await navigator.gpu.requestAdapter())!.requestDevice();
+      // 1 kHz from 0.5 s, then a 65.4 Hz bass (C2) from 4 s; 10 s span more than one analysis chunk.
+      const sound = s.validateSoundShader({ duration: 10, code: `fn mainSound(samp: i32, time: f32) -> vec2f {
+  let tone = select(0.0, 0.6 * sin(6.2831853 * fract(1000.0 * time)), time >= 0.5);
+  let bass = select(0.0, 0.3 * sin(6.2831853 * fract(65.406 * time)), time >= 4.0);
+  return vec2f(tone + bass);
+}` });
+      const started = performance.now();
+      const analysis = await a.soundAnalysis(device, sound);
+      const seconds = (performance.now() - started) / 1000;
+      const at = (hz: number) => Math.log(hz / a.AUDIO_MIN_HZ) / Math.log(a.AUDIO_MAX_HZ / a.AUDIO_MIN_HZ);
+      const spectrum = (t: number, hz: number) => a.audioSpectrumAt(analysis, t, at(hz));
+      return {
+        frames: analysis.frames, seconds, cached: a.soundAnalysis(device, sound) === a.soundAnalysis(device, sound),
+        silentAtOnset: [a.audioLevelAt(analysis, 0.5), spectrum(0.5, 1000)],
+        level: a.audioLevelAt(analysis, 2),
+        tone: [spectrum(2, 1000), spectrum(2, 100), spectrum(2, 8000), spectrum(2, 65)],
+        bass: [spectrum(6, 65), spectrum(6, 40), spectrum(6, 120)],
+        // Frame 480 starts the second chunk: a steady sound reads the same on both sides.
+        boundary: [7.95, 8, 8.05].map(t => [a.audioLevelAt(analysis, t), spectrum(t, 1000), spectrum(t, 65)]),
+      };
+    });
+    expect(result.frames).toBe(601);
+    expect(result.cached).toBe(true);
+    expect(result.silentAtOnset).toEqual([0, 0]);
+    // RMS of a 0.6 sine: -4.4 dB on the [-60, 0] dB scale.
+    expect(result.level).toBeCloseTo(0.926, 2);
+    expect(result.tone[0]).toBeGreaterThan(0.95);
+    for (const value of result.tone.slice(1)) expect(value).toBeLessThan(0.05);
+    // The long window resolves the bass from its neighbouring bands.
+    expect(result.bass[0]).toBeGreaterThan(0.85);
+    for (const value of result.bass.slice(1)) expect(value).toBeLessThan(0.5);
+    for (const values of result.boundary.slice(1)) {
+      values.forEach((value, i) => expect(value).toBeCloseTo(result.boundary[0]![i]!, 2));
+    }
+    console.log(`sound analysis: ${result.seconds.toFixed(2)} s for 10 s of sound`);
+  } finally {
+    await browser.close();
+  }
+});

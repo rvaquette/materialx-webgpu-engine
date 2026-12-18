@@ -209,6 +209,7 @@ async function main(): Promise<void> {
     waitForStop: timeout => readyHost().waitForStop(timeout),
     capture: (name, options) => scriptOperation(`Capture du script — ${name}`, 'Capture non interruptible ; relancer depuis le script.', () => readyHost().capture(name, options)),
     setSoundtrack: sound => replaceSoundtrack(sound),
+    analyzeSound: async sound => (await import('./music/sound-analysis.ts')).soundAnalysis(currentGpu.device, sound),
     video: async (name, options, signal) => {
       const task = tasks.create(`Vidéo du script — ${name}`, 'Arrêter le script pour annuler la vidéo. La relance recommence au début.');
       task.update({ state: 'running', progress: 'Préparation de la vidéo…' });

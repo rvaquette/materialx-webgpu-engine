@@ -7,10 +7,12 @@ import type { RawMesh } from '../geometry/prepare.ts';
 import type { SceneAsset } from './types.ts';
 import { validateSdfBounds, type SdfBounds } from './sdf.ts';
 import {
-  ENVIRONMENT_HELPERS, MAX_USER_WGSL_LENGTH, SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, validateSimulationSettings,
+  ENVIRONMENT_HELPERS, MAX_USER_WGSL_LENGTH, SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, soundRegionOf, validateSimulationSettings,
   type SimulationGrid, type SimulationLayout, type SimulationSettings,
 } from './simulation.ts';
 import { checkUserWgsl, stripWgslComments, wgslTopLevelDeclarations } from './wgsl-source.ts';
+import { validateSoundShader, type SoundShaderDefinition, type SoundShaderInput } from '../music/sound-shader.ts';
+import { AUDIO_HELPERS, audioHelpersWgsl, type AudioRegion } from '../music/sound-analysis.ts';
 
 export interface ImplicitSurfaceSettings {
   /** WGSL defining `fn sdf(p: vec3f, time: f32) -> f32` and optionally `fn attributes(p: vec3f, time: f32) -> vec4f`. */
@@ -27,6 +29,8 @@ export interface ImplicitSurfaceSettings {
   follow?: boolean;
   /** Grid simulation whose buffers the field reads with the `grid*` helpers. */
   simulation?: SimulationSettings;
+  /** Sound whose analysis the field reads with audioLevel / audioSpectrum (else the simulation's). */
+  sound?: SoundShaderDefinition;
 }
 
 export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005, follow: false } as const;
@@ -89,9 +93,19 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
   const follow = value.follow ?? false;
   if (typeof follow !== 'boolean') throw new TypeError('follow must be a boolean.');
   const simulation = value.simulation === undefined ? undefined : validateSimulationSettings(value.simulation);
+  const declared = wgslTopLevelDeclarations(stripWgslComments(code));
   if (simulation) {
-    const helper = wgslTopLevelDeclarations(stripWgslComments(code)).find(name => (SIMULATION_HELPERS as readonly string[]).includes(name));
+    const helper = declared.find(name => (SIMULATION_HELPERS as readonly string[]).includes(name));
     if (helper) throw new SyntaxError(`sdf WGSL cannot declare '${helper}': the simulation provides it.`);
+  }
+  if (value.sound !== undefined && value.sound !== null && (typeof value.sound !== 'object' || Array.isArray(value.sound))) {
+    throw new TypeError('sound must be a SoundShader.');
+  }
+  const sound = value.sound ? validateSoundShader(value.sound as SoundShaderInput) : undefined;
+  if (sound && simulation?.sound) throw new SyntaxError('sound is already given by the simulation: link it to one of them only.');
+  if (sound || simulation?.sound) {
+    const helper = declared.find(name => (AUDIO_HELPERS as readonly string[]).includes(name));
+    if (helper) throw new SyntaxError(`sdf WGSL cannot declare '${helper}': the linked sound provides it.`);
   }
   return {
     code,
@@ -102,19 +116,25 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
     normalEpsilon: positive(value.normalEpsilon ?? IMPLICIT_DEFAULTS.normalEpsilon, 'normalEpsilon', 1),
     ...(follow ? { follow } : {}),
     ...(simulation ? { simulation } : {}),
+    ...(sound ? { sound } : {}),
   };
 }
 
-/** Shader program of a field; `layout` places its simulation's buffers in the scene grid. */
+/** Shader program of a field; `layout` places its simulation's buffers and its sound's analysis in the scene grid. */
 export function implicitProgram(settings: ImplicitSurfaceSettings, layout: SimulationLayout | undefined): ImplicitProgram {
   const grid = simulationGridOf(layout, settings.simulation);
   if (settings.simulation && !grid) throw new Error('Implicit surface simulation is missing from the scene grid layout.');
-  return { ...validateImplicitCode(settings.code), ...(grid ? { grid } : {}) };
+  const audio = soundRegionOf(layout, settings.sound);
+  if (settings.sound && !audio) throw new Error('Implicit surface sound is missing from the scene grid layout.');
+  return { ...validateImplicitCode(settings.code), ...(grid ? { grid } : {}), ...(audio ? { audio } : {}) };
 }
 
 /** Program cache key: the same code linked to another grid is another program. */
-export const implicitProgramKey = (program: Pick<ImplicitProgram, 'code' | 'grid'>): string =>
-  program.grid ? `${program.code}\n// grid ${JSON.stringify(program.grid)}` : program.code;
+export const implicitProgramKey = (program: Pick<ImplicitProgram, 'code' | 'grid' | 'audio'>): string =>
+  program.grid || program.audio ? `${program.code}\n// grid ${JSON.stringify([program.grid, program.audio])}` : program.code;
+
+/** Whether the field reads the scene grid buffer (`mxGrid`), which its host shader must then bind. */
+export const implicitUsesGrid = (program: Pick<ImplicitProgram, 'grid' | 'audio'>): boolean => !!(program.grid || program.audio);
 
 /**
  * Object-space shift of the marching box for ollow surfaces: the box centre tracks the camera eye in
@@ -180,6 +200,8 @@ export interface ImplicitProgram {
   hasSky?: boolean;
   /** Linked simulation buffers in the shared `mxGrid` buffer (declared by the host shader). */
   grid?: SimulationGrid;
+  /** Analysis of the field's own sound in `mxGrid` (a simulation's sound comes with its grid). */
+  audio?: AudioRegion;
 }
 
 /**
@@ -190,7 +212,8 @@ export interface ImplicitProgram {
  * not duplicate the user code. Every field gets `envSample`, `envSize` and `cameraEye`:
  * the host shader defines `mx_implicit_env(d, lod)` and `mx_implicit_env_size()` and sets
  * `mx_implicit_eye` (object space) before tracing. Fields linked to a simulation get its
- * `grid*` helpers; the host then declares `mxGrid` (simulationGridBindingWgsl), which the
+ * `grid*` helpers, and fields linked to a sound (theirs or their simulation's) `audioLevel` and
+ * `audioSpectrum`; the host then declares `mxGrid` (simulationGridBindingWgsl), which the
  * dispatcher always references so auto layouts keep the binding.
  */
 export function implicitLibraryWgsl(programs: readonly ImplicitProgram[]): string {
@@ -199,8 +222,9 @@ fn envSample(d: vec3f, lod: f32) -> vec3f { return mx_implicit_env(d, lod); }
 fn cameraEye() -> vec3f { return mx_implicit_eye; }
 `;
   const user = programs.map((program, index) => prefixImplicitCode(
-    `${program.grid ? simulationHelpersWgsl(program.grid) : ''}${helpers}${program.code}`, `mxi${index}_`));
-  const grid = programs.some(program => program.grid);
+    `${program.grid ? simulationHelpersWgsl(program.grid) : ''}${program.audio ? audioHelpersWgsl(program.audio) : ''}${helpers}${program.code}`,
+    `mxi${index}_`));
+  const grid = programs.some(implicitUsesGrid);
   const cases = programs.map((_, index) => `    case ${index}u: { return mxi${index}_sdf(p, time); }`);
   const attributeCases = programs.flatMap((program, index) => program.hasAttributes
     ? [`    case ${index}u: { return mxi${index}_attributes(p, time); }`] : []);

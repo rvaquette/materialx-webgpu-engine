@@ -44,6 +44,10 @@ import {
   type SoundShaderDefinition, type SoundShaderInput, type SoundShaderProperty,
 } from '../music/sound-shader.ts';
 import {
+  AUDIO_ANALYSIS_RATE, AUDIO_BANDS, audioAnalysisFrames, audioAnalysisSeconds, audioFrequency, audioLevelAt, audioSpectrumAt,
+  type SoundAnalysis,
+} from '../music/sound-analysis.ts';
+import {
   DEFAULT_SDF_RESOLUTION, MAX_SDF_RESOLUTION, MIN_SDF_RESOLUTION, sdfToMesh, validateSdfBounds,
   type SdfBounds, type SdfDistanceFunction,
 } from '../scene/sdf.ts';
@@ -910,6 +914,8 @@ export interface ScriptHost {
   capture(name: string, options: { samples: number; shutter?: { open: number; close: number; steps?: number }; denoise?: boolean }): Promise<void>;
   /** Play a sound shader on the animation timeline (undefined removes it); rejects WGSL that does not compile. */
   setSoundtrack?(sound: SoundShaderDefinition | undefined): Promise<void>;
+  /** Level and spectrum of a sound shader (sound-analysis.ts), rendered on the viewer's GPU. */
+  analyzeSound?(sound: SoundShaderDefinition): Promise<SoundAnalysis>;
   /** Render a time interval to a single encoded video. */
   video(name: string, options: ScriptVideoOptions, signal?: AbortSignal): Promise<void>;
   /** Save the selected path-tracing AOV as a 32-bit float PFM. */
@@ -1054,7 +1060,7 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
-  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'cameraPose', 'onFrame', 'onKey',
+  'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'soundAnalysis', 'cameraPose', 'onFrame', 'onKey',
   'onClick', 'addButton', 'addChoice', 'addText']);
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
@@ -1473,6 +1479,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   let sceneRequested = false;
   const sceneQueries = (): ScriptHost | undefined => (host || !sceneRequested ? queries : undefined);
   let scriptedTime: number | undefined;
+  /** Sound given to `soundtrack()` by this run: loading a scene removes the soundtrack, so it is given again afterwards. */
+  let runSoundtrack: SoundShaderDefinition | undefined;
   /**
    * Queue a viewer action after the previous ones; awaiting it is optional. A failure the script
    * does not await stops the following viewer commands; an awaited one is the script's to handle.
@@ -1860,6 +1868,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     implicitSettings?: Partial<ImplicitSurfaceSettings>;
     /** `Simulation` handle read by an `ImplicitSurface`. */
     implicitSimulation?: object;
+    /** `SoundShader` handle whose analysis an `ImplicitSurface` reads. */
+    implicitSound?: object;
     removed: boolean;
   }
   interface StageSnapshot {
@@ -1906,6 +1916,19 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const simulationDrafts = new WeakMap<object, Partial<SimulationInput>>();
   /** `SoundShader` handles and their properties, validated by soundtrack(). */
   const soundDrafts = new WeakMap<object, SoundShaderInput>();
+  /** `SoundShader` handle linked to a `Simulation` handle (its `sound` property). */
+  const simulationSounds = new WeakMap<object, object>();
+  /** A simulation's settings as written, with its linked sound's properties. */
+  const simulationInput = (handle: object): Partial<SimulationInput> => {
+    const sound = simulationSounds.get(handle);
+    return { ...simulationDrafts.get(handle), ...(sound ? { sound: soundDrafts.get(sound)! } : {}) };
+  };
+  /** The value of a `sound` property: a SoundShader handle, or null/undefined to unlink. */
+  const soundHandle = (label: string, value: unknown): object | undefined => {
+    if (value === null || value === undefined) return undefined;
+    if (typeof value !== 'object' || !soundDrafts.has(value)) throw new ScriptError(`${label} expects a SoundShader (or null).`);
+    return value;
+  };
   const fieldSources = new Map<object, FieldSource>();
   const velocityFields = new WeakMap<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
   const velocitySources = new Map<object, { handle: object; grid: NanoVdbVectorGrid; url: string }>();
@@ -2062,8 +2085,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (!object.implicitSettings?.code) throw new ScriptError(`${object.name!}.sdf must define fn sdf(p: vec3f, time: f32) -> f32.`);
         if (!object.implicitSettings.bounds) throw new ScriptError(`${object.name!}.bounds must define the finite marching domain.`);
         try {
-          const draft = object.implicitSimulation && simulationDrafts.get(object.implicitSimulation);
-          implicit = validateImplicitSettings({ ...object.implicitSettings, ...(draft ? { simulation: draft } : {}) });
+          const draft = object.implicitSimulation && simulationInput(object.implicitSimulation);
+          const sound = object.implicitSound && soundDrafts.get(object.implicitSound);
+          implicit = validateImplicitSettings({ ...object.implicitSettings, ...(draft ? { simulation: draft } : {}), ...(sound ? { sound } : {}) });
         } catch (error) {
           throw new ScriptError(`${object.name!}: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -2297,6 +2321,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     if (!host) return;
     const snapshot = snapshotStage();
     const target = host;
+    const sound = runSoundtrack;
     queue = queue.then(async () => {
       const built = await buildStage(snapshot);
       const animatedPlacementChanged = snapshot.objects.some(object => (object.translateKeyframes?.length || object.visibilityKeyframes?.length || object.scaleKeyframes?.length)
@@ -2310,6 +2335,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         }
       } else {
         await target.loadStage({ usda: built.usda, materials: built.materials }, { script: code, firstLoad: !synced });
+        if (sound) await target.setSoundtrack?.(sound);
         for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
       }
       synced = built;
@@ -2359,7 +2385,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       ...(object.operation ? ['base', 'tool'] : []),
       ...(isHair ? ['emitter', ...Object.keys(HAIR_DEFAULTS)] : []),
       ...(isSdf ? ['field', 'bounds', 'resolution'] : []),
-      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_SETTING_PROPERTIES, 'simulation'] : []),
+      ...(isImplicit ? ['sdf', 'bounds', ...IMPLICIT_SETTING_PROPERTIES, 'simulation', 'sound'] : []),
       ...parameters,
       ...objectProperties
         .filter(property => !(isSdf || isImplicit) || !['deform', 'deformers'].includes(property.name))
@@ -2402,6 +2428,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (isSdf && key === 'resolution') return object.sdfResolution ?? DEFAULT_SDF_RESOLUTION;
         if (isImplicit && key === 'sdf') return object.implicitSettings?.code;
         if (isImplicit && key === 'simulation') return object.implicitSimulation ?? null;
+        if (isImplicit && key === 'sound') return object.implicitSound ?? null;
         if (isImplicit && key === 'bounds') {
           const bounds = object.implicitSettings?.bounds;
           return bounds && { min: [...bounds.min], max: [...bounds.max] };
@@ -2439,6 +2466,13 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           }
           if (value === null || value === undefined) delete object.implicitSimulation;
           else object.implicitSimulation = value;
+          stageDirty = true;
+          return true;
+        }
+        if (isImplicit && key === 'sound') {
+          const sound = soundHandle(label(key), value);
+          if (sound) object.implicitSound = sound;
+          else delete object.implicitSound;
           stageDirty = true;
           return true;
         }
@@ -2932,7 +2966,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       });
     },
     soundtrack: (sound: unknown): PromiseLike<void> => {
-      if (sound === null) return action(target => target.setSoundtrack?.(undefined) ?? Promise.resolve());
+      if (sound === null) {
+        runSoundtrack = undefined;
+        return action(target => target.setSoundtrack?.(undefined) ?? Promise.resolve());
+      }
       const draft = typeof sound === 'object' ? soundDrafts.get(sound as object) : undefined;
       if (!draft) throw new ScriptError('soundtrack(sound) expects a SoundShader (or null to remove the sound).');
       let definition: SoundShaderDefinition;
@@ -2941,7 +2978,47 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       } catch (error) {
         throw new ScriptError(`SoundShader: ${error instanceof Error ? error.message : String(error)}`);
       }
+      runSoundtrack = definition;
       return action(target => target.setSoundtrack?.(definition) ?? Promise.resolve());
+    },
+    soundAnalysis: async (sound: unknown): Promise<object> => {
+      const draft = typeof sound === 'object' && sound !== null ? soundDrafts.get(sound) : undefined;
+      if (!draft) throw new ScriptError('soundAnalysis(sound) expects a SoundShader.');
+      let definition: SoundShaderDefinition;
+      try {
+        definition = validateSoundShader(draft);
+      } catch (error) {
+        throw new ScriptError(`SoundShader: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      let analysis: SoundAnalysis;
+      if (options.dryRun) analysis = { frames: 0, data: new Float32Array(0) };
+      else {
+        if (!options.host?.analyzeSound) throw new ScriptError('soundAnalysis needs a viewer with a GPU.');
+        try {
+          analysis = await options.host.analyzeSound(definition);
+        } catch (error) {
+          throw new ScriptError(`soundAnalysis: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        signal?.throwIfAborted();
+      }
+      const time = (name: string, value: unknown): number => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new ScriptError(`analysis.${name} expects a time in seconds.`);
+        return value;
+      };
+      const position = (name: string, value: unknown): number => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new ScriptError(`analysis.${name} expects a spectrum position from 0 to 1.`);
+        return value;
+      };
+      return Object.freeze({
+        rate: AUDIO_ANALYSIS_RATE,
+        bands: AUDIO_BANDS,
+        frames: audioAnalysisFrames(definition),
+        duration: audioAnalysisSeconds(definition),
+        level: (t: unknown): number => audioLevelAt(analysis, time('level(t)', t)),
+        spectrum: (t: unknown, x: unknown): number => audioSpectrumAt(analysis, time('spectrum(t, x)', t), position('spectrum(t, x)', x)),
+        frequency: (x: unknown): number => audioFrequency(position('frequency(x)', x)),
+        toString: () => 'SoundAnalysis',
+      });
     },
     loadVelocityField: async (url: unknown, gridName?: unknown): Promise<object> => {
       if (typeof url !== 'string' || !url || !/\.nvdb(?:\.gz)?(?:[?#]|$)/i.test(url)) {
@@ -3116,8 +3193,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       command();
       sceneRequested = true;
       scriptedTime = undefined;
+      const sound = runSoundtrack;
       await queue;
       await host?.loadScene(resolveAsset(entry));
+      if (sound) await host?.setSoundtrack?.(sound);
       for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
     },
     objects: (): string[] => {
@@ -3474,7 +3553,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       const create = function (this: unknown, init?: unknown): object {
         if (!new.target) throw new ScriptError('Use "new Simulation()".');
         const draft: Partial<SimulationInput> = { rate: SIMULATION_DEFAULTS.rate };
-        const properties: readonly (keyof SimulationInput)[] = ['code', 'passes', 'width', 'height', 'rate', 'inputs', 'stateless'];
+        const properties: readonly (keyof SimulationInput)[] = ['code', 'passes', 'width', 'height', 'rate', 'inputs', 'stateless', 'sound'];
         const handle: object = new Proxy(Object.create(null) as object, {
           get: (_target, key) => {
             if (typeof key !== 'string' || key === 'then') return undefined;
@@ -3482,6 +3561,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (!(properties as readonly string[]).includes(key)) {
               throw new ScriptError(`Simulation has no property "${key}". Properties: ${properties.join(', ')}.`);
             }
+            if (key === 'sound') return simulationSounds.get(handle) ?? null;
             const value = draft[key as keyof SimulationInput];
             return Array.isArray(value) ? structuredClone(value) : value;
           },
@@ -3490,6 +3570,13 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
               throw new ScriptError(`Simulation has no editable property "${String(key)}". Properties: ${properties.join(', ')}.`);
             }
             const name = key as keyof SimulationInput;
+            if (name === 'sound') {
+              const sound = soundHandle('Simulation.sound', value);
+              if (sound) simulationSounds.set(handle, sound);
+              else simulationSounds.delete(handle);
+              if (liveObjects().some(object => object.implicitSimulation === handle)) stageDirty = true;
+              return true;
+            }
             try {
               (draft as Record<string, unknown>)[name] = validateSimulationProperty(name, value);
             } catch (error) {
@@ -3502,7 +3589,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             }
             // Live inputs reach the running simulation without rebuilding the scene.
             let simulationId: string;
-            try { simulationId = simulationKey(validateSimulationSettings(draft)); } catch { return true; }
+            try { simulationId = simulationKey(validateSimulationSettings(simulationInput(handle))); } catch { return true; }
             const values = [...draft.inputs!];
             void action(target => target.setSimulationInputs?.(simulationId, values) ?? Promise.resolve());
             return true;
@@ -3540,6 +3627,9 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             } catch (error) {
               throw new ScriptError(`SoundShader.${key}: ${error instanceof Error ? error.message : String(error)}`);
             }
+            // Fields and simulations reading its analysis are rebuilt with the new sound.
+            if (liveObjects().some(object => object.implicitSound === handle
+              || (object.implicitSimulation && simulationSounds.get(object.implicitSimulation) === handle))) stageDirty = true;
             return true;
           },
         });

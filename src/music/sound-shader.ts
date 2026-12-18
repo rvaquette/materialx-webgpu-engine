@@ -2,8 +2,7 @@
 // every audio sample on the GPU. Playback renders it ahead of the Web Audio clock in short blocks
 // (sample-exact, without end); video export renders the exported interval offline. Score notes reach
 // the shader through a storage buffer, with an engine library of instruments to play them.
-import { MAX_USER_WGSL_LENGTH } from '../scene/simulation.ts';
-import { checkUserWgsl, stripWgslComments } from '../scene/wgsl-source.ts';
+import { checkUserWgsl, MAX_USER_WGSL_LENGTH, stripWgslComments } from '../scene/wgsl-source.ts';
 
 export interface SoundNote {
   /** Start, in seconds. */

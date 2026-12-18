@@ -3,6 +3,53 @@
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
 
+## Priorité 45 : visuels pilotés par le son (audio-réactif)
+
+Le son d'un `SoundShader` étant déterministe, son niveau et son spectre sont
+calculables à chaque instant, identiques en lecture, en déplacement dans la
+barre de temps et en export vidéo. Ils pilotent désormais la géométrie, les
+matériaux et les simulations, comme les `iChannel` audio de Shadertoy.
+
+**Réalisation :** [script](../examples/scripts/p45-anneau-spectral.js) et
+[image](images/p45/p45-anneau-spectral.png). Un anneau de 72 barres danse sur
+les 24 premières secondes de Korobeiniki (piano et basse du moteur) : chaque
+barre suit une bande du spectre lue en WGSL par `audioSpectrum` (graves devant,
+aigus au fond), et la sphère centrale bat au niveau du son, lu en JavaScript
+par `soundAnalysis` et gravé en clés d'échelle. Aucune table de données n'est
+écrite dans le code WGSL.
+
+![Anneau de barres lumineuses de hauteurs variées autour d'une sphère dorée](images/p45/p45-anneau-spectral.png)
+
+- **Analyse sur GPU :** le son est rendu par blocs de 8 s, puis analysé par
+  deux passes de calcul ([sound-analysis.ts](../src/music/sound-analysis.ts)) :
+  une FFT réelle de 2048 points (46 ms à 44,1 kHz) en mémoire de workgroup par
+  image, et, pour les bandes plus étroites qu'un de ses bins (sous environ
+  220 Hz), une fenêtre de Hann quatre fois plus longue toutes les quatre images,
+  interpolée entre elles : les notes de basse restent séparées. 60 images par
+  seconde, 64 bandes logarithmiques de 30 Hz à 16 kHz ; niveau RMS sur
+  [−60, 0] dB et bandes sur [−75, −15] dB, ramenés à [0, 1]. L'image k décrit la
+  fenêtre qui se termine à k/60 s. Dix minutes de son sont analysées en environ
+  2 s (contre une quinzaine sur le CPU) ; l'analyse est mise en cache pour les
+  reconstructions de scène et les scripts.
+- **WGSL :** la propriété `sound` d'une `ImplicitSurface` ou d'une `Simulation`
+  place l'analyse dans le buffer de grille de la scène et donne au champ
+  (`sdf`, `attributes`, `shade`, `sky`) ou aux passes `audioLevel(time)` et
+  `audioSpectrum(time, x)`, interpolés entre images et bandes. Les matériaux
+  MaterialX la reçoivent par `attributes()`. Raster, path tracing et volumes
+  lisent la même analyse.
+- **JavaScript :** `await soundAnalysis(sound)` renvoie `level(t)`,
+  `spectrum(t, x)` et `frequency(x)`, mêmes valeurs qu'en WGSL, pour animer par
+  clés n'importe quel objet de façon synchrone avec l'export.
+- **Correction :** une piste son donnée par `soundtrack()` avant la création des
+  objets d'un script n'était plus jouée, le chargement de la scène la retirant ;
+  elle est désormais réappliquée après chaque chargement.
+- **Limites :** l'analyse porte sur le son sec (avant la réverbération de salle)
+  et sur ses 10 premières minutes ; un son sans fin est analysé sur toute sa
+  barre de temps (10 minutes). Les valeurs sont en mono.
+- **Tests :** interpolation et mise en page de la grille (vitest), analyse GPU
+  d'une sinusoïde et d'une basse de part et d'autre d'une frontière de bloc
+  (Playwright, WebGPU), API de script et persistance USD du lien `sound`.
+
 ## Priorité 44 : simulations GPU sur grille (buffers multi-passes)
 
 Transposer en script de scène les shaders Shadertoy à plusieurs buffers, dont

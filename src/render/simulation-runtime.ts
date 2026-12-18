@@ -5,6 +5,7 @@
 // (gridInput) are written into each simulation's input cells without a rebuild.
 
 import { compileShaderWithDiagnostics, type ShaderCompilationError } from '../gpu/shader-diagnostics.ts';
+import { audioRegionData, type AudioRegion, type SoundAnalysis } from '../music/sound-analysis.ts';
 import {
   SIMULATION_INPUTS, SIMULATION_STEP_STRIDE, SIMULATION_WORKGROUP_SIZE, simulationComputeWgsl, simulationEntryPoint,
   simulationStepCount, type SimulationGrid, type SimulationLayout, type SimulationSettings,
@@ -131,6 +132,12 @@ export class SimulationRuntime {
     const data = new Float32Array(SIMULATION_INPUTS * 4);
     data.set(values.slice(0, data.length));
     this.#device.queue.writeBuffer(this.buffer, (program.grid.base + program.grid.inputs) * CELL_BYTES, data);
+  }
+
+  /** Stores a linked sound's analysis in its grid cells (SimulationLayout.sounds). */
+  writeAudio(region: AudioRegion, analysis: SoundAnalysis): void {
+    if (analysis.frames !== region.frames) throw new Error('Sound analysis does not match its grid cells.');
+    this.#device.queue.writeBuffer(this.buffer, region.base * CELL_BYTES, audioRegionData(analysis));
   }
 
   /** Brings every simulation to its state at `seconds` of scene time; true when a buffer changed. */

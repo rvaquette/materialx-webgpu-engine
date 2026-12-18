@@ -1,5 +1,8 @@
 // Checks shared by user WGSL snippets spliced into engine shaders (implicit fields, grid simulations).
 
+/** User WGSL limit (implicit fields, simulations and sound shaders). */
+export const MAX_USER_WGSL_LENGTH = 262144;
+
 export function stripWgslComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
 }
