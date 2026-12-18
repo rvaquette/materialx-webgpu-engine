@@ -32,6 +32,9 @@
 // Suivi caméra, Recherche et Nouveau parcours, et un texte d'aide. La barre de temps est l'horloge
 // hors Recherche (Play : marche, Stop : arrêt, curseur : instant, boucle sur le parcours).
 // Touches : V vue suivante, F suivi caméra, R nouveau parcours.
+// Son (« Play with sound ») : un léger bruit à chaque pied qui se pose, sourd en vue corps,
+// métallique en vues squelette et robot ; chaque patte sonne de son côté (stéréo). Un SoundShader
+// WGSL le synthétise à partir des instants de pose calculés par la marche JavaScript.
 const mobile = capabilities()?.mobile === true;
 const VIEW = "corps"; // vue de départ : "corps", "squelette" ou "robot" (liste Vue ou touche V ensuite)
 const MODE = "raster"; // moteur des vues animées : "raster" ou "pathtracing" (le robot est en path tracing)
@@ -1132,6 +1135,111 @@ const walkDuration = () => {
 const clockKeys = () => [{ time: 0, visible: false }, { time: Math.ceil((walkDuration() + 3) * TC), visible: false }];
 clockKeeper = new Sphere({ radius: 0.01, translate: [0, -1, 0], visible: false, visibilityKeyframes: clockKeys() });
 
+// --- Son des pas : un léger bruit quand un pied se pose ------------------------------------------
+// Un pied se pose quand raw / STRIDE + décalage de sa patte franchit un entier (fin du vol), s'il
+// s'est déplacé : à l'arrêt, au bout du chemin, les pattes ne sonnent plus. Les instants viennent de
+// la marche JavaScript sur le parcours aléatoire (celui de la barre de temps). Chaque pose est une
+// note : début, durée, hauteur = 60 + indice de patte (0..3 gauche, 4..7 droite), vélocité.
+const STEP_VOLUME = 0.5;
+const STEP_RING = 0.3; // secondes : durée d'un pas sonore (assez pour l'extinction des deux timbres)
+const travelledJs = t => SPEED * (t + 0.6 * Math.sin(0.9 * t) / 0.9);
+const footfallNotes = () => {
+  let notes, end, rawEnd, k, side, offset, from, to, landing, lo, hi, mid;
+  notes = [];
+  end = clockKeys()[1].time / TC;
+  rawEnd = travelledJs(end);
+  for (let leg = 0; leg < 8; leg++) {
+    k = leg % 4;
+    side = leg >= 4 ? 1 : -1;
+    offset = 0.5 * ((k + (side > 0 ? 1 : 0)) % 2) + 0.08 * k;
+    for (let n = Math.floor(offset) + 1; (n - offset) * STRIDE <= rawEnd; n++) {
+      from = plantJs(k, side, offset, n - 1);
+      to = plantJs(k, side, offset, n);
+      if (Math.hypot(to[0] - from[0], to[2] - from[2]) < 0.02) continue;
+      // instant où la distance parcourue atteint la pose (travelled est croissante)
+      landing = (n - offset) * STRIDE;
+      lo = 0;
+      hi = end;
+      for (let i = 0; i < 40; i++) {
+        mid = (lo + hi) / 2;
+        if (travelledJs(mid) < landing) lo = mid;
+        else hi = mid;
+      }
+      if (hi + STEP_RING < end) notes.push({ time: hi, duration: STEP_RING, midi: 60 + leg, velocity: 0.7 + 0.3 * hash01Js(seed * 977 + leg * 131 + n) });
+    }
+  }
+  return notes;
+};
+// Synthèse : coup grave et frottement étouffé (corps), ou petits chocs métalliques sans hauteur
+// (squelette, robot) ; la patte gauche sonne à gauche, la droite à droite.
+const stepSoundCode = metallic => /* wgsl */ `
+const TAU: f32 = 6.283185307;
+const GAIN: f32 = ${STEP_VOLUME.toFixed(3)};
+const METALLIC: bool = ${metallic};
+// Bruit adouci : moyenne de 6 échantillons (passe-bas vers 3 kHz).
+fn softNoise(samp: i32) -> f32 {
+  var sum = 0.0;
+  for (var j = 0; j < 6; j++) { sum += noiseAt(samp - j); }
+  return sum / 6.0;
+}
+// Pas sourd : coup grave (150 à 235 Hz selon la patte) dont la hauteur retombe, et frottement étouffé.
+fn thud(x: f32, samp: i32, leg: f32) -> f32 {
+  let f = 150.0 + 12.0 * leg;
+  let cycles = f * x + 0.6 * f * (1.0 - exp(-80.0 * x)) / 80.0;
+  return 0.75 * sin(TAU * fract(cycles)) * exp(-38.0 * x) + 0.35 * softNoise(samp) * exp(-90.0 * x);
+}
+// Pas métallique : chocs de pièces de métal, sans hauteur reconnaissable. Six partiels aigus
+// inharmoniques tirés au hasard pour chaque pose (2,6 à 9 kHz), très amortis, sur un éclat de bruit
+// aigu ; un second choc plus faible suit de 12 à 32 ms (les pièces rebondissent l'une sur l'autre).
+fn hitHash(k: u32) -> f32 {
+  var h = k * 747796405u + 2891336453u;
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  return f32((h >> 22u) ^ h) / 4294967295.0;
+}
+fn clinkAt(x: f32, samp: i32, key: u32) -> f32 {
+  if (x < 0.0) { return 0.0; }
+  var ring = 0.0;
+  for (var m = 0u; m < 6u; m++) {
+    let f = 2600.0 + 6500.0 * hitHash(key * 16u + m);
+    let decay = 25.0 + 45.0 * hitHash(key * 16u + 8u + m);
+    ring += sin(TAU * fract(f * x)) * exp(-decay * x) / (1.0 + 0.3 * f32(m));
+  }
+  let crack = (noiseAt(samp) - softNoise(samp)) * exp(-250.0 * x);
+  return 0.12 * ring + 0.5 * crack;
+}
+fn clink(x: f32, samp: i32, key: u32) -> f32 {
+  let rebound = 0.012 + 0.02 * hitHash(key + 977u);
+  return clinkAt(x, samp, key) + 0.45 * clinkAt(x - rebound, samp, key + 1u);
+}
+fn mainSound(samp: i32, time: f32) -> vec2f {
+  var mixed = vec2f(0.0);
+  for (var i = firstActiveNote(time); i < noteCount(); i++) {
+    let note = noteAt(i);
+    if (note.x > time) { break; }
+    let x = f32(samp - i32(round(note.x * sampleRate()))) / sampleRate();
+    if (x < 0.0 || x > note.y) { continue; }
+    let leg = note.z - 60.0;
+    let rightSide = select(0.0, 1.0, leg > 3.5);
+    var voice = 0.0;
+    if (METALLIC) { voice = clink(x, samp, u32(note.x * 997.0) * 8u + u32(leg)); } else { voice = thud(x, samp, leg); }
+    voice *= note.w * clamp((note.y - x) / 0.05, 0.0, 1.0);
+    mixed += voice * vec2f(0.8 - 0.4 * rightSide, 0.4 + 0.4 * rightSide);
+  }
+  return mixed * GAIN;
+}`;
+stepNotes = footfallNotes();
+stepMetallic = null;
+// Son de la vue courante : remplacé quand le timbre change (vue) ou que le parcours change.
+const applyStepSound = force => {
+  let metallic;
+  metallic = skeletonView || robotView;
+  if (!force && metallic === stepMetallic) return undefined;
+  stepMetallic = metallic;
+  footsteps = new SoundShader({ notes: stepNotes, duration: clockKeys()[1].time / TC, code: stepSoundCode(metallic) });
+  return soundtrack(footsteps);
+};
+await applyStepSound(true);
+
 render.environment = true;
 render.tonemap = "acesFilmic";
 render.resolution = mobile ? 256 : "1280x720";
@@ -1164,6 +1272,7 @@ const setView = name => {
   robotView = name === "robot";
   viewChoice.value = VIEW_LABELS[VIEWS.indexOf(name)];
   walker.inputs = walkerInputs();
+  applyStepSound(false);
   if (robotView === wasRobot) return;
   removeBeads();
   beadsCode = null;
@@ -1194,6 +1303,8 @@ const restartCourse = () => {
   searchButton.active = false;
   walker.inputs = walkerInputs();
   clockKeeper.visibilityKeyframes = clockKeys();
+  stepNotes = footfallNotes();
+  applyStepSound(true);
   shownCode = 0;
   resync = true;
   if (following) setCamera(followCamera(0));
@@ -1209,6 +1320,7 @@ addText(`Araignée à huit pattes : chaque patte est placée par cinématique in
 Elle suit un chemin tiré au hasard et franchit rochers et troncs.
 
 Play (barre de temps) : marche · Stop : pause · curseur : instant
+Play with sound : un pas sourd (Corps) ou métallique (Squelette, Robot) à chaque pied posé
 Vue : Corps, Squelette (articulations) ou Robot (chrome et perles de verre, path tracing)
 Suivi caméra : désactivé, la souris tourne et zoome librement
 Recherche : chaque clic au sol ajoute un point au chemin, l'araignée le rejoint

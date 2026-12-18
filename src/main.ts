@@ -155,6 +155,8 @@ async function main(): Promise<void> {
     // Compiles first: a WGSL error rejects the script's soundtrack() and keeps the current sound.
     if (next) await soundShaderRenderer(currentGpu.device, next);
     const previous = soundtrackPlayback;
+    // A script replacing its sound during playback (onKey, buttons) keeps the timeline playing with the new sound.
+    const wasPlaying = Boolean(next && state.animation?.playing);
     soundtrackPlayback = undefined;
     soundtrack = next;
     await previous?.close();
@@ -164,6 +166,7 @@ async function main(): Promise<void> {
       : undefined;
     if (soundtrackPlayback) soundtrackPlayback.muted = soundtrackMuted;
     refreshSoundTimeline();
+    if (wasPlaying) actions.play?.(true);
   }
   const readyHost = (): ScriptHost => {
     if (!viewerHost) throw new Error('Le viewer WebGPU n’est pas prêt.');

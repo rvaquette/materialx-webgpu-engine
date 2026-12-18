@@ -830,7 +830,10 @@ chaque patte. Une seule `ImplicitSurface` lit cette pose en vue Corps, Squelette
 comme une armature Blender) ou Robot (chrome et perles de verre réfractantes en `Sphere`, rendu en
 path tracing). L'interface du script (`addChoice`, `addButton`, `addText`, `onClick`) propose la
 vue, le suivi caméra, un mode Recherche où chaque clic au sol prolonge le chemin, et un nouveau
-parcours ; la barre de temps sert d'horloge à la marche.
+parcours ; la barre de temps sert d'horloge à la marche. « Play with sound » fait entendre chaque
+pied qui se pose : un `SoundShader` synthétise un pas sourd (vue Corps) ou un petit choc métallique
+sans hauteur (Squelette, Robot), placé à gauche ou à droite selon la patte, aux instants de pose
+calculés par la marche JavaScript ; le script le remplace quand la vue ou le parcours change.
 
 ### Poils et cheveux (`HairSystem`)
 
@@ -1152,7 +1155,9 @@ retourne la paire gauche/droite, ramenée dans [-1, 1] (un échantillon NaN ou i
 `await soundtrack(sound)` l'associe à la barre de temps : « Play with sound » le calcule par blocs de
 0,5 s en avance sur l'horloge audio (lecture sans fin, déplacement et pause synchronisés), et
 `video()` ajoute à l'export le son de l'intervalle exporté (180 s au plus par export). Une erreur de
-compilation WGSL fait échouer `soundtrack()` avec la ligne du code fautive.
+compilation WGSL fait échouer `soundtrack()` avec la ligne du code fautive. Un nouvel appel à
+`soundtrack()` remplace le son, y compris depuis un rappel (`onKey`, bouton) : pendant la lecture,
+celle-ci continue avec le nouveau son à partir de l'instant courant.
 
 | Propriété | Défaut | Effet |
 |---|---|---|
