@@ -1512,8 +1512,10 @@ défaut, l'auditeur est l'œil de la caméra et la source 1 m devant lui. `rays`
 
 `sound.room = { source, listener, rays }` (ou `true` pour les valeurs par défaut) fait **entendre**
 cette salle : la réponse impulsionnelle stéréo (3 s, oreilles décorrélées) est synthétisée à partir de
-l'histogramme, relative au son direct, et appliquée par convolution après le shader, en lecture comme
-à l'export vidéo. Elle remplace `reverb` et allonge la fin du son de 3 s. Elle est calculée au
+l'histogramme, calée sur l'arrivée du son direct et relative à lui, et appliquée par convolution
+après le shader, en lecture comme à l'export vidéo. Ses impulsions de signe aléatoire, de plus en
+plus denses avec le temps, gardent les premières réflexions distinctes (un claquement reste un
+claquement) et forment une queue dense ensuite. Elle remplace `reverb` et allonge la fin du son de 3 s. Elle est calculée au
 démarrage de la lecture, une fois par état de la scène et par placement (source, auditeur).
 
 ```js
@@ -1532,7 +1534,7 @@ await soundtrack(sound);
 ```
 
 `examples/scripts/p49-trois-salles.js` compare trois volumes fermés vus par leur façade de verre : un
-salon meublé (≈ 0,5 s à 1 kHz), un couloir de marbre (≈ 1,7 s) et un grand hall de pierre (≈ 3,9 s) ;
+salon meublé (≈ 0,3 s à 1 kHz), un couloir de marbre (≈ 1,7 s) et un grand hall de pierre (≈ 3,9 s) ;
 la liste « Salle » choisit celle que l'on entend (claquements de mains puis quelques notes).
 
 | Trois salles (path tracing) |

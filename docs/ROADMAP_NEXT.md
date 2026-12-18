@@ -48,40 +48,6 @@ Le service du tunnel HTTPS ne remplace pas celui du serveur de rendu.
   par GPU dans le guide de grille. Valider un rendu distant de bout en bout
   après redémarrage de Windows, puis les commandes d'arrêt et de reprise.
 
-## Priorités 49 et 50 : aller plus loin avec le son
-
-Les priorités 45 (visuels pilotés par le son), 46 (son spatialisé 3D),
-47 (synthèse avec état) et 48 (sons d'impact) sont réalisées ; leur historique
-et leur rendu sont dans [ROADMAP_DONE.md](ROADMAP_DONE.md).
-
-Le `SoundShader` ([sound-shader.ts](../src/music/sound-shader.ts)) évalue en
-WGSL sur GPU `mainSound(samp, time)` pour chaque échantillon, lit la partition
-dans un storage buffer, puis passe par Web Audio (`AudioContext` en lecture,
-`OfflineAudioContext` pour l'export vidéo, `ConvolverNode` pour la
-réverbération). Il entend désormais la scène depuis la caméra (sources
-placées, Doppler), pilote les visuels par son analyse et calcule des voix et
-des effets à état (cordes, guides d'onde, filtres, écho), et fait sonner les
-rebonds et les frappes selon la matière MaterialX frappée. Reste une limite : le
-son ne tient pas compte de la géométrie de la scène (acoustique).
-
-Contraintes communes :
-
-- rester déterministe : lecture et export vidéo doivent produire le même son ;
-- ne pas embarquer de grosses tables WGSL constantes (compilation de plusieurs
-  secondes dans Chrome/Dawn) : passer les données par storage buffer et garder
-  peu de sites d'appel des fonctions lourdes ;
-- documenter chaque ajout dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md) et le
-  skill `skills/materialx-scene-script/SKILL.md`.
-
-### Priorité 49 : acoustique de la scène par ray tracing sonore
-
-- Calculer la réponse impulsionnelle de la géométrie réelle avec le BVH du path
-  tracer : premières réflexions, champ diffus et RT60 déduits de coefficients
-  d'absorption par matériau.
-- Remplacer le `roomImpulse` synthétique par cette réponse, recalculée quand la
-  scène ou la position d'écoute change, et la convoluer à l'export.
-- Valider sur des volumes contrastés (pièce meublée, couloir, grand hall).
-
 ## Vérifications d'exploitation de la grille de rendu
 
 La priorité 39 est implémentée ; son historique et son rendu sont dans

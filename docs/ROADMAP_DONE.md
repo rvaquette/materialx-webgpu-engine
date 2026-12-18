@@ -11,15 +11,17 @@ comme à l'export vidéo.
 
 **Réalisation :**
 [p49-trois-salles.js](../examples/scripts/p49-trois-salles.js) compare trois
-volumes fermés vus par leur façade de verre : un salon meublé (tapis, canapé de
-velours, rideaux), un couloir de marbre et un grand hall de pierre au parquet de
-chêne. `roomAcoustics()` mesure chacun ; la liste « Salle » choisit celle que l'on
+volumes fermés vus par leur façade de verre : un salon meublé, « sourd » (plafond
+de dalles acoustiques, grand tapis, canapé et fauteuils de velours, rideaux), un
+couloir de marbre et un grand hall de pierre au parquet de chêne.
+`roomAcoustics()` mesure chacun ; la liste « Salle » choisit celle que l'on
 entend (claquements de mains puis quelques notes de piano, et la queue de
-réverbération).
+réverbération). L'exemple s'affiche en raster, qui reste jouable pendant le
+rendu ; l'image ci-dessous est rendue en path tracing.
 
 | Salle | Volume | RT60 250 / 1000 / 4000 Hz | Sabine (1 kHz) |
 |---|---|---|---|
-| Salon meublé | 54 m³ | 0,81 / 0,48 / 0,35 s | — (mobilier) |
+| Salon meublé | 54 m³ | 0,54 / 0,31 / 0,20 s | — (mobilier) |
 | Couloir de marbre | 43 m³ | 2,57 / 1,69 / 0,92 s | ≈ 1,75 s |
 | Grand hall | 1344 m³ | 3,65 / 3,95 / 2,31 s | — (piliers) |
 
@@ -43,10 +45,20 @@ réverbération).
   cases de 1 ms ; le RT60 vient de la décroissance de Schroeder (−5 à −35 dB,
   ou −25 dB). Validé contre Sabine et Eyring dans une boîte fermée, et contre
   la seule réflexion du sol en plein air.
-- **Réponse impulsionnelle :** bruit filtré par bande (biquads RBJ), décorrélé
-  entre les oreilles, mis à l'échelle par la racine de l'énergie de chaque case,
-  relatif au son direct. `ConvolverNode` sans normalisation, au débit du
-  contexte audio en lecture et du son à l'export (avec 3 s de pré-roulement).
+- **Réponse impulsionnelle :** calée sur l'arrivée du son direct (sinon chaque
+  réflexion arrive en retard d'un trajet direct : un écho de 76 ms dans le hall).
+  Des impulsions de signe aléatoire, d'autant plus denses que le temps avance
+  (en t², comme les réflexions d'une salle), portent l'énergie de chaque case de
+  1 ms par bande et passent par les filtres de bande (biquads RBJ) : les
+  premières réflexions restent des clics distincts, la queue devient dense. Un
+  premier essai en bruit filtré étalait les premières réflexions en un souffle
+  perçu comme un écho. L'histogramme tardif est lissé sur une fenêtre qui
+  grandit avec le temps (bruit du nombre de rayons). Oreilles décorrélées,
+  réponse relative au son direct, `ConvolverNode` sans normalisation, au débit
+  du contexte audio en lecture et du son à l'export (avec 3 s de pré-roulement).
+- **Scripts interactifs :** un choix fait dans une liste (ou un appui) pendant
+  le corps du script, par exemple pendant un rendu, était perdu ; il est
+  désormais gardé et traité à l'ouverture de la session.
 - **Performances :** les rayons ont chacun leur suite aléatoire, si bien que des
   parts tracées séparément s'additionnent au même résultat : le calcul est
   réparti sur des Web Workers (repli sur le fil principal). Le cœur sans
@@ -60,7 +72,8 @@ réverbération).
   caméra et la source 1 m devant elle.
 - **Tests :** décroissance conforme à Sabine et Eyring et plus longue dans un
   grand volume, échappement en plein air et instant de la réflexion du sol,
-  énergie et décorrélation de la réponse impulsionnelle, matières lues sur une
+  énergie, décorrélation, calage sur le son direct et premières réflexions
+  distinctes (facteur de crête) de la réponse impulsionnelle, matières lues sur une
   surface MaterialX, validation de `room`, et `roomAcoustics()` dans les scripts.
 
 ## Priorité 48 : sons d'impact liés aux matériaux et à la physique
