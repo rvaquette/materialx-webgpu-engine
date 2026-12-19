@@ -92,8 +92,9 @@ fn vine(p: vec3f) -> vec3f {
     stemNear = min(stemNear, stem);
     if (stem - STEM < best.x) { best = vec3f(stem - STEM, 0.0, 0.0); }
   }
-  // Loin de la tige, les feuilles ne peuvent pas atteindre p.
-  if (stemNear > REACH) { return vec3f(stemNear - REACH, 0.0, 0.0); }
+  // Loin de la tige, les feuilles ne peuvent pas atteindre p : minorant renvoyé seulement s'il reste
+  // au-dessus d'une marge (sinon les rayons s'arrêteraient sur ce tube invisible).
+  if (stemNear > REACH + 0.01) { return vec3f(stemNear - REACH, 0.0, 0.0); }
   for (var j = -1; j <= 1; j++) {
     let t = theta + TAU * (n0 + f32(j));
     let k0 = round(t / STEP);
