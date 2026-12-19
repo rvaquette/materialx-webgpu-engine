@@ -2494,6 +2494,21 @@ describe('scripted primitives', () => {
       .rejects.toThrow(/cannot add scripted objects/);
   });
 
+  it('anchors an implicit surface to a scripted mesh', async () => {
+    const stages: string[] = [];
+    const host: ScriptHost = { ...idleHost(), loadStage: async stage => { stages.push(stage.usda); } };
+    const run = await runScript(`
+      body = new Sphere();
+      field = new ImplicitSurface({ bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, base: body,
+        sdf: "fn sdf(p: vec3f, time: f32) -> f32 { return surfaceDistance(p).x - 0.01; }" });
+      log(field.base === body);
+      await render();
+    `, LIBRARY, { host });
+    expect(run.logs).toEqual(['true']);
+    expect(stages.at(-1)).toContain('\\"base\\":\\"/World/body\\"');
+    await expect(runScript('f = new ImplicitSurface(); f.base = "World";', LIBRARY)).rejects.toThrow(/absolute path/);
+  });
+
   it('warns when a primitive hides a NodeDef of the same class name', async () => {
     const library = ScriptLibrary.fromXml(['<materialx><nodedef name="ND_sphere" node="sphere"><output name="out" type="float" /></nodedef></materialx>']);
     expect((await runScript('a = new Sphere(); b = new Sphere();', library)).logs).toEqual([

@@ -1200,6 +1200,8 @@ function checkGraph(graph: GeneralSceneGraph): GeneralSceneDiagnostic[] {
         }
       });
       if (!expected || value.kind === 'reference') continue;
+      // An implicit field may also be anchored to an object of a loaded scene, by path.
+      if (ownerType?.id === 'ImplicitSurface' && name === 'base' && typeof plain(value) === 'string') continue;
       if (handleOnly) {
         report(node, 'type', `${name} requires a scene object reference (literal/record form is unsupported).`);
         continue;

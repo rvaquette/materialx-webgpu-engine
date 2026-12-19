@@ -96,6 +96,7 @@ export class SimulationRuntime {
     const runtime = new SimulationRuntime(device, layout.key, buffer, scratch, programs, bindGroupLayout, fallback);
     runtime.setEnvironment(environment);
     for (const program of programs) runtime.#writeInputs(program, program.settings.inputs);
+    for (const { data, base } of layout.surfaces) device.queue.writeBuffer(buffer, base * CELL_BYTES, data);
     return { runtime, errors };
   }
 

@@ -307,7 +307,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `Plane` | `width` (1), `length` (1), `axis` (normale), `resolution` (1), `maxEdgeLength` (0 : désactivé), `maxScreenEdgeLength` (0 : désactivé), `vertexBudget` (65 536) |
 | `Disk` | `radius` (0,5), `axis` (normale), `resolution` (48) |
 | `Sdf` | `field` (requis), `resolution` (32 ; 12 à 96), transformation, visibilité et matériau |
-| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), `follow` (false), `simulation`, `sound`, transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
+| `ImplicitSurface` | `sdf` (WGSL, requis), `bounds` (requis), `maxSteps` (256), `precision` (0,0005), `stepScale` (1), `normalEpsilon` (0,0005), `follow` (false), `simulation`, `sound`, `base` (maillage ancré, voir [Champ ancré](#champ-ancré-à-un-maillage-base--creux-et-reliefs-exacts)), transformation, visibilité et matériau ; champ animé évalué sur GPU (voir [Surfaces implicites GPU](#surfaces-implicites-gpu-animées-implicitsurface)) |
 | `Extrusion` | `shapes` (requis), `width` (1), `length` (1), `depth` (0,01), `visibilityKeyframes`, `scaleKeyframes` ; contours plans extrudés selon +Y |
 | `Tube` | `points` (requis), `radius` (0,01), `resolution` (8 ; 3 à 64), `visibilityKeyframes`, `scaleKeyframes` ; tube ouvert le long d'une polyligne |
 
@@ -527,6 +527,45 @@ tint = new Convert("ND_convert_vector4_color3"); tint.in = attr.out;
 surface = new StandardSurface(); surface.base_color = tint.out;
 blob.material = surface;
 ```
+
+#### Champ ancré à un maillage (`base`) : creux et reliefs exacts
+
+`base` ancre le champ à un maillage : un objet du script (`importMesh`, primitive) ou le chemin
+d'un objet de la scène chargée par `scene()`. Au chargement, les triangles de ce maillage
+entièrement contenus dans `bounds` le quittent ; le champ les remplace et lit leur distance signée
+avec `surfaceDistance(p) -> vec4f` (`x` : distance, positive du côté des normales ; `yz` : uv du
+maillage au point le plus proche ; `w` = 1 loin des triangles, où `x` n'est qu'un minorant). Le
+relief s'ajoute à cette distance :
+
+```js
+teapot = await importMesh("./scenes/pathtracer/renderman/teapot.obj", "/World/Mesh");
+frieze = new ImplicitSurface({
+  base: teapot,
+  bounds: { min: [-0.091, 0.052, -0.056], max: [0.017, 0.077, 0.052] },   // zone remplacée
+  precision: 0.00005, normalEpsilon: 0.00005, stepScale: 0.5,
+  sdf: `fn sdf(p: vec3f, time: f32) -> f32 {
+    return surfaceDistance(p).x + 0.0007 * pattern(p);   // + : creux, - : relief
+  }`,
+});
+frieze.material = teapot.material;
+```
+
+La surface de base coïncide avec les triangles d'origine (sans couture : l'anneau de triangles
+voisins de la zone reste dans le maillage et appartient aussi au champ, qui s'arrête sous lui) ; la
+normale des parties planes est la normale interpolée du maillage, le relief garde ses pentes. Les
+distances sont précalculées au chargement dans une grille creuse fine autour des triangles
+(~1/320 de leur étendue ; la marche ne lit que quelques valeurs par pas, sans BVH) : le relief doit
+rester dans sa bande, environ 1/60 de l'étendue des triangles remplacés (1,8 mm pour la panse de la
+théière). Le maillage de base est statique (pas de déformation animée) et non instancié ; un
+maillage dont les pièces se traversent (bec, anse) rend le signe ambigu près des jonctions :
+limiter `bounds` à la zone utile. Un même matériau pour le maillage et le champ évite toute
+différence à la jonction : `attributes()` peut y moduler le matériau (zéro sur le maillage).
+Les scènes compilées (`scene.json`) n'ont pas de base : `surfaceDistance` y renvoie l'infini.
+
+| Script | Rendu |
+|---|---|
+| [theiere-frise-sdf.js](../examples/scripts/theiere-frise-sdf.js) : frise grecque gravée (`MODE = "creux"`) ou en relief (`"bosses"`) sur le maillage d'origine, sans raffinement | ![Frise grecque gravée par un champ ancré](images/sdf-relief/theiere-frise-sdf-creux.png) |
+| [theiere-lierre-sdf.js](../examples/scripts/theiere-lierre-sdf.js) : lierre en relief tout autour de la panse (tiges, pétioles, feuilles à cinq lobes et nervure) ; `attributes()` passe du cuivre au vert | ![Lierre en relief sur la théière](images/sdf-relief/theiere-lierre-sdf.png) |
 
 `examples/scripts/happy-jumping.js` porte intégralement « Happy Jumping » d'Inigo Quilez
 ([Shadertoy 3lsSzf](https://www.shadertoy.com/view/3lsSzf), CC BY-NC-SA 3.0) : sa fonction

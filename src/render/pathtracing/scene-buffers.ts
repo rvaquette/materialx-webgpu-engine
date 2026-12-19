@@ -589,7 +589,8 @@ function pathTraceImplicits(resources: SceneResources, ranges: readonly PathTrac
       program = programs.length;
       programIndex.set(key, program);
       programs.push({ code: candidate.code, hasAttributes: candidate.hasAttributes,
-        ...(candidate.grid ? { grid: candidate.grid } : {}), ...(candidate.audio ? { audio: candidate.audio } : {}) });
+        ...(candidate.grid ? { grid: candidate.grid } : {}), ...(candidate.audio ? { audio: candidate.audio } : {}),
+        ...(candidate.surface !== undefined ? { surface: candidate.surface } : {}) });
     }
     return { program, settings, range };
   });

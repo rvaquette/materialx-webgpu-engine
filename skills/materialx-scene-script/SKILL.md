@@ -267,8 +267,8 @@ Les primitives sont **centrées sur l'origine** : pour poser un objet de hauteur
   objets créés (primitives, lumières, `ImplicitSurface`, `importMesh`…) s'**ajoutent** sous son
   `/World`, en coordonnées monde de la scène ; caméra, lumières et matériaux de la scène sont
   gardés. Un nom déjà pris par la scène est suffixé (`ball_2`) ; pas de second `DomeLight` si
-  elle en a un. Pour modifier la géométrie de ses maillages (gravure), la reconstruire en script
-  (`importMesh` de ses maillages, matériaux `.mtlx#…`, lumières, caméra).
+  elle en a un. Pour graver ou décorer un maillage (creux, reliefs), ancrer une `ImplicitSurface`
+  à ce maillage avec `base` (§ 5.3) plutôt que de le reconstruire.
 
 ### 5.3 `ImplicitSurface` : formes complexes ou organiques en WGSL
 
@@ -311,6 +311,22 @@ approcher 0, sinon les rayons s'arrêtent sur la sphère englobante (coque fant�
 let bound = length(p - centre) - rayon;           // sphère qui contient tout l'objet
 if (bound > 0.1) { return bound; }                // loin : on renvoie la borne (toujours > 0,1)
 // près : vraie distance de l'objet ; ne jamais renvoyer la borne quand elle est < marge
+```
+
+Creux et reliefs sur un maillage existant (gravure, frise, lierre, rivets…) : `base: objet`
+(maillage du script ou chemin d'un objet de la scène). Les triangles de ce maillage entièrement
+dans `bounds` sont remplacés par le champ, qui lit leur distance signée avec
+`surfaceDistance(p)` (`.x` distance, `.yz` uv du maillage, `.w` = 1 loin de lui). Relief limité à
+~1/60 de l'étendue de la zone ; `precision` et `normalEpsilon` petits (≈ 1/20 du relief),
+`stepScale` 0,4 à 0,5 ; même matériau pour le maillage et le champ (`attributes()` le module, zéro
+sur le maillage) :
+
+```wgsl
+fn sdf(p: vec3f, time: f32) -> f32 {
+  let base = surfaceDistance(p).x;
+  if (base > 3.0 * DEPTH) { return base - DEPTH; }  // loin : le motif n'est pas évalué
+  return base + DEPTH * motif(p);                    // + : creux, - : relief (motif entre 0 et 1)
+}
 ```
 
 Primitives SDF de base (WGSL, à copier selon les besoins) :

@@ -1882,6 +1882,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     implicitSimulation?: object;
     /** `SoundShader` handle whose analysis an `ImplicitSurface` reads. */
     implicitSound?: object;
+    /** Mesh an `ImplicitSurface` is anchored to: a scripted object or the path of a scene object. */
+    implicitBase?: ScriptObject | string;
     removed: boolean;
   }
   interface StageSnapshot {
@@ -2219,7 +2221,11 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         try {
           const draft = object.implicitSimulation && simulationInput(object.implicitSimulation);
           const sound = object.implicitSound && soundInputOf(object.implicitSound);
-          implicit = validateImplicitSettings({ ...object.implicitSettings, ...(draft ? { simulation: draft } : {}), ...(sound ? { sound } : {}) });
+          const anchor = object.implicitBase;
+          if (typeof anchor === 'object' && (anchor.removed || !activeSet.has(anchor))) throw new ScriptError('base references a removed scene object.');
+          const base = typeof anchor === 'object' ? pathOf(anchor) : anchor;
+          implicit = validateImplicitSettings({ ...object.implicitSettings, ...(draft ? { simulation: draft } : {}), ...(sound ? { sound } : {}),
+            ...(base ? { base } : {}) });
         } catch (error) {
           throw new ScriptError(`${object.name!}: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -2570,6 +2576,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         if (isImplicit && key === 'sdf') return object.implicitSettings?.code;
         if (isImplicit && key === 'simulation') return object.implicitSimulation ?? null;
         if (isImplicit && key === 'sound') return object.implicitSound ?? null;
+        if (isImplicit && key === 'base') {
+          const base = object.implicitBase;
+          return typeof base === 'string' ? base : base ? objectReferences.get(base) ?? null : null;
+        }
         if (isImplicit && key === 'bounds') {
           const bounds = object.implicitSettings?.bounds;
           return bounds && { min: [...bounds.min], max: [...bounds.max] };
@@ -2614,6 +2624,19 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           const sound = soundHandle(label(key), value);
           if (sound) object.implicitSound = sound;
           else delete object.implicitSound;
+          stageDirty = true;
+          return true;
+        }
+        if (isImplicit && key === 'base') {
+          if (value === null || value === undefined) delete object.implicitBase;
+          else if (typeof value === 'string') {
+            if (!/^\/[^/]/.test(value)) throw new ScriptError(`${label(key)} expects a scripted mesh object or the absolute path of a scene object.`);
+            object.implicitBase = value;
+          } else {
+            const target = objectOf(value);
+            if (!target || target === object) throw new ScriptError(`${label(key)} expects a scripted mesh object or the absolute path of a scene object.`);
+            object.implicitBase = target;
+          }
           stageDirty = true;
           return true;
         }

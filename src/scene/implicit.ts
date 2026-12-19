@@ -7,12 +7,13 @@ import type { RawMesh } from '../geometry/prepare.ts';
 import type { SceneAsset } from './types.ts';
 import { validateSdfBounds, type SdfBounds } from './sdf.ts';
 import {
-  ENVIRONMENT_HELPERS, MAX_USER_WGSL_LENGTH, SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, soundRegionOf, validateSimulationSettings,
+  ENVIRONMENT_HELPERS, MAX_USER_WGSL_LENGTH, SIMULATION_HELPERS, simulationGridOf, simulationHelpersWgsl, soundRegionOf, surfaceRegionOf, validateSimulationSettings,
   type SimulationGrid, type SimulationLayout, type SimulationSettings,
 } from './simulation.ts';
 import { checkUserWgsl, stripWgslComments, wgslTopLevelDeclarations } from './wgsl-source.ts';
 import { validateSoundShader, type SoundShaderDefinition, type SoundShaderInput } from '../music/sound-shader.ts';
 import { AUDIO_HELPERS, audioHelpersWgsl, type AudioRegion } from '../music/sound-analysis.ts';
+import { baseSurfaceHelpersWgsl } from './implicit-base.ts';
 
 export interface ImplicitSurfaceSettings {
   /** WGSL defining `fn sdf(p: vec3f, time: f32) -> f32` and optionally `fn attributes(p: vec3f, time: f32) -> vec4f`. */
@@ -31,6 +32,13 @@ export interface ImplicitSurfaceSettings {
   simulation?: SimulationSettings;
   /** Sound whose analysis the field reads with audioLevel / audioSpectrum (else the simulation's). */
   sound?: SoundShaderDefinition;
+  /**
+   * Prim path of a mesh the field is anchored to: its triangles lying entirely inside `bounds` are
+   * removed from it and become the zero level of `surfaceDistance(p)` (implicit-base.ts).
+   */
+  base?: string;
+  /** Runtime only: packed base triangles and their BVH (grid cells), set when the scene is loaded. */
+  surfaceData?: Uint32Array;
 }
 
 export const IMPLICIT_DEFAULTS = { maxSteps: 256, precision: 0.0005, stepScale: 1, normalEpsilon: 0.0005, follow: false } as const;
@@ -107,6 +115,14 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
     const helper = declared.find(name => (AUDIO_HELPERS as readonly string[]).includes(name));
     if (helper) throw new SyntaxError(`sdf WGSL cannot declare '${helper}': the linked sound provides it.`);
   }
+  const base = value.base ?? undefined;
+  if (base !== undefined && (typeof base !== 'string' || !/^\/[^/]/.test(base))) throw new TypeError('base must be the absolute path of a mesh object.');
+  if (base !== undefined && declared.includes('surfaceDistance')) {
+    throw new SyntaxError("sdf WGSL cannot declare 'surfaceDistance': the base mesh provides it.");
+  }
+  if (base === undefined && /\bsurfaceDistance\s*\(/.test(stripWgslComments(code))) {
+    throw new SyntaxError('surfaceDistance(p) needs a base mesh: set base to the object the field is anchored to.');
+  }
   return {
     code,
     bounds: validateSdfBounds(value.bounds),
@@ -117,24 +133,30 @@ export function validateImplicitSettings(value: Partial<Record<keyof ImplicitSur
     ...(follow ? { follow } : {}),
     ...(simulation ? { simulation } : {}),
     ...(sound ? { sound } : {}),
+    ...(base !== undefined ? { base } : {}),
   };
 }
 
-/** Shader program of a field; `layout` places its simulation's buffers and its sound's analysis in the scene grid. */
+/** Shader program of a field; `layout` places its simulation's buffers, its sound's analysis and its base mesh in the scene grid. */
 export function implicitProgram(settings: ImplicitSurfaceSettings, layout: SimulationLayout | undefined): ImplicitProgram {
   const grid = simulationGridOf(layout, settings.simulation);
   if (settings.simulation && !grid) throw new Error('Implicit surface simulation is missing from the scene grid layout.');
   const audio = soundRegionOf(layout, settings.sound);
   if (settings.sound && !audio) throw new Error('Implicit surface sound is missing from the scene grid layout.');
-  return { ...validateImplicitCode(settings.code), ...(grid ? { grid } : {}), ...(audio ? { audio } : {}) };
+  // Without its packed triangles (streaming preview, compiled scene), the base surface reads as empty.
+  const surface = settings.base === undefined ? undefined : surfaceRegionOf(layout, settings.surfaceData) ?? -1;
+  return { ...validateImplicitCode(settings.code), ...(grid ? { grid } : {}), ...(audio ? { audio } : {}),
+    ...(surface !== undefined ? { surface } : {}) };
 }
 
 /** Program cache key: the same code linked to another grid is another program. */
-export const implicitProgramKey = (program: Pick<ImplicitProgram, 'code' | 'grid' | 'audio'>): string =>
-  program.grid || program.audio ? `${program.code}\n// grid ${JSON.stringify([program.grid, program.audio])}` : program.code;
+export const implicitProgramKey = (program: Pick<ImplicitProgram, 'code' | 'grid' | 'audio' | 'surface'>): string =>
+  program.grid || program.audio || program.surface !== undefined
+    ? `${program.code}\n// grid ${JSON.stringify([program.grid, program.audio, program.surface])}` : program.code;
 
 /** Whether the field reads the scene grid buffer (`mxGrid`), which its host shader must then bind. */
-export const implicitUsesGrid = (program: Pick<ImplicitProgram, 'grid' | 'audio'>): boolean => !!(program.grid || program.audio);
+export const implicitUsesGrid = (program: Pick<ImplicitProgram, 'grid' | 'audio' | 'surface'>): boolean =>
+  !!(program.grid || program.audio || (program.surface ?? -1) >= 0);
 
 /**
  * Object-space shift of the marching box for ollow surfaces: the box centre tracks the camera eye in
@@ -202,6 +224,8 @@ export interface ImplicitProgram {
   grid?: SimulationGrid;
   /** Analysis of the field's own sound in `mxGrid` (a simulation's sound comes with its grid). */
   audio?: AudioRegion;
+  /** First grid cell of the packed base mesh (implicit-base.ts); -1 when it is not available. */
+  surface?: number;
 }
 
 /**
@@ -222,10 +246,13 @@ fn envSample(d: vec3f, lod: f32) -> vec3f { return mx_implicit_env(d, lod); }
 fn cameraEye() -> vec3f { return mx_implicit_eye; }
 `;
   const user = programs.map((program, index) => prefixImplicitCode(
-    `${program.grid ? simulationHelpersWgsl(program.grid) : ''}${program.audio ? audioHelpersWgsl(program.audio) : ''}${helpers}${program.code}`,
+    `${program.grid ? simulationHelpersWgsl(program.grid) : ''}${program.audio ? audioHelpersWgsl(program.audio) : ''}${
+      program.surface !== undefined ? baseSurfaceHelpersWgsl(program.surface) : ''}${helpers}${program.code}`,
     `mxi${index}_`));
   const grid = programs.some(implicitUsesGrid);
   const cases = programs.map((_, index) => `    case ${index}u: { return mxi${index}_sdf(p, time); }`);
+  const normalCases = programs.flatMap((program, index) => program.surface !== undefined
+    ? [`    case ${index}u: { return mxi${index}_mxSurfaceNormal(p, g, epsilon); }`] : []);
   const attributeCases = programs.flatMap((program, index) => program.hasAttributes
     ? [`    case ${index}u: { return mxi${index}_attributes(p, time); }`] : []);
   const shadeCases = programs.flatMap((program, index) => program.hasShade
@@ -244,6 +271,13 @@ fn mx_implicit_attributes(index: u32, p: vec3f, time: f32) -> vec4f {
   switch index {
 ${attributeCases.join('\n')}
     default: { return vec4f(0.0); }
+  }
+}
+// Gradient g at p (probed epsilon away) with the base mesh's share replaced by its interpolated normal.
+fn mx_implicit_normal(index: u32, p: vec3f, g: vec3f, epsilon: f32) -> vec3f {
+  switch index {
+${normalCases.join('\n')}
+    default: { return g; }
   }
 }
 fn mx_implicit_shade(index: u32, p: vec3f, n: vec3f, rd: vec3f, t: f32, time: f32, uv: vec2f) -> vec3f {
@@ -292,7 +326,11 @@ fn mx_implicit_trace(index: u32, ro: vec3f, rd: vec3f, t0: f32, t1: f32, armedAt
     if (probe > 0u) {
       result.normal += e * d;
       probe++;
-      if (probe > 4u) { result.t = hitT; return result; }
+      if (probe > 4u) {
+        result.t = hitT;
+        result.normal = mx_implicit_normal(index, ro + rd * hitT, result.normal, settings.w);
+        return result;
+      }
       continue;
     }
     if (i >= maxSteps) { break; }

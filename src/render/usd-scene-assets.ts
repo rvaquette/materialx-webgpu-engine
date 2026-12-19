@@ -62,6 +62,7 @@ import { editableSceneMaterials, uniformSceneMaterials } from './material-parame
 import { evaluateSceneAt, sceneTimeline } from '../scene/time.ts';
 import { sceneImplicits } from '../scene/implicit.ts';
 import { mergeSceneOverlay } from '../scene/scene-overlay.ts';
+import { cutImplicitBases } from './implicit-base.ts';
 import type { CompiledSceneRuntime } from '../scene/compiled-scene.ts';
 import type { RuntimeAssetUrls } from '../assets/runtime.ts';
 import { inverse4, transformDirection, type Mat4 } from '../scene/transforms.ts';
@@ -711,8 +712,9 @@ export async function loadUsdScene(
     requireCompiledMaterials(built);
     if (volumes.size) Object.assign(built, { volumes });
     if (implicits.size) Object.assign(built, { implicits });
-    const parameterResources = options.editableParameters ? editableSceneMaterials(built) : undefined;
-    const baseResources = parameterResources ?? (options.parameterMode === 'uniform' ? uniformSceneMaterials(built) : built);
+    const cut = implicits.size ? cutImplicitBases(built) : built;
+    const parameterResources = options.editableParameters ? editableSceneMaterials(cut) : undefined;
+    const baseResources = parameterResources ?? (options.parameterMode === 'uniform' ? uniformSceneMaterials(cut) : cut);
     const resources = await applySceneDisplacement(baseResources, mtlx.imageProvider, displacementDevice);
     const environment = await environmentLoad;
     performance.measure('usd:resources', { start: materialsAt, end: performance.now(), detail: {

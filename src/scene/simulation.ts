@@ -203,6 +203,8 @@ export interface SimulationLayout {
   simulations: Array<{ key: string; settings: SimulationSettings; grid: SimulationGrid }>;
   /** Analyses of the linked sounds, written by the runtime once computed. */
   sounds: Array<{ key: string; sound: SoundShaderDefinition; region: AudioRegion }>;
+  /** Packed base meshes of anchored implicit fields (implicit-base.ts), written once by the runtime. */
+  surfaces: Array<{ data: Uint32Array; base: number }>;
   /** Cells of the shared grid buffer. */
   cells: number;
   /** Cells of the largest single buffer (the pass output scratch). */
@@ -211,15 +213,18 @@ export interface SimulationLayout {
 
 /**
  * Packs the distinct simulations of a scene, in first-use order, into one grid buffer, followed by
- * the analyses of the distinct sounds linked to them or directly to implicit fields.
+ * the analyses of the distinct sounds linked to them or directly to implicit fields, then by the
+ * base meshes of anchored fields.
  */
-export function simulationLayout(sources: Iterable<{ simulation?: SimulationSettings; sound?: SoundShaderDefinition }>): SimulationLayout | undefined {
+export function simulationLayout(sources: Iterable<{ simulation?: SimulationSettings; sound?: SoundShaderDefinition; surfaceData?: Uint32Array }>): SimulationLayout | undefined {
   const simulations: SimulationLayout['simulations'] = [];
   const linked: SoundShaderDefinition[] = [];
+  const packed: Uint32Array[] = [];
   let cells = 0;
   let scratchCells = 0;
-  for (const { simulation, sound } of sources) {
+  for (const { simulation, sound, surfaceData } of sources) {
     if (sound) linked.push(sound);
+    if (surfaceData && !packed.includes(surfaceData)) packed.push(surfaceData);
     if (!simulation) continue;
     if (simulation.sound) linked.push(simulation.sound);
     const key = simulationKey(simulation);
@@ -246,8 +251,28 @@ export function simulationLayout(sources: Iterable<{ simulation?: SimulationSett
     const audio = audioRegionOf(sounds, settings.sound);
     if (audio) grid.audio = audio;
   }
-  if (!simulations.length && !sounds.length) return undefined;
-  return { key: JSON.stringify([...simulations.map(entry => entry.key), ...sounds.map(entry => entry.key)]), simulations, sounds, cells, scratchCells };
+  const surfaces = packed.map(data => {
+    const entry = { data, base: cells };
+    cells += data.length / 4;
+    return entry;
+  });
+  if (!simulations.length && !sounds.length && !surfaces.length) return undefined;
+  return {
+    key: JSON.stringify([...simulations.map(entry => entry.key), ...sounds.map(entry => entry.key), ...surfaces.map(entry => surfaceKey(entry.data))]),
+    simulations, sounds, surfaces, cells, scratchCells,
+  };
+}
+
+/** Content key of packed base cells (FNV-1a), so a changed base mesh is another layout. */
+function surfaceKey(data: Uint32Array): string {
+  let hash = 0x811c9dc5;
+  for (const value of data) hash = Math.imul(hash ^ value, 0x01000193) >>> 0;
+  return `surface:${data.length}:${hash.toString(16)}`;
+}
+
+/** First grid cell of a packed base mesh. */
+export function surfaceRegionOf(layout: SimulationLayout | undefined, data: Uint32Array | undefined): number | undefined {
+  return data ? layout?.surfaces.find(entry => entry.data === data)?.base : undefined;
 }
 
 function audioRegionOf(sounds: SimulationLayout['sounds'], sound: SoundShaderDefinition | undefined): AudioRegion | undefined {

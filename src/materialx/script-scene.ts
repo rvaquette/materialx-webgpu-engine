@@ -272,6 +272,7 @@ export function implicitSurfaceScriptDef(): ScriptNodeDef {
       { name: 'stepScale', type: 'float', default: IMPLICIT_DEFAULTS.stepScale, doc: 'Fraction du champ avancée par pas (< 1 pour un champ non lipschitzien).' },
       { name: 'normalEpsilon', type: 'float', default: IMPLICIT_DEFAULTS.normalEpsilon, doc: 'Décalage des sondes du gradient (normale).' },
       { name: 'follow', type: 'boolean', default: false, doc: 'Recentre la boîte de marche (X/Z objet) sous la caméra : le champ reste fixe et paraît infini.' },
+      { name: 'base', type: 'object', doc: 'Maillage ancré (objet du script ou chemin d\'un objet de la scène) : ses triangles entièrement dans bounds sont remplacés par le champ, qui lit leur distance signée avec surfaceDistance(p).' },
       ...OBJECT_PROPERTIES.filter(property => !['deform', 'deformers'].includes(property.name)),
     ],
     outputs: [],
