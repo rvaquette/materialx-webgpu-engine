@@ -18,13 +18,28 @@ interface AmbientAsset {
   downloads?: { url?: string; attributes?: string; extension?: string }[];
 }
 
-interface PhysicallyBasedMaterial {
+interface PhysicallyBasedColor { colorSpace?: string; color?: number[] }
+
+/** A material of the PhysicallyBased API v2 (https://api.physicallybased.info/v2): lengths in centimeters, film in nanometers. */
+export interface PhysicallyBasedMaterial {
   name: string;
-  color?: { colorSpace?: string; color?: number[] }[];
+  color?: PhysicallyBasedColor[];
   metalness?: number;
   roughness?: number;
-  specularColor?: { format?: string[]; color?: { colorSpace?: string; color?: number[] }[] }[];
-  complexIor?: { colorSpace?: string; n?: number[] }[];
+  diffuseRoughness?: number | null;
+  specularColor?: { format?: string[]; color?: PhysicallyBasedColor[] }[] | null;
+  complexIor?: { colorSpace?: string; n?: number[] }[] | null;
+  ior?: number | null;
+  transmission?: number | null;
+  transmissionDepth?: number | null;
+  /** Abbe number. */
+  transmissionDispersion?: number | null;
+  subsurfaceRadius?: number[] | null;
+  thinFilmIor?: number | null;
+  /** One value, a range, or a range and the most common thickness. */
+  thinFilmThickness?: number[] | null;
+  /** Per centimeter. */
+  volumeCoefficients?: { absorption?: PhysicallyBasedColor[]; scattering?: PhysicallyBasedColor[] } | null;
   category?: string[];
   images?: { format?: string; '300'?: string; '600'?: string }[];
 }
@@ -327,23 +342,76 @@ function colorValue(value: unknown, fallback: readonly number[]): string {
   return value.slice(0, 3).join(', ');
 }
 
-function physicallyBasedXml(material: PhysicallyBasedMaterial): string {
-  const linearColor = material.color?.find(color => color.colorSpace === 'srgb-linear')?.color ?? material.color?.[0]?.color;
-  const specular = material.specularColor?.find(entry => entry.format?.includes('F82'))?.color
-    ?.find(color => color.colorSpace === 'srgb-linear')?.color;
+const linear = (colors: readonly PhysicallyBasedColor[] | undefined): number[] | undefined =>
+  (colors?.find(color => color.colorSpace === 'srgb-linear') ?? colors?.[0])?.color;
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * `standard_surface` document of a PhysicallyBased material. Lengths are converted from centimeters to
+ * meters (scene units). A transmissive material takes its color as transmission color, or its measured
+ * absorption and scattering through `transmissionDepth` (1 cm by default); a subsurface radius turns on
+ * subsurface scattering in the material's color.
+ */
+export function physicallyBasedXml(material: PhysicallyBasedMaterial): string {
+  const color = linear(material.color);
+  const specular = linear(material.specularColor?.find(entry => entry.format?.includes('F82'))?.color);
   const eta = material.complexIor?.find(value => value.colorSpace === 'srgb-linear')?.n;
-  const ior = eta?.length ? eta.reduce((sum, component) => sum + component, 0) / eta.length : 1.5;
+  const ior = finite(material.ior) ? material.ior
+    : eta?.length ? eta.reduce((sum, component) => sum + component, 0) / eta.length : 1.5;
+  const inputs: string[] = [
+    `<input name="base_color" type="color3" value="${colorValue(color, [0.18, 0.18, 0.18])}"/>`,
+    `<input name="metalness" type="float" value="${number(material.metalness, 0)}"/>`,
+    `<input name="specular_roughness" type="float" value="${number(material.roughness, 0.5)}"/>`,
+    `<input name="specular_IOR" type="float" value="${Number.isFinite(ior) ? ior : 1.5}"/>`,
+  ];
+  if (specular) inputs.push(`<input name="specular_color" type="color3" value="${colorValue(specular, [1, 1, 1])}"/>`);
+  if (finite(material.diffuseRoughness) && material.diffuseRoughness > 0) {
+    inputs.push(`<input name="diffuse_roughness" type="float" value="${material.diffuseRoughness}"/>`);
+  }
+  const transmission = number(material.transmission, 0);
+  if (transmission > 0) {
+    inputs.push(`<input name="transmission" type="float" value="${transmission}"/>`);
+    const absorption = linear(material.volumeCoefficients?.absorption);
+    const scattering = linear(material.volumeCoefficients?.scattering);
+    const depthCm = finite(material.transmissionDepth) && material.transmissionDepth > 0 ? material.transmissionDepth : undefined;
+    if (absorption?.length === 3) {
+      // Color left after `depth` of the medium: exp(-(absorption + scattering) × depth).
+      const depth = depthCm ?? 1;
+      const tint = absorption.map((sigma, k) => Math.exp(-(sigma + (scattering?.[k] ?? 0)) * depth));
+      inputs.push(`<input name="transmission_color" type="color3" value="${tint.map(value => Number(value.toPrecision(6))).join(', ')}"/>`,
+        `<input name="transmission_depth" type="float" value="${depth / 100}"/>`);
+    } else {
+      inputs.push(`<input name="transmission_color" type="color3" value="${colorValue(color, [1, 1, 1])}"/>`);
+      if (depthCm) inputs.push(`<input name="transmission_depth" type="float" value="${depthCm / 100}"/>`);
+    }
+    if (finite(material.transmissionDispersion) && material.transmissionDispersion > 0) {
+      inputs.push(`<input name="transmission_dispersion" type="float" value="${material.transmissionDispersion}"/>`);
+    }
+  }
+  const radius = material.subsurfaceRadius;
+  if (radius?.length === 3 && radius.every(finite) && radius.some(value => value > 0)) {
+    inputs.push('<input name="subsurface" type="float" value="1"/>',
+      `<input name="subsurface_color" type="color3" value="${colorValue(color, [0.8, 0.8, 0.8])}"/>`,
+      `<input name="subsurface_radius" type="color3" value="${radius.join(', ')}"/>`,
+      '<input name="subsurface_scale" type="float" value="0.01"/>');
+  }
+  const film = material.thinFilmThickness?.filter(finite);
+  if (film?.length) {
+    // The most common thickness when given, else the middle of the range.
+    const thickness = film.length >= 3 ? film[2]! : film.length === 2 ? (film[0]! + film[1]!) / 2 : film[0]!;
+    inputs.push(`<input name="thin_film_thickness" type="float" value="${thickness}"/>`,
+      `<input name="thin_film_IOR" type="float" value="${finite(material.thinFilmIor) ? material.thinFilmIor : 1.5}"/>`);
+  }
+  // Named like the site's own MaterialX downloads (SR_Sapphire / Sapphire).
+  const id = material.name.replace(/[^A-Za-z0-9_]/g, '_').replace(/^(?=\d|$)/, '_');
   return `<?xml version="1.0"?>
 <materialx version="1.39">
-  <standard_surface name="surface" type="surfaceshader">
-    <input name="base_color" type="color3" value="${colorValue(linearColor, [0.18, 0.18, 0.18])}"/>
-    <input name="metalness" type="float" value="${number(material.metalness, 0)}"/>
-    <input name="specular_roughness" type="float" value="${number(material.roughness, 0.5)}"/>
-    <input name="specular_IOR" type="float" value="${Number.isFinite(ior) ? ior : 1.5}"/>
-    ${specular ? `<input name="specular_color" type="color3" value="${colorValue(specular, [1, 1, 1])}"/>` : ''}
+  <standard_surface name="SR_${id}" type="surfaceshader">
+    ${inputs.join('\n    ')}
   </standard_surface>
-  <surfacematerial name="material" type="material">
-    <input name="surfaceshader" type="surfaceshader" nodename="surface"/>
+  <surfacematerial name="${id}" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_${id}"/>
   </surfacematerial>
 </materialx>`;
 }

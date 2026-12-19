@@ -1,5 +1,5 @@
-// Théière gravée d'une frise grecque en creux. Une scène chargée par scene() ne reçoit pas de
-// géométrie de script : ce script reconstruit donc « LamaConductor - Conductor Tint » (mêmes OBJ,
+// Théière gravée d'une frise grecque en creux. Les objets d'un script s'ajoutent à une scène chargée
+// par scene(), mais ne déforment pas ses maillages : ce script reconstruit donc « LamaConductor - Conductor Tint » (mêmes OBJ,
 // mêmes matériaux Lama, même éclairage et caméra), puis grave la théière avec un déformeur Field.
 // Le champ MaterialX (évalué sur CPU, en espace objet) enfonce les sommets vers l'axe de la panse,
 // là où le motif de la grecque est actif : un vrai creux, visible dans l'ombrage et la silhouette.
@@ -10,9 +10,9 @@ const SAMPLES = 256;
 
 // Panse de la théière (teapot.obj, mètres) : axe vertical en (x, z), bande de la frise en y.
 const AXIS = [-0.037, -0.002];
-const BAND_LOW = 0.058;
-const BAND_HEIGHT = 0.014;
-const MODULES = 20;            // motifs sur le tour (≈ 1,4 cm chacun)
+const BAND_LOW = 0.057;
+const BAND_HEIGHT = 0.016;
+const MODULES = 18;            // motifs sur le tour (≈ 1,6 cm chacun)
 const DEPTH = 0.0007;          // profondeur de la gravure : 0,7 mm
 const OUTER = [0.038, 0.049];  // rayons de la paroi extérieure gravée (pas le bec, l'anse, l'intérieur)
 
@@ -21,7 +21,11 @@ const metal = "./scenes/lama/conductor/materials.mtlx#conductor_tint";
 const groundLook = "./scenes/lama/layer/lama_layer_gold_modes.mtlx#ground";
 
 // Géométrie d'origine.
-teapot = await importMesh("./scenes/pathtracer/renderman/teapot.obj", "/World/Mesh");
+// La panse n'a qu'environ 2,8 mm entre sommets : la bande gravée est raffinée à 0,6 mm.
+teapot = await importMesh("./scenes/pathtracer/renderman/teapot.obj", "/World/Mesh", {
+  maxEdgeLength: 0.0006,
+  within: { min: [AXIS[0] - 0.06, BAND_LOW - 0.001, AXIS[1] - 0.07], max: [AXIS[0] + 0.06, BAND_LOW + BAND_HEIGHT + 0.001, AXIS[1] + 0.07] },
+});
 teapot.material = metal;
 stand = await importMesh("./scenes/pathtracer/renderman/teapot_base.obj", "/World/Mesh");
 stand.material = metal;
@@ -41,7 +45,7 @@ turn = (Math.atan2(dz, dx) / (2 * Math.PI) + 0.5) * MODULES;
 u = turn % 1;
 v = (coords.outy - BAND_LOW) / BAND_HEIGHT;
 
-const SOFT = 0.025;
+const SOFT = 0.05;             // pente des bords (fraction du module ≈ 0,8 mm)
 function ramp(x) {
   let clipped;
   clipped = Math.min(Math.max(x / SOFT, 0), 1);

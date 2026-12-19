@@ -196,7 +196,7 @@ s'exécutent à la construction du graphe : une condition sur une sortie de nœu
 | `await load("chemin.mtlx")` | nœud matériau | Ajoute au script les nœuds du document (nodegraphs aplatis, `xi:include` intégrés, textures en URL absolues) et retourne son `surfacematerial` (ou son dernier shader). |
 | `material("/objet")` | nœud matériau | Importe le matériau courant de l'objet tel que le moteur l'a résolu ; modifiable puis réaffectable. |
 | `node("nom")` | nœud | Nœud du script par son nom (ex. un nœud issu de `load`). |
-| `await assign("/objet", m)` | — | Affecte `m` à l'objet : shader de surface ou `surfacematerial` du script (avec ses nœuds en amont), ou chemin `.mtlx`. |
+| `await assign("/objet", m)` | — | Affecte `m` à l'objet : shader de surface ou `surfacematerial` du script (avec ses nœuds en amont), ou chemin `.mtlx` (`"doc.mtlx#matériau"` pour en choisir un). |
 
 Avec `VITE_SCENE_ASSET_BASE_URL`, les ressources sous `scenes/` et
 `examples/scenes/` sont résolues dans le pack configuré pour ces commandes,
@@ -208,8 +208,8 @@ redirigées ; sans configuration, les chemins restent locaux.
 
 | Fonction | Retour | Effet |
 |---|---|---|
-| `await scene("./scenes/….usda")` | — | Charge une scène (USD, glTF/GLB, `scene.json` précompilé). |
-| `objects()` | `string[]` | Chemins des objets de la scène. |
+| `await scene("./scenes/….usda")` | — | Charge une scène (USD, glTF/GLB, `scene.json` précompilé). Les objets du script créés ensuite s'y ajoutent (voir [Primitives](#primitives-scène-par-script)). |
+| `objects()` | `string[]` | Chemins des objets de la scène (après `scene()`, ceux de la scène chargée puis ceux du script). |
 | `setTransform("/objet", matrice)` | — | Matrice 4×4 en colonnes (16 nombres) ; sans matrice : transformation de la scène. |
 | `setVisibility("/objet", visible)` | — | Masque (`false`) ou affiche ; sans valeur : visibilité de la scène. |
 | `await scoreImage("partition.musicxml", { animation: true, paperTexture: "papier.jpg", midi: "performance.mid" })` | `{ image, width, height, animation }` | Grave une partition MusicXML ou MXL en thème sombre et extrait les notes ainsi que les lignes de portée. `paperTexture` applique une texture d'image sous la gravure. `excerptSeconds` limite une animation à une durée finissant sur une barre de mesure ; `excerptMeasures` garde les N premières mesures (exclusif avec `excerptSeconds`). `vector: true` grave en SVG et retourne les contours de chaque élément dans `animation.glyphs`. `midi` aligne les temps, durées et vélocités MIDI sur les notes MusicXML. Sans `animation`, retourne une partition classique et ses dimensions. Ne joue pas de son. |
@@ -286,7 +286,7 @@ L'exemple utilise la texture Paper001 d'ambientCG, distribuée sous CC0 :
 | `x = new Sphere()` | Crée une primitive ; la variable donne son nom à l'objet (`/World/x`). |
 | `new Cube({ size: 2, material: m })` | Propriétés données à la création (mêmes noms que ci-dessous). |
 | `x.radius = 0.5` | Modifie une propriété ; la lecture retourne la valeur courante (ou la valeur par défaut). |
-| `x.material = m` | Matériau : shader de surface ou `surfacematerial` du script (avec ses nœuds en amont), ou chemin `.mtlx` ; `undefined` le retire. |
+| `x.material = m` | Matériau : shader de surface ou `surfacematerial` du script (avec ses nœuds en amont), ou chemin `.mtlx` ; `undefined` le retire. Un chemin prend le premier matériau du document, ou celui nommé après `#` : `"materials.mtlx#conductor_tint"`. Le document est utilisé tel quel par le moteur : les matériaux que le script ne sait pas construire (Lama…) restent utilisables ainsi. |
 | `x.deform = (p, uv, n) => [x, y, z]` | Déplace chaque sommet (position, coordonnées de texture, normale) ; les normales sont recalculées. |
 | `x.deformers = [twist, wave]` | Applique une pile ordonnée de déformeurs spatiaux aux primitives ou maillages importés, après `deform`. |
 | `x.path` | Chemin de l'objet dans la scène. |
@@ -344,10 +344,21 @@ positif) ; elle est exportée comme un prim USD `PointLight` et éclaire en rast
 - `maxScreenEdgeLength` choisit le mode caméra : il borne la longueur projetée des arêtes en pixels,
   puis le viewer recalcule la grille après un changement de caméra, de projection, de transformation
   d'objet ou de résolution. Les deux modes adaptatifs sont exclusifs et partagent `vertexBudget`.
-- **Scène** : les primitives forment une scène USD en mémoire (`/World/<nom>`, matériaux sous
-  `/World/Looks`) qui remplace la scène chargée ; un `scene(...)` ultérieur la remplace à son tour
-  (ses primitives ne sont alors plus modifiables). Les primitives ne s'ajoutent pas à une scène
-  chargée par `scene()`.
+- **Scène** : sans `scene()`, les primitives forment une scène USD en mémoire (`/World/<nom>`,
+  matériaux sous `/World/Looks`) qui remplace la scène affichée ; un `scene(...)` ultérieur la
+  remplace à son tour (ses primitives ne sont alors plus modifiables).
+- **Ajout à une scène chargée** : les objets créés après `scene(...)` (primitives, lumières,
+  `ImplicitSurface`, `importMesh`, booléens, dispersions…) s'ajoutent à la scène chargée (USD,
+  glTF/GLB) au lieu de la remplacer. La scène est rechargée depuis sa source avec ces objets sous
+  son `/World`, en gardant la caméra, le temps, les `assign`, `setTransform`, `setVisibility`,
+  lumières modifiées et paramètres de matériau de ses propres objets. Les noms des enfants de
+  `/World` de la scène sont réservés (`ball` devient `ball_2` si la scène a déjà `/World/ball`) ;
+  un matériau du script dont le nom existe déjà sous `/World/Looks` est renommé. Les positions
+  sont en coordonnées monde de la scène (sans conversion `upAxis`/`metersPerUnit`), même si elle
+  transforme `/World`. Une scène compilée est rechargée depuis sa source USD (`materialx:source`) ;
+  un `scene.json` seul est refusé, comme un second `DomeLight` dans une scène qui en a déjà un.
+  Supprimer tous les objets du script rend la scène d'origine. `save("x.usda")` n'écrit que les
+  objets du script.
 - **Mise à jour** : les modifications sont envoyées au viewer avant la commande suivante
   (`render`, `save`, `setCamera`, réglage `render.*`…) et à la fin du script. Si seuls
   `translate`, `rotate`, `scale` ou `visible` ont changé, les objets sont déplacés sans
@@ -359,7 +370,8 @@ positif) ; elle est exportée comme un prim USD `PointLight` et éclaire en rast
   elles créent le nœud MaterialX quand elles reçoivent son type, par exemple
   `new Volume("material")` ou `new Difference("color3")`. Si une bibliothèque chargée définit un
   autre nœud de même nom de classe qu'une primitive, la primitive l'emporte et `log` le signale.
-- `objects()` retourne les chemins des primitives tant que la scène scriptée est affichée ;
+- `objects()` retourne les chemins des primitives tant que la scène scriptée est affichée (après
+  `scene()`, ceux de la scène chargée suivis de ceux du script) ;
   `setTransform`, `assign`… acceptent ces chemins (un `assign` est perdu à la reconstruction
   suivante : préférer `x.material`).
 
@@ -372,6 +384,20 @@ setCamera({ eye: [3, 2, 4], target: [0, 0.3, 0], fov: 40 });
 await render(64);
 await save("primitives.usda");   // scène USD + ses documents MaterialX
 ```
+
+`examples/scripts/theiere-anneau-sdf.js` charge la théière dorée RenderMan (USD, avec ses
+matériaux, lumières et caméra) puis lui ajoute une auréole `ImplicitSurface` (SDF évalué sur GPU)
+autour du bouton du couvercle et une sphère de verre :
+
+```js
+await scene("./scenes/pathtracer/renderman_teapot_gold.usda");
+halo = new ImplicitSurface({ bounds, sdf });   // champ WGSL, coordonnées monde de la scène
+halo.material = blue;
+marble = new Sphere({ radius: 0.025, translate: [0.02, 0.025, 0.1], material: glass });
+log(objects());   // /World/Geometry/Teapot, …, /World/halo, /World/marble
+```
+
+![Théière USD chargée avec une auréole SDF et une sphère ajoutées par le script](images/overlay/theiere-anneau-sdf.png)
 
 ### Extrusions et tubes
 
@@ -1086,6 +1112,12 @@ overlap.translate = [2, 0, 0];
 | `filter = new LightFilterShader(); filter.lightPath = "/World/Spot"; await lightFilter(filter.out)` | Applique un gobo procédural à une lumière spot du path tracer MaterialX. |
 | `settings = new ScatterShader(); await scatter(settings.out)` | Répartit des instances sur une surface scriptée, avec densité scalaire ou graphe spatial et graine reproductible. |
 
+L'environnement et l'image shader d'un script restent actifs quand le script charge une autre
+scène (`scene()`), mais pas quand l'utilisateur en ouvre une depuis le menu des scènes : celle-ci
+retrouve son propre éclairage et un affichage neutre (les préréglages d'éclairage Studio,
+Extérieur et Dégradé du menu Rendu sont conservés ; la profondeur de champ du panneau Caméra est
+remise à zéro).
+
 `EnvironmentShader.model` accepte `"gradient"`, `"sky"` ou `"studio"`. Les entrées couleur,
 direction du soleil, intensité, diamètre angulaire, exposition, rotation et vitesse d'animation
 sont définies par le NodeDef `ND_engine_environment_shader`. `ImageShader` et `LensShader` appliquent une partie de leurs réglages dans l'espace écran ; `distortion` règle
@@ -1702,6 +1734,32 @@ et UV ; les matériaux MTL ne sont pas chargés. Le graphe de scène incorpore l
 fichiers locaux dans une URL `data:model/obj;base64,…`, conservée dans le script,
 et leur géométrie dans l'export USD. Les lignes/points OBJ sont ignorés avec un
 avertissement ; l'absence de triangles est une erreur.
+
+`await importMesh(url, chemin, { maxEdgeLength, within: { min, max } })` raffine
+le maillage à l'import : toute arête plus longue que `maxEdgeLength` (unités du
+maillage, en espace objet) est coupée en son milieu, jusqu'à ce qu'il n'en reste
+plus, et seulement près de la boîte `within` si elle est donnée (une extrémité
+ou le milieu de l'arête dedans). Les nouveaux points suivent la surface courbe
+décrite par les normales (milieu d'Hermite) ; les arêtes vives restent droites
+et les coutures (UV, normales) ne s'ouvrent pas. Utile avant un déformeur `Field`
+qui grave un motif plus fin que le maillage d'origine. Au-delà de 4 000 000 de
+triangles, l'import échoue : augmenter `maxEdgeLength` ou réduire `within`.
+
+```js
+// Raffine la panse d'une théière à 0,6 mm, puis y grave un motif (voir theiere-frise-grecque.js).
+teapot = await importMesh("./scenes/pathtracer/renderman/teapot.obj", "/World/Mesh", {
+  maxEdgeLength: 0.0006, within: { min: [-0.1, 0.056, -0.07], max: [0.03, 0.074, 0.07] },
+});
+```
+
+`examples/scripts/theiere-frise-grecque.js` reconstruit la scène « LamaConductor - Conductor
+Tint » (mêmes OBJ, matériaux `materials.mtlx#conductor_tint`, éclairage et caméra), raffine la
+panse puis y grave une frise grecque en creux de 0,7 mm avec un déformeur `Field` : un champ
+MaterialX enfonce les sommets vers l'axe là où le motif de la grecque est actif.
+
+| Théière gravée (path tracing) | Détail de la frise |
+|---|---|
+| ![Théière gravée](images/frise/theiere-frise-grecque.png) | ![Détail](images/frise/theiere-frise-grecque-detail.png) |
 
 | Fonction | Retour | Effet |
 |---|---|---|

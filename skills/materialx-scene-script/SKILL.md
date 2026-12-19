@@ -86,7 +86,8 @@ await render(1);
 // await video("animation.mp4", { start: 0, end: DURATION, fps: FPS });
 ```
 
-Le script **remplace** la scène affichée par une scène USD en mémoire (`/World/<nom>`). Les
+Le script **remplace** la scène affichée par une scène USD en mémoire (`/World/<nom>`), sauf après
+`scene(...)` : ses objets s'ajoutent alors à la scène chargée. Les
 modifications sont envoyées au viewer avant chaque commande (`render`, `setCamera`, `render.*`…)
 et à la fin du script.
 
@@ -257,7 +258,17 @@ Les primitives sont **centrées sur l'origine** : pour poser un objet de hauteur
   `gravity`, `wind`, `turbulence`, `ground`, `size`, `trail`, `seed`. Le prototype n'est pas
   affiché lui-même.
 - Maillage externe : `await importMesh("./modele.obj", "/World/Mesh")` (OBJ ou USDA), puis
-  `material`, `translate`, `rotate`, `scale`, `deformers` comme une primitive.
+  `material`, `translate`, `rotate`, `scale`, `deformers` comme une primitive. Troisième argument
+  `{ maxEdgeLength, within: { min, max } }` : raffine le maillage (arêtes ≤ `maxEdgeLength`, près
+  de la boîte) avant un déformeur `Field` plus fin que le maillage d'origine (gravure, relief).
+- Matériau d'un document : `x.material = "./doc.mtlx#nomDuMateriau"` (premier matériau sans `#`) ;
+  seule façon d'utiliser un matériau que le script ne sait pas construire (Lama…).
+- Objets ajoutés à une scène chargée : après `await scene("./scene.usda")` (USD, glTF/GLB), les
+  objets créés (primitives, lumières, `ImplicitSurface`, `importMesh`…) s'**ajoutent** sous son
+  `/World`, en coordonnées monde de la scène ; caméra, lumières et matériaux de la scène sont
+  gardés. Un nom déjà pris par la scène est suffixé (`ball_2`) ; pas de second `DomeLight` si
+  elle en a un. Pour modifier la géométrie de ses maillages (gravure), la reconstruire en script
+  (`importMesh` de ses maillages, matériaux `.mtlx#…`, lumières, caméra).
 
 ### 5.3 `ImplicitSurface` : formes complexes ou organiques en WGSL
 

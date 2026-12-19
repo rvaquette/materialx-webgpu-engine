@@ -61,6 +61,7 @@ import { applySceneDisplacement } from './displacement.ts';
 import { editableSceneMaterials, uniformSceneMaterials } from './material-parameters.ts';
 import { evaluateSceneAt, sceneTimeline } from '../scene/time.ts';
 import { sceneImplicits } from '../scene/implicit.ts';
+import { mergeSceneOverlay } from '../scene/scene-overlay.ts';
 import type { CompiledSceneRuntime } from '../scene/compiled-scene.ts';
 import type { RuntimeAssetUrls } from '../assets/runtime.ts';
 import { inverse4, transformDirection, type Mat4 } from '../scene/transforms.ts';
@@ -552,6 +553,45 @@ export interface SceneLoadOptions {
     meshSource: MeshSource;
     materialTexts: ReadonlyMap<string, string>;
   };
+  /** Prims added over the loaded scene (a script's objects after `scene()`, see `importSceneOverlay`). */
+  overlay?: SceneOverlay;
+}
+
+export interface SceneOverlay {
+  scene: SceneAsset;
+  /** MaterialX documents of the overlay, keyed by their absolute URL (its materials' asset paths). */
+  materialTexts: ReadonlyMap<string, string>;
+}
+
+/**
+ * Imports a script's stage as an overlay: its MaterialX references become absolute URLs anchored
+ * at its own layer, so they neither collide with the scene's documents nor use its texture root.
+ */
+export async function importSceneOverlay(
+  entry: string, usda: string, materialTexts: ReadonlyMap<string, string>, sink?: DiagnosticSink,
+): Promise<SceneOverlay> {
+  const { scene } = await importUsdaLayer(entry, usda, materialTexts, sink);
+  const texts = new Map<string, string>();
+  const materials = scene.materials.map(({ authoringLayer, ...material }) => {
+    const assetPath = new URL(material.assetPath, authoringLayer ?? entry).href;
+    const text = materialTexts.get(material.assetPath);
+    if (text !== undefined) texts.set(assetPath, text);
+    return { ...material, assetPath };
+  });
+  return { scene: { ...scene, materials }, materialTexts: texts };
+}
+
+/** Overlay prims take their geometry from the overlay's inline meshes, the others from `base`. */
+function withOverlayMeshes(base: MeshSource, overlay: SceneOverlay, volumes: ReadonlyMap<string, SceneVolume>): MeshSource {
+  const owned = (path: string): boolean => overlay.scene.prims.has(path) && path !== '/' && path !== '/World' && path !== '/World/Looks';
+  const inline = meshSourceFromScene(overlay.scene, volumes);
+  return {
+    meshFor: path => (owned(path) ? inline.meshFor(path) : base.meshFor(path)),
+    ...(base.contentKey ? { contentKey: (path: string) => (owned(path) ? undefined : base.contentKey!(path)) } : {}),
+    ...(base.quickBounds ? { quickBounds: (path: string) => (owned(path) ? undefined : base.quickBounds!(path)) } : {}),
+    ...(base.loadMesh ? { loadMesh: async (path: string) => (owned(path) ? inline.meshFor(path) : base.loadMesh!(path)) } : {}),
+    ...(base.diagnosticsFor ? { diagnosticsFor: (path: string) => (owned(path) ? [] : base.diagnosticsFor!(path)) } : {}),
+  };
 }
 
 /**
@@ -605,7 +645,7 @@ export async function loadUsdScene(
     if (compositionCause instanceof Error) throw compositionCause;
     throw new Error('USD composition failed. See scene diagnostics.');
   }
-  const source = applyObjectMaterialOverrides(composed, overrides);
+  const source = applyObjectMaterialOverrides(options.overlay ? mergeSceneOverlay(composed, options.overlay.scene) : composed, overrides);
   const sourceScene: SceneAsset = { ...source, materials: [...source.materials] };
   const timeline = sceneTimeline(source);
   const time = options.time ?? timeline.start;
@@ -620,8 +660,10 @@ export async function loadUsdScene(
   performance.measure('usd:composition', { start: started, end: composedAt, detail: { entry, prims: scene.prims.size } });
   const lights = importLights(scene, { sink });
   const cameras = importCameras(scene, { sink });
+  const importedTexts = options.overlay
+    ? new Map([...options.imported?.materialTexts ?? [], ...options.overlay.materialTexts]) : options.imported?.materialTexts;
   const materialTexts = defaultTexts.size
-    ? new Map([...options.imported?.materialTexts ?? [], ...defaultTexts]) : options.imported?.materialTexts;
+    ? new Map([...importedTexts ?? [], ...defaultTexts]) : importedTexts;
   // MaterialX, the environment and geometry load concurrently; geometry does not wait for the runtime.
   const lowering = lowerScenePreviewSurfaces(scene, sink);
   const gate = options.progress?.materialsGate?.();
@@ -650,7 +692,9 @@ export async function loadUsdScene(
   };
   try {
     const built = await buildSceneResources(scene, {
-      meshSource: options.imported?.meshSource ?? await loadExternalMeshSource(scene, meshSourceFromScene(scene, volumes), sink, undefined,
+      meshSource: options.imported?.meshSource
+        ? (options.overlay ? withOverlayMeshes(options.imported.meshSource, options.overlay, volumes) : options.imported.meshSource)
+        : await loadExternalMeshSource(scene, meshSourceFromScene(scene, volumes), sink, undefined,
         // With a persistent prepared-geometry cache, parse files only on cache misses.
         { lazy: globalThis.indexedDB !== undefined }),
       materialCompiler: materialsLoaded.then(mtlx => createGraphMaterialCompiler({ documents: mtlx.documents, sink })),

@@ -379,7 +379,7 @@ export const SCRIPT_FUNCTIONS: Readonly<Record<string, { detail: string; insert:
   converge: { detail: 'await converge(600) : attend l’arrêt (convergence ou budget de temps)', insert: 'await converge(' },
   capture: { detail: 'await capture("flou.png", { samples: 64, shutter: [0, 4] }) : rendu path tracing enregistré', insert: 'await capture("' },
   video: { detail: 'await video("animation.mp4", { start: 0, end: 24, fps: 24 }) : rendu vidéo', insert: 'await video("' },
-  importMesh: { detail: 'await importMesh("objet.usda", "/World/Mesh") : géométrie USD en espace objet', insert: 'await importMesh("' },
+  importMesh: { detail: 'await importMesh("objet.usda", "/World/Mesh", { maxEdgeLength, within }) : géométrie USD ou OBJ en espace objet, raffinée en option', insert: 'await importMesh("' },
   scoreImage: { detail: 'await scoreImage("partition.musicxml") : image PNG de la partition', insert: 'await scoreImage("' },
   soundAnalysis: { detail: 'await soundAnalysis(sound) : niveau level(t) et spectre spectrum(t, x) d’un SoundShader', insert: 'await soundAnalysis(' },
   roomAcoustics: { detail: 'await roomAcoustics({ source, listener, rays }) : temps de réverbération rt60 [grave, médium, aigu] de la scène', insert: 'await roomAcoustics(' },

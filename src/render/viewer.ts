@@ -45,7 +45,7 @@ import { buildPtDeviceBindings, type PtBufferRole } from './pathtracing/device-b
 import { maxRecordLobes, PT_MAX_LOBES } from './pathtracing/material-record.ts';
 import type { DecodedPixelImage } from '../assets/images.ts';
 import { tonemapIndex, type Tonemap } from './output.ts';
-import { importUsdaLayer, loadUsdScene, meshSourceFromScene, uploadMaterialTextures, type LoadedUsdScene, type ObjectMaterialOverride, type SceneLoadOptions } from './usd-scene-assets.ts';
+import { importUsdaLayer, loadUsdScene, meshSourceFromScene, uploadMaterialTextures, type LoadedUsdScene, type ObjectMaterialOverride, type SceneLoadOptions, type SceneOverlay } from './usd-scene-assets.ts';
 import { loadExternalMeshSource } from '../geometry/external-mesh.ts';
 import { changeSceneLight, mergeSceneAddition, removeScenePrim, sceneAdditionUsda, type SceneStructureEdit } from '../scene/structural-edit.ts';
 import { assertSceneStorageSize, assertSceneTextureBindings, assertStorageBufferCount, GpuLimitError, withGpuValidation } from '../gpu/device.ts';
@@ -1682,13 +1682,17 @@ export class InteractiveViewer {
     const sourceOptions = { ...options, editableParameters: true };
     if (/(?:^|\/)scene\.json(?:[?#]|$)/i.test(entry)) {
       if (overrides.size || options.imported) throw new Error('Compiled scenes cannot import source material overrides.');
+      if (options.overlay) throw new Error('Script objects cannot be added to a compiled scene.json: load its USD source.');
       return loadCompiledScene(entry, sink);
     }
     const references = !options.imported && /\.usda(?:[?#]|$)/i.test(entry)
       ? await readCompiledLayerReferences(entry).catch(() => undefined) : undefined;
     if (!references) return loadUsdScene(entry, sink, () => { }, overrides, sourceOptions, this.#device);
-    if (overrides.size) {
-      if (!references.source) throw new Error('Compiled scenes cannot import source material overrides.');
+    if (overrides.size || options.overlay) {
+      if (!references.source) {
+        throw new Error(options.overlay ? 'Script objects need the USD source of this compiled scene, which it does not reference.'
+          : 'Compiled scenes cannot import source material overrides.');
+      }
       return loadUsdScene(references.source, sink, () => { }, overrides, sourceOptions, this.#device);
     }
     try {
@@ -2521,15 +2525,17 @@ export class InteractiveViewer {
     const originalMeshes = this.#loadOptions.imported?.meshSource
       ?? await loadExternalMeshSource(source, meshSourceFromScene(source, loaded.resources.volumes), sink);
     const addedMeshes = meshSourceFromScene(scene, loaded.resources.volumes);
+    // A script overlay is already part of the source scene: it becomes part of the edited stage.
+    const { overlay, ...baseOptions } = this.#loadOptions;
     const imported: NonNullable<SceneLoadOptions['imported']> = {
-      scene, materialTexts: this.#loadOptions.imported?.materialTexts ?? new Map(),
+      scene, materialTexts: new Map([...this.#loadOptions.imported?.materialTexts ?? [], ...overlay?.materialTexts ?? []]),
       meshSource: {
         meshFor: path => addedMeshes.meshFor(path) ?? originalMeshes.meshFor(path),
         loadMesh: async path => addedMeshes.meshFor(path) ?? (originalMeshes.loadMesh
           ? await originalMeshes.loadMesh(path) : originalMeshes.meshFor(path)),
       },
     };
-    const options = { ...this.#loadOptions, imported, structuralEdits: true, editableParameters: true, time: this.#time, strictTextures: true };
+    const options = { ...baseOptions, imported, structuralEdits: true, editableParameters: true, time: this.#time, strictTextures: true };
     const candidate = await loadUsdScene(this.#sceneEntry, sink, undefined, this.#materialOverrides, options, this.#device);
     const previousObjects = this.#objects;
     const previousTransforms = this.#baseTransforms;
@@ -2722,6 +2728,40 @@ export class InteractiveViewer {
   }
 
   get pathTracingTemporalHistory(): number { return this.#pathTracingTemporalHistory; }
+
+  /**
+   * Adds prims over the loaded scene (a script's objects after `scene()`); `undefined` removes them.
+   * The scene is reloaded from its source with the overlay, keeping the camera, the time, and the
+   * material assignments, dynamic overrides and parameter edits of the scene's own objects.
+   */
+  async setSceneOverlay(overlay: SceneOverlay | undefined): Promise<void> {
+    const entry = this.#sceneEntry;
+    if (!entry || !this.#loaded) throw new Error('Une scène chargée est requise.');
+    const roots = new Set<string>();
+    for (const layer of [this.#loadOptions.overlay, overlay]) {
+      for (const path of layer?.scene.prims.get('/World')?.children ?? []) if (path !== '/World/Looks') roots.add(path);
+      for (const root of layer?.scene.roots ?? []) if (root !== '/World') roots.add(root);
+    }
+    const owned = (path: string): boolean => [...roots].some(root => path === root || path.startsWith(`${root}/`));
+    const overrides = new Map([...this.#materialOverrides].filter(([path]) => !owned(path)));
+    for (const [path, { assetPath }] of this.#compiledOverrides) {
+      if (!owned(path)) overrides.set(path, { assetPath, materialName: await this.#materialName(assetPath) });
+    }
+    const parameters = [...this.snapshotState().scene?.parameters ?? []].filter(([path]) => !owned(path));
+    for (const map of [this.#transformOverrides, this.#visibilityOverrides, this.#lightOverrides]) {
+      for (const key of [...map.keys()]) if (owned(key)) map.delete(key);
+    }
+    const { overlay: _previous, ...options } = this.#loadOptions;
+    this.#keepDynamicOverrides = true;
+    try {
+      await this.load(entry, overrides, true, { ...options, ...(overlay ? { overlay } : {}), time: this.#time });
+    } finally {
+      this.#keepDynamicOverrides = false;
+    }
+    for (const [path, changes] of parameters) {
+      if (this.#objects.some(object => object.path === path)) await this.setObjectParameters(path, changes);
+    }
+  }
 
   /** After a dynamic change, keep up to `samples` accumulated samples per pixel (0 restarts). */
   setPathTracingTemporalHistory(samples: number): void {

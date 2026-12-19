@@ -249,7 +249,7 @@ const commands: Readonly<Record<string, readonly ScriptPortDef[]>> = {
   selectSceneCamera: [port('path', 'string')],
   setCameraTime: [port('time', 'float')],
   load: [port('path', 'string')],
-  importMesh: [port('url', 'string'), port('primPath', 'string')],
+  importMesh: [port('url', 'string'), port('primPath', 'string'), port('options', 'object')],
   loadVelocityField: [port('url', 'string'), port('gridName', 'string')],
   assign: [port('object', 'string'), port('material', 'material')],
   expose: [port('node', 'node'), port('input', 'string'), port('label', 'string')],

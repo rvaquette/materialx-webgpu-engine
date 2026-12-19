@@ -244,25 +244,32 @@ test('ouvrir une scène depuis le menu retire l’environnement et l’image sha
   });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
-    await page.goto(`${baseURL}/?entry=./scenes/standard-shader-ball/standard-shader-ball.usda&backend=pathtracing&res=128`);
+    await page.goto(`${baseURL}/?entry=./scenes/pathtracer/cornell_box_sphere.usda&backend=pathtracing&res=128`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
-    // A script's look (npr-toon.js style): procedural environment, toon image shader and a lens.
+    await openRenderView(page);
+    // A script's look (npr-toon.js style): procedural environment and toon image shader, plus a lens from the Camera panel.
     const ran = await page.evaluate(async () => {
       const run = (globalThis as { __mxRunScript?: (code: string) => Promise<{ ok: boolean; message?: string }> }).__mxRunScript;
       if (!run) throw new Error('Exécution de script indisponible.');
       return run(`sky = new EnvironmentShader(); sky.model = "studio"; sky.sunIntensity = 2.5;
         await environment(sky.out);
-        look = new ImageShader(); look.toon = true; look.apertureRadius = 0.05; look.focusDistance = 3;
+        look = new ImageShader(); look.toon = true;
         await postprocess(look.out);`);
     });
     expect(ran).toMatchObject({ ok: true });
     const aperture = page.locator('#camera-aperture');
+    await aperture.evaluate((input: HTMLInputElement) => {
+      input.value = '0.05';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await expect(aperture).toHaveValue('0.05');
     await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
     const scene = page.locator('#mobile-scene-select');
     await scene.selectOption({ label: 'Pathtracer - test veach' }, { timeout: 30_000 });
-    await expect(scene).toBeEnabled({ timeout: 120_000 });
+    // Loaded once the view is no longer busy.
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'true', { timeout: 30_000 });
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 180_000 });
     await expect(aperture).toHaveValue('0');
     await tapMobileNavigation(page, '[data-panel="render"]');
     const lighting = page.getByRole('combobox', { name: 'Lighting' });

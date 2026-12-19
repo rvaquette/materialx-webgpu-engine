@@ -230,6 +230,7 @@ async function main(): Promise<void> {
     loadScene: async entry => { await replaceSoundtrack(); await readyHost().loadScene(entry); },
     loadStage: async (stage, source) => { await replaceSoundtrack(); await readyHost().loadStage(stage, source); },
     updateStage: stage => readyHost().updateStage(stage),
+    overlayStage: stage => readyHost().overlayStage!(stage),
     sceneRevision: () => sceneRevision,
     objects: () => viewerHost?.objects() ?? [],
     renderSettings: () => viewerHost?.renderSettings() ?? {},
@@ -790,6 +791,8 @@ async function main(): Promise<void> {
         })();
         return stageLoad;
       },
+      // The preview shows the script's primitives alone, without the scene loaded by scene().
+      overlayStage: stage => (stage ? previewHost.loadStage(stage) : Promise.resolve()),
     };
     try {
       await runScript(code, await scriptLibrary, { host: previewHost, signal });
@@ -2388,6 +2391,23 @@ async function main(): Promise<void> {
   viewerHost = {
     ...projectHostBase,
     sceneRevision: () => sceneRevision,
+    async overlayStage(stage) {
+      if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
+      if (!state.entry || state.entry === scriptStageEntry()) throw new Error('Aucune scène chargée par scene() pour recevoir les objets du script.');
+      await stopPlayback();
+      forgetHistory();
+      setBusy(true, 'Ajout des objets du script à la scène...');
+      try {
+        const { importSceneOverlay } = await import('./render/usd-scene-assets.ts');
+        await viewer.setSceneOverlay(stage ? await importSceneOverlay(scriptStageEntry(), stage.usda, stage.materials) : undefined);
+        sceneRevision++;
+        state.objectPath = '';
+        refreshObjects();
+        refreshAnimation();
+      } finally {
+        setBusy(false);
+      }
+    },
     async updateStage(stage) {
       if (operationBusy || deviceLost) throw new Error('Une opération du viewer est en cours.');
       await stopPlayback();

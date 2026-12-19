@@ -1181,6 +1181,34 @@ s.thin_walled = true;
     expect(stages[0]).toContain('int[] faceVertexIndices = [0, 1, 2]');
   });
 
+  it('refines an imported mesh near a box and binds a named material of a .mtlx document', async () => {
+    const stages: Array<{ usda: string }> = [];
+    const fetched: string[] = [];
+    const fetchText = async (url: string): Promise<string> => {
+      fetched.push(url);
+      return `<materialx>
+        <LamaConductor name="first_bsdf" type="BSDF" /><LamaSurface name="first" type="material" />
+        <LamaConductor name="second_bsdf" type="BSDF" /><LamaSurface name="second" type="material" />
+      </materialx>`;
+    };
+    // A 1 × 1 square: refined to edges of at most 0.3 in its lower half only.
+    const data = btoa('v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4\n');
+    await runScript(`tile = await importMesh("data:model/obj;base64,${data}", "/World/Mesh", { maxEdgeLength: 0.3, within: { min: [-1, -1, -1], max: [2, 0.4, 1] } });
+      tile.material = "lib/metals.mtlx#second"; await render();`, LIBRARY, {
+      host: { ...idleHost(), loadStage: async stage => { stages.push({ usda: stage.usda }); } },
+      baseUrl: 'https://host/app/', fetchText,
+    });
+    const triangles = /int\[\] faceVertexCounts = \[([^\]]*)\]/.exec(stages[0]!.usda)![1]!.split(',').length;
+    expect(triangles).toBeGreaterThan(8);
+    expect(fetched).toEqual(['https://host/app/lib/metals.mtlx']);
+    expect(stages[0]!.usda).toContain('prepend references = @https://host/app/lib/metals.mtlx@</MaterialX/Materials/second>');
+    const rejects = (script: string, message: RegExp) => expect(runScript(script, LIBRARY, { host: idleHost(), fetchText })).rejects.toThrow(message);
+    await rejects(`m = await importMesh("data:model/obj;base64,${data}", "/World/Mesh", { maxEdgeLength: 0 });`, /maxEdgeLength must be a positive number/);
+    await rejects(`m = await importMesh("data:model/obj;base64,${data}", "/World/Mesh", { maxEdgeLength: 1, within: { min: [1, 1, 1], max: [0, 0, 0] } });`, /within expects/);
+    await rejects(`m = await importMesh("data:model/obj;base64,${data}", "/World/Mesh", { step: 1 });`, /no setting "step"/);
+    await rejects(`m = await importMesh("data:model/obj;base64,${data}", "/World/Mesh"); m.material = "lib/metals.mtlx#third"; await render();`, /has no material "third"/);
+  });
+
   it('exports an oriented distant light without point-light attenuation or geometry', async () => {
     const stages: string[] = [];
     await runScript(`
@@ -2438,6 +2466,32 @@ describe('scripted primitives', () => {
     await expect(runScript('await save("x.usda");', LIBRARY)).rejects.toThrow(/create one first/);
     // scene() replaces the scripted scene.
     await expect(runScript('b = new Sphere(); await scene("./a.usda"); b.radius = 1;', LIBRARY)).rejects.toThrow(/removed/);
+  });
+
+  it('adds objects created after scene() over the loaded scene', async () => {
+    const calls: Array<string | undefined> = [];
+    const host: ScriptHost = {
+      ...idleHost(),
+      loadStage: async () => { calls.push('loadStage'); },
+      overlayStage: async stage => { calls.push(stage?.usda); },
+      objects: () => ['/World/ball/Mesh', '/World/Table'],
+    };
+    const run = await runScript(`
+      await scene("./a.usda");
+      ball = new Sphere();
+      await render();
+      log(ball.path, objects().join(" "));
+      ball.remove();
+      await render();
+    `, LIBRARY, { host });
+    // Names of the loaded scene's /World children are reserved: the new sphere does not collide with its "ball".
+    expect(run.logs).toEqual(['/World/ball_2 /World/ball/Mesh /World/Table /World/ball_2']);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain('"ball_2"');
+    // Removing every scripted object restores the loaded scene alone.
+    expect(calls[1]).toBeUndefined();
+    await expect(runScript('await scene("./a.usda"); b = new Sphere(); await render();', LIBRARY, { host: idleHost() }))
+      .rejects.toThrow(/cannot add scripted objects/);
   });
 
   it('warns when a primitive hides a NodeDef of the same class name', async () => {

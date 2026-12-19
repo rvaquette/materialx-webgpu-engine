@@ -893,6 +893,11 @@ export interface ScriptHost {
   loadStage(stage: ScriptStage, source?: { script: string; firstLoad: boolean }): Promise<void>;
   /** Replace the current scripted stage while preserving interactive viewer state. */
   updateStage(stage: ScriptStage): Promise<void>;
+  /**
+   * Show the script's primitives over the scene loaded by `loadScene` (replacing the previous ones;
+   * undefined removes them). Without it, primitives created after `scene()` are an error.
+   */
+  overlayStage?(stage: ScriptStage | undefined): Promise<void>;
   /** Changes whenever the viewer replaces its scene independently of a parameter edit. */
   sceneRevision(): number;
   objects(): readonly string[];
@@ -2052,7 +2057,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   const objectNames = new Set<string>(['Looks']);
   /** `surfacematerial` names given to surface shaders bound to primitives (stable across syncs). */
   const shaderMaterials = new Map<ScriptNode, string>();
-  const urlDocuments = new Map<string, Promise<{ name: string; text: string }>>();
+  const urlDocuments = new Map<string, Promise<{ name: string; text: string; url: string }>>();
   let stageDirty = false;
   let synced: BuiltStage | undefined;
   const objectOf = (value: unknown): ScriptObject | undefined =>
@@ -2424,11 +2429,32 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       JSON.stringify([object.translate, object.rotate, object.scale, object.visible])]));
     return { usda, materials: texts, structure, placements, written };
   };
+  /** True for the paths of the objects created since `scene()` (removed ones included). */
+  const scriptOwned = (path: string): boolean => [...stageObjects, ...stageInstancers, ...stageParticles]
+    .some(({ name }) => name !== undefined && (path === `/World/${name}` || path.startsWith(`/World/${name}/`)));
+  /** After `scene()`, the script's objects are added over the loaded scene instead of replacing it. */
+  const sendStage = async (target: ScriptHost, stage: ScriptStage | undefined, firstLoad: boolean): Promise<void> => {
+    if (sceneRequested) {
+      if (!target.overlayStage) throw new ScriptError('This viewer cannot add scripted objects to a scene loaded by scene().');
+      await target.overlayStage(stage);
+      for (const key of bindings.keys()) if (key.startsWith('material:') && scriptOwned(key.slice('material:'.length))) bindings.delete(key);
+      return;
+    }
+    await target.loadStage(stage!, { script: code, firstLoad });
+    for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
+  };
   /** Sends pending scripted scene changes to the viewer: placements only when nothing else changed. */
   const flushStage = (): void => {
     if (!stageDirty) return;
     stageDirty = false;
     if (!liveObjects().length) {
+      if (synced && sceneRequested) {
+        graph.viewerCommands++;
+        synced = undefined;
+        const target = host;
+        if (target) queue = queue.then(() => sendStage(target, undefined, false));
+        return;
+      }
       if (synced) throw new ScriptError('Every scripted scene object was removed: the scene needs at least one.');
       return;
     }
@@ -2450,9 +2476,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
           await target.setVisibility(path, object.visible);
         }
       } else {
-        await target.loadStage({ usda: built.usda, materials: built.materials }, { script: code, firstLoad: !synced });
-        if (sound) await target.setSoundtrack?.(sound);
-        for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
+        await sendStage(target, { usda: built.usda, materials: built.materials }, !synced);
+        if (sound && !sceneRequested) await target.setSoundtrack?.(sound);
       }
       synced = built;
     });
@@ -2956,7 +2981,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         object.visible = visible && !scatterBindings.some(binding => binding.prototype === object && binding.hidePrototype);
       }
       const built = await buildStage(snapshotStage());
-      await target.updateStage({ usda: built.usda, materials: built.materials });
+      if (sceneRequested) await sendStage(target, { usda: built.usda, materials: built.materials }, false);
+      else await target.updateStage({ usda: built.usda, materials: built.materials });
       synced = built;
       stageDirty = false;
     } catch (error) {
@@ -3202,12 +3228,34 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       velocityFields.set(handle, { handle, grid, url: resolveAsset(url) });
       return handle;
     },
-    importMesh: async (url: unknown, primPath: unknown): Promise<object> => {
+    importMesh: async (url: unknown, primPath: unknown, settings?: unknown): Promise<object> => {
       if (typeof url !== 'string' || !url || !(/\.((usda)|(obj))(?:[?#]|$)/i.test(url) || url.startsWith('data:model/obj;base64,'))) {
         throw new ScriptError('importMesh(url, primPath) expects a .usda or .obj URL.');
       }
       if (typeof primPath !== 'string' || !primPath.startsWith('/') || primPath === '/') {
         throw new ScriptError('importMesh(url, primPath) expects an absolute USD mesh prim path.');
+      }
+      // Optional refinement: { maxEdgeLength, within: { min, max } } (object space of the mesh).
+      let refine: { maxEdgeLength: number; within?: { min: [number, number, number]; max: [number, number, number] } } | undefined;
+      if (settings !== undefined) {
+        const { maxEdgeLength, within, ...rest } = (typeof settings === 'object' && settings !== null && !Array.isArray(settings)
+          ? settings : { invalid: true }) as Record<string, unknown>;
+        const extra = Object.keys(rest)[0];
+        if (extra) throw new ScriptError(`importMesh(url, primPath, { maxEdgeLength, within }) has no setting "${extra}".`);
+        if (typeof maxEdgeLength !== 'number' || !Number.isFinite(maxEdgeLength) || maxEdgeLength <= 0) {
+          throw new ScriptError('importMesh: maxEdgeLength must be a positive number (mesh units).');
+        }
+        let box: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (within !== undefined) {
+          const { min, max } = (typeof within === 'object' && within !== null ? within : {}) as Record<string, unknown>;
+          const vector = (value: unknown): value is [number, number, number] =>
+            Array.isArray(value) && value.length === 3 && value.every(item => typeof item === 'number' && Number.isFinite(item));
+          if (!vector(min) || !vector(max) || min.some((value, axis) => value > max[axis]!)) {
+            throw new ScriptError('importMesh: within expects { min: [x, y, z], max: [x, y, z] } with min <= max.');
+          }
+          box = { min: [...min], max: [...max] };
+        }
+        refine = { maxEdgeLength, ...(box ? { within: box } : {}) };
       }
       let mesh: RawMesh;
       if (options.dryRun) {
@@ -3271,6 +3319,14 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         };
       }
       signal?.throwIfAborted();
+      if (refine && !options.dryRun) {
+        const { refineRawMesh } = await import('../geometry/refine.ts');
+        try {
+          mesh = refineRawMesh(mesh, refine);
+        } catch (error) {
+          throw new ScriptError(`importMesh: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       const object: ScriptObject = { className: 'ImportedMesh', baseMesh: mesh, parameters: {}, translate: [0, 0, 0],
         rotate: [0, 0, 0], scale: [1, 1, 1], visible: true, removed: false };
       stageObjects.push(object);
@@ -3362,9 +3418,18 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       await host?.loadScene(resolveAsset(entry));
       if (sound) await host?.setSoundtrack?.(sound);
       for (const key of bindings.keys()) if (key.startsWith('material:')) bindings.delete(key);
+      // Objects created next join this scene under /World: their names avoid its own.
+      for (const path of [...host?.objects() ?? [], ...(host?.lights() ?? []).map(light => light.path),
+        ...(host?.sceneCameras?.() ?? []).map(camera => camera.path)]) {
+        const name = /^\/World\/([^/]+)/.exec(path)?.[1];
+        if (name) objectNames.add(name);
+      }
     },
     objects: (): string[] => {
       const live = liveObjects();
+      if (sceneRequested) {
+        return [...new Set([...(sceneQueries()?.objects() ?? []).filter(path => !scriptOwned(path)), ...live.map(pathOf)])];
+      }
       return live.length ? live.map(pathOf) : [...sceneQueries()?.objects() ?? []];
     },
     render: renderFunction,
