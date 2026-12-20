@@ -96,7 +96,7 @@ jobs:
           fi
           curl --fail --silent --show-error --head --output /dev/null \
             --header "Origin: $PAGES_ORIGIN" \
-            "$pack_url/scenes/compiled/standard-shader-ball/standard-shader-ball.usda"
+            "$pack_url/scenes/standard-shader-ball/standard-shader-ball.usda"
           echo "Scene pack ready at $pack_url"
 
       - name: Build minimal MaterialX Core and static site
