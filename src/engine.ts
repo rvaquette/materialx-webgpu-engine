@@ -1,7 +1,7 @@
 import { sceneDeviceDescriptor } from './gpu/device.ts';
 import { captureRgba, rgbaCaptureStride } from './gpu/capture.ts';
 import { InteractiveViewer } from './render/viewer.ts';
-import type { BackendKind, ViewerStatus } from './render/viewer.ts';
+import type { BackendKind, PathTraceCaptureProgress, ViewerStatus } from './render/viewer.ts';
 import type { Diagnostic, DiagnosticSink } from './core/diagnostics.ts';
 import type { ShaderCompilationError } from './gpu/shader-diagnostics.ts';
 import { resolveRuntimeAssets, type EngineRuntimeAssets, type RuntimeAssetUrls } from './assets/runtime.ts';
@@ -12,6 +12,7 @@ import { DiagnosticJournal, type DiagnosticRecord } from './diagnostics/journal.
 
 export type { EngineRuntimeAssets } from './assets/runtime.ts';
 export type { BackendKind, BackendFallback, SceneLoadingProgress, ViewerStatus as EngineStatus } from './render/viewer.ts';
+export type { PathTraceCaptureProgress } from './render/viewer.ts';
 export type { Diagnostic, DiagnosticLevel, DiagnosticSink } from './core/diagnostics.ts';
 export type { ShaderCompilationError } from './gpu/shader-diagnostics.ts';
 export type { GpuCapabilities as EngineCapabilities, BackendSupport as EngineBackendSupport } from './gpu/capabilities.ts';
@@ -59,6 +60,11 @@ export interface HeadlessEngineOptions extends Omit<EngineOptions, 'orbitControl
   height: number;
 }
 
+export interface EngineSceneLoadOptions {
+  /** Defaults to true. False disables per-object parameter edits and animated material inputs. */
+  editableParameters?: boolean;
+}
+
 export interface EngineCapture {
   readonly width: number;
   readonly height: number;
@@ -75,7 +81,13 @@ export interface EngineShutter {
 
 export type EngineCaptureOptions =
   | { backend?: 'raster'; samples?: never; shutter?: never }
-  | { backend: 'pathtracing'; samples: number; shutter?: EngineShutter };
+  | {
+    backend: 'pathtracing'; samples: number; shutter?: EngineShutter;
+    /** Denoise the beauty capture. */
+    denoise?: boolean;
+    /** Progress through preparation, sampling and optional denoising. */
+    onProgress?: (progress: PathTraceCaptureProgress) => void;
+  };
 
 export type EngineRenderOptions =
   | { backend?: 'raster' | 'disney'; targetNoise?: never; temporalHistory?: never }
@@ -269,7 +281,7 @@ export class MaterialXEngine {
     return this.#telemetry.snapshot();
   }
 
-  async loadUsd(entry: string | URL): Promise<void> {
+  async loadUsd(entry: string | URL, options: EngineSceneLoadOptions = {}): Promise<void> {
     this.#assertAvailable();
     this.#busy = true;
     this.#loaded = false;
@@ -277,8 +289,11 @@ export class MaterialXEngine {
     this.#activity = 'load';
     try {
       this.#entry = String(entry);
-      if (this.#runtimeAssets) {
-        await this.#viewer.load(String(entry), undefined, undefined, { runtimeAssets: this.#runtimeAssets });
+      if (this.#runtimeAssets || options.editableParameters !== undefined) {
+        await this.#viewer.load(String(entry), undefined, undefined, {
+          ...(this.#runtimeAssets ? { runtimeAssets: this.#runtimeAssets } : {}),
+          ...(options.editableParameters !== undefined ? { editableParameters: options.editableParameters } : {}),
+        });
       } else {
         await this.#viewer.load(String(entry));
       }
@@ -445,9 +460,11 @@ export class MaterialXEngine {
     const device = this.#device;
     this.#busy = true;
     this.#activity = `capture:${backend}`;
+    const denoise = options.backend === 'pathtracing' && options.denoise === true;
     try {
       return await captureRgba(device, width, height, backend === 'pathtracing'
-        ? { pathTrace: target => (options.shutter ? this.#viewer.renderPathTraceTo(target, samples, options.shutter) : this.#viewer.renderPathTraceTo(target, samples)) }
+        ? { pathTrace: target => this.#viewer.renderPathTraceTo(target, samples, options.shutter, undefined, denoise,
+          options.backend === 'pathtracing' ? options.onProgress : undefined) }
         : { raster: target => this.#viewer.renderRasterTo(target) }, () => {
         if (this.#disposed) throw new Error('MaterialXEngine was disposed during capture.');
       });

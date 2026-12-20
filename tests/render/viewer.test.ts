@@ -492,6 +492,15 @@ describe('interactive viewer resource lifecycle', () => {
     expect(requestFrame).not.toHaveBeenCalled();
   });
 
+  it('passes the explicit shared-material option to source scene loading', async () => {
+    vi.mocked(loadUsdScene).mockResolvedValue(await sceneFixture());
+    const { gpu } = fakeDevice();
+    viewer = new InteractiveViewer({ device: gpu, outputFormat: 'rgba8unorm', width: 130, height: 80 });
+    await viewer.load('scene.usda', undefined, undefined, { editableParameters: false });
+    expect(loadUsdScene).toHaveBeenCalledWith('scene.usda', expect.any(Function), expect.any(Function),
+      expect.any(Map), expect.objectContaining({ editableParameters: false }), gpu);
+  });
+
   it('can render a prepared interactive raster scene to a separate capture target', async () => {
     const { viewer, device, pass } = await setup();
     await viewer.prepareRaster();
@@ -519,8 +528,18 @@ describe('interactive viewer resource lifecycle', () => {
     for (const samples of [2, 1]) {
       pass.dispatchWorkgroups.mockClear();
       device.queue.writeBuffer.mockClear();
-      await viewer.renderPathTraceTo(target, samples);
+      const progress = vi.fn();
+      await viewer.renderPathTraceTo(target, samples, undefined, undefined, false, progress);
       const tiles = pathTraceTileCount(width, height);
+      expect(progress.mock.calls[0]![0]).toEqual({ phase: 'preparing', fraction: 0 });
+      if (samples === 2) {
+        expect(progress.mock.calls.map(call => call[0].detail)).toContain('Création du pipeline GPU');
+      }
+      const fractions = progress.mock.calls.map(call => call[0])
+        .filter(event => event.phase === 'sampling').map(event => event.fraction);
+      expect(fractions[0]).toBe(0);
+      expect(fractions.at(-1)).toBe(1);
+      expect(fractions.every((fraction, index) => index === 0 || fraction >= fractions[index - 1]!)).toBe(true);
       const uniforms = device.queue.writeBuffer.mock.calls.map(call => call[2])
         .filter((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_BASE_UNIFORM_SIZE);
       expect(pass.dispatchWorkgroups).toHaveBeenCalledTimes(tiles * samples);

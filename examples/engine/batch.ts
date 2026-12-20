@@ -1,7 +1,7 @@
 // Automated rendering with the public API: one headless engine renders a scene
 // with its USD materials, then with each replacement material, and returns PNG
 // images. Run from the command line with `npm run render:engine`.
-import { MaterialXEngine, type EngineCaptureOptions } from '../../src/engine.ts';
+import { MaterialXEngine, type EngineCaptureOptions, type PathTraceCaptureProgress } from '../../src/engine.ts';
 
 export interface BatchJob {
   /** Scene URL, relative to the page. */
@@ -12,6 +12,7 @@ export interface BatchJob {
   width: number;
   height: number;
   capture: EngineCaptureOptions;
+  staticMaterials?: boolean;
 }
 
 export interface BatchImage {
@@ -33,7 +34,9 @@ async function encodePng(width: number, height: number, rgba: Uint8Array): Promi
 export async function renderBatch(job: BatchJob): Promise<{ object: string; images: BatchImage[] }> {
   const engine = await MaterialXEngine.createHeadless({ width: job.width, height: job.height });
   try {
-    await engine.loadUsd(new URL(job.scene, document.baseURI));
+    console.info('Chargement de la scène et des matériaux…');
+    await engine.loadUsd(new URL(job.scene, document.baseURI),
+      job.staticMaterials ? { editableParameters: false } : {});
     const object = job.object ?? engine.objects[0]?.path;
     if (!object) throw new Error(`${job.scene} has no renderable object.`);
     if (!engine.objects.some(candidate => candidate.path === object)) {
@@ -41,8 +44,23 @@ export async function renderBatch(job: BatchJob): Promise<{ object: string; imag
     }
     const images: BatchImage[] = [];
     for (const label of ['original', ...job.materials]) {
-      await engine.setMaterial(object, label === 'original' ? undefined : { url: label });
-      const { width, height, rgba } = await engine.capture(job.capture);
+      if (label !== 'original') await engine.setMaterial(object, { url: label });
+      let lastPercent = -1;
+      const capture: EngineCaptureOptions = job.capture.backend === 'pathtracing'
+        ? { ...job.capture, onProgress: (progress: PathTraceCaptureProgress) => {
+          if (progress.phase === 'preparing') console.info(
+            progress.detail ? `${progress.detail} (${label})…` : `Préparation du path tracing (${label})…`);
+          else if (progress.phase === 'denoising') console.info(`Débruitage (${label})…`);
+          else {
+            const percent = Math.floor(progress.fraction * 100);
+            if (percent !== lastPercent) {
+              console.info(`Échantillonnage (${label}) : ${percent} %`);
+              lastPercent = percent;
+            }
+          }
+        } }
+        : job.capture;
+      const { width, height, rgba } = await engine.capture(capture);
       images.push({ label, png: await encodePng(width, height, rgba) });
       console.info(`Rendered ${label}.`);
     }

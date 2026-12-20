@@ -154,7 +154,20 @@ npm run render:engine -- --scene examples/engine/triangle.usda --material exampl
 La commande ouvre Chrome ou Edge sans fenêtre (`MX_CHROME` désigne
 l'exécutable). Elle rend la scène avec ses matériaux USD, puis avec chaque
 `--material` appliqué à `--object` (le premier objet par défaut). Elle écrit
-`<scène>-original.png` et `<scène>-<matériau>.png`.
+`<scène>-original.png` et `<scène>-<matériau>.png`. `--denoise` débruite les
+captures path tracing (`capture({ backend: 'pathtracing', samples, denoise: true })`).
+La commande affiche les phases de chargement, de préparation, le pourcentage
+d'échantillonnage et le débruitage. Le pourcentage couvre uniquement les tuiles
+calculées, pas la préparation ni le débruitage. L'API `capture` expose ces
+étapes via l'option `onProgress`, avec le détail des étapes de préparation
+lorsque disponible.
+
+Pour une capture sans édition indépendante ni animation des paramètres de
+matériaux, `--static-materials` conserve les matériaux USD partagés entre objets,
+ce qui réduit le nombre de variantes compilées. L'équivalent API est
+`loadUsd(url, { editableParameters: false })`. Le comportement par défaut reste
+inchangé ; ne pas activer ce mode si les matériaux sont animés ou doivent être
+modifiés par paramètre.
 
 ## Journal
 

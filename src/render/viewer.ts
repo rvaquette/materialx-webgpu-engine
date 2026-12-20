@@ -356,6 +356,14 @@ interface SceneDynamicUpdate {
 }
 
 /** A disposable per-scene GPU render set (raster + lazily built path tracer) for one loaded USD. */
+/** Fraction of sampling work completed; preparation and denoising have no measurable fraction. */
+export interface PathTraceCaptureProgress {
+  phase: 'preparing' | 'sampling' | 'denoising';
+  fraction: number;
+  /** Current preparation step, when available. */
+  detail?: string;
+}
+
 interface SceneRender {
   pickObject: (viewProj: readonly number[], x: number, y: number) => string | undefined;
   acousticMeshes: () => AcousticMesh[];
@@ -380,7 +388,8 @@ interface SceneRender {
   renderPathTrace: (targetView: GPUTextureView, tiled: boolean, accumulate: boolean, includeSelection?: boolean) => void;
   capturePathTrace: (
     targetView: GPUTextureView | undefined, samples: number, check?: () => void,
-    options?: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void; denoise?: boolean },
+    options?: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void; denoise?: boolean;
+      onProgress?: (progress: PathTraceCaptureProgress) => void },
   ) => Promise<void>;
   readLinearPathTrace: () => Promise<Float32Array>;
   /** Moves, hides, deforms or relights the scene without reloading it. */
@@ -1679,7 +1688,7 @@ export class InteractiveViewer {
   async #loadEntry(
     entry: string, overrides: ReadonlyMap<string, ObjectMaterialOverride>, options: SceneLoadOptions, sink: DiagnosticSink,
   ): Promise<LoadedUsdScene> {
-    const sourceOptions = { ...options, editableParameters: true };
+    const sourceOptions = { ...options, editableParameters: options.editableParameters ?? true };
     if (/(?:^|\/)scene\.json(?:[?#]|$)/i.test(entry)) {
       if (overrides.size || options.imported) throw new Error('Compiled scenes cannot import source material overrides.');
       if (options.overlay) throw new Error('Script objects cannot be added to a compiled scene.json: load its USD source.');
@@ -2972,7 +2981,7 @@ export class InteractiveViewer {
    */
   async renderPathTraceTo(
     targetView: GPUTextureView, samples: number, shutter?: { open: number; close: number; steps?: number }, check?: () => void,
-    denoise = false,
+    denoise = false, onProgress?: (progress: PathTraceCaptureProgress) => void,
   ): Promise<void> {
     const current = this.#current;
     if (!current) throw new Error('A loaded scene is required.');
@@ -2980,7 +2989,8 @@ export class InteractiveViewer {
     // On a canvas, the interactive loop is suspended and its accumulation restarts afterwards.
     this.#capturing++;
     try {
-      await this.#capturePathTrace(current, targetView, samples, shutter, check, denoise);
+      onProgress?.({ phase: 'preparing', fraction: 0 });
+      await this.#capturePathTrace(current, targetView, samples, shutter, check, denoise, onProgress);
     } finally {
       this.#capturing--;
       if (this.#context && current === this.#current) {
@@ -3021,10 +3031,10 @@ export class InteractiveViewer {
 
   async #capturePathTrace(
     current: SceneRender, targetView: GPUTextureView, samples: number, shutter?: { open: number; close: number; steps?: number }, check?: () => void,
-    denoise = false,
+    denoise = false, onProgress?: (progress: PathTraceCaptureProgress) => void,
   ): Promise<void> {
     if (!shutter) {
-      await current.capturePathTrace(targetView, samples, check, { denoise });
+      await current.capturePathTrace(targetView, samples, check, { denoise, ...(onProgress ? { onProgress } : {}) });
       return;
     }
     if (!Number.isFinite(shutter.open) || !Number.isFinite(shutter.close) || shutter.close < shutter.open) {
@@ -3043,7 +3053,13 @@ export class InteractiveViewer {
         this.#applyDynamicState(step > 0);
         if (share > 0) {
           const last = step === steps - 1;
-          await current.capturePathTrace(last ? targetView : undefined, share, undefined, { reset: step === 0, denoise: last && denoise });
+          const completed = Math.floor(samples * step / steps);
+          await current.capturePathTrace(last ? targetView : undefined, share, check, {
+            reset: step === 0, denoise: last && denoise,
+            ...(onProgress ? { onProgress: (progress: PathTraceCaptureProgress) => onProgress({
+              ...progress, fraction: (completed + progress.fraction * share) / samples,
+            }) } : {}),
+          });
         }
       }
     } finally {
@@ -4207,7 +4223,11 @@ export class InteractiveViewer {
     const trackScene = track;
 
     // --- path tracer (built on first use: its pipeline costs ~230 MB of driver memory on mobile) ---
-    const buildPathTracer = async (ptTrash: Array<{ destroy(): void }>, revision: number) => {
+    const buildPathTracer = async (
+      ptTrash: Array<{ destroy(): void }>, revision: number,
+      onProgress?: (progress: PathTraceCaptureProgress) => void,
+    ) => {
+      const reportPreparation = (detail: string): void => onProgress?.({ phase: 'preparing', fraction: 0, detail });
       const checkBuild = (): void => {
         if (disposed || revision !== pathTraceBuildRevision) throw new Error('Path tracer preparation was superseded.');
       };
@@ -4221,6 +4241,7 @@ export class InteractiveViewer {
         environment: frame.environment,
         settings: pathTraceSettings(loaded.scene),
       };
+      reportPreparation('Construction de la géométrie et du BVH');
       const volumeGridOverrides = loaded.compiled
         ? undefined
         : await bakePathTraceVolumeGridsGpu(device, resources, ptOptions);
@@ -4246,6 +4267,7 @@ export class InteractiveViewer {
       ptScene.environment.textureRadianceScale = envRadianceScale;
       ptScene.camera.backgroundInvViewProj = backgroundInvViewProj;
       if (ptScene.implicit) ptScene.implicit.time = implicitSeconds;
+      reportPreparation('Préparation des matériaux et textures');
       const sourceDispatch = loaded.compiled?.dispatch ?? buildMaterialDispatch(ptScene.variantSources, ptVariantCache);
       const sourceBindings = await buildPtDeviceBindings(sourceDispatch, ptScene, loaded.mtlx.imageProvider, { sink });
       checkBuild();
@@ -4280,6 +4302,8 @@ export class InteractiveViewer {
       const volumeDomains = pathTraceVolumeDomains(ptScene);
       const ptOpaque = pathTraceOpaqueScene(dispatch, ptScene.materials);
       const ptMedia = pathTraceHasMedia(ptScene.materials);
+      reportPreparation(`Compilation WGSL : ${dispatch.variants.length} variantes, ${bindings.textures.length} textures, `
+        + `${dispatch.dispatcherWgsl.length + dispatch.opacityDispatcherWgsl.length} caractères de matériaux`);
       const [ptCompilation, displayCompilation, convergenceCompilation] = await compileShaderBatch(device, [
         {
           label: 'Path tracing',
@@ -4321,20 +4345,31 @@ export class InteractiveViewer {
       });
       const ptBackend = new PathTraceBackend(device, { dispatch, ...(hasEnvironmentImage() ? { environment: true } : {}) });
       checkBuild();
+      reportPreparation('Création du pipeline GPU');
       const [ptPipelineResult, ptDisplayPipeline, ptConvergencePipeline] = await Promise.all([
-        ptBackend.createPipelineAsync(ptCompilation!.module),
+        ptBackend.createPipelineAsync(ptCompilation!.module).then(pipeline => {
+          reportPreparation('Pipeline path tracing créé');
+          return pipeline;
+        }),
         device.createRenderPipelineAsync({
           layout: 'auto',
           vertex: { module: displayCompilation!.module, entryPoint: 'vs' },
           fragment: { module: displayCompilation!.module, entryPoint: 'fs', targets: [{ format: outputFormat }] },
           primitive: { topology: 'triangle-list' },
+        }).then(pipeline => {
+          reportPreparation('Pipeline affichage créé');
+          return pipeline;
         }),
         device.createComputePipelineAsync({
           layout: 'auto',
           compute: { module: convergenceCompilation!.module, entryPoint: 'mx_path_trace_convergence' },
+        }).then(pipeline => {
+          reportPreparation('Pipeline convergence créé');
+          return pipeline;
         }),
       ]);
       checkBuild();
+      reportPreparation('Transfert des ressources GPU');
       const ptPipeline = ptPipelineResult.pipeline;
       let pixelScale = 4;
       let interactiveScale = 4;
@@ -5381,12 +5416,12 @@ export class InteractiveViewer {
     let pathTraceBuild: Promise<void> | undefined;
     let pathTraceBuildError: unknown;
     let pathTraceOwned: Array<{ destroy(): void }> = [];
-    const startPathTracer = (): Promise<void> => {
+    const startPathTracer = (onProgress?: (progress: PathTraceCaptureProgress) => void): Promise<void> => {
       if (pathTraceBuild) return pathTraceBuild;
       ptState = 'compiling';
       const revision = ++pathTraceBuildRevision;
       const ptTrash: Array<{ destroy(): void }> = [];
-      pathTraceBuild = buildPathTracer(ptTrash, revision).then((built) => {
+      pathTraceBuild = buildPathTracer(ptTrash, revision, onProgress).then((built) => {
         if (disposed || revision !== pathTraceBuildRevision) {
           for (const o of ptTrash) o.destroy();
           return;
@@ -5444,9 +5479,10 @@ export class InteractiveViewer {
     let gridSampleOffset = 0;
     const capturePathTrace = async (
       targetView: GPUTextureView | undefined, samples: number, check?: () => void,
-      options: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void; denoise?: boolean } = {},
+      options: { reset?: boolean; sampleOffset?: number; beforeBatch?: () => Promise<void> | void; denoise?: boolean;
+        onProgress?: (progress: PathTraceCaptureProgress) => void } = {},
     ): Promise<void> => {
-      const build = startPathTracer();
+      const build = startPathTracer(options.onProgress);
       const revision = pathTraceBuildRevision;
       const checkCapture = (): void => {
         check?.();
@@ -5459,6 +5495,8 @@ export class InteractiveViewer {
       if (options.reset !== false) resetPathTrace();
       gridSampleOffset = options.sampleOffset ?? 0;
       let remaining = samples * pathTraceTileCount(width, height);
+      const total = remaining;
+      options.onProgress?.({ phase: 'sampling', fraction: 0 });
       while (remaining > 0) {
         await options.beforeBatch?.();
         checkCapture();
@@ -5469,8 +5507,12 @@ export class InteractiveViewer {
         adaptTileBudget(performance.now() - started, tiles);
         checkCapture();
         remaining -= tiles;
+        options.onProgress?.({ phase: 'sampling', fraction: (total - remaining) / total });
       }
-      if (targetView && options.denoise) await denoiseCapture(checkCapture);
+      if (targetView && options.denoise) {
+        options.onProgress?.({ phase: 'denoising', fraction: 1 });
+        await denoiseCapture(checkCapture);
+      }
       if (targetView) await withGpuValidation(device, () => renderPathTrace(targetView, true, false, 0, false));
       checkCapture();
     };

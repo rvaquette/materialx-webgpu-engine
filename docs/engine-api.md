@@ -61,7 +61,13 @@ interface EngineCapture {
 
 // src/engine.ts
 type EngineCaptureOptions = | { backend?: 'raster'; samples?: never; shutter?: never }
-  | { backend: 'pathtracing'; samples: number; shutter?: EngineShutter };
+  | {
+    backend: 'pathtracing'; samples: number; shutter?: EngineShutter;
+    /** Denoise the beauty capture. */
+    denoise?: boolean;
+    /** Progress through preparation, sampling and optional denoising. */
+    onProgress?: (progress: PathTraceCaptureProgress) => void;
+  };
 
 // src/engine.ts
 interface EngineDeviceLoss {
@@ -157,6 +163,11 @@ interface EngineRuntimeAssets {
 }
 
 // src/engine.ts
+interface EngineSceneLoadOptions {
+  editableParameters?: boolean;
+}
+
+// src/engine.ts
 interface EngineShutter {
   open: number;
   close: number;
@@ -238,7 +249,7 @@ class MaterialXEngine {
   readonly gpuMemory: EngineGpuMemory;
   exportDiagnostics(): string;
   telemetry(): TelemetrySnapshot | undefined;
-  loadUsd(entry: string | URL): Promise<void>;
+  loadUsd(entry: string | URL, options?: EngineSceneLoadOptions): Promise<void>;
   readonly objects: readonly EngineObject[];
   readonly isCompiledScene: boolean;
   readonly timeline: EngineTimeline | undefined;
@@ -257,6 +268,13 @@ class MaterialXEngine {
   render(options?: EngineRenderOptions): Promise<void>;
   capture(options?: EngineCaptureOptions): Promise<EngineCapture>;
   dispose(): void;
+}
+
+// src/render/viewer.ts
+interface PathTraceCaptureProgress {
+  phase: "preparing" | "sampling" | "denoising";
+  fraction: number;
+  detail?: string;
 }
 
 // src/render/viewer.ts

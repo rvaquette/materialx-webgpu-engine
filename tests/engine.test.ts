@@ -150,9 +150,12 @@ describe('MaterialXEngine', () => {
     expect(texture.destroy).toHaveBeenCalledTimes(2);
     await expect(engine.capture({ backend: 'pathtracing', samples: 1.5 })).rejects.toThrow('samples must be an integer');
     await engine.capture({ backend: 'pathtracing', samples: 7 });
-    expect(viewer.renderPathTraceTo).toHaveBeenCalledExactlyOnceWith(view, 7);
+    expect(viewer.renderPathTraceTo).toHaveBeenCalledExactlyOnceWith(view, 7, undefined, undefined, false, undefined);
     await engine.capture({ backend: 'pathtracing', samples: 4, shutter: { open: 0, close: 1 } });
-    expect(viewer.renderPathTraceTo).toHaveBeenLastCalledWith(view, 4, { open: 0, close: 1 });
+    expect(viewer.renderPathTraceTo).toHaveBeenLastCalledWith(view, 4, { open: 0, close: 1 }, undefined, false, undefined);
+    const onProgress = vi.fn();
+    await engine.capture({ backend: 'pathtracing', samples: 32, denoise: true, onProgress });
+    expect(viewer.renderPathTraceTo).toHaveBeenLastCalledWith(view, 32, undefined, undefined, true, onProgress);
     expect(viewer.renderRasterTo).toHaveBeenCalledTimes(2);
     engine.dispose();
     expect(device.destroy).not.toHaveBeenCalled();
@@ -168,6 +171,8 @@ describe('MaterialXEngine', () => {
     expect(onStatus).toHaveBeenCalledWith(status);
     await engine.loadUsd(new URL('https://example.test/scene.usda'));
     expect(viewer.load).toHaveBeenCalledWith('https://example.test/scene.usda');
+    await engine.loadUsd('shared.usda', { editableParameters: false });
+    expect(viewer.load).toHaveBeenLastCalledWith('shared.usda', undefined, undefined, { editableParameters: false });
     await engine.render({ backend: 'pathtracing', targetNoise: 0.02 });
     expect(viewer.setPathTracingLimits).toHaveBeenCalledWith({
       stopOnConvergence: true, targetRelativeError: 0.02, timeBudgetSeconds: 0,
