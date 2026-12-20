@@ -72,6 +72,7 @@ describe('Playground selection composition', () => {
     expect(cameras.map(camera => camera.path)).toEqual(['/World/siteCam']);
     expect(cameras[0]!.aspectRatio).toBeCloseTo(16 / 9, 4);
     expect(cameras[0]!.focalLength).toBeCloseTo(52.061, 3);
+    expect(cameras[0]!.exposure).toBe(-1);
     expect(cameras[0]!.transform[12]).toBeCloseTo(30.55, 2);
   });
 });

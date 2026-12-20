@@ -43,6 +43,7 @@ over "World"
     {
         float2 clippingRange = (1, 10000)
         float focalLength = 52.061
+        float exposure = -1
         float horizontalAperture = 51.4287
         float verticalAperture = 28.9286
         float focusDistance = 102
