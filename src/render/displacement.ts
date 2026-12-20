@@ -14,6 +14,7 @@ import { emitWgsl, lowerExprs } from '../compiler/wgsl.ts';
 import { createImageSampler, type ImageSampler } from './pathtracing/texture-sample.ts';
 import { packParameterUniforms } from './material-parameters.ts';
 import { imageSamplerDescriptor } from '../assets/samplers.ts';
+import { canonicalColorSpace } from '../compiler/color-transforms.ts';
 
 const DISPLACEMENT_COMPUTE_MIN_VERTICES = 4096;
 const DISPLACEMENT_COMPUTE_WORKGROUP_SIZE = 64;
@@ -205,7 +206,7 @@ async function computeDisplacementOffsets(
     if (sampler?.addressU === 'constant' || sampler?.addressV === 'constant') return undefined;
     return {
       binding, image, pixels,
-      format: (binding.colorSpace ?? image.colorSpace) === 'srgb_texture'
+      format: canonicalColorSpace(binding.colorSpace ?? image.colorSpace ?? '') === 'srgb_texture'
         ? 'rgba8unorm-srgb' as const : 'rgba8unorm' as const,
     };
   });

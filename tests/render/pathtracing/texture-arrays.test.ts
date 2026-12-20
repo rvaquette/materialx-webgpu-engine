@@ -4,6 +4,7 @@ import { buildMaterialDispatch } from '../../../src/render/pathtracing/material-
 import type { PtDeviceBindings } from '../../../src/render/pathtracing/device-bindings.ts';
 import { packPtTextureArrays } from '../../../src/render/pathtracing/texture-arrays.ts';
 import { pathTraceComputeWgsl } from '../../../src/render/pathtracing/compute.ts';
+import { udimLayerIndex } from '../../../src/assets/udim.ts';
 
 function fixture(count = 3) {
   const dispatch = buildMaterialDispatch([]);
@@ -78,6 +79,33 @@ describe('path-tracer texture arrays', () => {
     expect(result.dispatch.preludes.join('\n')).toContain('textureLoad(pt_array_0, vec2i(floor(uv)), 1, 0).r');
     expect(result.dispatch.preludes.join('\n')).toContain('if (mapped == 0u) { return fallback; }');
     expect(pathTraceComputeWgsl({ dispatch: result.dispatch })).toContain('var pt_array_0: texture_2d_array<u32>');
+  });
+
+  it('packs UDIM color arrays into one array and shifts their lookup maps to each layer range', () => {
+    const { dispatch, bindings } = fixture(4);
+    const tile = (value: number) => ({
+      kind: 'pixels' as const, componentType: 'uint8' as const, channels: 4 as const, width: 1, height: 1,
+      colorSpace: 'srgb_tx', data: new Uint8Array([value, 0, 0, 255]),
+    });
+    bindings.images[0] = { ...tile(1), udim: [{ tile: 1001, image: tile(1) }, { tile: 1002, image: tile(2) }] };
+    bindings.images[1] = { ...tile(3), udim: [{ tile: 1011, image: tile(3) }] };
+    const kinds = ['udim', 'udim-index', 'udim', 'udim-index'] as const;
+    const handles = ['color_a', 'color_a_udim_index', 'color_b', 'color_b_udim_index'];
+    bindings.textures.forEach((t, i) => {
+      Object.assign(t, { handle: handles[i], textureKind: kinds[i], imageIndex: i >> 1, format: i % 2 ? 'r32uint' : 'rgba8unorm-srgb' });
+      Object.assign(dispatch.textures[i]!, { handle: handles[i], textureKind: kinds[i] });
+    });
+    dispatch.dispatcherWgsl = 'mx_sample_udim(color_a, color_a_udim_index, samp, uv, 0.0, f)\n'
+      + 'mx_sample_udim(color_b, color_b_udim_index, samp, uv, 0.0, f)';
+    dispatch.opacityDispatcherWgsl = '';
+    const result = packPtTextureArrays(dispatch, bindings, 256);
+    expect(result.bindings.textures.map(t => [t.textureKind, t.arrayImages, t.udimLayerOffsets]))
+      .toEqual([['array', [0, 1], undefined], ['index-array', [0, 1], [0, 2]]]);
+    expect(result.dispatch.dispatcherWgsl).toBe(
+      'pt_array_1_layer_0(pt_array_0, samp, uv, 0.0, f)\npt_array_1_layer_1(pt_array_0, samp, uv, 0.0, f)');
+    expect(udimLayerIndex(bindings.images[1]!, 2)[10]).toBe(3);
+    expect(packPtTextureArrays(dispatch, bindings, 2).bindings.textures.map(t => t.textureKind))
+      .toEqual(['udim', 'index-array', 'udim']);
   });
 
   it('reports unsupported texture operations rather than emitting dangling bindings', () => {

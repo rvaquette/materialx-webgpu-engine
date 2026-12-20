@@ -100,11 +100,21 @@ export const COLORSPACE_TO_TRANSFORM_NODE: ReadonlyMap<string, string | null> = 
   ['srgb_ap1_scene', 'srgb_ap1_scene_to_lin_rec709'],
 ]);
 
+/** OCIO config aliases (ACES studio/cg configs) for MaterialX colorspace names. */
+const COLORSPACE_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['srgb_tx', 'srgb_texture'],
+]);
+
+export function canonicalColorSpace(colorSpace: string): string {
+  return COLORSPACE_ALIASES.get(colorSpace) ?? colorSpace;
+}
+
 export function colorSpaceTransform(colorSpace: string): ColorTransform | null {
-  if (!COLORSPACE_TO_LIN_REC709.has(colorSpace)) {
+  const canonical = canonicalColorSpace(colorSpace);
+  if (!COLORSPACE_TO_LIN_REC709.has(canonical)) {
     throw new Error(`Unsupported MaterialX image colorspace '${colorSpace}'.`);
   }
-  return COLORSPACE_TO_LIN_REC709.get(colorSpace)!;
+  return COLORSPACE_TO_LIN_REC709.get(canonical)!;
 }
 
 export function transformColor(color: readonly number[], transform: ColorTransform): number[] {

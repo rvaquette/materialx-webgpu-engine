@@ -266,6 +266,19 @@ its pencils, cardboard, hotglue and lids branches are hidden. The standalone
 tape scene is not included. The viewer lists this composition as
 **OpenPBR Shader Playground - Selection 2 (8 groups)**.
 
+`playground_site_view.usda` reproduces the image shown by the OpenPBR Shader
+Playground site. It composes the 25 groups visible from that viewpoint (all
+groups except `sneakers`, outside the frame, and `crmpledPaper`, hidden in the
+source), keeping `wallsFloor` and `dresser` for shadows and bounces. Its
+`/World/siteCam` camera is `renderCam_mainCU` recalibrated on the site image:
+16:9 aperture and a ~52 mm focal length; render it at a 16:9 resolution.
+The red draped fabric seen on the right of the site image is absent: the source
+only binds `drapedFabric` to `/World/drappedFabric_geo`, which no layer defines.
+The viewer lists it as **OpenPBR Shader Playground - Site view (25 groups)**.
+
+The Playground materials declare color textures in `srgb_tx`, the OCIO/ACES
+alias of `srgb_texture`; the engine treats both names identically.
+
 The scene selector lists `scenes/OpenPBRShaderPlayground/*_grp/*_grp.usda`.
 `npm run build` copies the entire `OpenPBRShaderPlayground` directory into
 `dist/scenes`, preserving the relative paths of referenced USD geometry,

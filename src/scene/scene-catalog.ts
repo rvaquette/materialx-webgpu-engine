@@ -95,6 +95,7 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
   ...gltfScenes,
   { label: 'OpenPBR Shader Playground - Selection (9 groups)', entry: './scenes/OpenPBRShaderPlayground/playground_selection.usda' },
   { label: 'OpenPBR Shader Playground - Selection 2 (8 groups)', entry: './scenes/OpenPBRShaderPlayground/playground_selection_2.usda' },
+  { label: 'OpenPBR Shader Playground - Site view (25 groups)', entry: './scenes/OpenPBRShaderPlayground/playground_site_view.usda' },
   ...openPbrScenes,
 ];
 

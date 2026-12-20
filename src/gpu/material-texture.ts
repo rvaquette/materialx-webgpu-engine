@@ -10,16 +10,19 @@ type MaterialTextureDevice = Pick<GPUDevice, 'createTexture'> & {
   queue: Pick<GPUQueue, 'writeTexture'>;
 };
 
-/** Upload compatible views as separate layers, preserving their original pixels. */
+/** Upload compatible views as separate layers, preserving their original pixels.
+ *  UDIM color images contribute all their tiles, in tile order. */
 export function uploadMaterialImageArray(
   device: MaterialTextureDevice, images: readonly (DecodedPixelImage | undefined)[],
-  format: GPUTextureFormat, index = false, colorSpace?: string,
+  format: GPUTextureFormat, index = false, colorSpace?: string, udimLayerOffsets?: readonly number[],
 ): GPUTexture {
   const first = images[0];
   if (!first || images.some(image => !image)) throw new Error('Texture array requires decoded images.');
-  const uploadImages = !index && colorSpace && format === 'rgba16float'
+  const convertedImages = !index && colorSpace && format === 'rgba16float'
     ? images.map(image => isPlaceholderImage(image) ? float16PlaceholderImage(image!) : convertColorImageToLinearRec709(image!, colorSpace))
     : images;
+  const uploadImages = index ? convertedImages
+    : convertedImages.flatMap(image => image!.udim ? image!.udim.map(tile => tile.image) : [image]);
   const width = index ? UDIM_COLUMNS : first.width;
   const height = index ? UDIM_ROWS : first.height;
   if (width > device.limits.maxTextureDimension2D || height > device.limits.maxTextureDimension2D
@@ -42,7 +45,7 @@ export function uploadMaterialImageArray(
   });
   try {
     uploadImages.forEach((image, layer) => {
-      const data = index ? udimLayerIndex(image!)
+      const data = index ? udimLayerIndex(image!, udimLayerOffsets?.[layer] ?? 0)
         : isPlaceholderImage(image) && format === 'rgba16float' ? float16Placeholder(width * height)
         : isPlaceholderImage(image) ? placeholderPixels(image!, format) : image!.data;
       device.queue.writeTexture({ texture, origin: [0, 0, layer] }, data,
@@ -62,6 +65,7 @@ export function uploadMaterialImage(
   format: GPUTextureFormat,
   textureKind?: WgslBinding['textureKind'],
   colorSpace?: string,
+  udimLayerOffset = 0,
 ): GPUTexture {
   if (textureKind && !image?.udim?.length) throw new Error('UDIM texture requires decoded tiles.');
   const isIndex = textureKind === 'udim-index';
@@ -93,7 +97,7 @@ export function uploadMaterialImage(
   });
   try {
     if (isIndex) {
-      device.queue.writeTexture({ texture }, udimLayerIndex(image!), { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1]);
+      device.queue.writeTexture({ texture }, udimLayerIndex(image!, udimLayerOffset), { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1]);
     } else {
       images.forEach((pixels, layer) => {
         if (pixels?.channels === 4) {

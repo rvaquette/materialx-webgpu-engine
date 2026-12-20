@@ -1,0 +1,53 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 0.01
+    upAxis = "Y"
+    startTimeCode = 0
+    endTimeCode = 100
+    framesPerSecond = 30
+    timeCodesPerSecond = 30
+    subLayers = [
+        @chairA_grp/chairA_grp.usda@,
+        @chairB_grp/chairB_grp.usda@,
+        @plane_grp/plane_grp.usda@,
+        @mug_grp/mug_grp.usda@,
+        @coloredPencils_grp/coloredPencils_grp.usda@,
+        @tube_mug_grp/tube_mug_grp.usda@,
+        @tape_grp/tape_grp.usda@,
+        @tube_grp/tube_grp.usda@,
+        @masonJar_grp/masonJar_grp.usda@,
+        @paintBrushes_grp/paintBrushes_grp.usda@,
+        @meetMAT_grp/meetMAT_grp.usda@,
+        @orangeJuice_grp/orangeJuice_grp.usda@,
+        @lamp_grp/lamp_grp.usda@,
+        @paper_grp/paper_grp.usda@,
+        @paintSpill_grp/paintSpill_grp.usda@,
+        @paintSpill_scrnRT_grp/paintSpill_scrnRT_grp.usda@,
+        @stars_grp/stars_grp.usda@,
+        @stringLights_grp/stringLights_grp.usda@,
+        @powerPlug_grp/powerPlug_grp.usda@,
+        @outlet_grp/outlet_grp.usda@,
+        @towel_grp/towel_grp.usda@,
+        @books_grp/books_grp.usda@,
+        @octopus_grp/octopus_grp.usda@,
+        @dresser_grp/dresser_grp.usda@,
+        @wallsFloor_grp/wallsFloor_grp.usda@
+    ]
+)
+
+over "World"
+{
+    # renderCam_mainCU recalibrated on the OpenPBR Shader Playground site image (16:9, ~52 mm).
+    def Camera "siteCam"
+    {
+        float2 clippingRange = (1, 10000)
+        float focalLength = 52.061
+        float horizontalAperture = 51.4287
+        float verticalAperture = 28.9286
+        float focusDistance = 102
+        token projection = "perspective"
+        matrix4d xformOp:transform = ( (0.914118206, -0.0197285536, -0.404967517, 0), (-0.0378321673, 0.990307385, -0.133641349, 0), (0.403678873, 0.137484789, 0.904511636, 0), (30.5508653, 20.7714733, 89.5546298, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+}

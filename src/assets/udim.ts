@@ -77,11 +77,12 @@ export async function decodeUdimImage(
   return { ...first, udim: layers };
 }
 
-/** Zero means no tile; populated entries store the array layer plus one. */
-export function udimLayerIndex(image: DecodedPixelImage): Uint32Array {
+/** Zero means no tile; populated entries store the array layer plus one, shifted by
+ *  `layerOffset` when the tiles sit inside a larger packed array. */
+export function udimLayerIndex(image: DecodedPixelImage, layerOffset = 0): Uint32Array {
   if (!image.udim?.length) throw new Error('Missing decoded UDIM tiles.');
   const index = new Uint32Array(UDIM_COLUMNS * UDIM_ROWS);
-  image.udim.forEach(({ tile }, layer) => { index[tile - 1001] = layer + 1; });
+  image.udim.forEach(({ tile }, layer) => { index[tile - 1001] = layerOffset + layer + 1; });
   return index;
 }
 

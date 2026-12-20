@@ -1,12 +1,12 @@
 import type { DecodedPixelImage } from './images.ts';
-import { colorSpaceTransform, transformColor } from '../compiler/color-transforms.ts';
+import { canonicalColorSpace, colorSpaceTransform, transformColor } from '../compiler/color-transforms.ts';
 
 export type MaterialColorTextureFormat = 'rgba8unorm' | 'rgba8unorm-srgb' | 'rgba16float';
 
 export function materialColorTextureFormat(colorSpace?: string): MaterialColorTextureFormat {
   if (!colorSpace) return 'rgba8unorm';
   const transform = colorSpaceTransform(colorSpace);
-  if (colorSpace === 'srgb_texture') return 'rgba8unorm-srgb';
+  if (canonicalColorSpace(colorSpace) === 'srgb_texture') return 'rgba8unorm-srgb';
   return transform ? 'rgba16float' : 'rgba8unorm';
 }
 
@@ -57,7 +57,7 @@ export function convertColorImageToLinearRec709(
   colorSpace: string,
 ): DecodedPixelImage {
   const transform = colorSpaceTransform(colorSpace);
-  if (!transform || colorSpace === 'srgb_texture') return image;
+  if (!transform || canonicalColorSpace(colorSpace) === 'srgb_texture') return image;
 
   const convert = (source: DecodedPixelImage): DecodedPixelImage => {
     if (source.channels !== 4 || source.data.length !== source.width * source.height * 4) {

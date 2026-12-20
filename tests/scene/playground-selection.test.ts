@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { importUsdStage } from '../../src/usd/importer.ts';
 import { importLights } from '../../src/usd/lights.ts';
+import { importCameras } from '../../src/usd/cameras.ts';
 
 describe('Playground selection composition', () => {
   it('composes the second selection with the airplane tape and masks unselected airplane branches', async () => {
@@ -47,5 +48,23 @@ describe('Playground selection composition', () => {
     }
     expect(importLights(scene)).toHaveLength(6);
     expect(scene.prims.has('/World/Looks')).toBe(true);
+  });
+
+  it('composes the site view with its calibrated 16:9 camera as the scene camera', async () => {
+    const root = 'scenes\\OpenPBRShaderPlayground\\';
+    const scene = await importUsdStage('playground_site_view.usda', {
+      reader: { read: async uri => readFileSync(root + uri.replaceAll('/', '\\'), 'utf8') },
+    });
+    expect(scene.stage.subLayers).toHaveLength(25);
+    for (const group of ['chairA_grp', 'chairB_grp', 'plane_grp', 'mug_grp', 'orangeJuice_grp', 'wallsFloor_grp']) {
+      expect(scene.prims.get(`/World/${group}`)?.references, group).toHaveLength(1);
+    }
+    for (const group of ['sneakers_grp', 'crmpledPaper_grp']) expect(scene.prims.has(`/World/${group}`)).toBe(false);
+    expect(importLights(scene)).toHaveLength(6);
+    const cameras = importCameras(scene);
+    expect(cameras.map(camera => camera.path)).toEqual(['/World/siteCam']);
+    expect(cameras[0]!.aspectRatio).toBeCloseTo(16 / 9, 4);
+    expect(cameras[0]!.focalLength).toBeCloseTo(52.061, 3);
+    expect(cameras[0]!.transform[12]).toBeCloseTo(30.55, 2);
   });
 });

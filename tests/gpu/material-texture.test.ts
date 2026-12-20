@@ -61,18 +61,23 @@ describe('UDIM GPU uploads', () => {
       limits: { maxTextureDimension2D: 8192, maxTextureArrayLayers: 256 },
       createTexture: vi.fn(() => texture), queue: { writeTexture: vi.fn() },
     };
-    const second = { ...image, data: new Uint8Array([0, 255, 0, 255]) };
-    uploadMaterialImageArray(device, [image, second], 'rgba8unorm-srgb');
+    const { udim: tiles, ...plain } = image;
+    const second = { ...plain, data: new Uint8Array([0, 255, 0, 255]) };
+    uploadMaterialImageArray(device, [plain, second], 'rgba8unorm-srgb');
     expect(device.createTexture).toHaveBeenLastCalledWith({ size: [1, 1, 2], format: 'rgba8unorm-srgb', usage: 6 });
     expect(device.queue.writeTexture.mock.calls[0]![1]).toBe(image.data);
     expect(device.queue.writeTexture.mock.calls[1]![1]).toBe(second.data);
     expect(device.queue.writeTexture.mock.calls[1]![0].origin).toEqual([0, 0, 1]);
     const indexSecond = { ...second, udim: [{ tile: 1003, image: second }] };
-    uploadMaterialImageArray(device, [image, indexSecond], 'r32uint', true);
+    uploadMaterialImageArray(device, [image, indexSecond], 'r32uint', true, undefined, [0, 2]);
     expect(device.createTexture).toHaveBeenLastCalledWith({ size: [10, 100, 2], format: 'r32uint', usage: 6 });
     expect(device.queue.writeTexture.mock.calls[2]![1][11]).toBe(2);
-    expect(device.queue.writeTexture.mock.calls[3]![1][2]).toBe(1);
+    expect(device.queue.writeTexture.mock.calls[3]![1][2]).toBe(3);
     expect(device.queue.writeTexture.mock.calls[3]![1][11]).toBe(0);
+    uploadMaterialImageArray(device, [image, indexSecond], 'rgba8unorm');
+    expect(device.createTexture).toHaveBeenLastCalledWith({ size: [1, 1, 3], format: 'rgba8unorm', usage: 6 });
+    expect(device.queue.writeTexture.mock.calls.slice(4).map(call => call[1]))
+      .toEqual([tiles![0]!.image.data, tiles![1]!.image.data, second.data]);
     expect(() => uploadMaterialImageArray(device, [image, { ...second, width: 2 }], 'rgba8unorm')).toThrow('Incompatible');
     expect(() => uploadMaterialImageArray(device, [undefined], 'rgba8unorm')).toThrow('decoded');
     device.limits.maxTextureArrayLayers = 1;

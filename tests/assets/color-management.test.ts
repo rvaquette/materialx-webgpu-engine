@@ -38,4 +38,14 @@ describe('MaterialX texture color management', () => {
     expect(convertColorImageToLinearRec709(image, 'data')).toBe(image);
     expect(() => materialColorTextureFormat('unknown')).toThrow(/Unsupported MaterialX image colorspace/);
   });
+
+  it('treats the OCIO srgb_tx alias as srgb_texture', () => {
+    const image = {
+      kind: 'pixels' as const, data: new Uint8Array([128, 64, 32, 255]), componentType: 'uint8' as const,
+      channels: 4 as const, width: 1, height: 1, colorSpace: 'srgb_tx',
+    };
+    expect(materialColorTextureFormat('srgb_tx')).toBe('rgba8unorm-srgb');
+    expect(convertColorImageToLinearRec709(image, 'srgb_tx')).toBe(image);
+    expect(colorSpaceTransform('srgb_tx')).toEqual(colorSpaceTransform('srgb_texture'));
+  });
 });

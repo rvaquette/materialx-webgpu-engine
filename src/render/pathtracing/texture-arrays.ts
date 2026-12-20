@@ -3,14 +3,43 @@ import type { WgslBinding } from '../../compiler/wgsl.ts';
 import type { PtDeviceBindings, PtTextureBinding } from './device-bindings.ts';
 import type { PtMaterialDispatch } from './material-variant.ts';
 
-/** Pack only equal-sized, equal-format views. No resampling or color conversion. */
+/** Pack only equal-sized, equal-format views. No resampling or color conversion.
+ *  UDIM color arrays with matching tiles share one array: each keeps a contiguous
+ *  layer range and its lookup map stores the shifted layers (`udimLayerOffsets`),
+ *  so `mx_sample_udim` and the packed lookup helpers are unchanged. */
 export function packPtTextureArrays(
   dispatch: PtMaterialDispatch, bindings: PtDeviceBindings, maxLayers: number,
 ): { dispatch: PtMaterialDispatch; bindings: PtDeviceBindings } {
   if (!Number.isInteger(maxLayers) || maxLayers < 1) throw new Error('Invalid texture array layer limit.');
   const groups = new Map<string, PtTextureBinding[]>();
   const singles: PtTextureBinding[][] = [];
+  const udimGroups = new Map<string, { textures: PtTextureBinding[]; layers: number }>();
+  const udimGrouped = new Map<PtTextureBinding, PtTextureBinding[]>();
+  const udimOffsets = new Map<string, number>();
   for (const texture of bindings.textures) {
+    if (texture.textureKind !== 'udim') continue;
+    const tiles = bindings.images[texture.imageIndex]?.udim;
+    const first = tiles?.[0]?.image;
+    if (!first || tiles.length > maxLayers
+      || !tiles.every(({ image }) => image.componentType === 'uint8' && image.channels === 4
+        && image.width === first.width && image.height === first.height)) continue;
+    const key = JSON.stringify([texture.format, texture.colorSpace ?? '', first.width, first.height]);
+    let group = udimGroups.get(key);
+    if (!group || group.layers + tiles.length > maxLayers) {
+      group = { textures: [], layers: 0 };
+      udimGroups.set(key, group);
+    }
+    udimOffsets.set(`${texture.handle}_udim_index`, group.layers);
+    group.layers += tiles.length;
+    group.textures.push(texture);
+    udimGrouped.set(texture, group.textures);
+  }
+  for (const texture of bindings.textures) {
+    const udimGroup = udimGrouped.get(texture);
+    if (udimGroup) {
+      if (udimGroup[0] === texture) singles.push(udimGroup);
+      continue;
+    }
     const image = bindings.images[texture.imageIndex];
     const index = texture.textureKind === 'udim-index';
     const eligible = image && (index || !texture.textureKind)
@@ -41,18 +70,26 @@ export function packPtTextureArrays(
     const first = group[0]!;
     const binding = packed.length;
     const original = dispatch.textures.find(texture => texture.binding === first.binding)!;
+    const offsets = group.map(texture => udimOffsets.get(texture.handle) ?? 0);
+    const shifted = offsets.some(offset => offset > 0) ? { udimLayerOffsets: offsets } : {};
     if (group.length === 1) {
       textures.push({ ...original, binding });
-      packed.push({ ...first, binding });
+      packed.push({ ...first, binding, ...shifted });
+      continue;
+    }
+    const handle = `pt_array_${binding}`;
+    if (first.textureKind === 'udim') {
+      textures.push({ ...original, binding, handle, textureKind: 'array' });
+      packed.push({ ...first, binding, handle, textureKind: 'array', arrayImages: group.map(texture => texture.imageIndex) });
+      for (const texture of group) replace(new RegExp(`\\b${escapeRegExp(texture.handle)}\\b`, 'g'), handle);
       continue;
     }
     const index = first.textureKind === 'udim-index';
-    const handle = `pt_array_${binding}`;
     const textureKind = index ? 'index-array' : 'array';
     textures.push({ ...original, binding, handle, textureKind });
-    packed.push({ ...first, binding, handle, textureKind, arrayImages: group.map(texture => texture.imageIndex) });
+    packed.push({ ...first, binding, handle, textureKind, arrayImages: group.map(texture => texture.imageIndex), ...shifted });
     group.forEach((texture, layer) => {
-      const escaped = texture.handle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escaped = escapeRegExp(texture.handle);
       const helper = `pt_array_${binding}_layer_${layer}`;
       if (index) {
         replace(new RegExp(`\\bmx_sample_udim\\(\\s*([^,]+),\\s*${escaped}\\s*,`, 'g'), `${helper}($1,`);
@@ -79,6 +116,7 @@ fn ${helper}_dimensions(level: i32) -> vec2u { return textureDimensions(${handle
   const registry = {
     ...dispatch.textureRegistry, textures, textureImage: packed.map(texture => texture.imageIndex),
     textureArrayImages: packed.map(texture => texture.arrayImages),
+    textureUdimLayerOffsets: packed.map(texture => texture.udimLayerOffsets),
   };
   return {
     dispatch: {
@@ -88,4 +126,8 @@ fn ${helper}_dimensions(level: i32) -> vec2u { return textureDimensions(${handle
     },
     bindings: { ...bindings, textures: packed },
   };
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

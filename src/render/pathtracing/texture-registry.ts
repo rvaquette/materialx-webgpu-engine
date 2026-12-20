@@ -25,6 +25,8 @@ export interface PtTextureRegistry {
   textureImage: number[];
   /** Packed array-layer image indices, aligned with textures when arrays are enabled. */
   textureArrayImages?: (readonly number[] | undefined)[];
+  /** UDIM lookup layer shifts into packed color arrays, aligned with textures. */
+  textureUdimLayerOffsets?: (readonly number[] | undefined)[];
   /** Shared resources use one binding; variant source handles are remapped. */
   bindingAliases?: ReadonlyMap<string, string>;
 }

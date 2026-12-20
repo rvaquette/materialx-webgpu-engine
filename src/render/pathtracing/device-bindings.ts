@@ -62,8 +62,11 @@ export interface PtTextureBinding {
   format: MaterialColorTextureFormat | 'r32uint';
   colorSpace?: string;
   textureKind?: WgslBinding['textureKind'];
-  /** Image indices in array-layer order; absent for ordinary and UDIM bindings. */
+  /** Image indices in array-layer order (UDIM images expand to their tiles); absent for ordinary and UDIM bindings. */
   arrayImages?: number[];
+  /** UDIM lookup maps only: layer shift of each map (aligned with `arrayImages`, or one entry)
+   *  into its packed color array. */
+  udimLayerOffsets?: number[];
 }
 
 export interface PtSamplerBinding {
@@ -242,6 +245,7 @@ export async function buildPtDeviceBindings(
     ...(t.colorSpace !== undefined ? { colorSpace: t.colorSpace } : {}),
     ...(t.textureKind !== undefined ? { textureKind: t.textureKind } : {}),
     ...(registry.textureArrayImages?.[i] ? { arrayImages: [...registry.textureArrayImages[i]!] } : {}),
+    ...(registry.textureUdimLayerOffsets?.[i] ? { udimLayerOffsets: [...registry.textureUdimLayerOffsets[i]!] } : {}),
   }));
   const samplers: PtSamplerBinding[] = registry.samplers.map((s) => ({
     binding: s.binding,

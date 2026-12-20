@@ -205,11 +205,11 @@ describe('buildMaterialDispatch opacity-only dispatcher', () => {
       })),
     };
     const packed = packPtTextureArrays(dispatch, bindings, 256);
-    expect(packed.dispatch.textures).toHaveLength(udim ? 3 : 1);
+    expect(packed.dispatch.textures).toHaveLength(udim ? 2 : 1);
     expect(packed.dispatch.opacityDispatcherWgsl).toContain('pt_array_');
     expect(packed.dispatch.dispatcherWgsl).toContain('pt_array_');
     expect(packed.dispatch.samplers).toBe(dispatch.samplers);
-    for (const binding of bindings.textures.filter(t => udim ? t.textureKind === 'udim-index' : true)) {
+    for (const binding of bindings.textures) {
       expect(packed.dispatch.dispatcherWgsl).not.toContain(binding.handle);
       expect(packed.dispatch.opacityDispatcherWgsl).not.toContain(binding.handle);
     }

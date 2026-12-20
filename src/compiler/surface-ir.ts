@@ -8,7 +8,7 @@
 // map (surface input name -> IrRef) is consumed by T055d to fill a LayeredClosure.
 
 import { defaultDiagnosticSink, type DiagnosticSink } from '../core/diagnostics.ts';
-import { COLORSPACE_TO_TRANSFORM_NODE } from './color-transforms.ts';
+import { COLORSPACE_TO_TRANSFORM_NODE, canonicalColorSpace } from './color-transforms.ts';
 import type { ResolvedGraph, ResolvedInput } from '../materialx/graph.ts';
 import type {
   ResolvedSurface,
@@ -203,10 +203,11 @@ export function lowerValueInputsToIr(
 
   const colorSpaceRef = (ref: IrRef, type: IrType, colorSpace: string | undefined, typeName: string): IrRef => {
     if (!colorSpace || (typeName !== 'color3' && typeName !== 'color4')) return ref;
-    if (!COLORSPACE_TO_TRANSFORM_NODE.has(colorSpace)) {
+    const canonical = canonicalColorSpace(colorSpace);
+    if (!COLORSPACE_TO_TRANSFORM_NODE.has(canonical)) {
       throw new Error(`Unsupported MaterialX value colorspace '${colorSpace}'.`);
     }
-    const op = COLORSPACE_TO_TRANSFORM_NODE.get(colorSpace);
+    const op = COLORSPACE_TO_TRANSFORM_NODE.get(canonical);
     return op ? builder.add({ kind: 'call', type, op, args: [ref] }) : ref;
   };
 
