@@ -49,7 +49,6 @@
     <input name="fuzz_weight" type="float" value="1" />
     <input name="fuzz_roughness" type="float" value="0.3" />
     <input name="coat_weight" type="float" nodename="Coat_Weight" />
-    <input name="base_color" type="color3" value="0, 0.386506, 1" />
     <input name="coat_ior" type="float" value="1.5" />
     <input name="coat_roughness" type="float" value="0.2" />
     <input name="base_color" type="color3" nodename="BaseColor" />

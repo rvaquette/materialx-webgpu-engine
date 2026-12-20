@@ -875,12 +875,12 @@ describe('interactive viewer resource lifecycle', () => {
     expect(device.createComputePipelineAsync).toHaveBeenCalledTimes(2);
   });
 
-  it('frames imported local scenes from their bounds instead of using the fixed USD preview distance', async () => {
+  it.each(['imported', 'explicit'] as const)('frames %s scenes from their bounds instead of using the fixed USD preview distance', async (mode) => {
     const { viewer, loaded, device } = await setup();
     device.queue.writeBuffer.mockClear();
-    await viewer.load('scene.usda', new Map(), false, {
-      imported: { scene: loaded.scene, meshSource: { meshFor: () => undefined }, materialTexts: new Map() },
-    });
+    await viewer.load('scene.usda', new Map(), false, mode === 'imported'
+      ? { imported: { scene: loaded.scene, meshSource: { meshFor: () => undefined }, materialTexts: new Map() } }
+      : { frameFromBounds: true });
     const eye = [...device.queue.writeBuffer.mock.calls].reverse().find(call =>
       call[1] === 128 && call[2] instanceof Float32Array && call[2].length === 4)?.[2];
     expect(eye).toBeInstanceOf(Float32Array);
@@ -890,6 +890,21 @@ describe('interactive viewer resource lifecycle', () => {
     const radius = Math.hypot(...bounds.min.map((value, index) => bounds.max[index]! - value)) / 2;
     expect(Math.hypot(...Array.from(eye).slice(0, 3).map((value, index) => value - center[index]!)))
       .toBeCloseTo(2.4 * radius, 2);
+  });
+
+  it('keeps the USD camera when bounds framing is requested', async () => {
+    const { viewer, loaded } = await setup();
+    const transform = translation4(0, 0, 5);
+    const camera: SceneCamera = {
+      path: '/World/Camera', projection: 'perspective', focalLength: 50, horizontalAperture: 20,
+      verticalAperture: 15, horizontalApertureOffset: 0, verticalApertureOffset: 0,
+      clippingRange: [0.2, 200], transform, view: inverse4(transform), fovY: 0.8, aspectRatio: 4 / 3,
+      projectionMatrix: IDENTITY4,
+    };
+    (loaded.cameras as SceneCamera[]).push(camera);
+    await viewer.load('scene.usda', new Map(), false, { frameFromBounds: true });
+    expect(viewer.selectedCameraPath).toBe(camera.path);
+    expect(viewer.snapshotState().scene!.orbit.eye).toEqual([0, 0, 5]);
   });
 
   it('updates live uniforms without reload, GPU recompilation or geometry upload', async () => {

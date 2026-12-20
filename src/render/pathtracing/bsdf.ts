@@ -1037,7 +1037,7 @@ function coatOverBase(coat: CoatLayer, base: Lobe): Lobe {
   const coatLobe = dielectricLobe(coat.ior, coat.roughness);
   const refractive = coat.mode === 'smooth_coating' || coat.mode === 'rough_coating';
   const f0 = dielectricF0(coat.ior);
-  const schlick = (c: number): number => f0 + (1 - f0) * Math.pow(clamp01(1 - c), 5);
+  const schlick = (c: number): number => f0 + (1 - f0) * Math.pow(clamp01(1 - Math.abs(c)), 5);
   const coatProbability = (wo: V): number => Math.min(coatW * schlick(wo[2]), 0.95);
   const refractDirection = (direction: V, entering: boolean): V | null => {
     const side = direction[2] >= 0 ? 1 : -1;
@@ -1083,7 +1083,7 @@ function coatOverBase(coat: CoatLayer, base: Lobe): Lobe {
     eval: (wo, wi) => ev(wo as V, wi as V),
     sample(wo, rng) {
       const w = wo as V;
-      if (w[2] <= 0) return null;
+      if (w[2] === 0) return null;
       let s: BsdfSampleLocal | null;
       if (rng() < coatProbability(w)) {
         s = coatLobe.sample(w, rng);

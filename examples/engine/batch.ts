@@ -13,6 +13,7 @@ export interface BatchJob {
   height: number;
   capture: EngineCaptureOptions;
   staticMaterials?: boolean;
+  frameFromBounds?: boolean;
 }
 
 export interface BatchImage {
@@ -35,8 +36,10 @@ export async function renderBatch(job: BatchJob): Promise<{ object: string; imag
   const engine = await MaterialXEngine.createHeadless({ width: job.width, height: job.height });
   try {
     console.info('Chargement de la scène et des matériaux…');
-    await engine.loadUsd(new URL(job.scene, document.baseURI),
-      job.staticMaterials ? { editableParameters: false } : {});
+    await engine.loadUsd(new URL(job.scene, document.baseURI), {
+      ...(job.staticMaterials ? { editableParameters: false } : {}),
+      ...(job.frameFromBounds ? { frameFromBounds: true } : {}),
+    });
     const object = job.object ?? engine.objects[0]?.path;
     if (!object) throw new Error(`${job.scene} has no renderable object.`);
     if (!engine.objects.some(candidate => candidate.path === object)) {

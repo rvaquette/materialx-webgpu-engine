@@ -5,6 +5,13 @@ import { importLights } from '../../src/usd/lights.ts';
 import { importCameras } from '../../src/usd/cameras.ts';
 
 describe('Playground selection composition', () => {
+  it('binds the ceramic mug base color to its texture without a conflicting duplicate input', () => {
+    const material = readFileSync('scenes\\OpenPBRShaderPlayground\\mug_grp\\materials\\ceramicMug.mtlx', 'utf8');
+    const inputs = [...material.matchAll(/<input\s+name="base_color"[^>]*\/>/g)].map(match => match[0]);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toContain('nodename="BaseColor"');
+  });
+
   it('composes the second selection with the airplane tape and masks unselected airplane branches', async () => {
     const root = 'scenes\\OpenPBRShaderPlayground\\';
     const scene = await importUsdStage('playground_selection_2.usda', {

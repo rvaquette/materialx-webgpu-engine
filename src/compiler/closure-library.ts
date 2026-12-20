@@ -936,7 +936,7 @@ fn mx_fuzz_sample(ctx: MxLobeCtx, u: vec2f) -> MxBsdfSample {
 // assembler.
 fn mx_coat_fresnel(ior: f32, cosT: f32) -> f32 {
   let f0 = mx_dielectric_f0(ior);
-  let f = pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
+  let f = pow(clamp(1.0 - abs(cosT), 0.0, 1.0), 5.0);
   return f0 + (1.0 - f0) * f;
 }
 fn mx_coat_attenuation(coatW: f32, ior: f32, color: vec3f, wo: vec3f, wi: vec3f) -> vec3f {

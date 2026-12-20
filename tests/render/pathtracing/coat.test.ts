@@ -69,6 +69,32 @@ describe('dielectric coat layer (T056d)', () => {
     }
   });
 
+  it('transmits through a coated dielectric from both sides', () => {
+    const glass = layeredSurfaceBsdf({
+      opacity: 1,
+      lobes: [{ kind: 'dielectric_transmission', weight: 1, color: [1, 1, 1], roughness: 0.05, ior: 1.5 }],
+      coat: { weight: 1, color: [0.5, 1, 0.5], roughness: 0.1, ior: 1.7 },
+    });
+    for (const wo of [[0, 0, 1], [0, 0, -1]] as V[]) {
+      const wi: V = [0, 0, -wo[2]];
+      const evaluated = glass.eval(wo, wi);
+      expect(evaluated.pdf).toBeGreaterThan(0);
+      expect(evaluated.value[1]).toBeGreaterThan(0);
+      expect(evaluated.value[0] / evaluated.value[1]).toBeCloseTo(0.5, 6);
+      const rng = createPcg32(23);
+      let transmissions = 0;
+      for (let i = 0; i < 256; i++) {
+        const sample = glass.sample(wo, rng);
+        if (!sample || sample.wi[2] * wo[2] >= 0) continue;
+        const value = glass.eval(wo, sample.wi);
+        expect(sample.value[1]).toBeGreaterThan(0);
+        expect(sample.pdf).toBeCloseTo(value.pdf, 8);
+        transmissions++;
+      }
+      expect(transmissions).toBeGreaterThan(150);
+    }
+  });
+
   it('leaves the base untouched at coat weight 0 (non-regression)', () => {
     const base = layeredSurfaceBsdf(baseClosure());
     const coated0 = layeredSurfaceBsdf({

@@ -63,6 +63,8 @@ export interface HeadlessEngineOptions extends Omit<EngineOptions, 'orbitControl
 export interface EngineSceneLoadOptions {
   /** Defaults to true. False disables per-object parameter edits and animated material inputs. */
   editableParameters?: boolean;
+  /** Frame the scene bounds when it has no USD camera. */
+  frameFromBounds?: boolean;
 }
 
 export interface EngineCapture {
@@ -289,10 +291,11 @@ export class MaterialXEngine {
     this.#activity = 'load';
     try {
       this.#entry = String(entry);
-      if (this.#runtimeAssets || options.editableParameters !== undefined) {
+      if (this.#runtimeAssets || options.editableParameters !== undefined || options.frameFromBounds !== undefined) {
         await this.#viewer.load(String(entry), undefined, undefined, {
           ...(this.#runtimeAssets ? { runtimeAssets: this.#runtimeAssets } : {}),
           ...(options.editableParameters !== undefined ? { editableParameters: options.editableParameters } : {}),
+          ...(options.frameFromBounds !== undefined ? { frameFromBounds: options.frameFromBounds } : {}),
         });
       } else {
         await this.#viewer.load(String(entry));

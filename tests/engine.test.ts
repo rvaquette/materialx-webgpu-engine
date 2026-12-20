@@ -173,6 +173,10 @@ describe('MaterialXEngine', () => {
     expect(viewer.load).toHaveBeenCalledWith('https://example.test/scene.usda');
     await engine.loadUsd('shared.usda', { editableParameters: false });
     expect(viewer.load).toHaveBeenLastCalledWith('shared.usda', undefined, undefined, { editableParameters: false });
+    await engine.loadUsd('framed.usda', { editableParameters: false, frameFromBounds: true });
+    expect(viewer.load).toHaveBeenLastCalledWith('framed.usda', undefined, undefined, {
+      editableParameters: false, frameFromBounds: true,
+    });
     await engine.render({ backend: 'pathtracing', targetNoise: 0.02 });
     expect(viewer.setPathTracingLimits).toHaveBeenCalledWith({
       stopOnConvergence: true, targetRelativeError: 0.02, timeBudgetSeconds: 0,

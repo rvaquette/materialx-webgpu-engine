@@ -169,6 +169,9 @@ ce qui réduit le nombre de variantes compilées. L'équivalent API est
 inchangé ; ne pas activer ce mode si les matériaux sont animés ou doivent être
 modifiés par paramètre.
 
+Pour cadrer automatiquement une scène sans caméra USD, utiliser `--frame-scene`
+ou `loadUsd(url, { frameFromBounds: true })`. Une caméra USD reste prioritaire.
+
 ## Journal
 
 ### 0.2.0

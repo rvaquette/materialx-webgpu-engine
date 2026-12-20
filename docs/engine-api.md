@@ -165,6 +165,7 @@ interface EngineRuntimeAssets {
 // src/engine.ts
 interface EngineSceneLoadOptions {
   editableParameters?: boolean;
+  frameFromBounds?: boolean;
 }
 
 // src/engine.ts

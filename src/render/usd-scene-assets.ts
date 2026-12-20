@@ -525,6 +525,8 @@ export function applyObjectMaterialOverrides(
 
 export interface SceneLoadOptions {
   editableParameters?: boolean;
+  /** Frame scene bounds when no USD camera is present. */
+  frameFromBounds?: boolean;
   /** The in-memory source differs from the original project scene reference. */
   structuralEdits?: boolean;
   runtimeAssets?: RuntimeAssetUrls;

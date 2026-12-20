@@ -2183,7 +2183,7 @@ export class InteractiveViewer {
     if (camera) {
       this.#orbitFromSceneCamera(camera, center);
     } else {
-      if (options.imported) {
+      if (options.imported || options.frameFromBounds) {
         const radius = Math.max(1e-6, Math.hypot(
           bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2],
         ) / 2);

@@ -5,12 +5,13 @@ import { parseArgs } from 'node:util';
 import { openExportSession, root } from './export-browser-session.mjs';
 
 const HELP = `Usage: npm run render:engine -- [--scene scene.usda] [--material a.mtlx ...] [--object /World/Prim]
-  [--backend raster|pathtracing] [--samples 16] [--denoise] [--static-materials] [--width 256] [--height 256] [--out renders]
+  [--backend raster|pathtracing] [--samples 16] [--denoise] [--static-materials] [--frame-scene] [--width 256] [--height 256] [--out renders]
 
 Renders the scene with its USD materials, then once per --material on --object (the first object by
 default), through MaterialXEngine.createHeadless() and capture() in headless Chrome/Edge (MX_CHROME).
 --denoise denoises path-traced captures.
 --static-materials shares original materials; material parameters and material animation are disabled.
+--frame-scene frames the scene bounds when no USD camera is present.
 Scene and material paths are relative to the project; PNG files are written to --out.`;
 
 function projectPath(path, label) {
@@ -35,6 +36,7 @@ async function main() {
     samples: { type: 'string', default: '16' },
     denoise: { type: 'boolean', default: false },
     'static-materials': { type: 'boolean', default: false },
+    'frame-scene': { type: 'boolean', default: false },
     width: { type: 'string', default: '256' },
     height: { type: 'string', default: '256' },
     out: { type: 'string', default: 'renders' },
@@ -57,6 +59,7 @@ async function main() {
   try {
     const job = { scene: session.url(scene), materials: materials.map(session.url), width, height, capture,
       ...(values['static-materials'] ? { staticMaterials: true } : {}),
+      ...(values['frame-scene'] ? { frameFromBounds: true } : {}),
       ...(values.object ? { object: values.object } : {}) };
     const result = await session.call('renderBatch', [job], 30 * 60 * 1000);
     await mkdir(out, { recursive: true });
