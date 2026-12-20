@@ -16,6 +16,14 @@ export const SWIFTSHADER_ARGS = ['--enable-unsafe-webgpu', '--enable-unsafe-swif
 export const PAYLOAD_FILES = ['buffers.bin.zst', 'shaders.wgsl.zst', 'metadata.json.zst'];
 const harnessPath = '/__export_scene.html';
 
+export function exportScenePage(req, res, next) {
+  if (req.url !== harnessPath) { next(); return; }
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  res.setHeader('Content-Type', 'text/html');
+  res.end('<!doctype html><meta charset="utf-8"><title>Scene export</title>');
+}
+
 function connect(url, onEvent = () => {}) {
   const socket = new WebSocket(url);
   const pending = new Map();
@@ -165,11 +173,7 @@ export async function openExportSession({
     plugins: [{
       name: 'compiled-scene-export',
       configureServer(server) {
-        server.middlewares.use((req, res, next) => {
-          if (req.url !== harnessPath) { next(); return; }
-          res.setHeader('Content-Type', 'text/html');
-          res.end('<!doctype html><meta charset="utf-8"><title>Scene export</title>');
-        });
+        server.middlewares.use(exportScenePage);
       },
     }],
   });

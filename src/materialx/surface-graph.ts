@@ -22,7 +22,7 @@ export type SurfaceFamily =
   | 'simple_hair'
   | 'UsdPreviewSurface';
 
-export type SurfaceInputType = 'float' | 'color3' | 'vector3' | 'integer' | 'boolean' | 'BSDF' | 'EDF';
+export type SurfaceInputType = 'float' | 'color3' | 'vector2' | 'vector3' | 'integer' | 'boolean' | 'BSDF' | 'EDF';
 
 /** One declared interface input of a family nodedef with its official default. */
 export interface SurfaceInputDef {

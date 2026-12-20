@@ -1,6 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitForExportPage } from './export-browser-session.mjs';
+import { exportScenePage, waitForExportPage } from './export-browser-session.mjs';
+
+test('serves the export page with the isolation headers needed by binary USD', () => {
+  const headers = {};
+  let html;
+  const response = {
+    setHeader(name, value) { headers[name] = value; },
+    end(value) { html = value; },
+  };
+  exportScenePage({ url: '/__export_scene.html' }, response, () => assert.fail('unexpected next'));
+  assert.equal(headers['Cross-Origin-Opener-Policy'], 'same-origin');
+  assert.equal(headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+  assert.match(html, /Scene export/);
+});
 
 test('waits for the export page to finish navigating, including context replacement', async () => {
   const url = 'http://127.0.0.1:1234/__export_scene.html';

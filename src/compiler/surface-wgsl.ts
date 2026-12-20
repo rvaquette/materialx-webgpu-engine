@@ -103,6 +103,7 @@ struct MxBsdfLobe {
   thin: f32,
   dispersion: f32,
   hairTintTRT: vec3f,
+  shadingNormal: vec3f,
 };
 struct MxCoatLayer { weight: f32, color: vec3f, roughness: f32, ior: f32, mode: u32, topThickness: f32, sigmaA: vec3f };
 struct MxSheenLayer { weight: f32, color: vec3f, roughness: f32 };
@@ -150,6 +151,7 @@ interface LobeWgsl {
   fresnelExponent?: string;
   conductorEta?: string;
   energyCompensation?: string;
+  shadingNormal?: string;
   /** False when the weight is statically zero (default true). */
   active?: boolean;
   /** False only when this subsurface lobe cannot use spatial diffusion. */
@@ -614,6 +616,7 @@ function lobeAssign(index: number, lobe: LobeWgsl): string {
     lobe.thin ?? '0.0',
     auxiliary,
     lobe.hairTintTRT ?? 'vec3f(1.0)',
+    lobe.shadingNormal ?? 'vec3f(0.0)',
   ];
   return `  c.lobes[${index}] = MxBsdfLobe(${fields.join(', ')});`;
 }
@@ -657,7 +660,7 @@ function parseLamaNumbers(raw: string): number[] {
   });
 }
 
-const LAMA_VALUE_TYPES = new Set(['float', 'color3', 'vector3', 'integer', 'boolean']);
+const LAMA_VALUE_TYPES = new Set(['float', 'color3', 'vector2', 'vector3', 'integer', 'boolean']);
 
 function inputsForLamaNode(graph: ResolvedGraph, nodeId: string, root?: ResolvedSurface): ResolvedSurface {
   if (root?.nodeId === nodeId) return root;
@@ -689,6 +692,7 @@ function inputsForLamaNode(graph: ResolvedGraph, nodeId: string, root?: Resolved
     inputs.set(def.name, {
       name: def.name, type: def.type as NormalizedSurfaceInput['type'], source,
       ...(input?.parameter !== undefined ? { parameter: input.parameter } : {}),
+      ...(input?.colorSpace !== undefined ? { colorSpace: input.colorSpace } : {}),
     });
   }
   return { family: 'surface', nodeId, inputs };
@@ -699,6 +703,7 @@ interface LamaClosureWgsl extends FamilyWgsl {
   shadingTangent?: string;
   interior?: { sigmaA: string; sigmaS: string; g: string };
   interiorActive?: string;
+  throughput?: string;
 }
 
 function hasLamaClosure(graph: ResolvedGraph, nodeId: string, seen = new Set<string>()): boolean {
@@ -706,7 +711,8 @@ function hasLamaClosure(graph: ResolvedGraph, nodeId: string, seen = new Set<str
   seen.add(nodeId);
   const node = graph.nodes.get(nodeId);
   if (!node) return false;
-  if ((node.nodeDef?.nodeString ?? node.category).startsWith('Lama')) return true;
+  const kind = node.nodeDef?.nodeString ?? node.category;
+  if (kind.startsWith('Lama') || ['oren_nayar_diffuse_bsdf', 'dielectric_bsdf', 'conductor_bsdf', 'sheen_bsdf'].includes(kind)) return true;
   return node.inputs.some(input =>
     (input.type === 'BSDF' || input.type === 'EDF')
       && input.source.kind === 'connection'
@@ -770,6 +776,7 @@ function lowerLamaClosureWgsl(
   sink: DiagnosticSink,
   root?: ResolvedSurface,
   visiting = new Set<string>(),
+  state = { nextLayer: 0 },
 ): LamaClosureWgsl {
   if (visiting.has(nodeId)) return { locals: [], lobes: [], opacity: '1.0' };
   const node = graph.nodes.get(nodeId);
@@ -782,7 +789,7 @@ function lowerLamaClosureWgsl(
   const next = new Set(visiting).add(nodeId);
   const child = (name: string): LamaClosureWgsl => {
     const id = lamaInputConnection(graph, nodeId, name);
-    return id ? lowerLamaClosureWgsl(graph, id, builder, used, sink, undefined, next)
+    return id ? lowerLamaClosureWgsl(graph, id, builder, used, sink, undefined, next, state)
       : { locals: [], lobes: [], opacity: '1.0' };
   };
   if (kind === 'surface') {
@@ -805,6 +812,21 @@ function lowerLamaClosureWgsl(
     }
     const mix = clampExpr(ctx.s('mix', 0));
     return mergeLamaClosures(scaleLamaClosureWgsl(first, `(1.0 - ${mix})`), scaleLamaClosureWgsl(second, mix));
+  }
+  if (kind === 'mix' && node.type === 'BSDF') {
+    const mix = clampExpr(ctx.s('mix', 0));
+    const bg = child('bg');
+    const fg = child('fg');
+    return { ...mergeLamaClosures(scaleLamaClosureWgsl(bg, `(1.0 - ${mix})`), scaleLamaClosureWgsl(fg, mix)),
+      throughput: `mix(${bg.throughput ?? '1.0'}, ${fg.throughput ?? '1.0'}, ${mix})` };
+  }
+  if (kind === 'layer' && node.type === 'BSDF') {
+    const base = child('base');
+    const top = child('top');
+    const attenuation = `mx_layer_throughput_${state.nextLayer++}`;
+    const merged = mergeLamaClosures(scaleLamaClosureWgsl(base, attenuation), top);
+    merged.locals.push(`  let ${attenuation} = clamp(${top.throughput ?? '1.0'}, 0.0, 1.0);`);
+    return { ...merged, throughput: `(${attenuation} * ${base.throughput ?? '1.0'})` };
   }
   if (kind === 'LamaLayer') {
     const base = child('materialBase');
@@ -855,6 +877,34 @@ function lowerLamaClosureWgsl(
     result.shadingTangent = tangent;
   }
   switch (kind) {
+    case 'oren_nayar_diffuse_bsdf':
+      result.lobes = [{ kind: 'oren_nayar_diffuse', weight: clampExpr(ctx.s('weight', 1)),
+        color: ctx.col('color', [0.18, 0.18, 0.18]), roughness: `clamp(${ctx.s('roughness', 0)}, 0.0, 1.0)`,
+        energyCompensation: nodeSurface.inputs.has('energy_compensation')
+          ? `select(0.0, 1.0, ${ctx.s('energy_compensation', 0)})` : '0.0' }];
+      break;
+    case 'sheen_bsdf':
+      result.lobes = [{ kind: 'sheen', weight: clampExpr(ctx.s('weight', 1)),
+        color: ctx.col('color', [1, 1, 1]), roughness: `clamp(${ctx.s('roughness', 0.3)}, 0.0, 1.0)` }];
+      break;
+    case 'dielectric_bsdf':
+    case 'conductor_bsdf': {
+      if (ctx.literal('weight') && ctx.lit('weight', 1) <= 0) break;
+      const rough = lowered.inputs.get('roughness');
+      if (rough !== undefined) used.add(rough);
+      const alpha = rough ? `sqrt(sqrt(max((${rough}).x * (${rough}).y, 0.0)))` : '0.2236068';
+      const weight = clampExpr(ctx.s('weight', 1));
+      if (kind === 'dielectric_bsdf') {
+        result.lobes = [{ kind: 'dielectric_reflection', weight, color: ctx.col('tint', [1, 1, 1]),
+          roughness: alpha, ior: ctx.s('ior', 1.5) }];
+        sink({ level: 'warning', message: `MaterialX dielectric '${nodeId}' currently uses reflection only, ignores tint, and uses isotropic roughness.` });
+      } else {
+        result.lobes = [{ kind: 'conductor', weight, color: 'vec3f(1.0)', roughness: alpha,
+          conductorEta: ctx.col('ior', [0.183, 0.421, 1.373]), extinction: ctx.col('extinction', [3.424, 2.346, 1.77]) }];
+        sink({ level: 'warning', message: `MaterialX conductor '${nodeId}' approximates anisotropic roughness as isotropic.` });
+      }
+      break;
+    }
     case 'LamaDiffuse':
       {
         const materialRoughness = `(${ctx.s('roughness', 0)} * ${ctx.s('roughness', 0)} * 0.5)`;
@@ -1054,6 +1104,22 @@ function lowerLamaClosureWgsl(
     ? lowered.inputs.get('normal') : undefined;
   if (normal !== undefined) {
     used.add(normal);
+  }
+  if (['oren_nayar_diffuse_bsdf', 'dielectric_bsdf', 'conductor_bsdf', 'sheen_bsdf'].includes(kind)) {
+    result.lobes = result.lobes.map(lobe => ({ ...lobe, shadingNormal: normal ?? 'vary.normal' }));
+    const lobe = result.lobes[0];
+    if (lobe) {
+      if (kind === 'oren_nayar_diffuse_bsdf' || kind === 'conductor_bsdf') {
+        result.throughput = `(1.0 - ${lobe.weight})`;
+      } else {
+        const cosine = `abs(dot(normalize(${normal ?? 'vary.normal'}), normalize(vary.viewDir)))`;
+        const directionalAlbedo = kind === 'dielectric_bsdf'
+          ? `mx_layer_dielectric_albedo(${cosine}, ${lobe.roughness ?? '0.0'}, ${lobe.ior ?? '1.5'})`
+          : `mx_layer_sheen_albedo(${cosine}, ${lobe.roughness ?? '0.3'})`;
+        result.throughput = `(1.0 - ${lobe.weight} * ${directionalAlbedo})`;
+      }
+    }
+  } else if (normal !== undefined) {
     result.shadingNormal = normal;
   }
   if (root?.nodeId === nodeId && root.inputs.has('opacity')) {
@@ -1073,9 +1139,10 @@ function buildLamaSurfaceFn(
 ): SurfaceFnParts {
   const builder = new IrModuleBuilder();
   const used = new Set<IrRef>();
-  const closure = lowerLamaClosureWgsl(graph, surface.nodeId, builder, used, sink, surface);
+  const state = { nextLayer: 0 };
+  const closure = lowerLamaClosureWgsl(graph, surface.nodeId, builder, used, sink, surface, new Set(), state);
   const backClosure = surface.backNodeId
-    ? lowerLamaClosureWgsl(graph, surface.backNodeId, builder, used, sink)
+    ? lowerLamaClosureWgsl(graph, surface.backNodeId, builder, used, sink, undefined, new Set(), state)
     : undefined;
   if (backClosure && surface.inputs.has('opacity')) backClosure.opacity = closure.opacity;
   const closures = backClosure ? [closure, backClosure] : [closure];
@@ -1107,6 +1174,8 @@ function buildLamaSurfaceFn(
   };
   const fnBody = [
     ...exprs.body,
+    ...closure.locals,
+    ...(backClosure?.locals ?? []),
     ...closureLocal(backClosure ? 'cFront' : 'c', closure),
     ...(backClosure ? closureLocal('cBack', backClosure) : []),
     ...(backClosure ? ['  let facing = select(dot(vary.normal, vary.viewDir), vary.frontFacing, vary.frontFacing != 0.0);',

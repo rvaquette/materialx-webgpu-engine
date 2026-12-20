@@ -1375,6 +1375,7 @@ ${subsurface ? `    var diffusionCount = 0u;
     let shadingNormal = mx_closure_oriented_normal(c, authoredNormal, -rd);
     let frame = mx_closure_frame(c, shadingNormal, basis(shadingNormal));
     let wo = transpose(frame) * (-rd);
+    c = mx_closure_localize_normals(c, frame);
 
     if (bounce >= i32(U.transport.x)) { break; }
 

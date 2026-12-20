@@ -1,3 +1,5 @@
 *.obj filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
 *.zst filter=lfs diff=lfs merge=lfs -text
+scenes/dpel/reduced-1024/**/*.usd filter=lfs diff=lfs merge=lfs -text
+scenes/dpel/reduced-1024/**/*.usda filter=lfs diff=lfs merge=lfs -text

@@ -859,6 +859,30 @@ fn mx_sheen_sample(ctx: MxLobeCtx, u: vec2f) -> MxBsdfSample {
   return MxBsdfSample(wi, e.value, e.pdf, true);
 }
 
+// Directional reflectance supplies the top closure's MaterialX layer throughput.
+fn mx_layer_dielectric_albedo(cosView: f32, roughness: f32, ior: f32) -> f32 {
+  let z = clamp(cosView, 1e-4, 1.0);
+  let ctx = MxLobeCtx(vec3f(sqrt(max(0.0, 1.0 - z * z)), 0.0, z), vec3f(1.0), roughness, ior, 0.0, 0.0, 0.0);
+  var total = 0.0;
+  for (var i = 0u; i < 32u; i++) {
+    let u = vec2f(fract((f32(i) + 0.5) * 0.61803398875), (f32(i) + 0.5) / 32.0);
+    let s = mx_dielectric_reflection_sample(ctx, u);
+    if (s.valid && s.pdf > 0.0) { total += s.value.x * s.wi.z / s.pdf; }
+  }
+  return clamp(total / 32.0, 0.0, 1.0);
+}
+fn mx_layer_sheen_albedo(cosView: f32, roughness: f32) -> f32 {
+  let z = clamp(cosView, 1e-4, 1.0);
+  let ctx = MxLobeCtx(vec3f(sqrt(max(0.0, 1.0 - z * z)), 0.0, z), vec3f(1.0), roughness, 1.5, 0.0, 0.0, 0.0);
+  var total = 0.0;
+  for (var i = 0u; i < 128u; i++) {
+    let u = vec2f((f32(i) + 0.5) / 128.0, fract((f32(i) + 0.5) * 0.61803398875));
+    let s = mx_sheen_sample(ctx, u);
+    if (s.valid && s.pdf > 0.0) { total += s.value.x * s.wi.z / s.pdf; }
+  }
+  return clamp(total / 128.0, 0.0, 1.0);
+}
+
 // OpenPBR fuzz uses the Zeltner LTC model, not the Charlie sheen above.
 fn mx_fuzz_dir_albedo(cosView: f32, roughness: f32) -> f32 {
   let r = clamp(roughness, 0.01, 1.0);
@@ -1333,6 +1357,25 @@ fn mx_closure_shading_normal(c: LayeredClosure, geometricNormal: vec3f) -> vec3f
   }
   return geometricNormal;
 }
+fn mx_closure_localize_normals(c: LayeredClosure, frame: mat3x3f) -> LayeredClosure {
+  var local = c;
+  for (var i = 0u; i < local.lobeCount; i++) {
+    if (dot(local.lobes[i].shadingNormal, local.lobes[i].shadingNormal) > 1e-12) {
+      local.lobes[i].shadingNormal = transpose(frame) * normalize(local.lobes[i].shadingNormal);
+    }
+  }
+  return local;
+}
+fn mx_closure_lobe_frame(lobe: MxBsdfLobe) -> mat3x3f {
+  if (dot(lobe.shadingNormal, lobe.shadingNormal) < 1e-12) {
+    return mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+  }
+  let n0 = normalize(lobe.shadingNormal);
+  let n = select(-n0, n0, n0.z >= 0.0);
+  let projected = vec3f(1.0, 0.0, 0.0) - n * n.x;
+  let t = select(normalize(cross(vec3f(0.0, 1.0, 0.0), n)), normalize(projected), dot(projected, projected) > 1e-10);
+  return mat3x3f(t, cross(n, t), n);
+}
 fn mx_closure_oriented_normal(c: LayeredClosure, n: vec3f, viewDir: vec3f) -> vec3f {
   if (dot(n, viewDir) >= 0.0) { return n; }
   for (var i = 0u; i < c.lobeCount; i++) {
@@ -1348,8 +1391,9 @@ fn mx_closure_oriented_normal(c: LayeredClosure, n: vec3f, viewDir: vec3f) -> ve
 fn mx_closure_selection_weight(lobe: MxBsdfLobe, wo: vec3f) -> f32 {
   if (lobe.thin < 0.0 && (lobe.kind == MX_LOBE_DIELECTRIC_REFLECTION || lobe.kind == MX_LOBE_DIELECTRIC_TRANSMISSION
       || lobe.kind == MX_LOBE_GENERALIZED_SCHLICK)) {
-    let eta = select(1.0 / lobe.ior, lobe.ior, wo.z > 0.0);
-    let reflection = clamp(mx_fresnel_dielectric(abs(wo.z), eta), 0.02, 0.98);
+    let localWo = transpose(mx_closure_lobe_frame(lobe)) * wo;
+    let eta = select(1.0 / lobe.ior, lobe.ior, localWo.z > 0.0);
+    let reflection = clamp(mx_fresnel_dielectric(abs(localWo.z), eta), 0.02, 0.98);
     return max(lobe.weight, 0.0) * select(reflection, 1.0 - reflection, lobe.kind == MX_LOBE_DIELECTRIC_TRANSMISSION);
   }
   return max(lobe.weight, 0.0);
@@ -1392,12 +1436,19 @@ fn mx_closure_base_eval(c: LayeredClosure, wo: vec3f, wi: vec3f) -> MxClosureEva
   for (var i = 0u; i < c.lobeCount; i = i + 1u) {
     let lobe = c.lobes[i];
     if (lobe.weight <= 0.0) { continue; }
-    let r = mx_closure_lobe_eval(lobe, c, wo, wi);
+    if (dot(lobe.shadingNormal, lobe.shadingNormal) > 1e-12 && wo.z * wi.z <= 0.0
+        && lobe.kind != MX_LOBE_DIELECTRIC_TRANSMISSION && lobe.kind != MX_LOBE_TRANSLUCENT
+        && lobe.kind != MX_LOBE_CHIANG_HAIR) { continue; }
+    let frame = mx_closure_lobe_frame(lobe);
+    let localWo = transpose(frame) * wo;
+    let localWi = transpose(frame) * wi;
+    let r = mx_closure_lobe_eval(lobe, c, localWo, localWi);
     let selection = mx_closure_selection_weight(lobe, wo);
-    value = value + r.value * lobe.weight;
+    let cosineRatio = abs(localWi.z) / max(abs(wi.z), 1e-6);
+    value = value + r.value * lobe.weight * cosineRatio;
     pdf = pdf + (selection / total) * r.pdf;
     if (glossyTotal > 0.0 && mx_closure_lobe_is_glossy(lobe)) {
-      glossyValue = glossyValue + r.value * lobe.weight;
+      glossyValue = glossyValue + r.value * lobe.weight * cosineRatio;
       glossyPdf = glossyPdf + (selection / glossyTotal) * r.pdf;
     }
   }
@@ -1432,7 +1483,14 @@ fn mx_closure_base_direction(c: LayeredClosure, wo: vec3f, u: vec3f) -> MxBsdfSa
       if (pick < w) { sampleU.z = pick / w; found = true; } else { pick = pick - w; }
     }
   }
-  return mx_closure_lobe_sample(c.lobes[chosen], c, wo, sampleU);
+  let lobe = c.lobes[chosen];
+  let frame = mx_closure_lobe_frame(lobe);
+  let s = mx_closure_lobe_sample(lobe, c, transpose(frame) * wo, sampleU);
+  let wi = frame * s.wi;
+  let crosses = dot(lobe.shadingNormal, lobe.shadingNormal) > 1e-12 && wo.z * wi.z <= 0.0
+    && lobe.kind != MX_LOBE_DIELECTRIC_TRANSMISSION && lobe.kind != MX_LOBE_TRANSLUCENT
+    && lobe.kind != MX_LOBE_CHIANG_HAIR;
+  return MxBsdfSample(wi, s.value, s.pdf, s.valid && !crosses);
 }
 // Direction only (value/pdf are left empty): mx_closure_sample evaluates the
 // chosen direction once, through the same evaluation as next-event estimation.

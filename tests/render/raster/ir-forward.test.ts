@@ -99,7 +99,7 @@ describe('assembleIrForwardShader (T058b)', () => {
     expect(shader.code).not.toContain('mx_forward_env_direction');
     expect(shader.code).not.toContain('i < 64u');
     expect(shader.code).toContain('mx_coat_attenuation');
-    expect(shader.code).toContain('let c = mx_surface_layered(vary);');
+    expect(shader.code).toContain('var c = mx_surface_layered(vary);');
   });
 
   it('keeps reference quadrature as the default for captures and parity tests', () => {
@@ -157,7 +157,8 @@ describe('assembleIrForwardShader (T058b)', () => {
     expect(shader.code).toContain('fn mx_closure_eval(c: LayeredClosure, wo: vec3f, wi: vec3f) -> MxBsdfEval');
     // The surface fill function is preserved and called by the fragment.
     expect(shader.code).toContain('fn mx_surface_layered(vary: MxVaryings) -> LayeredClosure {');
-    expect(shader.code).toContain(`let c = ${surface.entryPoint}(vary);`);
+    expect(shader.code).toContain(`var c = ${surface.entryPoint}(vary);`);
+    expect(shader.code).toContain('c = mx_closure_localize_normals(c, sframe);');
   });
 
   it('declares a dedicated frame uniform on a distinct bind group', () => {
@@ -309,7 +310,7 @@ describe('assembleIrForwardShader (T058b)', () => {
     expect(shader.code).toContain('vin.tangent.w * modelSign');
     expect(shader.code).toContain('vary.tangent = tangent;');
     expect(shader.code).toContain('vary.bitangent = bitangent;');
-    expect(shader.code.indexOf('vary.bitangent = bitangent;')).toBeLessThan(shader.code.indexOf('let c = mx_surface_layered(vary);'));
+    expect(shader.code.indexOf('vary.bitangent = bitangent;')).toBeLessThan(shader.code.indexOf('var c = mx_surface_layered(vary);'));
     expect(shader.code).toContain('var bitangent = fallbackFrame[1];');
   });
 });

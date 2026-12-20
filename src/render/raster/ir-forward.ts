@@ -503,7 +503,7 @@ fn ${IR_FORWARD_FRAGMENT_ENTRY}(${implicit ? 'proxy: MxVertexOut' : 'fin: MxVert
   vary.viewDir = normalize(fin.viewDir);
   vary.frontFacing = select(-1.0, 1.0, frontFacing);
   vary.texcoord = fin.texcoord;${primvarAssigns ? '\n' + primvarAssigns : ''}${transformAssigns ? '\n' + transformAssigns : ''}${objectAssigns ? '\n' + objectAssigns : ''}
-  let c = ${surfaceEntry}(vary);
+  var c = ${surfaceEntry}(vary);
   if (c.opacity <= 0.0) { discard; }
   var authoredNormal = mx_closure_shading_normal(c, vary.normal);
   let facing = dot(authoredNormal, vary.viewDir);
@@ -515,6 +515,7 @@ fn ${IR_FORWARD_FRAGMENT_ENTRY}(${implicit ? 'proxy: MxVertexOut' : 'fin: MxVert
   let n = mx_closure_oriented_normal(c, authoredNormal, vary.viewDir);
   let sframe = mx_closure_frame(c, n, basis(n));
   let wo = transpose(sframe) * vary.viewDir;
+  c = mx_closure_localize_normals(c, sframe);
 
   var radiance = vec3f(0.0);
 ${f.dispersion ? `  if (mx_closure_has_dispersion(c)) {

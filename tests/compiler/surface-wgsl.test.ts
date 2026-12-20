@@ -587,6 +587,75 @@ describe('emitLayeredSurface (T055d)', () => {
     expect(module.code).toContain('(1.0 - clamp(');
   });
 
+  it('lowers MaterialX BSDF mixes with textured masks and artistic conductor outputs', () => {
+    const graph = surfaceGraph('surface', [conn('bsdf', 'BSDF', 'mix')], [
+      upstream('mix', 'mix', 'BSDF', [
+        conn('bg', 'BSDF', 'diffuse'), conn('fg', 'BSDF', 'metal'), conn('mix', 'float', 'mask'),
+      ]),
+      upstream('diffuse', 'oren_nayar_diffuse_bsdf', 'BSDF', [
+        conn('color', 'color3', 'albedo'), value('energy_compensation', 'boolean', 'true'),
+      ]),
+      upstream('metal', 'conductor_bsdf', 'BSDF', [
+        conn('ior', 'color3', 'art', 'ior'), conn('extinction', 'color3', 'art', 'extinction'),
+        conn('roughness', 'vector2', 'roughness'),
+      ]),
+      upstream('art', 'artistic_ior', 'multioutput', [conn('reflectivity', 'color3', 'albedo')]),
+      upstream('roughness', 'convert', 'vector2', [value('in', 'float', '0.2')]),
+      upstream('albedo', 'image', 'color3', [value('file', 'filename', 'albedo.png')]),
+      upstream('mask', 'image', 'float', [value('file', 'filename', 'mask.png')]),
+    ]);
+    const module = emit(graph, () => {});
+    expect(module.textures.map(texture => texture.name)).toEqual(expect.arrayContaining(['albedo', 'mask']));
+    expect(module.code).toContain('MX_LOBE_OREN_NAYAR_DIFFUSE');
+    expect(module.code).toContain('MX_LOBE_CONDUCTOR');
+    expect(module.code).toContain('mx_artistic_ior(');
+    expect(module.code).toContain('mx_artistic_ior_extinction(');
+    expect(module.code).toContain('(1.0 - clamp(');
+    expect(module.code).toContain('textureSample(');
+    expect(module.code).toMatch(/select\(0\.0, 1\.0, e\d+\)/);
+  });
+
+  it('preserves mixed dielectric lobes and attenuates lower layers with their throughput', () => {
+    const graph = surfaceGraph('surface', [conn('bsdf', 'BSDF', 'dustLayer')], [
+      upstream('dustLayer', 'layer', 'BSDF', [conn('base', 'BSDF', 'glaze'), conn('top', 'BSDF', 'dustMix')]),
+      upstream('glaze', 'layer', 'BSDF', [conn('base', 'BSDF', 'base'), conn('top', 'BSDF', 'glassMix')]),
+      upstream('glassMix', 'mix', 'BSDF', [
+        conn('bg', 'BSDF', 'glassA'), conn('fg', 'BSDF', 'glassB'), value('mix', 'float', '0.25'),
+      ]),
+      upstream('base', 'oren_nayar_diffuse_bsdf', 'BSDF', [
+        value('color', 'color3', '0.2,0.3,0.4'), conn('normal', 'vector3', 'baseNormal'),
+      ]),
+      upstream('glassA', 'dielectric_bsdf', 'BSDF', [
+        value('roughness', 'vector2', '0.1,0.2'), conn('normal', 'vector3', 'glassNormal'),
+      ]),
+      upstream('glassB', 'dielectric_bsdf', 'BSDF', [value('roughness', 'vector2', '0.5,0.5')]),
+      upstream('baseNormal', 'constant', 'vector3', [value('value', 'vector3', '0,0,1')]),
+      upstream('glassNormal', 'constant', 'vector3', [value('value', 'vector3', '0,1,1')]),
+      upstream('dustMix', 'mix', 'BSDF', [
+        conn('bg', 'BSDF', 'empty'), conn('fg', 'BSDF', 'dustSheen'), conn('mix', 'float', 'mask'),
+      ]),
+      upstream('dustSheen', 'layer', 'BSDF', [conn('base', 'BSDF', 'dust'), conn('top', 'BSDF', 'sheen')]),
+      upstream('sheen', 'sheen_bsdf', 'BSDF', [
+        value('roughness', 'float', '0.3'), conn('normal', 'vector3', 'glassNormal'),
+      ]),
+      upstream('empty', 'dielectric_bsdf', 'BSDF', [value('weight', 'float', '0')]),
+      upstream('dust', 'oren_nayar_diffuse_bsdf', 'BSDF', [value('color', 'color3', '1,1,1')]),
+      upstream('mask', 'image', 'float', [value('file', 'filename', 'dust.png')]),
+    ]);
+    const diagnostics: Diagnostic[] = [];
+    const module = emit(graph, d => diagnostics.push(d));
+    expect(module.textures).toHaveLength(1);
+    expect(module.code).not.toContain('c.coat = MxCoatLayer(');
+    expect(module.code.match(/c\.lobes\[\d+\] = MxBsdfLobe\(MX_LOBE_OREN_NAYAR_DIFFUSE/g)).toHaveLength(2);
+    expect(module.code.match(/c\.lobes\[\d+\] = MxBsdfLobe\(MX_LOBE_DIELECTRIC_REFLECTION/g)).toHaveLength(2);
+    expect(module.code.match(/c\.lobes\[\d+\] = MxBsdfLobe\(MX_LOBE_SHEEN/g)).toHaveLength(1);
+    expect(module.code).toContain('let mx_layer_throughput_0 = clamp(mix(');
+    expect(module.code).toContain('mx_layer_dielectric_albedo(');
+    expect(module.code).toContain('mx_layer_sheen_albedo(');
+    expect(module.code).toContain('let mx_layer_throughput_2 = clamp(mix(');
+    expect(diagnostics.some(d => d.message.includes('one coat'))).toBe(false);
+  });
+
   it('lowers LamaLayer with a dielectric top as a coat over its base closure', () => {
     const graph = surfaceGraph('surface', [conn('bsdf', 'BSDF', 'layer')], [
       upstream('layer', 'LamaLayer', 'BSDF', [
@@ -992,7 +1061,7 @@ describe('emitLayeredSurface (T055d)', () => {
     expect(mod.features?.exactConductor).toBe(false);
     const conductor = mod.code.split('\n').find(line => line.includes('= MxBsdfLobe(MX_LOBE_CONDUCTOR,'));
     expect(conductor).toBeDefined();
-    expect(conductor).toMatch(/, 0\.0, vec3f\(0\.0\), 0\.0, 0\.0, vec3f\(1\.0\)\);$/);
+    expect(conductor).toMatch(/, 0\.0, vec3f\(0\.0\), 0\.0, 0\.0, vec3f\(1\.0\), vec3f\(0\.0\)\);$/);
   });
 
   it('retains explicit eta/k mode for Lama conductors', () => {

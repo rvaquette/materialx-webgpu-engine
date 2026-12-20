@@ -150,6 +150,17 @@ highest-value WGSL targets.
 > limits and per-target GPU tolerances: [docs/validation.md](validation.md);
 > raster/path-tracing support matrix: [docs/conformance.md](conformance.md).
 
+The layered-surface path also accepts textured `surface` graphs built from
+`oren_nayar_diffuse_bsdf`, `conductor_bsdf`, `dielectric_bsdf`, `sheen_bsdf`,
+BSDF `mix` and `layer`. This is approximate: dielectric leaves currently emit
+reflection only and ignore tint, and anisotropic roughness is reduced to an
+isotropic value. Mixed lobes retain their own normals, and a layer attenuates
+its base by the top's directional throughput. Dielectric and sheen directional
+albedos use finite numerical quadrature (32 and 128 samples respectively), so
+they remain approximations; throughput is scalar rather than colored. The
+renderer retains at most eight lobes. These graphs are not yet a
+conformance-validated implementation of arbitrary MaterialX layering.
+
 ## 4. The 57 WGSL leaves (T014 work list)
 
 Complete source-code leaf set, sorted; each needs a WGSL implementation (T014)

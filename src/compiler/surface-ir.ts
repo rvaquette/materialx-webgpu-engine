@@ -92,6 +92,8 @@ function surfaceIrType(type: SurfaceInputType): IrType {
       return BOOL;
     case 'color3':
       return COLOR3;
+    case 'vector2':
+      return vector(2, 'float', 'vector');
     case 'vector3':
       return vector(3, 'float', 'vector');
     case 'BSDF':
