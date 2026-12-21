@@ -29,7 +29,7 @@ npm run deploy:scenes            # uploads only new or changed files (account ke
 npm run deploy:scenes -- --delete   # also removes remote files deleted locally
 ```
 
-The script validates the LFS-hydrated pack, then runs `az storage blob sync` for `scenes\` and `examples\scenes\`. Account and container come from `SCENE_ASSET_BASE_URL` (or `--account`/`--container`); `--auth-mode login` needs the *Storage Blob Data Contributor* role; the default `key` reads the account key with `az storage account keys list`, unless `AZURE_STORAGE_KEY` (or a connection string) is already set in the environment, which is the way to go when the account is in another subscription. Use `--dry-run` to preview.
+The script validates the LFS-hydrated pack, then runs `az storage blob sync` for `scenes\` and `examples\scenes\`. Account and container come from `SCENE_ASSET_BASE_URL` (or `--account`/`--container`); `--auth-mode login` needs the *Storage Blob Data Contributor* role; the default `key` reads the account key with `az storage account keys list`, unless `AZURE_STORAGE_KEY` (or a connection string) is already set in the environment, which is the way to go when the account is in another subscription. Use `--dry-run` to preview. `sync` relies on azcopy, which `az` downloads on first use; if that download is blocked (network/proxy), install azcopy 10.13.0 manually into `%USERPROFILE%\.azcopy` or use `--method upload`, which re-uploads everything without azcopy.
 
 The Pages workflow only checks that a reference scene is publicly readable with the CORS header; it performs no Azure login or upload. Deploy scene changes first, then push. The packaging script omits `dist/scenes` and fails if the remaining Pages artifact exceeds 950 MiB.
 

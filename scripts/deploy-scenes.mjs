@@ -11,12 +11,14 @@ const usage = `Usage: npm run deploy:scenes -- [options]
   --container <name>    blob container (default: from SCENE_ASSET_BASE_URL)
   --auth-mode <mode>    key (default, uses the account key) or login (needs Storage Blob Data Contributor)
   --delete              also delete remote blobs that no longer exist locally
+  --method <m>          sync (default, incremental, needs azcopy which az downloads) or upload (re-uploads everything, no azcopy)
   --dry-run             show what would be uploaded
 Environment: SCENE_ASSET_BASE_URL, e.g. https://account.blob.core.windows.net/container`;
 
 const { values } = parseArgs({ options: {
   help: { type: 'boolean', short: 'h' }, account: { type: 'string' }, container: { type: 'string' },
-  'auth-mode': { type: 'string', default: 'key' }, delete: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+  'auth-mode': { type: 'string', default: 'key' }, method: { type: 'string', default: 'sync' },
+  delete: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
 } });
 if (values.help) { console.log(usage); process.exit(0); }
 
@@ -55,6 +57,13 @@ for (const [local, remote] of targets) {
   if (!existsSync(source)) continue;
   console.log(`[deploy-scenes] ${local} -> ${account}/${container}/${remote}`);
   if (values['dry-run']) continue;
+  if (values.method === 'upload') {
+    const uploadArgs = ['storage', 'blob', 'upload-batch', '--account-name', account, '-d', container, '-s', source,
+      '--destination-path', remote, '--overwrite', 'true'];
+    if (values['auth-mode'] === 'login') uploadArgs.push('--auth-mode', 'login');
+    run(uploadArgs, env);
+    continue;
+  }
   const syncArgs = ['storage', 'blob', 'sync', '--account-name', account, '-c', container, '-s', source, '-d', remote];
   if (values['auth-mode'] === 'login') syncArgs.push('--auth-mode', 'login');
   syncArgs.push('--delete-destination', values.delete ? 'true' : 'false');
