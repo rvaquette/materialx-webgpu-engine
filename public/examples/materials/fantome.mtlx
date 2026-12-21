@@ -7,10 +7,9 @@
   <normal name="N_world" type="vector3">
     <input name="space" type="string" value="world" />
   </normal>
-  <!-- Direction vers la caméra du script fantome.js (viewdirection indisponible dans le moteur). -->
-  <constant name="V_world" type="vector3">
-    <input name="value" type="vector3" value="0.180, 0.106, 0.977" />
-  </constant>
+  <viewdirection name="V_world" type="vector3">
+    <input name="space" type="string" value="world" />
+  </viewdirection>
   <dotproduct name="N_dot_V" type="float">
     <input name="in1" type="vector3" nodename="N_world" />
     <input name="in2" type="vector3" nodename="V_world" />

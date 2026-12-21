@@ -5,6 +5,8 @@
   "targets/genmdl.mtlx",
   "stdlib/stdlib_defs.mtlx",
   "stdlib/stdlib_ng.mtlx",
+  "nprlib/nprlib_defs.mtlx",
+  "nprlib/nprlib_ng.mtlx",
   "pbrlib/pbrlib_defs.mtlx",
   "pbrlib/pbrlib_ng.mtlx",
   "cmlib/cmlib_defs.mtlx",
