@@ -1,8 +1,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { compiledSceneCatalog, SCENE_CATALOG, SOURCE_SCENE_CATALOG } from '../../src/scene/scene-catalog.ts';
-import { compiledMaterialCatalog } from '../../src/scene/material-catalog.ts';
+import { sceneCatalog, SCENE_CATALOG, SOURCE_SCENE_CATALOG } from '../../src/scene/scene-catalog.ts';
+import { materialCatalog } from '../../src/scene/material-catalog.ts';
 import { resolveSceneAssetEntry, scriptSceneAssetPath } from '../../src/scene/scene-asset-url.ts';
 import { filterMaterials } from '../../src/material-library.ts';
 import {
@@ -110,45 +110,19 @@ describe('scene selector catalog', () => {
     expect(SOURCE_SCENE_CATALOG.find(scene => scene.entry.endsWith('/hyperion_rect_lights.usda'))?.label)
       .toBe('Pathtracer - hyperion rect lights');
   });
-  it('lists only sources with a compiled wrapper, keeping their original labels', () => {
-    const sources = [
-      { label: 'Ajax', entry: './scenes/pathtracer/ajax.usda' },
-      { label: 'Not compiled', entry: './scenes/pathtracer/other.usda' },
-      { label: 'Duck', entry: './scenes/pathtracer/duck.glb' },
-    ];
-    expect(compiledSceneCatalog(sources, ['/scenes/compiled/pathtracer/ajax.usda', '/scenes/compiled/pathtracer/duck_glb.usda']))
-      .toEqual([
-        { label: 'Ajax', entry: './scenes/compiled/pathtracer/ajax.usda' },
-        { label: 'Duck', entry: './scenes/compiled/pathtracer/duck_glb.usda' },
-      ]);
-    expect(SCENE_CATALOG.every(scene => scene.entry.startsWith('./scenes/compiled/') && scene.entry.endsWith('.usda'))).toBe(true);
+  it('lists every source scene in the catalog', () => {
+    expect(SCENE_CATALOG.map(scene => scene.label)).toEqual(SOURCE_SCENE_CATALOG.map(scene => scene.label));
+    expect(SCENE_CATALOG.every(scene => scene.entry.startsWith('./scenes/'))).toBe(true);
   });
   it('points production catalogs at the configured external scene pack', () => {
-    const sources = [{ label: 'Ajax', entry: './scenes/pathtracer/ajax.usda' }];
-    const wrappers = ['/scenes/compiled/pathtracer/ajax.usda'];
-    expect(compiledSceneCatalog(sources, wrappers, 'https://storage.example/container/versions/abc')).toEqual([
-      { label: 'Ajax', entry: 'https://storage.example/container/versions/abc/scenes/compiled/pathtracer/ajax.usda' },
+    expect(sceneCatalog([{ label: 'Ajax', entry: './scenes/pathtracer/ajax.usda' }], 'https://storage.example/container')).toEqual([
+      { label: 'Ajax', entry: 'https://storage.example/container/scenes/pathtracer/ajax.usda' },
     ]);
-    expect(compiledMaterialCatalog(
-      ['/scenes/mtlx-library/metals/gold/gold_polished.mtlx'],
-      ['/scenes/compiled/mtlx-library/metals/gold/gold_polished/material.json'],
-      'https://storage.example/container/versions/abc/',
-    )).toEqual([{
-      path: 'https://storage.example/container/versions/abc/scenes/mtlx-library/metals/gold/gold_polished.mtlx',
+    expect(materialCatalog(['/scenes/mtlx-library/metals/gold/gold_polished.mtlx'], 'https://storage.example/container/')).toEqual([{
+      path: 'https://storage.example/container/scenes/mtlx-library/metals/gold/gold_polished.mtlx',
       group: 'metals', label: 'gold polished',
-      compiled: 'https://storage.example/container/versions/abc/scenes/compiled/mtlx-library/metals/gold/gold_polished/material.json',
     }]);
-  });
-  it('lists only precompiled library materials under their source name', () => {
-    expect(compiledMaterialCatalog(
-      ['/scenes/mtlx-library/metals/gold/gold_polished.mtlx', '/scenes/mtlx-library/metals/silver/silver.mtlx'],
-      ['/scenes/compiled/mtlx-library/metals/gold/gold_polished/material.json'],
-    )).toEqual([{
-      path: './scenes/mtlx-library/metals/gold/gold_polished.mtlx', group: 'metals', label: 'gold polished',
-      compiled: './scenes/compiled/mtlx-library/metals/gold/gold_polished/material.json',
-    }]);
-  });
-  it('combines normalized name and folder search with the favorites filter', () => {
+  });  it('combines normalized name and folder search with the favorites filter', () => {
     const gold = { label: 'Or poli', group: 'Métaux', path: './scenes/mtlx-library/Métaux/Tests/Or_poli.mtlx', compiled: './or.json' };
     const silver = { label: 'Argent poli', group: 'Métaux', path: './scenes/mtlx-library/Métaux/Presets/Argent_poli.mtlx', compiled: './argent.json' };
     const external = { label: 'Fabric 087', group: 'Fabric', source: 'AmbientCG', path: 'ambientcg:Fabric087' };

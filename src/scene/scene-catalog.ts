@@ -1,4 +1,3 @@
-import { compiledWrapperPath } from './compiled-paths.ts';
 import { sceneAssetUrl } from './scene-asset-url.ts';
 
 // Selectable scenes are relative to the app so builds also work under /dist/.
@@ -80,7 +79,7 @@ const openPbrScenes = Object.keys(import.meta.glob('/scenes/OpenPBRShaderPlaygro
     };
   });
 
-/** Every source scene compiled by `npm run compile:scenes`. */
+/** Every selectable source scene. */
 export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
   { label: 'Simple shader ball', entry: './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda' },
   { label: 'Standard shader ball', entry: './scenes/standard-shader-ball/standard-shader-ball.usda' },
@@ -99,18 +98,9 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
   ...openPbrScenes,
 ];
 
-/** Sources with compiled binaries, opened through their wrapper layer (see compiled-paths.ts). */
-export function compiledSceneCatalog(
-  sources: readonly SceneCatalogEntry[], wrappers: Iterable<string>, assetBaseUrl?: string,
-): SceneCatalogEntry[] {
-  const available = new Set([...wrappers].map(path => path.replace(/^\.?\//, '')));
-  return sources.flatMap(source => {
-    const wrapper = compiledWrapperPath(source.entry);
-    return available.has(wrapper) ? [{ label: source.label, entry: sceneAssetUrl(wrapper, assetBaseUrl) }] : [];
-  });
+/** Source scenes, served from the external scene pack when one is configured. */
+export function sceneCatalog(sources: readonly SceneCatalogEntry[], assetBaseUrl?: string): SceneCatalogEntry[] {
+  return sources.map(source => ({ ...source, entry: sceneAssetUrl(source.entry, assetBaseUrl) }));
 }
 
-export const SCENE_CATALOG: readonly SceneCatalogEntry[] = compiledSceneCatalog(
-  SOURCE_SCENE_CATALOG,
-  Object.keys(import.meta.glob('/scenes/compiled/**/*.usda', { query: '?url', import: 'default' })),
-);
+export const SCENE_CATALOG: readonly SceneCatalogEntry[] = sceneCatalog(SOURCE_SCENE_CATALOG);
