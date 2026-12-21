@@ -78,11 +78,13 @@ fn scene(p: vec3f) -> vec2f {
     let t = f32(l) / 12.0;
     let h = 0.45 + t * 3.45;
     let reach = 1.65 * pow(max(0.0, 1.0 - t), 0.82) * SPREAD * 1.2;
-    if (abs(p.y - h) > reach * 1.1 + 0.45) { continue; }
+    if (abs(p.y - h) > reach * 1.1 + 0.45 || length(p.xz) > reach * 1.1 + 0.5) { continue; }
     for (var k = 0; k < 10; k++) {
       if (f32(k) >= DENSITY) { break; }
       let g = branchGeom(l, k);
       let a = g[0]; let b = g[1]; let radial = g[2];
+      // Branch bounding sphere (twigs reach 0.43 around the axis): skip when it cannot beat d.
+      if (distance(p, 0.5 * (a + b)) - 0.5 * distance(a, b) - 0.45 > d) { continue; }
       let seed = f32(l * 17 + k * 101);
       let c1 = branchPoint(a, b, radial, 0.33, seed);
       let c2 = branchPoint(a, b, radial, 0.68, seed);
@@ -207,9 +209,9 @@ surface.emission_color = albedo.out;
 new ImplicitSurface({
   sdf: wgsl,
   bounds: { min: [-2.5, -0.1, -2.5], max: [2.5, 4.4, 2.5] },
-  maxSteps: 220,
-  precision: 0.0006,
-  stepScale: 0.55,
+  maxSteps: 140,
+  precision: 0.0015,
+  stepScale: 0.65,
   normalEpsilon: 0.003,
   material: surface,
 });
