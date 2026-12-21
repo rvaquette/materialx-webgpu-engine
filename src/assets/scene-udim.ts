@@ -1,10 +1,12 @@
 import { indexUdimFiles, matchUdimFiles } from './udim.ts';
 import { AssetResolver } from './resolver.ts';
+import { sceneAssetUrl } from '../scene/scene-asset-url.ts';
 
+// Inventory built from the local scene tree, addressed where the scene pack is actually served.
 const files = Object.keys(import.meta.glob([
   '/scenes/**/*1[0-9][0-9][0-9]*.{jpg,jpeg,png,webp,tif,tiff,exr,hdr,tga,bmp}',
   '/scenes/**/*1[0-9][0-9][0-9]*/**/*.{jpg,jpeg,png,webp,tif,tiff,exr,hdr,tga,bmp}',
-], { query: '?url', import: 'default' })).map(path => `.${path}`);
+], { query: '?url', import: 'default' })).map(path => sceneAssetUrl(path));
 let cachedBase: string | undefined;
 let cachedIndex: ReadonlyMap<string, readonly number[]> | undefined;
 const matches = new Map<string, readonly number[]>();
