@@ -51,6 +51,7 @@
     "build:materials": "node scripts/build-scene-materials.ts",
     "export:scene": "node scripts/export-scene.mjs",
     "compile:scenes": "node scripts/compile-scenes.mjs",
+    "deploy:scenes": "node scripts/deploy-scenes.mjs",
     "render:scenes": "node scripts/render-scenes.ts",
     "validate:scene": "vite-node scripts/validate-disney-gold.ts"
   },

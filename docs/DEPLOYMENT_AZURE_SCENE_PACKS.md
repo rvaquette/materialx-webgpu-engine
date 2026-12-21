@@ -4,7 +4,7 @@ The Pages artifact contains the application only. Scene sources, compiled scene 
 
 ## Azure setup
 
-The storage account can remain configured for static website hosting. Use the Blob service endpoint for the scene packs, not the static website endpoint: Azure static website hosting does not support CORS, while the Blob endpoint supports the CORS policy required for browser fetches. The existing `$web` container can hold the versioned packs.
+The storage account can remain configured for static website hosting. Use the Blob service endpoint for the scene packs, not the static website endpoint: Azure static website hosting does not support CORS, while the Blob endpoint supports the CORS policy required for browser fetches. The existing `$web` container can hold the pack.
 
 1. Use the existing `$web` container or create a separate Blob container. For the Blob endpoint, enable anonymous **blob** read access on the selected container and ensure the storage account permits public blob access. This setting does not change the static website endpoint's anonymous read behavior. Do not grant anonymous container listing or write access.
 2. In the Azure portal, open the storage account, then **Settings > Resource sharing (CORS) > Blob service**. Add a rule:
@@ -21,31 +21,22 @@ No Entra app registration, federated credential, or Azure write role for GitHub 
 
 ## Deployment flow
 
-Run these commands in PowerShell from the repository root, at the exact commit you intend to deploy:
+The container holds a single pack, served directly at `SCENE_ASSET_BASE_URL` (`<container>/scenes/...`, `<container>/examples/scenes/...`). No version path and no marker file. From the repository root:
 
 ```powershell
 git lfs pull --include="scenes/**,examples/scenes/**"
-node scripts/validate-scene-pack.mjs
-$version = node scripts/scene-pack-version.mjs
-[System.IO.File]::WriteAllText("$env:TEMP\_complete", $version)
-Write-Host "Upload pack version: $version"
+npm run deploy:scenes            # uploads only new or changed files (account key)
+npm run deploy:scenes -- --delete   # also removes remote files deleted locally
 ```
 
-In Azure Storage Explorer, upload while preserving the directory structure:
+The script validates the LFS-hydrated pack, then runs `az storage blob sync` for `scenes\` and `examples\scenes\`. Account and container come from `SCENE_ASSET_BASE_URL` (or `--account`/`--container`); `--auth-mode login` needs the *Storage Blob Data Contributor* role; the default `key` reads the account key with `az storage account keys list`, unless `AZURE_STORAGE_KEY` (or a connection string) is already set in the environment, which is the way to go when the account is in another subscription. Use `--dry-run` to preview.
 
-- The contents of local `scenes\` to `$web/versions/<version>/scenes/`.
-- The contents of local `examples\scenes\` to `$web/versions/<version>/examples/scenes/`.
-- The generated `%TEMP%\_complete` file to `$web/versions/<version>/_complete`.
+The Pages workflow only checks that a reference scene is publicly readable with the CORS header; it performs no Azure login or upload. Deploy scene changes first, then push. The packaging script omits `dist/scenes` and fails if the remaining Pages artifact exceeds 950 MiB.
 
-Replace `<version>` with the value printed by the command. The marker must contain that version string. For example, its public URL should be `https://<account>.blob.core.windows.net/$web/versions/<version>/_complete`.
-
-The Pages workflow computes the same version and only checks that the marker, CORS response, and a reference scene are publicly readable. It performs no Azure login or upload. If scene files changed, upload the new version before rerunning the Pages workflow; code-only deployments reuse the current pack. The packaging script omits `dist/scenes` and fails if the remaining Pages artifact exceeds 950 MiB.
-
-Old versioned packs are retained for cacheability and rollback. Remove obsolete `versions/<version>/` paths manually after confirming that no deployed app refers to them.
-
+Because the pack is replaced in place, browsers may cache updated files for a while; set a short `Cache-Control` on the container if that matters.
 ## Remote rendering and grid workers
 
-The static package records the versioned URL in `dist/scene-assets.json`.
+The static package records the pack URL in `dist/scene-assets.json`.
 Copy this file with the rest of `dist/` to render servers. The remote renderer
 automatically downloads textures, OBJ/MTL, GLB/glTF and other scene assets from
 that pack into a persistent local cache. No Azure write permissions or browser
@@ -59,15 +50,14 @@ for the allowed paths, cache limits and error reporting.
 ## Local viewer with Azure scenes
 
 The local Vite server defaults to local scene files. To use the same Azure pack,
-set `VITE_SCENE_ASSET_BASE_URL` to the full versioned pack URL before starting
+set `VITE_SCENE_ASSET_BASE_URL` to the pack URL before starting
 Vite, or set it in an untracked `.env.local` file, then restart the server.
-The value is the container URL followed by `/versions/<version>` (not just the
-container URL). The Blob CORS rule must also allow the local viewer's exact
+The value is the container URL. The Blob CORS rule must also allow the local viewer's exact
 origin, for example `http://127.0.0.1:5173`.
 
-For a PowerShell session, using a version already uploaded to Azure:
+For a PowerShell session, using the deployed pack:
 
 ```powershell
-$env:VITE_SCENE_ASSET_BASE_URL = 'https://<account>.blob.core.windows.net/<container>/versions/<version>'
+$env:VITE_SCENE_ASSET_BASE_URL = 'https://<account>.blob.core.windows.net/<container>'
 npm run dev -- --host 127.0.0.1
 ```
