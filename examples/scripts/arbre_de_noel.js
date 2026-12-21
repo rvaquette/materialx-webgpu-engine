@@ -12,6 +12,42 @@ const DENSITY = 10;
 const NEEDLE = 0.085;
 const SPREAD = 1.0;
 
+// Branch frames and bulb positions never depend on the marched point: they are computed once here
+// and baked into WGSL tables, so sdf() does no hash/sin/pow for them.
+const hs = x => { const hv = Math.sin(x * 127.1 + 13.7) * 43758.5453; return hv - Math.floor(hv); };
+const treeBranch = (lv, kk) => {
+  const id = lv * 17 + kk * 101;
+  const tt = Math.min(1, Math.max(0, (lv + 0.32 * (hs(id + 3) - 0.5)) / 12));
+  const ang = kk * 6.2831853 / Math.max(DENSITY, 1) + lv * 2.3999632 + (hs(id + 11) - 0.5) * 1.15;
+  const rad = [Math.cos(ang), 0, Math.sin(ang)];
+  const hh = 0.43 + tt * 3.47 + (hs(id + 17) - 0.5) * 0.23;
+  const ln = 1.65 * Math.pow(Math.max(0, 1 - tt), 0.82) * SPREAD * (0.67 + 0.66 * hs(id + 29));
+  const pa = [0.055 * (hs(id + 41) - 0.5), hh, 0.055 * (hs(id + 43) - 0.5)];
+  const pb = [pa[0] + rad[0] * ln, pa[1] + ln * (0.08 + 0.42 * tt) + 0.12 * (hs(id + 47) - 0.5), pa[2] + rad[2] * ln];
+  return { a: pa, b: pb, r: rad, seed: id };
+};
+const treePoint = (br, tq) => {
+  const bow = Math.sin(tq * 3.14159265);
+  const span = Math.hypot(br.b[0] - br.a[0], br.b[1] - br.a[1], br.b[2] - br.a[2]);
+  const side = [-br.r[2], 0, br.r[0]];
+  const sh = bow * (hs(br.seed + 53) - 0.5) * 0.34 * span;
+  return [0, 1, 2].map(c => br.a[c] + (br.b[c] - br.a[c]) * tq + side[c] * sh
+    + (c === 1 ? bow * (hs(br.seed + 59) - 0.85) * 0.36 * span : 0));
+};
+const vec3Lit = v => `vec3f(${v.map(c => c.toFixed(5)).join(", ")})`;
+const branchRows = [];
+for (let lv = 0; lv < 13; lv++) {
+  for (let kk = 0; kk < 10; kk++) {
+    const br = treeBranch(lv, kk);
+    branchRows.push(br.a, br.b, br.r, treePoint(br, 0.33), treePoint(br, 0.68));
+  }
+}
+const bulbRows = [];
+for (let bi = 0; bi < N_BULBS; bi++) {
+  const bp = treePoint(treeBranch(1 + (bi * 7) % 11, (bi * 3 + Math.floor(bi / 11)) % 10), 0.42 + 0.34 * hs(bi * 7.3));
+  bulbRows.push([bp[0], bp[1] - 0.015, bp[2]]);
+}
+
 const wgsl = /* wgsl */ `
 const DENSITY: f32 = ${DENSITY.toFixed(1)};
 const NEEDLE: f32 = ${NEEDLE.toFixed(3)};
@@ -25,16 +61,14 @@ fn capsule(p: vec3f, a: vec3f, b: vec3f, r0: f32, r1: f32) -> f32 {
   let t = clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
   return length(p - a - ba * t) - mix(r0, r1, t);
 }
+// Per branch (level * 10 + k): start, end, radial direction, bowed points at 0.33 and 0.68.
+var<private> BRANCH: array<vec3f, ${branchRows.length}> = array<vec3f, ${branchRows.length}>(
+${branchRows.map(vec3Lit).join(",\n")});
+var<private> BULBS: array<vec3f, ${N_BULBS}> = array<vec3f, ${N_BULBS}>(
+${bulbRows.map(vec3Lit).join(",\n")});
 fn branchGeom(level: i32, k: i32) -> mat3x3f {
-  let id = f32(level * 17 + k * 101);
-  let t = clamp((f32(level) + 0.32 * (hash(id + 3.0) - 0.5)) / 12.0, 0.0, 1.0);
-  let angle = f32(k) * 6.2831853 / max(DENSITY, 1.0) + f32(level) * 2.3999632 + (hash(id + 11.0) - 0.5) * 1.15;
-  let radial = vec3f(cos(angle), 0.0, sin(angle));
-  let h = 0.43 + t * 3.47 + (hash(id + 17.0) - 0.5) * 0.23;
-  let len = 1.65 * pow(max(0.0, 1.0 - t), 0.82) * SPREAD * (0.67 + 0.66 * hash(id + 29.0));
-  let a = vec3f(0.055 * (hash(id + 41.0) - 0.5), h, 0.055 * (hash(id + 43.0) - 0.5));
-  let b = a + radial * len + vec3f(0.0, len * (0.08 + 0.42 * t) + (0.12 * (hash(id + 47.0) - 0.5)), 0.0);
-  return mat3x3f(a, b, radial);
+  let i = (level * 10 + k) * 5;
+  return mat3x3f(BRANCH[i], BRANCH[i + 1], BRANCH[i + 2]);
 }
 fn branchPoint(a: vec3f, b: vec3f, radial: vec3f, t: f32, seed: f32) -> vec3f {
   let sideways = vec3f(-radial.z, 0.0, radial.x);
@@ -44,13 +78,7 @@ fn branchPoint(a: vec3f, b: vec3f, radial: vec3f, t: f32, seed: f32) -> vec3f {
 }
 
 // Bulbs sit on the branches, half buried in the needles.
-fn bulbPos(i: i32) -> vec3f {
-  let l = 1 + (i * 7) % 11;
-  let k = (i * 3 + i / 11) % 10;
-  let g = branchGeom(l, k);
-  let seed = f32(l * 17 + k * 101);
-  return branchPoint(g[0], g[1], g[2], 0.42 + 0.34 * hash(f32(i) * 7.3), seed) + vec3f(0.0, -0.015, 0.0);
-}
+fn bulbPos(i: i32) -> vec3f { return BULBS[i]; }
 fn bulbColor(i: i32) -> vec3f {
   let c = i % 4;
   if (c == 0) { return vec3f(1.0, 0.72, 0.36); }
@@ -84,8 +112,8 @@ fn scene(p: vec3f) -> vec2f {
       let g = branchGeom(l, k);
       let a = g[0]; let b = g[1]; let radial = g[2];
       let seed = f32(l * 17 + k * 101);
-      let c1 = branchPoint(a, b, radial, 0.33, seed);
-      let c2 = branchPoint(a, b, radial, 0.68, seed);
+      let c1 = BRANCH[(l * 10 + k) * 5 + 3];
+      let c2 = BRANCH[(l * 10 + k) * 5 + 4];
       let db = min(min(capsule(p, a, c1, 0.028 * (1.0 - t) + 0.007, 0.019 * (1.0 - t) + 0.005),
         capsule(p, c1, c2, 0.019 * (1.0 - t) + 0.005, 0.009)), capsule(p, c2, b, 0.009, 0.002));
       if (db < d) { d = db; mat = 1.0; }
