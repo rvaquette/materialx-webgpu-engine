@@ -16,7 +16,7 @@
   </tiledimage>
   <displacement type="displacementshader" name="Fabric068_Displacement">
     <input type="float" nodename="Fabric068_DisplacementMap" name="displacement" />
-    <input type="float" value="0.02" name="scale" />
+    <input type="float" value="0.1" name="scale" />
   </displacement>
   <tiledimage type="color3" name="Fabric068_Color">
     <input type="filename" value="Fabric068_1K-JPG_Color.jpg" name="file" colorspace="srgb_texture" />
