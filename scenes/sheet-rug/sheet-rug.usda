@@ -38,7 +38,7 @@ def Xform "World"
         def Mesh "Sheet"
         {
             uniform token subdivisionScheme = "none"
-            custom asset engine:geometry:file = @./sheet-rug.glb@
+            custom asset engine:geometry:file = @./sheet-rug.obj@
             rel material:binding = </World/Looks/Fabric068>
         }
     }

@@ -3284,7 +3284,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (options.dryRun) {
         mesh = { points: [0, 0, 0, 1, 0, 0, 0, 1, 0], faceVertexCounts: [3], faceVertexIndices: [0, 1, 2] };
       } else if (/\.obj(?:[?#]|$)/i.test(url) || url.startsWith('data:model/obj;base64,')) {
-        const { loadExternalMesh } = await import('../geometry/external-mesh.ts');
+        const { loadExternalMesh, weldRawMesh } = await import('../geometry/external-mesh.ts');
         const entry = url.startsWith('data:') ? url : resolveUrl(url);
         mesh = await loadExternalMesh(url.startsWith('data:') ? 'inline.obj' : entry, undefined,
           diagnostic => {
@@ -3296,6 +3296,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             if (!response.ok) throw new ScriptError(`HTTP ${response.status}: ${uri}`);
             return response.arrayBuffer();
           });
+        mesh = weldRawMesh(mesh);
       } else {
         const [{ importUsdStage }, { meshSourceFromScene }, { prepareMesh }] = await Promise.all([
           import('../usd/importer.ts'), import('../render/usd-scene-assets.ts'), import('../geometry/prepare.ts'),

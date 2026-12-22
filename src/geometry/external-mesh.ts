@@ -135,6 +135,34 @@ export function extractMesh(root: Object3D, objectName: string | undefined, sink
   };
 }
 
+/** Merge vertices with identical position, normal and UV (OBJ loaders emit unindexed triangles). */
+export function weldRawMesh(mesh: RawMesh): RawMesh {
+  const uvPrimvar = mesh.primvars?.find((primvar) => primvar.name === 'st');
+  const normals = mesh.normals?.values;
+  const remap = new Map<string, number>();
+  const points: number[] = [], newNormals: number[] = [], uvs: number[] = [];
+  const faceVertexIndices = mesh.faceVertexIndices.map((source) => {
+    const key = [
+      mesh.points.slice(source * 3, source * 3 + 3), normals?.slice(source * 3, source * 3 + 3) ?? [],
+      uvPrimvar?.values.slice(source * 2, source * 2 + 2) ?? [],
+    ].map((part) => part.join()).join('|');
+    let index = remap.get(key);
+    if (index === undefined) {
+      index = points.length / 3;
+      remap.set(key, index);
+      points.push(...mesh.points.slice(source * 3, source * 3 + 3));
+      if (normals) newNormals.push(...normals.slice(source * 3, source * 3 + 3));
+      if (uvPrimvar) uvs.push(...uvPrimvar.values.slice(source * 2, source * 2 + 2));
+    }
+    return index;
+  });
+  return {
+    ...mesh, points, faceVertexIndices,
+    ...(mesh.normals ? { normals: { ...mesh.normals, values: newNormals } } : {}),
+    ...(uvPrimvar ? { primvars: mesh.primvars!.map((primvar) => primvar === uvPrimvar ? { ...primvar, values: uvs } : primvar) } : {}),
+  };
+}
+
 /** Load one named mesh through the same geometry-only path used by USD assets. */
 export async function loadExternalMesh(
   uri: string, objectName: string | undefined, sink: DiagnosticSink, read: GeometryReader = fetchGeometry,
