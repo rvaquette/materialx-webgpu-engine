@@ -12,7 +12,7 @@ new DomeLight({ color: [0.02, 0.035, 0.08], intensity: 1 });
 new DistantLight({ rotate: [-35, -40, 0], color: [0.55, 0.7, 1], intensity: 2.5 });
 
 // Le modèle est centré près de (-0.44, 0.65, -0.8), haut d'environ 0,9.
-setCamera({ eye: [-0.1, 0.85, 1.0], target: [-0.44, 0.65, -0.8], fov: 35, projection: "perspective" });
+setCamera({ eye: [1.4, 0.85, -0.8], target: [-0.44, 0.65, -0.8], fov: 35, projection: "perspective" });
 
 render.resolution = "1280x720";
 render.environment = true;

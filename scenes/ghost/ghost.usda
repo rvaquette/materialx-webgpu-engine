@@ -13,8 +13,8 @@ def Xform "World"
 
     def Camera "Camera"
     {
-        double3 xformOp:translate = (-0.1, 0.85, 1.0)
-        uniform token[] xformOpOrder = ["xformOp:translate"]
+        matrix4d xformOp:transform = ((0, 0, -1, 0), (-0.1081, 0.9941, 0, 0), (0.9941, 0.1081, 0, 0), (1.4, 0.85, -0.8, 1))
+        uniform token[] xformOpOrder = ["xformOp:transform"]
         token projection = "perspective"
         float focalLength = 50
         float horizontalAperture = 46.6307658155
@@ -39,7 +39,6 @@ def Xform "World"
         {
             uniform token subdivisionScheme = "none"
             custom asset engine:geometry:file = @./ghost.glb@
-            custom string engine:geometry:object = "RetopoFlow.003_Material_0_0"
             rel material:binding = </World/Looks/M_fantome>
         }
     }
