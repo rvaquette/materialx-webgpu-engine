@@ -16,7 +16,10 @@ new DistantLight({ rotate: [-45, 30, 0], color: [1, 0.95, 0.85], intensity: 3 })
 render.resolution = "1280x720";
 render.tonemap = "acesFilmic";
 setCamera({ eye: [-0.3, 6, 16], target: [-0.3, 1.2, 0.6], fov: 40, projection: "perspective" });
+render.backend = "raster";
+await render(1);
+// await save("drap-raster.png");
 render.backend = "pathtracing";
 render.depth = 4;
 await render(16);
-// await save("drap.png");
+// await save("drap-pathtracing.png");
