@@ -1,9 +1,9 @@
-import { LoadingManager, Mesh, MeshBasicMaterial, MeshStandardMaterial, MeshPhysicalMaterial, SkinnedMesh, InstancedMesh, PerspectiveCamera, OrthographicCamera, Light, Texture, type Material } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { LoadingManager, Mesh, MeshBasicMaterial, MeshStandardMaterial, MeshPhysicalMaterial, SkinnedMesh, InstancedMesh, PerspectiveCamera, OrthographicCamera, Light, Texture, type BufferAttribute, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
+import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { extractMesh } from '../geometry/external-mesh.ts';
 import type { RawMesh } from '../geometry/prepare.ts';
 import type { SceneLoadOptions } from '../render/usd-scene-assets.ts';
-import type { ScenePrim, SceneAsset } from './types.ts';
+import type { ScenePrim, SceneAsset, TimeSample, XformOp } from './types.ts';
 import { gltfMaterialToMaterialX } from './gltf-materialx.ts';
 
 export interface LocalGltfScene {
@@ -37,6 +37,69 @@ const prim = (path: string, typeName: string): ScenePrim => ({
   apiSchemas: [], inherits: [], references: [], payloads: [],
   attributes: new Map(), relationships: new Map(), xformOps: [], children: [],
 });
+
+/** Time codes per second of imported glTF animations (glTF times are in seconds). */
+const GLTF_TIME_CODES_PER_SECOND = 30;
+
+type NodeChannel = 'translation' | 'rotation' | 'scale';
+type NodeTracks = Partial<Record<NodeChannel, TimeSample[]>>;
+
+interface GltfAnimationJson {
+  channels: Array<{ sampler: number; target: { node?: number; path: string } }>;
+  samplers: Array<{ input: number; output: number; interpolation?: string }>;
+}
+
+/**
+ * Reads the translation/rotation/scale channels of the first glTF animation as USD time samples per node.
+ * Rotations become `orient` quaternions (w, x, y, z) so that scene/time.ts interpolates them spherically.
+ */
+async function readNodeAnimation(
+  parser: GLTFParser, warn: (message: string) => void,
+): Promise<{ tracks: Map<Object3D, NodeTracks>; endTime: number } | undefined> {
+  const json: unknown = parser.json;
+  const animations = (typeof json === 'object' && json !== null && 'animations' in json && Array.isArray(json.animations)
+    ? json.animations : []) as GltfAnimationJson[];
+  if (!animations.length) return undefined;
+  if (animations.length > 1) warn(`Only the first of ${animations.length} glTF animations is played.`);
+  const tracks = new Map<Object3D, NodeTracks>();
+  const read = (attribute: BufferAttribute | InterleavedBufferAttribute, components: number, index: number): number[] =>
+    Array.from({ length: components }, (_, i) => [attribute.getX, attribute.getY, attribute.getZ, attribute.getW][i]!.call(attribute, index));
+  let endTime = 0;
+  for (const channel of animations[0]!.channels) {
+    const path = channel.target.path;
+    if (channel.target.node === undefined) continue;
+    if (path !== 'translation' && path !== 'rotation' && path !== 'scale') {
+      warn(`glTF animation of "${path}" is not supported and is ignored.`);
+      continue;
+    }
+    const sampler = animations[0]!.samplers[channel.sampler];
+    if (!sampler) continue;
+    const [input, output, node] = await Promise.all([
+      parser.getDependency('accessor', sampler.input), parser.getDependency('accessor', sampler.output),
+      parser.getDependency('node', channel.target.node),
+    ]) as [BufferAttribute, BufferAttribute, Object3D];
+    const components = path === 'rotation' ? 4 : 3;
+    const cubic = sampler.interpolation === 'CUBICSPLINE';
+    if (cubic) warn('glTF cubic-spline animation is approximated by linear interpolation between its keyframe values.');
+    const samples: TimeSample[] = [];
+    for (let i = 0; i < input.count; i++) {
+      const time = input.getX(i) * GLTF_TIME_CODES_PER_SECOND;
+      const value = read(output, components, cubic ? i * 3 + 1 : i);
+      const converted = path === 'rotation' ? [value[3]!, value[0]!, value[1]!, value[2]!] : value;
+      // STEP holds the previous value until just before the next key.
+      const previous = samples.at(-1);
+      if (sampler.interpolation === 'STEP' && previous && Array.isArray(previous.value)) {
+        samples.push({ time: time - 1e-4, value: previous.value });
+      }
+      samples.push({ time, value: converted });
+      endTime = Math.max(endTime, time);
+    }
+    const entry = tracks.get(node) ?? {};
+    entry[path] = samples;
+    tracks.set(node, entry);
+  }
+  return tracks.size ? { tracks, endTime } : undefined;
+}
 
 export async function importLocalGltf(files: readonly File[], entryFile?: File, sourceUrl?: string): Promise<LocalGltfScene> {
   const entries = files.filter(file => /\.(glb|gltf)$/i.test(file.name));
@@ -84,7 +147,8 @@ export async function importLocalGltf(files: readonly File[], entryFile?: File, 
     if (resourceError) throw resourceError;
     const root = gltf.scene;
     root.updateMatrixWorld(true);
-    if (gltf.animations.length) warn('Animations are not played; the scene uses its initial static pose.');
+    const animation = await readNodeAnimation(gltf.parser, warn);
+    if (gltf.animations.length && !animation) warn('Animations are not played; the scene uses its initial static pose.');
     warn('Materials use MaterialX gltf_pbr; the engine BRDF and transmission implementation is not an exact glTF reference.');
     const json: unknown = gltf.parser.json;
     if (typeof json === 'object' && json !== null && 'extensionsUsed' in json && Array.isArray(json.extensionsUsed)) {
@@ -129,7 +193,10 @@ export async function importLocalGltf(files: readonly File[], entryFile?: File, 
     const materialTexts = new Map<string, string>();
     const materialPaths = new Map<Material, string>();
     const scene: SceneAsset = {
-      entry: entryUri, stage: { defaultPrim: 'World', upAxis: 'Y', metersPerUnit: 1, subLayers: [] },
+      entry: entryUri, stage: {
+        defaultPrim: 'World', upAxis: 'Y', metersPerUnit: 1, subLayers: [],
+        ...(animation ? { startTimeCode: 0, endTimeCode: animation.endTime, timeCodesPerSecond: GLTF_TIME_CODES_PER_SECOND } : {}),
+      },
       prims: new Map(), roots: ['/World'], materials: [],
     };
     const prims = new Map<string, ScenePrim>();
@@ -138,6 +205,38 @@ export async function importLocalGltf(files: readonly File[], entryFile?: File, 
     const world = prim('/World', 'Xform');
     prims.set('/', { ...prim('/', 'Scope'), children: ['/World'] });
     prims.set('/World', world);
+    // Animated scenes keep the node hierarchy as Xform prims; static scenes bake each mesh into world space.
+    const childPaths = new Map<string, string[]>();
+    const xformPaths = new Map<Object3D, string>();
+    const addChild = (parent: string, child: string): void => {
+      childPaths.set(parent, [...childPaths.get(parent) ?? [], child]);
+    };
+    const nodePath = (object: Object3D): string => {
+      if (object === root || !object.parent) return '/World';
+      let path = xformPaths.get(object);
+      if (path) return path;
+      const parent = nodePath(object.parent);
+      path = `${parent}/Node_${xformPaths.size}_${object.name.replace(/[^A-Za-z0-9_]/g, '_') || 'unnamed'}`;
+      xformPaths.set(object, path);
+      const tracks = animation!.tracks.get(object);
+      const ops: XformOp[] = [];
+      const { position, quaternion, scale } = object;
+      if (tracks?.translation || position.lengthSq() > 0) {
+        ops.push({ op: 'xformOp:translate', typeName: 'double3', value: [position.x, position.y, position.z], invert: false,
+          ...(tracks?.translation ? { timeSamples: tracks.translation } : {}) });
+      }
+      if (tracks?.rotation || quaternion.w !== 1) {
+        ops.push({ op: 'xformOp:orient', typeName: 'quatf', value: [quaternion.w, quaternion.x, quaternion.y, quaternion.z], invert: false,
+          ...(tracks?.rotation ? { timeSamples: tracks.rotation } : {}) });
+      }
+      if (tracks?.scale || scale.x !== 1 || scale.y !== 1 || scale.z !== 1) {
+        ops.push({ op: 'xformOp:scale', typeName: 'float3', value: [scale.x, scale.y, scale.z], invert: false,
+          ...(tracks?.scale ? { timeSamples: tracks.scale } : {}) });
+      }
+      prims.set(path, { ...prim(path, 'Xform'), xformOps: ops });
+      addChild(parent, path);
+      return path;
+    };
     const meshNodes: Mesh[] = [];
     root.traverse(node => {
       if (node instanceof Mesh) meshNodes.push(node);
@@ -175,18 +274,21 @@ export async function importLocalGltf(files: readonly File[], entryFile?: File, 
           prims.set(materialPath, prim(materialPath, 'Material'));
           materials.push({ primPath: materialPath, assetPath, referencedPrimPath: `/MaterialX/Materials/${name}`, materialName: name });
         }
-        const path = `/World/Mesh_${meshes.size}_${node.name.replace(/[^A-Za-z0-9_]/g, '_') || 'unnamed'}`;
+        const path = `${animation ? nodePath(node) : '/World'}/Mesh_${meshes.size}_${node.name.replace(/[^A-Za-z0-9_]/g, '_') || 'unnamed'}`;
         const geometry = node.geometry.clone();
         const index = node.geometry.index;
         geometry.setIndex(Array.from({ length: group.count }, (_, i) => index ? index.getX(group.start + i) : group.start + i));
         const mesh = new Mesh(geometry, material);
-        mesh.matrix.copy(node.matrixWorld);
-        mesh.matrixAutoUpdate = false;
+        if (!animation) {
+          mesh.matrix.copy(node.matrixWorld);
+          mesh.matrixAutoUpdate = false;
+        }
         try {
           meshes.set(path, extractMesh(mesh, undefined, diagnostic => warn(diagnostic.message), true));
         } finally { geometry.dispose(); }
         prims.set(path, { ...prim(path, 'Mesh'), materialBinding: { target: materialPath },
           mesh: { subdivisionScheme: 'none', primvars: [{ name: 'st', typeName: 'texCoord2f[]', interpolation: 'vertex' }] } });
+        if (animation) addChild(nodePath(node), path);
         if (!node.geometry.hasAttribute('uv') && material instanceof MeshStandardMaterial &&
           (material.map || material.metalnessMap || material.roughnessMap)) {
           warn(`${node.name}: textured material has no UV0; textures use the engine's default UV.`);
@@ -195,7 +297,10 @@ export async function importLocalGltf(files: readonly File[], entryFile?: File, 
     }
     if (!meshes.size) throw new Error('No supported triangle meshes found in the glTF scene.');
     prims.set('/World/Looks', { ...prim('/World/Looks', 'Scope'), children: [...materialPaths.values()] });
-    prims.set('/World', { ...world, children: ['/World/Looks', ...meshes.keys()] });
+    for (const [path, children] of childPaths) {
+      if (path !== '/World') prims.set(path, { ...prims.get(path)!, children });
+    }
+    prims.set('/World', { ...world, children: ['/World/Looks', ...(animation ? childPaths.get('/World') ?? [] : meshes.keys())] });
     const imported = { scene: { ...scene, prims, materials }, meshSource: { meshFor: (path: string) => meshes.get(path) }, materialTexts };
     return { entry: entryUri, name: entry.name, options: { imported }, warnings: [...warnings], materialTexts,
       ...(!sourceUrl ? { localFiles: { entry, files: [entry, ...[...resources.keys()].filter(file => file !== entry)] } } : {}),

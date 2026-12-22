@@ -359,7 +359,7 @@ volume/attenuation and some material extensions. Unlit materials are approximate
 as lit `gltf_pbr` materials. Mip filtering is approximated by the existing engine
 sampler. glTF cameras and punctual lights currently produce warnings: the viewer
 uses bounds-based perspective framing and its default environment instead.
-Animations are not played; skinned, morphed and GPU-instanced meshes are rejected.
+Node animations (translation, rotation, scale channels of the first animation) are played: animated nodes become `Xform` prims with `timeSamples` (30 time codes per second, so the time bar and video export work). Skinning, morph-target and weight animations are not played; skinned, morphed and GPU-instanced meshes are rejected.
 
 Generated documents and texture URLs are kept for material changes and device
 recovery, then released when another scene successfully replaces the local scene.

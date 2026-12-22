@@ -15,8 +15,21 @@ function fixture(binaryUri?: string) {
   return { json, binary };
 }
 
-function glb(): File {
+function animatedFixture() {
   const { json, binary } = fixture();
+  const extra = new Float32Array([0, 2, 0, 0, 0, 4, 0, 0]);
+  const merged = new Float32Array([...binary, ...extra]);
+  json.accessors.push(
+    { bufferView: 1, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [2] } as never,
+    { bufferView: 2, componentType: 5126, count: 2, type: 'VEC3' } as never);
+  json.bufferViews.push({ buffer: 0, byteOffset: 36, byteLength: 8 }, { buffer: 0, byteOffset: 44, byteLength: 24 });
+  json.buffers[0]!.byteLength = 68;
+  Object.assign(json, { animations: [{ samplers: [{ input: 1, output: 2 }], channels: [{ sampler: 0, target: { node: 1, path: 'translation' } }] }] });
+  return { json, binary: merged };
+}
+
+function glb(animated = false): File {
+  const { json, binary } = animated ? animatedFixture() : fixture();
   const text = new TextEncoder().encode(JSON.stringify(json));
   const jsonSize = Math.ceil(text.length / 4) * 4;
   const bytes = new Uint8Array(12 + 8 + jsonSize + 8 + binary.byteLength);
@@ -72,6 +85,19 @@ describe('local glTF resources', () => {
       expect(xml).toContain('Copper');
       expect(xml).toContain('value="0.9"');
       expect(scene.warnings.length).toBeGreaterThan(0);
+    } finally { scene.dispose(); }
+  });
+
+  it('plays node animations as xformOp time samples with local geometry', async () => {
+    vi.stubGlobal('document', { baseURI: 'http://localhost/app/' });
+    const scene = await importLocalGltf([glb(true)]);
+    try {
+      const asset = scene.options.imported!.scene;
+      expect(asset.stage.endTimeCode).toBe(60);
+      const animated = [...asset.prims.values()].find(prim => prim.xformOps.some(op => op.timeSamples));
+      expect(animated?.xformOps[0]?.timeSamples).toHaveLength(2);
+      const mesh = [...asset.prims.values()].find(prim => prim.typeName === 'Mesh')!;
+      expect(scene.options.imported!.meshSource.meshFor(mesh.path)?.points).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
     } finally { scene.dispose(); }
   });
 
