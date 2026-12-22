@@ -250,7 +250,8 @@ Les primitives sont **centrées sur l'origine** : pour poser un objet de hauteur
 - Déformeurs partageables (agissent le long de `axis` entre `min` et `max`, défaut −1 à 1,
   `falloff` optionnel) : `Bend`, `Twist` (`angle` en degrés), `Taper`, `Shear` (`factor`), `Wave`
   (`amplitude`, `frequency`, `phase`), `Wind` (`amplitude`, `frequency`, `phase`, `seed`),
-  `Spherize` (`radius`, `strength`), `Lattice`. Application : `obj.deformers = [twist, wave];`
+  `Spherize` (`radius`, `strength`), `Lattice`, `Drape` (tissu soulevé en un point : `center`, `height`,
+  `radius`, `curve`, `spread`, `foldCount`, `foldDepth`, `foldPhase`). Application : `obj.deformers = [twist, wave];`
   (donner une `resolution` élevée à l'objet).
 - Particules : `drops = new ParticleSystem({ prototype: dropSphere, preset: "waterfall" })` ;
   préréglages `"waterfall"`, `"mist"`, `"sparks"`, `"rain"`, `"snow"` ; propriétés `count`

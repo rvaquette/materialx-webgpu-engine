@@ -1,21 +1,15 @@
 // Drap soulevé par le centre, dirigé par une chaîne IK FABRIK.
-// Un mât de 4 segments de 1 m part du sol au centre du drap ; sa pointe suit une cible qui monte puis
-// se balance. Les positions de la pointe et de l'avant-dernière articulation pilotent les décalages d'un
-// treillis de Bézier (déformeur Lattice) appliqué au maillage du drap, animé par `keyframes`.
+// Un mât de 4 segments de 1 m part du sol au centre d'une surface plane (Plane) ; sa pointe suit une cible qui monte puis
+// se balance. La pointe pilote le déformeur Drape (tissu inextensible en cône, plis radiaux), animé par `keyframes`.
 //   npm run script -- examples/scripts/drap-ik.js --out renders/drap-ik
 // Géométrie : old_dirty_sheetrug_floor_prop (Sketchfab), matériau ambientCG Fabric068 (CC0).
 
 const IK_FPS = 24;
 const IK_DURATION = 6;                 // secondes
-const IK_KEY_STEP = 8;                 // une clé toutes les 6 images (limite de 4 M d'échantillons de sommets)
+const IK_KEY_STEP = 8;                 // une clé toutes les 8 images (limite de 4 M d'échantillons de sommets)
 const IK_SEGMENTS = 4;
 const IK_LENGTH = 1.0;                 // longueur d'un segment (m)
 const IK_BASE = [-0.33, 0, 0.58];      // centre du drap, au sol
-
-// Treillis : 6 x 2 x 6 points de contrôle couvrant le drap (X le plus rapide, puis Y, puis Z).
-const LAT_DIMS = [6, 2, 6];
-const LAT_MIN = [-6.9, -0.1, -3.7];
-const LAT_MAX = [6.3, 0.6, 4.9];
 
 // --- FABRIK ---------------------------------------------------------------------------------------
 function ikLen(va, vb) {
@@ -52,65 +46,63 @@ function ikGoalAt(seconds) {
   ];
 }
 
-// --- Treillis piloté par l'IK ---------------------------------------------------------------------
-function bernsteinAt(count, t) {
-  let ikN = count - 1, ikOut = [];
-  for (let ikI = 0; ikI <= ikN; ikI++) {
-    let ikBinom = 1;
-    for (let ikM = 1; ikM <= ikI; ikM++) ikBinom = ikBinom * (ikN - ikM + 1) / ikM;
-    ikOut.push(ikBinom * Math.pow(t, ikI) * Math.pow(1 - t, ikN - ikI));
-  }
-  return ikOut;
-}
-// Gain tel que le centre du drap monte de la hauteur de la pointe.
-let ikBx = bernsteinAt(LAT_DIMS[0], 0.5), ikBz = bernsteinAt(LAT_DIMS[2], 0.5), ikSum = 0;
-for (let ikKz = 0; ikKz < 6; ikKz++) for (let ikKx = 0; ikKx < 6; ikKx++) {
-  let ikCentre = (ikKx === 2 || ikKx === 3) && (ikKz === 2 || ikKz === 3);
-  let ikRing = !ikCentre && ikKx >= 1 && ikKx <= 4 && ikKz >= 1 && ikKz <= 4;
-  ikSum += ikBx[ikKx] * ikBz[ikKz] * (ikCentre ? 1 : ikRing ? 0.7 : 0);
-}
-const LAT_GAIN = 1 / ikSum;
+// --- Drapé piloté par l'IK ------------------------------------------------------------------------
+// Le déformeur Drape conserve la longueur du tissu : la pointe fixe la hauteur et le centre du soulèvement,
+// le tissu libéré par la montée se regroupe en plis radiaux dont la profondeur suit la hauteur.
+const DRAPE_RADIUS = 6;                 // longueur de tissu soulevée (m)
 
-function latticeOffsets(tipPoint, neckPoint) {
-  let ikOffsets = [];
-  for (let ikKz = 0; ikKz < LAT_DIMS[2]; ikKz++) for (let ikLy = 0; ikLy < LAT_DIMS[1]; ikLy++) for (let ikKx = 0; ikKx < LAT_DIMS[0]; ikKx++) {
-    let ikCentre = (ikKx === 2 || ikKx === 3) && (ikKz === 2 || ikKz === 3);
-    let ikRing = !ikCentre && ikKx >= 1 && ikKx <= 4 && ikKz >= 1 && ikKz <= 4;
-    let ikSource = ikCentre ? tipPoint : ikRing ? neckPoint : null;
-    if (!ikSource) { ikOffsets.push(0, 0, 0); continue; }
-    ikOffsets.push(
-      LAT_GAIN * (ikSource[0] - IK_BASE[0]) * 0.5,
-      LAT_GAIN * ikSource[1] * (ikCentre ? 1 : 0.7),
-      LAT_GAIN * (ikSource[2] - IK_BASE[2]) * 0.5,
-    );
-  }
-  return ikOffsets;
+function drapeAt(tipPoint, seconds) {
+  let ikH = Math.min(tipPoint[1], DRAPE_RADIUS * 0.95);
+  return {
+    center: [tipPoint[0], tipPoint[2]],
+    height: ikH,
+    foldDepth: 0.3 * Math.min(1, ikH / 3),
+    foldPhase: 0.6 * Math.sin(seconds * 1.3),
+  };
 }
 
 let ikChain = Array.from({ length: IK_SEGMENTS + 1 }, (ikV, ikI) => [IK_BASE[0] + 0.05 * ikI, ikI * IK_LENGTH * 0.2, IK_BASE[2]]);
 let ikKeys = [], ikPath = [];
 for (let ikFrame = 0; ikFrame <= IK_DURATION * IK_FPS; ikFrame += IK_KEY_STEP) {
   ikChain = fabrik(ikChain, ikGoalAt(ikFrame / IK_FPS), 12);
-  ikKeys.push({ time: ikFrame, offsets: latticeOffsets(ikChain[IK_SEGMENTS], ikChain[IK_SEGMENTS - 1]) });
+  ikKeys.push({ time: ikFrame, ...drapeAt(ikChain[IK_SEGMENTS], ikFrame / IK_FPS) });
   ikPath.push(ikChain[IK_SEGMENTS][1]);
 }
-log(`IK : pointe de ${Math.min(...ikPath).toFixed(2)} à ${Math.max(...ikPath).toFixed(2)} m, ${ikKeys.length} clés de treillis.`);
-
+log(`IK : pointe de ${Math.min(...ikPath).toFixed(2)} à ${Math.max(...ikPath).toFixed(2)} m, ${ikKeys.length} clés de drapé.`);
 // --- Scène ----------------------------------------------------------------------------------------
-sheet = await importMesh("./scenes/sheet-rug/sheet-rug.obj", "/World/Sheet");
-sheet.material = "./scenes/sheet-rug/sheet-rug.mtlx#Fabric068";
+// Surface plane de la taille du drap, tessellée pour les plis, avec les mêmes UV que le maillage de drap.js
+// (u de 0 à 1 sur X, v de 0,2645 à 1 sur Z) : le matériau Fabric068 se projette donc à l'identique.
+function planeObj(x0, x1, z0, z1, nx, nz) {
+  let ikLines = [];
+  for (let ikJ = 0; ikJ <= nz; ikJ++) for (let ikI = 0; ikI <= nx; ikI++) {
+    let ikS = ikI / nx, ikT = ikJ / nz;
+    ikLines.push(`v ${(x0 + (x1 - x0) * ikS).toFixed(4)} 0.01 ${(z0 + (z1 - z0) * ikT).toFixed(4)}`);
+    ikLines.push(`vt ${ikS.toFixed(5)} ${(0.2645 + 0.7355 * ikT).toFixed(5)}`);
+  }
+  ikLines.push("vn 0 1 0");
+  const ikN = nx + 1;
+  for (let ikJ = 0; ikJ < nz; ikJ++) for (let ikI = 0; ikI < nx; ikI++) {
+    let ikA = ikJ * ikN + ikI + 1, ikB = ikA + 1, ikC = ikA + ikN, ikD = ikC + 1;
+    ikLines.push(`f ${ikA}/${ikA}/1 ${ikC}/${ikC}/1 ${ikB}/${ikB}/1`, `f ${ikB}/${ikB}/1 ${ikC}/${ikC}/1 ${ikD}/${ikD}/1`);
+  }
+  return ikLines.join("\n");
+}
+sheet = await importMesh("data:model/obj;base64," + btoa(planeObj(-6.9, 6.3, -3.7, 4.9, 320, 210)), "/World/Sheet");sheet.material = "./scenes/sheet-rug/sheet-rug.mtlx#Fabric068";
 
-sheetLattice = new Lattice();
-sheetLattice.boundsMin = LAT_MIN;
-sheetLattice.boundsMax = LAT_MAX;
-sheetLattice.dimensions = LAT_DIMS;
-sheetLattice.axis = "Y";
-sheetLattice.min = -1;
-sheetLattice.max = 2;
-sheetLattice.offsets = ikKeys[0].offsets;
-sheetLattice.keyframes = ikKeys;
-sheet.deformers = [sheetLattice];
-
+sheetDrape = new Drape();
+sheetDrape.axis = "Y";
+sheetDrape.min = -1;
+sheetDrape.max = 2;
+sheetDrape.radius = DRAPE_RADIUS;
+sheetDrape.curve = 1.3;
+sheetDrape.spread = 0.6;
+sheetDrape.foldCount = 11;
+sheetDrape.center = ikKeys[0].center;
+sheetDrape.height = ikKeys[0].height;
+sheetDrape.foldDepth = ikKeys[0].foldDepth;
+sheetDrape.foldPhase = ikKeys[0].foldPhase;
+sheetDrape.keyframes = ikKeys;
+sheet.deformers = [sheetDrape];
 floorSurface = new StandardSurface();
 floorSurface.base_color = [0.32, 0.3, 0.28];
 floorSurface.specular_roughness = 0.8;

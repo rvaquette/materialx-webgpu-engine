@@ -5,7 +5,7 @@ import { assertSceneStorageSize, withGpuValidation } from '../gpu/device.ts';
 import { deformerAtTime, validateDeformer, type Deformer } from '../scene/deformers.ts';
 
 const WORKGROUP_SIZE = 64;
-const KINDS = ['Bend', 'Twist', 'Taper', 'Shear', 'Wave', 'Wind', 'Spherize', 'Lattice', 'Field'] as const;
+const KINDS = ['Bend', 'Twist', 'Taper', 'Shear', 'Wave', 'Wind', 'Spherize', 'Lattice', 'Field', 'Drape'] as const;
 const pipelines = new WeakMap<GPUDevice, Map<string, Promise<GPUComputePipeline>>>();
 
 export type GpuFieldProgram = { ir: ShaderIr; ref: IrRef } | { grid: Uint32Array };
@@ -29,6 +29,38 @@ fn bernstein(count: u32, t: f32) -> array<f32, 6> {
     }
   }
   return weights;
+}
+
+fn drape_arc(to: f32, radius: f32, height: f32, curve: f32) -> f32 {
+  var sum = 0.0;
+  for (var i = 0u; i < 12u; i++) {
+    let f = (f32(i) + 0.5) / 12.0 * to / radius;
+    let slope = height * curve * pow(1.0 - f, curve - 1.0) / radius;
+    sum += sqrt(max(0.0, 1.0 - slope * slope)) * to / 12.0;
+  }
+  return sum;
+}
+
+fn drape_offset(d3: vec4f, d4: vec4f, phase: f32, du: f32, dv: f32) -> vec2f {
+  let radius = d3.w;
+  let height = d3.z;
+  let curve = d4.x;
+  let band = d4.y * radius;
+  let extent = radius + band;
+  let r = length(vec2f(du, dv));
+  if (r < 1e-9) { return vec2f(1.0, height); }
+  var radial = r;
+  var lift = 0.0;
+  if (r < radius) {
+    radial = drape_arc(r, radius, height, curve);
+    lift = height * pow(1.0 - r / radius, curve);
+  } else if (r < extent) {
+    let x = (r - radius) / band;
+    radial = r - (radius - drape_arc(radius, radius, height, curve)) * (1.0 - x * x * (3.0 - 2.0 * x));
+  }
+  let ridge = d4.w * sin(3.141592653589793 * min(1.0, r / extent))
+    * (0.5 + 0.5 * sin(d4.z * atan2(dv, du) + phase));
+  return vec2f(radial / r, lift + ridge);
 }
 
 @compute @workgroup_size(${WORKGROUP_SIZE})
@@ -101,6 +133,14 @@ fn deform(@builtin(global_invocation_id) id: vec3u) {
           }
         }
       }
+    } else if (kind == 9u) {
+      let center = d3.xy;
+      let plane = vec2u(min(a, b), max(a, b));
+      let delta = vec2f(point[plane.x], point[plane.y]) - center;
+      let drape = drape_offset(d3, d4, d5.x, delta.x, delta.y);
+      next[plane.x] = center.x + delta.x * drape.x;
+      next[plane.y] = center.y + delta.y * drape.x;
+      next[axis] = along + drape.y;
     } else {
       for (var step = 0u; step < u32(d3.x); step++) {
         next += mx_sample_field(i, next, d3.z) * d2.w / d3.x;
@@ -276,6 +316,10 @@ export async function computeDeformerPositions(
     if (deformer.kind === 'Field') {
       parameters.set([deformer.steps!, 0, time, 0], offset + 12);
       bits[offset + 13] = gridOffsets.get(i) ?? 0;
+    }
+    if (deformer.kind === 'Drape') {
+      parameters.set([...deformer.center!, deformer.height!, deformer.radius!,
+        deformer.curve!, deformer.spread!, deformer.foldCount!, deformer.foldDepth!, deformer.foldPhase!], offset + 12);
     }
     if (deformer.kind === 'Lattice') {
       const values = deformer.offsets!;

@@ -14,6 +14,10 @@ export const DEFORMER_DEFAULTS = {
     axis: 'Y', min: -1, max: 1, falloff: 0,
     boundsMin: [-1, -1, -1], boundsMax: [1, 1, 1], dimensions: [2, 2, 2], offsets: [],
   },
+  Drape: {
+    axis: 'Y', min: -1, max: 1, falloff: 0,
+    center: [0, 0], height: 0, radius: 1, curve: 1, spread: 1, foldCount: 0, foldDepth: 0, foldPhase: 0,
+  },
 } as const;
 
 export type DeformerKind = keyof typeof DEFORMER_DEFAULTS;
@@ -45,6 +49,13 @@ export interface Deformer {
   boundsMax?: readonly number[];
   dimensions?: readonly number[];
   offsets?: readonly number[];
+  center?: readonly number[];
+  height?: number;
+  curve?: number;
+  spread?: number;
+  foldCount?: number;
+  foldDepth?: number;
+  foldPhase?: number;
   keyframes?: readonly DeformerKeyframe[];
 }
 
@@ -136,6 +147,13 @@ export function validateDeformer(deformer: Deformer): void {
       || !(deformer.end! > deformer.start!))) {
     throw new RangeError('Field requires 1 to 64 integration steps, 2 to 256 samples, and end greater than start.');
   }
+  if (deformer.kind === 'Drape') {
+    if (deformer.center!.length !== 2) throw new RangeError('Drape.center must contain two components.');
+    if (!(deformer.radius! > 0) || deformer.height! < 0 || !(deformer.curve! > 0) || deformer.spread! < 0.05
+        || deformer.foldCount! < 0 || deformer.foldDepth! < 0) {
+      throw new RangeError('Drape requires radius > 0, curve > 0, spread >= 0.05, and non-negative height, foldCount and foldDepth.');
+    }
+  }
   if (deformer.kind === 'Lattice') {
     const min = deformer.boundsMin!, max = deformer.boundsMax!, dims = deformer.dimensions!, offsets = deformer.offsets!;
     if (min.length !== 3 || max.length !== 3 || min.some((value, i) => value >= max[i]!)) {
@@ -159,6 +177,42 @@ function bernstein(count: number, t: number): number[] {
     }
   }
   return result;
+}
+
+const DRAPE_STEPS = 12;
+
+/**
+ * Cloth lifted at one point: the surface follows y = height * (1 - r/radius)^curve and keeps its arc length
+ * (midpoint integration of sqrt(1 - slope^2)). The material freed by the lift is absorbed by a gather band of
+ * width `spread * radius` where the cloth is slightly stretched back to its rest position.
+ */
+function drapeProfile(deformer: Deformer, r: number): { radial: number; lift: number; extent: number } {
+  const radius = deformer.radius!, height = deformer.height!, curve = deformer.curve!;
+  const arc = (to: number): number => {
+    let sum = 0;
+    for (let i = 0; i < DRAPE_STEPS; i++) {
+      const f = (i + 0.5) / DRAPE_STEPS * to / radius;
+      const slope = height * curve * Math.pow(1 - f, curve - 1) / radius;
+      sum += Math.sqrt(Math.max(0, 1 - slope * slope)) * to / DRAPE_STEPS;
+    }
+    return sum;
+  };
+  const band = deformer.spread! * radius;
+  const extent = radius + band;
+  if (r >= extent) return { radial: r, lift: 0, extent };
+  if (r < radius) return { radial: arc(r), lift: height * Math.pow(1 - r / radius, curve), extent };
+  const x = (r - radius) / band;
+  return { radial: r - (radius - arc(radius)) * (1 - x * x * (3 - 2 * x)), lift: 0, extent };
+}
+
+/** Radial displacement and ridge height of a Drape for a point at offset (du, dv) from its center. */
+export function drapeOffset(deformer: Deformer, du: number, dv: number): { scale: number; lift: number } {
+  const r = Math.hypot(du, dv);
+  const { radial, lift, extent } = drapeProfile(deformer, r);
+  if (r < 1e-9) return { scale: 1, lift: deformer.height! };
+  const ridge = deformer.foldDepth! * Math.sin(Math.PI * Math.min(1, r / extent))
+    * (0.5 + 0.5 * Math.sin(deformer.foldCount! * Math.atan2(dv, du) + deformer.foldPhase!));
+  return { scale: radial / r, lift: lift + ridge };
 }
 
 /** Evaluates an ordered stack in object space without modifying the input position. */
@@ -220,6 +274,13 @@ export function deformPosition(
           next[component]! += velocity[component]! * deformer.strength! / deformer.steps!;
         }
       }
+    } else if (deformer.kind === 'Drape') {
+      const u = Math.min(a, b), v = Math.max(a, b);
+      const du = point[u]! - deformer.center![0]!, dv = point[v]! - deformer.center![1]!;
+      const { scale, lift } = drapeOffset(deformer, du, dv);
+      next[u] = deformer.center![0]! + du * scale;
+      next[v] = deformer.center![1]! + dv * scale;
+      next[axis] = along + lift;
     } else {
       const min = deformer.boundsMin!, max = deformer.boundsMax!, dims = deformer.dimensions!, offsets = deformer.offsets!;
       const coordinates = point.map((value, i) => (value - min[i]!) / (max[i]! - min[i]!));

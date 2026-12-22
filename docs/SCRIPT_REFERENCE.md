@@ -977,7 +977,7 @@ sont propres au moteur ; le matériau de surface associé reste un document Mate
 
 ### Déformeurs spatiaux (première étape P18)
 
-`new Bend()`, `Twist`, `Taper`, `Shear`, `Wave`, `Wind`, `Spherize`, `Lattice` et `Field`
+`new Bend()`, `Twist`, `Taper`, `Shear`, `Wave`, `Wind`, `Spherize`, `Lattice`, `Drape` et `Field`
 créent des déformeurs partageables. Chacun agit en espace objet selon `axis`
 (`"X"`, `"Y"` ou `"Z"`), entre `min` et `max` (−1 et 1 par défaut).
 `falloff` est la largeur d'atténuation à chaque extrémité, de 0 à la moitié
@@ -991,6 +991,7 @@ de l'intervalle. Les points hors intervalle ne bougent pas.
 | `Wind` | `amplitude` (0), `frequency` (1), `phase` (0), `seed` entier non signé (0) ; bruit 3D vectoriel, nul au début de l'intervalle |
 | `Spherize` | `radius` (1), `strength` de 0 à 1 (0), centrée sur l'origine |
 | `Lattice` | `boundsMin`, `boundsMax` (−1 et 1 sur chaque axe), `dimensions` (2, 2, 2), `offsets` |
+| `Drape` | tissu posé à plat, soulevé en un point : `center` (2 composantes dans le plan perpendiculaire à `axis`, ex. `[x, z]` pour `"Y"`), `height` (0, ≤ `radius`), `radius` (1) : longueur de tissu soulevée, `curve` (1 : cône ; > 1 : creux près du sommet), `spread` (1) : largeur de la bande de regroupement en fraction de `radius`, `foldCount` (0), `foldDepth` (0), `foldPhase` (0) : plis radiaux |
 | `Field` | `field` : sortie MaterialX `vector3` ou grille NanoVDB ; `strength` (1), `steps` (1 à 64, défaut 1), `start` (0), `end` (24), `samples` (2 à 256, défaut 25) |
 
 `Field` intègre le vecteur en espace objet par pas d'Euler : à chaque pas, il

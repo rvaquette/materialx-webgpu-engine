@@ -25,7 +25,7 @@ du moteur. Cela ne fournit pas de baseline officielle path tracing, Disney ou
 baking.
 
 Le moteur emploie le Core officiel pour la lecture et la validation structurelle,
-puis son propre IR et ses générateurs WGSL. Les 28 fichiers chargés par défaut
+puis son propre IR et ses générateurs WGSL. Les 30 fichiers chargés par défaut
 sont listés dans [default-library-files.json](../src/materialx/default-library-files.json)
 et le Core minimal est épinglé à ce commit ; voir [dependencies.md](dependencies.md#materialx-javascript-core-wasm).
 La validation `Document.validate()` ne vérifie ni la prise en charge de tous les
@@ -121,17 +121,17 @@ Les textures sont laissées non testées plutôt que remplacées par une valeur
 neutre. Un diagnostic ou une erreur est conservé dans la matrice ; il ne
 prouve pas que tous les graphes utilisant le nœud échouent.
 
-À la référence épinglée, 823 NodeDefs sont listées, dont 17 extensions et
-deux anciennes versions accessibles par nom. Parmi elles, 610 variantes
-disposent d'une sonde CPU réussie sans autre règle particulière. Les matrices
+À la référence épinglée, l'inventaire couvre 834 NodeDefs sélectionnables :
+817 définitions des bibliothèques officielles, dont `nprlib`, et 17 extensions
+du moteur. Deux anciennes versions sont accessibles par nom. Parmi ces
+définitions, 633 variantes disposent d'une sonde CPU réussie. Les matrices
 par backend combinent les conditions documentées, les sondes CPU/Disney et
 les relevés de rendu ci-dessous ; chaque statut n'est valable que dans la
 condition indiquée. Une sonde isolée ne démontre ni la fidélité à MaterialX ni
 la prise en charge de tous les graphes utilisant le nœud. Les statuts
 `unknown` signalent une absence de preuve dans le contexte considéré, pas un
-rejet avéré. Dans la matrice actuelle, 184 NodeDefs restent `unknown` en raster,
-184 en PT MaterialX, 596 en Disney et une en CPU/baking ; ces cas ne doivent
-pas être extrapolés depuis les tableaux par famille.
+rejet avéré. Chaque NodeDef et son statut par backend sont consultables dans
+les fichiers JSON de l'inventaire et de la matrice ci-dessus.
 
 ### Sonde de connexion Disney
 
@@ -139,11 +139,9 @@ Pour chaque variante officielle à sortie unique `float` ou `color3`, le champ
 `disneyProbe` indique le résultat réel de la conversion d'un graphe synthétique :
 un nœud avec les valeurs de NodeDef reconnues, sans entrée renseignée, est connecté
 directement à `standard_surface.base` ou `base_color`, sans paramètre d'éditeur.
-Les 225 essais éligibles sont rejetés ; le message exact et les diagnostics
-de résolution sont conservés. Pour
-202 variantes dont le seul autre résultat concerne la sonde CPU, ce rejet
-qualifie aussi la colonne Disney de la matrice. Les autres règles conservent
-leur contexte propre ; consulter le champ `disneyProbe` séparément.
+Les 231 essais éligibles sont rejetés ; le message exact et les diagnostics
+de résolution sont conservés. Les autres règles conservent leur contexte
+propre ; consulter le champ `disneyProbe` séparément.
 
 Ce résultat ne signifie pas que tous les graphes utilisant ces catégories sont
 rejetés : certaines formes de textures sont acceptées et les paramètres
@@ -161,11 +159,11 @@ coordonnées fixées, puis compare les composantes avec une tolérance de
 l'adaptateur et les empreintes SHA-256 des principales sources utilisées. Vérifier ces
 empreintes avant de réutiliser le relevé après une modification du moteur.
 
-Sur l'adaptateur NVIDIA Turing utilisé pour ce relevé, 547 variantes numériques
-éligibles ont été exécutées : 540 correspondent au CPU, sept diffèrent, aucune
-ne rapporte d'erreur. Les sept différences sont `ND_crosshatch_color3`,
-`ND_fractal3d_float`, `ND_grid_color3`, `ND_hexagon_float`,
-`ND_tiledcircles_color3`, `ND_tiledcloverleafs_color3` et
+Sur l'adaptateur NVIDIA Turing utilisé pour ce relevé, 565 variantes numériques
+éligibles ont été exécutées : 559 correspondent au CPU, six diffèrent, aucune
+ne rapporte d'erreur. Les six différences sont `ND_crosshatch_color3`,
+`ND_grid_color3`, `ND_hexagon_float`, `ND_tiledcircles_color3`,
+`ND_tiledcloverleafs_color3` et
 `ND_tiledhexagons_color3` ; le JSON fournit les valeurs GPU et l'inventaire les
 valeurs CPU. Pour six motifs 2D, le chemin CPU utilise ici une coordonnée
 de repli `[0, 0]` lorsque l'entrée n'est pas renseignée, alors que le WGSL
@@ -173,7 +171,7 @@ utilise les coordonnées de la sonde : ce résultat ne compare donc pas les deux
 algorithmes à coordonnées égales.
 
 La sélection exclut les sorties multiples, textures, booléens, entiers et matrices
-ainsi que les sondes CPU non évaluées. Les 547 cas comprennent 542 des 610 cas
+ainsi que les sondes CPU non évaluées. Les 565 cas comprennent 565 des 633 cas
 classés selon leur sonde CPU réussie. Une correspondance ne démontre ni l'équivalence à MaterialX,
 ni le fonctionnement dans les pipelines raster, PT ou Disney. Elle ne modifie
 donc pas leurs statuts `unknown`.
@@ -196,10 +194,11 @@ officielle. `different` conserve les deux valeurs et `error` le diagnostic.
 Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
 évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
 Chrome, les empreintes des principales sources et leur état `complete`.
-Les relevés raster et path tracing sont complets pour les 555 variantes
-éligibles : chacun rapporte 555 correspondances, aucune différence et aucune
-erreur. La matrice conserve 184 statuts inconnus en raster, 184 en PT, 600 en
-Disney et un en CPU/baking. Ces chiffres ne valent que pour ces scènes
+Les relevés raster sont complets pour les 565 variantes éligibles et rapportent
+565 correspondances, aucune différence et aucune erreur. Le relevé path tracing
+est décrit dans sa propre entrée de matrice ; les statuts `unknown` restants
+doivent être lus avec leur condition par backend. Ces chiffres ne valent que
+pour ces scènes
 synthétiques, les variantes éligibles et les conditions décrites ; ils ne
 démontrent ni l'équivalence à l'implémentation officielle ni la fidélité de
 graphes ou combinaisons non sondés.

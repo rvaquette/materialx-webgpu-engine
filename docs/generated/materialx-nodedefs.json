@@ -3,6 +3,7 @@
   "scope": "Script NodeDefs addressable by name, including older versions; classifications are conditional, not a conformance claim.",
   "files": [
     "stdlib/stdlib_defs.mtlx",
+    "nprlib/nprlib_defs.mtlx",
     "pbrlib/pbrlib_defs.mtlx",
     "cmlib/cmlib_defs.mtlx",
     "bxdf/standard_surface.mtlx",
@@ -12127,6 +12128,56 @@
     },
     {
       "origin": "library",
+      "category": "facingratio",
+      "class": "Facingratio",
+      "nodedef": "ND_facingratio_float",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "viewdirection",
+          "type": "vector3",
+          "defaultGeomProp": "Vworld"
+        },
+        {
+          "name": "normal",
+          "type": "vector3",
+          "defaultGeomProp": "Nworld"
+        },
+        {
+          "name": "faceforward",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "invert",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "float"
+        }
+      ],
+      "compatibility": "unknown",
+      "cpuProbe": {
+        "status": "diagnostic",
+        "messages": [
+          "warning: Upstream node 'facingratio' (probe) has no WGSL lowering; its contribution is baked to a neutral constant (REQ-013)."
+        ]
+      },
+      "disneyProbe": {
+        "status": "rejected",
+        "message": "Unsupported connected standard_surface input base.",
+        "diagnostics": [
+          "warning: Input 'standard_surface.base' is driven by unsupported node 'facingratio' (value); its contribution would be lost (REQ-013)."
+        ]
+      },
+      "surfaceValueCategoryRegistered": false
+    },
+    {
+      "origin": "library",
       "category": "flake2d",
       "class": "Flake2d",
       "nodedef": "ND_flake2d",
@@ -16042,6 +16093,73 @@
       "disneyProbe": {
         "status": "not-tested",
         "reason": "requires one float or color3 output"
+      },
+      "surfaceValueCategoryRegistered": false
+    },
+    {
+      "origin": "library",
+      "category": "gooch_shade",
+      "class": "GoochShade",
+      "nodedef": "ND_gooch_shade",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "warm_color",
+          "type": "color3",
+          "default": [
+            0.8,
+            0.8,
+            0.7
+          ]
+        },
+        {
+          "name": "cool_color",
+          "type": "color3",
+          "default": [
+            0.3,
+            0.3,
+            0.8
+          ]
+        },
+        {
+          "name": "specular_intensity",
+          "type": "float",
+          "default": 1
+        },
+        {
+          "name": "shininess",
+          "type": "float",
+          "default": 64
+        },
+        {
+          "name": "light_direction",
+          "type": "vector3",
+          "default": [
+            1,
+            -0.5,
+            -0.5
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "color3"
+        }
+      ],
+      "compatibility": "unknown",
+      "cpuProbe": {
+        "status": "diagnostic",
+        "messages": [
+          "warning: Upstream node 'gooch_shade' (probe) has no WGSL lowering; its contribution is baked to a neutral constant (REQ-013)."
+        ]
+      },
+      "disneyProbe": {
+        "status": "rejected",
+        "message": "Unsupported Disney texture graph: expected multiply color3 at value.",
+        "diagnostics": [
+          "warning: Input 'standard_surface.base_color' is driven by unsupported node 'gooch_shade' (value); its contribution would be lost (REQ-013)."
+        ]
       },
       "surfaceValueCategoryRegistered": false
     },
@@ -44957,6 +45075,41 @@
         "reason": "requires one float or color3 output"
       },
       "surfaceValueCategoryRegistered": false
+    },
+    {
+      "origin": "library",
+      "category": "viewdirection",
+      "class": "Viewdirection",
+      "nodedef": "ND_viewdirection_vector3",
+      "selectableBy": "variant",
+      "inputs": [
+        {
+          "name": "space",
+          "type": "string",
+          "default": "world",
+          "enum": [
+            "model",
+            "object",
+            "world"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "vector3"
+        }
+      ],
+      "compatibility": "cpuUnimplemented",
+      "cpuProbe": {
+        "status": "error",
+        "message": "IrEvalError: no CPU evaluation for node 'viewdirection' (type vector)"
+      },
+      "disneyProbe": {
+        "status": "not-tested",
+        "reason": "requires one float or color3 output"
+      },
+      "surfaceValueCategoryRegistered": true
     },
     {
       "origin": "library",

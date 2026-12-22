@@ -895,12 +895,11 @@ absolus, pour que ses textures restent résolues par rapport à son propre
 dossier. Dans l'éditeur, les `href` relatifs d'un XML collé sont résolus par
 rapport à la page du viewer.
 
-Sur la bibliothèque `scenes/mtlx-library`, 804 documents sur 869 (dont 507 avec
-nodegraphs) se convertissent ; le reste est invalide au sens MaterialX (entrées
-inexistantes, conversions implicites, noms dupliqués) ou utilise
-`viewdirection`, défini dans `nprlib` que le moteur ne charge pas. Les rendus
-d'origine et convertis vérifiés (nodegraphs, `colorspace`, `xi:include`) sont
-identiques au pixel près.
+Le relevé historique de `scenes/mtlx-library` (804 documents convertis sur 869)
+ne constitue pas une mesure courante de prise en charge des NodeDefs. La
+configuration du moteur charge `nprlib`, et `viewdirection` possède un
+abaissement WGSL ; cela ne garantit pas pour autant la prise en charge de tous
+les graphes ni des autres backends. Voir l'[inventaire par NodeDef et backend](MATERIALX_COMPATIBILITY.md).
 
 ## Code
 

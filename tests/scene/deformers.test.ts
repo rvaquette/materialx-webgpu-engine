@@ -35,6 +35,19 @@ describe('object-space deformers', () => {
     expect(deformPosition([0, 0, 0], [sphere])).toEqual([0, 0, 0]);
   });
 
+  it('drapes a cloth while preserving its arc length', () => {
+    const drape: Deformer = {
+      kind: 'Drape', axis: 'Y', min: -1, max: 1, falloff: 0, center: [1, 2], height: 2, radius: 4, curve: 1,
+      spread: 1, foldCount: 0, foldDepth: 0, foldPhase: 0,
+    };
+    expect(deformPosition([1, 0, 2], [drape])).toEqual([1, 2, 2]);
+    const edge = deformPosition([5, 0, 2], [drape]);
+    expect(edge[1]).toBeCloseTo(0);
+    expect(edge[0] - 1).toBeCloseTo(Math.sqrt(16 - 4), 1);
+    expect(deformPosition([20, 0, 2], [drape])).toEqual([20, 0, 2]);
+    expect(() => validateDeformer({ ...drape, radius: 0 })).toThrow(/Drape requires/);
+  });
+
   it('validates influence bounds and spherization', () => {
     expect(() => validateDeformer({ ...twist, max: -1 })).toThrow(/max must exceed min/);
     expect(() => validateDeformer({ ...twist, falloff: 2 })).toThrow(/falloff/);
