@@ -1,0 +1,59 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    doc = "Sheet laid on the floor (geometry from old_dirty_sheetrug_floor_prop, textures removed) with the ambientCG Fabric068 material (CC0)."
+)
+
+def Xform "World"
+{
+    custom int2 pathtracer:resolution = (1280, 720)
+    custom int pathtracer:maxDepth = 4
+
+    def Camera "Camera"
+    {
+        matrix4d xformOp:transform = ((1, 0, -0.0018, 0), (-0.001, 0.8357, -0.5496, 0), (0.0015, 0.5496, 0.8357, 0), (-0.3, 14.3, 22.1, 1))
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+        token projection = "perspective"
+        float focalLength = 50
+        float horizontalAperture = 36
+        float verticalAperture = 20.25
+        float2 clippingRange = (0.01, 1000)
+        custom point3f pathtracer:lookAt = (-0.33, 0.2, 0.58)
+        custom float pathtracer:fov = 40
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Fabric068" (
+            prepend references = @./sheet-rug.mtlx@</MaterialX/Materials/Fabric068>
+        )
+        {
+        }
+    }
+
+    def Scope "Geometry"
+    {
+        def Mesh "Sheet"
+        {
+            uniform token subdivisionScheme = "none"
+            custom asset engine:geometry:file = @./sheet-rug.glb@
+            rel material:binding = </World/Looks/Fabric068>
+        }
+    }
+
+    def DomeLight "Environment"
+    {
+        color3f inputs:color = (0.55, 0.62, 0.75)
+        float inputs:intensity = 1
+    }
+
+    def DistantLight "Sun"
+    {
+        float3 xformOp:rotateXYZ = (-45, 30, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+        color3f inputs:color = (1, 0.95, 0.85)
+        float inputs:intensity = 3
+    }
+}
