@@ -92,6 +92,7 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
   { label: 'LamaSurface - Camouflage ajouré', entry: './scenes/lama/surface/lama_surface_camouflage.usda' },
   { label: 'LamaSurface - Chrome ajouré', entry: './scenes/lama/surface/lama_surface_chrome_cutout.usda' },
   ...gltfScenes,
+  { label: 'Ornithoptère Atréides (animation glTF)', entry: './scenes/ornithopter/ornithopter.glb' },
   { label: 'DPEL - Lion', entry: './scenes/dpel/reduced-1024/Lion/lion.usda' },
   { label: 'DPEL - Teapot', entry: './scenes/dpel/reduced-1024/Teapot/teapot.usda' },
   { label: 'Fantôme - transparence selon l’angle de vue', entry: './scenes/ghost/ghost.usda' },
