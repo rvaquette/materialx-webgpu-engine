@@ -1,0 +1,60 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    doc = "Ghost (berkayege, CC-BY 4.0) with a view-angle dependent transparent MaterialX."
+)
+
+def Xform "World"
+{
+    custom int2 pathtracer:resolution = (1280, 720)
+    custom int pathtracer:maxDepth = 6
+
+    def Camera "Camera"
+    {
+        double3 xformOp:translate = (-0.1, 0.85, 1.0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        token projection = "perspective"
+        float focalLength = 50
+        float horizontalAperture = 46.6307658155
+        float verticalAperture = 26.2298057712
+        float2 clippingRange = (0.01, 1000)
+        custom point3f pathtracer:lookAt = (-0.44, 0.65, -0.8)
+        custom float pathtracer:fov = 35
+    }
+
+    def Scope "Looks"
+    {
+        def Material "M_fantome" (
+            prepend references = @./fantome.mtlx@</MaterialX/Materials/M_fantome>
+        )
+        {
+        }
+    }
+
+    def Scope "Geometry"
+    {
+        def Mesh "Ghost"
+        {
+            uniform token subdivisionScheme = "none"
+            custom asset engine:geometry:file = @./ghost.glb@
+            custom string engine:geometry:object = "RetopoFlow.003_Material_0_0"
+            rel material:binding = </World/Looks/M_fantome>
+        }
+    }
+
+    def DomeLight "Environment"
+    {
+        color3f inputs:color = (0.02, 0.035, 0.08)
+        float inputs:intensity = 1
+    }
+
+    def DistantLight "Moon"
+    {
+        float3 xformOp:rotateXYZ = (-35, -40, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+        color3f inputs:color = (0.55, 0.7, 1)
+        float inputs:intensity = 2.5
+    }
+}

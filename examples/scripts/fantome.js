@@ -4,7 +4,7 @@
 // transparent face à la caméra (normale alignée avec la vue), opaque sur les bords (angle proche
 // de 90°). Le drap est légèrement blanc-bleuté et faiblement émissif.
 // npm run script -- examples/scripts/fantome.js --out docs/images/fantome
-await scene("./examples/scenes/ghost.glb");
+await scene("./scenes/ghost/ghost.glb");
 for (const objectPath of objects()) await assign(objectPath, "./examples/materials/fantome.mtlx");
 
 // Nuit bleue : un halo froid autour du fantôme, une lumière rasante pour dessiner les plis.
