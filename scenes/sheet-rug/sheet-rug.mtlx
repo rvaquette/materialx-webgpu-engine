@@ -8,7 +8,16 @@
   </open_pbr_surface>
   <surfacematerial type="material" name="Fabric068">
     <input type="surfaceshader" nodename="Fabric068_OpenPbrSurface" name="surfaceshader" />
+    <input type="displacementshader" nodename="Fabric068_Displacement" name="displacementshader" />
   </surfacematerial>
+  <tiledimage type="float" name="Fabric068_DisplacementMap">
+    <input type="filename" value="Fabric068_1K-JPG_Displacement.jpg" name="file" />
+    <input type="vector2" value="6.0, 6.0" name="uvtiling" />
+  </tiledimage>
+  <displacement type="displacementshader" name="Fabric068_Displacement">
+    <input type="float" nodename="Fabric068_DisplacementMap" name="displacement" />
+    <input type="float" value="0.02" name="scale" />
+  </displacement>
   <tiledimage type="color3" name="Fabric068_Color">
     <input type="filename" value="Fabric068_1K-JPG_Color.jpg" name="file" colorspace="srgb_texture" />
     <input type="vector2" value="6.0, 6.0" name="uvtiling" />
