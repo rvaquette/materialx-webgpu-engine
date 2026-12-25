@@ -10,9 +10,9 @@
 // prefixes them `m<index>_`) so distinct materials never collide; compatible
 // texture/sampler handles are then remapped to shared bindings (T057j).
 // Additive and pure-string (Node-testable): compute.ts wires it in T057i.
-// A parallel `mx_eval_material_opacity(matId, vary) -> f32` switch calls each
-// variant's dependency-pruned opacity-only function (emitSurfaceVariant) and the
-// packed record's opacity slot, so alpha visibility rays never rebuild lobes.
+// Structurally identical surface functions share a call site; compatible packed
+// texture layers and differing constants or uniforms become per-material arguments.
+// A parallel opacity switch calls dependency-pruned functions or the packed record.
 
 import type { ResolvedGraph } from '../../materialx/graph.ts';
 import type { ResolvedSurface } from '../../materialx/surface-graph.ts';
@@ -88,6 +88,95 @@ function mergeMaps(maps: readonly Map<string, IrType>[]): Map<string, IrType> {
   return out;
 }
 
+interface SharedArgument {
+  type: string;
+  value: string;
+}
+
+function sharedSurface(variant: SurfaceVariantModule): { code: string; args: SharedArgument[] } {
+  const args: SharedArgument[] = [];
+  const uniforms = new Map(variant.uniforms.map(field => [field.field, field.wgslType]));
+  const uniformArgs = new Map<string, string>();
+  let code = variant.fnCode.replace(`fn ${variant.fnName}(`, 'fn mx_shared_surface(');
+  code = code.replace(/\bu\.([A-Za-z_]\w*)\b/g, (match, field: string) => {
+    const type = uniforms.get(field);
+    if (!type) return match;
+    let name = uniformArgs.get(field);
+    if (!name) {
+      name = `mx_shared_arg_${args.length}`;
+      uniformArgs.set(field, name);
+      args.push({ type, value: match });
+    }
+    return name;
+  });
+  code = code.replace(/\b(pt_array_\d+_(?:sample|udim))\((\d+),/g, (_match, helper: string, layer: string) => {
+    const name = `mx_shared_arg_${args.length}`;
+    args.push({ type: 'i32', value: layer });
+    return `${helper}(${name},`;
+  });
+  const number = '-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?[iu]?';
+  const literal = `(?:${number}|true|false|vec[234][fiu]\\(\\s*${number}(?:\\s*,\\s*${number})*\\s*\\))`;
+  code = code.replace(new RegExp(`\\blet (e\\d+) = (${literal});`, 'g'), (match, variable: string, value: string) => {
+    // An unsuffixed integer may acquire a different type from its use site.
+    if (/^-?\d+$/.test(value)) return match;
+    const vector = /^(vec[234][fiu])\(/.exec(value);
+    const type = vector ? vector[1]! : value === 'true' || value === 'false' ? 'bool'
+      : value.endsWith('u') ? 'u32' : value.endsWith('i') || !/[.eE]/.test(value) ? 'i32' : 'f32';
+    const name = `mx_shared_arg_${args.length}`;
+    args.push({ type, value });
+    return `let ${variable} = ${name};`;
+  });
+  return { code, args };
+}
+
+/** Share one call site for structurally identical surfaces with compatible resources. */
+export function buildSurfaceDispatch(variants: readonly SurfaceVariantModule[]): string {
+  const groups = new Map<string, { variant: SurfaceVariantModule; code: string; args: SharedArgument[]; members: { index: number; args: SharedArgument[] }[] }>();
+  for (const variant of variants) {
+    const { code, args } = sharedSurface(variant);
+    const key = JSON.stringify([code, args.map(arg => arg.type),
+      variant.opacity === undefined || /\bmx_shared_arg_\d+\b/.test(variant.fnCode) ? variant.index : null]);
+    const group = groups.get(key);
+    if (group) group.members.push({ index: variant.index, args });
+    else groups.set(key, { variant, code, args, members: [{ index: variant.index, args }] });
+  }
+  const functions: string[] = [];
+  const cases: string[] = [];
+  for (const group of groups.values()) {
+    const { variant, members, args } = group;
+    if (members.length === 1) {
+      functions.push(variant.fnCode);
+      cases.push(`    case ${variant.index}u: { return ${variant.fnName}(vary); }`);
+      continue;
+    }
+    let code = group.code;
+    const dynamic = args.map((arg, index) => ({ ...arg, index }))
+      .filter(arg => {
+        if (members.some(member => member.args[arg.index]!.value !== arg.value)) return true;
+        code = code.replace(new RegExp(`\\bmx_shared_arg_${arg.index}\\b`, 'g'), arg.value);
+        return false;
+      });
+    const parameters = dynamic.map(arg => `, mx_shared_arg_${arg.index}: ${arg.type}`).join('');
+    functions.push(code.replace('fn mx_shared_surface(vary: MxVaryings', `fn ${variant.fnName}(vary: MxVaryings${parameters}`));
+    const declarations = dynamic.map(arg => `      var mx_shared_arg_${arg.index}: ${arg.type};`);
+    const assignments = dynamic.length === 0 ? [] : [
+      '      switch matId {',
+      ...members.map(member => `        case ${member.index}u: { ${dynamic.map(arg => `mx_shared_arg_${arg.index} = ${member.args[arg.index]!.value};`).join(' ')} }`),
+      '        default: {}',
+      '      }',
+    ];
+    const argumentsWgsl = dynamic.map(arg => `, mx_shared_arg_${arg.index}`).join('');
+    cases.push([
+      `    case ${members.map(member => `${member.index}u`).join(', ')}: {`,
+      ...declarations, ...assignments,
+      `      return ${variant.fnName}(vary${argumentsWgsl});`,
+      '    }',
+    ].join('\n'));
+  }
+  const fns = functions.join('\n\n');
+  return `${fns ? fns + '\n\n' : ''}fn ${PT_MATERIAL_DISPATCH_ENTRY}(matId: u32, vary: MxVaryings) -> LayeredClosure {\n  switch matId {\n${cases.join('\n')}${cases.length ? '\n' : ''}    default: { return ${PT_MATERIAL_FALLBACK}(matId); }\n  }\n}`;
+}
+
 /** Lower graph-backed materials and assemble the dispatcher, reusing unchanged variants. */
 export function buildMaterialDispatch(
   sources: readonly PtVariantSource[], cache?: PtMaterialVariantCache,
@@ -122,26 +211,8 @@ export function buildMaterialDispatch(
   const primvarFields = mergeMaps(variants.map((v) => v.primvarFields));
   const extraInputs = mergeMaps(variants.map((v) => v.extraInputs));
 
-  const shared = new Map<string, SurfaceVariantModule>();
-  const functionFor = new Map<number, string>();
-  const unique = new Map<string, SurfaceVariantModule>();
-  for (const variant of variants) {
-    const constant = variant.uniforms.length === 0 && variant.textures.length === 0 && variant.samplers.length === 0;
-    const key = variant.fnCode.replace(`fn ${variant.fnName}(`, 'fn surface(');
-    const previous = constant ? shared.get(key) : undefined;
-    functionFor.set(variant.index, previous?.fnName ?? variant.fnName);
-    if (!previous) {
-      unique.set(variant.fnName, variant);
-      if (constant) shared.set(key, variant);
-    }
-  }
-  const switchBody = [
-    ...variants.map((v) => `    case ${v.index}u: { return ${functionFor.get(v.index)}(vary); }`),
-    `    default: { return ${PT_MATERIAL_FALLBACK}(matId); }`,
-  ].join('\n');
-  const fns = [...unique.values()].map((v) => v.fnCode).join('\n\n');
-  const dispatcherWgsl = `${fns ? fns + '\n\n' : ''}fn ${PT_MATERIAL_DISPATCH_ENTRY}(matId: u32, vary: MxVaryings) -> LayeredClosure {\n  switch matId {\n${switchBody}\n  }\n}`;
-  const { opacityDispatcherWgsl, opacityReadsVaryings } = buildOpacityDispatch(variants, functionFor);
+  const dispatcherWgsl = buildSurfaceDispatch(variants);
+  const { opacityDispatcherWgsl, opacityReadsVaryings } = buildOpacityDispatch(variants);
   const subsetCases = sources.map(source => {
     const subset = source.surface.family === 'surface'
       ? surfaceGraphToLayered(source.surface, source.graph).lobes.find(lobe => lobe.kind === 'subsurface')?.subsurfaceSubset ?? 0 : 0;
@@ -160,37 +231,42 @@ ${subsetCases.join('\n')}
   };
 }
 
-/** Assemble the opacity-only dispatcher; `closureFor` names each variant's closure
- *  function (shared constant variants) for modules lacking an opacity evaluator. */
+/** Assemble the opacity-only dispatcher; `closureFor` names each fallback closure. */
 export function buildOpacityDispatch(
   variants: readonly SurfaceVariantModule[],
   closureFor: ReadonlyMap<number, string> = new Map(variants.map((v) => [v.index, v.fnName])),
 ): { opacityDispatcherWgsl: string; opacityReadsVaryings: boolean } {
   const shared = new Map<string, string>();
   const fns: string[] = [];
-  const cases: string[] = [];
+  const cases = new Map<string, number[]>();
   const varying: number[] = [];
+  const addCase = (expression: string, index: number): void => {
+    const indices = cases.get(expression) ?? [];
+    indices.push(index);
+    cases.set(expression, indices);
+  };
   for (const variant of variants) {
     const opacity = variant.opacity;
     if (opacity === undefined) {
       // Hand-built module without an opacity evaluator: read the full closure.
-      cases.push(`    case ${variant.index}u: { return clamp(${closureFor.get(variant.index)}(vary).opacity, 0.0, 1.0); }`);
+      addCase(`clamp(${closureFor.get(variant.index)}(vary).opacity, 0.0, 1.0)`, variant.index);
       varying.push(variant.index);
       continue;
     }
-    const constant = variant.uniforms.length === 0 && variant.textures.length === 0 && variant.samplers.length === 0;
     const key = opacity.fnCode.replace(`fn ${opacity.fnName}(`, 'fn opacity(');
-    let name = constant ? shared.get(key) : undefined;
+    let name = shared.get(key);
     if (name === undefined) {
       name = opacity.fnName;
       fns.push(opacity.fnCode);
-      if (constant) shared.set(key, name);
+      shared.set(key, name);
     }
-    cases.push(`    case ${variant.index}u: { return ${name}(vary); }`);
+    addCase(`${name}(vary)`, variant.index);
     if (opacity.readsVaryings) varying.push(variant.index);
   }
-  cases.push(`    default: { return clamp(${PT_MATERIAL_OPACITY_FALLBACK}(matId), 0.0, 1.0); }`);
-  const parts = [...fns, `fn ${PT_MATERIAL_OPACITY_ENTRY}(matId: u32, vary: MxVaryings) -> f32 {\n  switch matId {\n${cases.join('\n')}\n  }\n}`];
+  const caseLines = [...cases].map(([expression, indices]) =>
+    `    case ${indices.map(index => `${index}u`).join(', ')}: { return ${expression}; }`);
+  caseLines.push(`    default: { return clamp(${PT_MATERIAL_OPACITY_FALLBACK}(matId), 0.0, 1.0); }`);
+  const parts = [...fns, `fn ${PT_MATERIAL_OPACITY_ENTRY}(matId: u32, vary: MxVaryings) -> f32 {\n  switch matId {\n${caseLines.join('\n')}\n  }\n}`];
   if (varying.length > 0) {
     parts.push(`fn ${PT_MATERIAL_OPACITY_VARYINGS}(matId: u32) -> bool {\n  switch matId {\n    case ${varying.map((i) => `${i}u`).join(', ')}: { return true; }\n    default: { return false; }\n  }\n}`);
   }

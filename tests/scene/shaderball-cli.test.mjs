@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest';
 const run = args => execFileSync(process.execPath, ['scripts/run-shaderball-renders.mjs', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 describe('shaderball tilespp CLI', () => {
+  it('accepts rectangular path tracing captures and rejects invalid resolutions', () => {
+    expect(run(['--list', '--backends', 'pathtracing', '--res', '640x480'])).toContain('scene__pathtracing');
+    expect(() => run(['--list', '--res', '640x480'])).toThrow('Rectangular captures require');
+    for (const res of ['0', '640x0', '640x', 'abc', '9007199254740992']) {
+      expect(() => run(['--list', '--backends', 'pathtracing', '--res', res])).toThrow('--res must be');
+    }
+  }, 30000);
+
   it('accepts a compiled scene manifest for both capture backends and display modes', () => {
     const entry = '/scenes/compiled/volume_emission/scene.json';
     const list = run(['--list','--entry',entry]);

@@ -369,8 +369,9 @@ describe('pathTraceComputeWgsl', () => {
     const shader = pathTraceComputeWgsl({ dispatch: mixed });
     const hitOpacity = sliceFn(shader, 'mx_hit_opacity');
     expect(hitOpacity).toContain('if (mx_material_opacity_reads_varyings(matId)) {');
-    expect(hitOpacity).toContain('return mx_eval_material_opacity(matId, mx_hit_varyings(hit, pos, surface_hit_normal(hit), normalize(-rd)));');
+    expect(hitOpacity).toContain('vary = mx_hit_varyings(hit, pos, surface_hit_normal(hit), normalize(-rd));');
     expect(hitOpacity).toContain('return mx_eval_material_opacity(matId, vary);');
+    expect(hitOpacity.match(/mx_eval_material_opacity\(/g)).toHaveLength(1);
     expect(visibility(shader)).not.toContain('mx_hit_closure');
     expect(shader).toContain(mixed.opacityDispatcherWgsl);
     expect(shader).toContain('fn mx_surface_opacity_0(vary: MxVaryings) -> f32 {');
@@ -389,16 +390,15 @@ describe('pathTraceComputeWgsl', () => {
     expect(visibility(pathTraceComputeWgsl({ dispatch: constant, opaque: true }))).toContain('true).hitAny');
   });
 
-  it('handles the first alpha shadow hit outside the continuation loop without changing its 128-hit limit', () => {
+  it('shares the alpha evaluator across the first and subsequent shadow hits', () => {
     const visibility = src.slice(src.indexOf('fn mx_visibility('), src.indexOf('fn mx_alpha_visibility('));
-    const loop = visibility.indexOf('for (var layer = 1u; layer < 128u; layer++)');
+    const loop = visibility.indexOf('for (var layer = 0u; layer < 128u; layer++)');
     const first = visibility.slice(0, loop);
     expect(loop).toBeGreaterThan(0);
-    expect(first).toContain('let first = traverse(origin, direction, distance, false);');
-    expect(first).toContain('if (!first.hitAny) { return 1.0; }');
-    expect(first).toContain('var visibility = 1.0 - mx_hit_opacity(first, firstPos, direction);');
-    expect(first).toContain('if (visibility <= 0.0) { return 0.0; }');
-    expect(first).toContain('var ro = firstPos + direction * RAY_EPS;');
+    expect(first).toContain('var hit = traverse(origin, direction, distance, false);');
+    expect(first).toContain('if (!hit.hitAny) { return 1.0; }');
+    expect(visibility.match(/mx_hit_opacity\(/g)).toHaveLength(1);
+    expect(visibility.slice(loop)).toContain('if (layer == 127u) { break; }');
     expect(visibility.slice(loop)).toContain('distance - dot(ro - origin, direction)');
     expect(visibility.slice(loop)).toContain('visibility = visibility * (1.0 - mx_hit_opacity(hit, pos, direction));');
     expect(visibility.slice(loop)).toContain('if (!hit.hitAny) { return visibility; }');

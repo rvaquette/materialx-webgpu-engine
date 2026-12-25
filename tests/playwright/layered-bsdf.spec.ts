@@ -32,6 +32,104 @@ function referenceAlbedos(z: number, roughness: number): [number, number] {
   return [dielectric / (steps * steps), sheen / (steps * steps)];
 }
 
+test('shared material variants select independent texture layers and editable uniforms', async ({ baseURL }) => {
+    const browser = await chromium.launch({
+      channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+    });
+    try {
+      const page = await browser.newPage();
+      await page.route('**/material-variant-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+      await page.goto(`${baseURL}/material-variant-blank`);
+      const result = await page.evaluate(async () => {
+        const adapter = await navigator.gpu?.requestAdapter();
+        if (!adapter) throw new Error('WebGPU adapter unavailable');
+        const device = await adapter.requestDevice();
+        const variantPath = '/src/render/pathtracing/material-variant.ts';
+        const arrayPath = '/src/render/pathtracing/texture-arrays.ts';
+        const { buildMaterialDispatch, buildSurfaceDispatch } = await import(/* @vite-ignore */ variantPath);
+        const { packPtTextureArrays } = await import(/* @vite-ignore */ arrayPath);
+        const dispatch = buildMaterialDispatch([]);
+        dispatch.variants = [0, 1].map(index => ({
+          index, family: 'open_pbr_surface', fnName: `mx_surface_layered_${index}`,
+          fnCode: `fn mx_surface_layered_${index}(vary: MxVaryings) -> LayeredClosure {
+    let e0 = ${index === 0 ? '1.0' : '0.5'};
+    return LayeredClosure(textureSampleLevel(tex_${index}, samp, vary.st, 0.0).rgb * u.m${index}_roughness * e0, 1.0);
+  }`,
+          opacity: { fnName: `opacity_${index}`, fnCode: `fn opacity_${index}(vary: MxVaryings) -> f32 { return 1.0; }`, readsVaryings: false },
+          preludes: [], textures: [], samplers: [], primvarFields: new Map(), extraInputs: new Map(), lobeCount: 0,
+          uniforms: [{ name: 'roughness', field: `m${index}_roughness`, wgslType: 'f32' }],
+        }));
+        dispatch.textures = [0, 1].map(binding => ({ name: `tex_${binding}`, handle: `tex_${binding}`, group: 1, binding }));
+        dispatch.textureRegistry = { textures: dispatch.textures, samplers: [], images: ['a', 'b'], textureImage: [0, 1] };
+        dispatch.dispatcherWgsl = buildSurfaceDispatch(dispatch.variants);
+        const pixel = (red: number, green: number) => ({
+          kind: 'pixels', componentType: 'uint8', channels: 4, width: 1, height: 1,
+          colorSpace: 'raw', data: new Uint8Array([red, green, 0, 255]),
+        });
+        const packed = packPtTextureArrays(dispatch, {
+          group0: [], samplers: [], images: [pixel(255, 0), pixel(0, 255)],
+          textures: dispatch.textures.map((texture: { binding: number; handle: string }) => ({
+            ...texture, imageIndex: texture.binding, format: 'rgba8unorm',
+          })),
+        }, 256);
+        if ((packed.dispatch.dispatcherWgsl.match(/fn mx_surface_layered_/g) ?? []).length !== 1) {
+          throw new Error('Texture variants were not shared');
+        }
+        const code = `
+  struct MxVaryings { st: vec2f }
+  struct LayeredClosure { color: vec3f, opacity: f32 }
+  struct MxUniforms { m0_roughness: f32, m1_roughness: f32 }
+  @group(0) @binding(0) var<storage, read_write> output: array<vec4f>;
+  @group(0) @binding(1) var<uniform> u: MxUniforms;
+  @group(0) @binding(2) var samp: sampler;
+  @group(0) @binding(3) var pt_array_0: texture_2d_array<f32>;
+  fn mx_material_closure(id: u32) -> LayeredClosure { return LayeredClosure(vec3f(f32(id)), 0.0); }
+  ${packed.dispatch.preludes.join('\n')}
+  ${packed.dispatch.dispatcherWgsl}
+  @compute @workgroup_size(1)
+  fn main(@builtin(global_invocation_id) id: vec3u) {
+    let c = mx_eval_material(id.x, MxVaryings(vec2f(0.5)));
+    output[id.x] = vec4f(c.color, c.opacity);
+  }`;
+        const module = device.createShaderModule({ code });
+        const info = await module.getCompilationInfo();
+        const errors = info.messages.filter(message => message.type === 'error');
+        if (errors.length) throw new Error(errors.map(message => message.message).join('\n'));
+        const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+        const output = device.createBuffer({ size: 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        const readback = device.createBuffer({ size: 32, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(uniform, 0, new Float32Array([0.25, 0.75, 0, 0]));
+        const texture = device.createTexture({
+          size: [1, 1, 2], format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        device.queue.writeTexture({ texture, origin: [0, 0, 0] }, new Uint8Array([255, 0, 0, 255]), {}, [1, 1, 1]);
+        device.queue.writeTexture({ texture, origin: [0, 0, 1] }, new Uint8Array([0, 255, 0, 255]), {}, [1, 1, 1]);
+        const group = device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0), entries: [
+            { binding: 0, resource: { buffer: output } }, { binding: 1, resource: { buffer: uniform } },
+            { binding: 2, resource: device.createSampler() },
+            { binding: 3, resource: texture.createView({ dimension: '2d-array' }) },
+          ],
+        });
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
+        pass.dispatchWorkgroups(2);
+        pass.end();
+        encoder.copyBufferToBuffer(output, 0, readback, 0, 32);
+        device.queue.submit([encoder.finish()]);
+        await readback.mapAsync(GPUMapMode.READ);
+        return Array.from(new Float32Array(readback.getMappedRange().slice(0)));
+      });
+      expect(result).toEqual([0.25, 0, 0, 1, 0, 0.375, 0, 1]);
+    } finally {
+      await browser.close();
+    }
+});
+
 test('layered BSDF normals, sampling and directional albedos agree with independent numerical references', async ({ baseURL }) => {
   const browser = await chromium.launch({
     channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],

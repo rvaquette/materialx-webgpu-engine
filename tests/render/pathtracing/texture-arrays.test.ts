@@ -37,9 +37,9 @@ describe('path-tracer texture arrays', () => {
     expect(result.dispatch.textures).toHaveLength(1);
     expect(result.bindings.textures[0]?.arrayImages).toEqual([0, 1, 2]);
     expect(result.bindings.images).toBe(bindings.images);
-    expect(result.dispatch.dispatcherWgsl).toContain('pt_array_0_layer_2_dimensions( 0)');
-    expect(result.dispatch.opacityDispatcherWgsl).toContain('pt_array_0_layer_1(');
-    expect(result.dispatch.preludes.join('\n')).toContain('textureSampleLevel(pt_array_0, samp, uv, 2, level)');
+    expect(result.dispatch.dispatcherWgsl).toContain('pt_array_0_dimensions( 0)');
+    expect(result.dispatch.opacityDispatcherWgsl).toContain('pt_array_0_sample(1,');
+    expect(result.dispatch.preludes.join('\n')).toContain('textureSampleLevel(pt_array_0, samp, uv, layer, level)');
     expect(pathTraceComputeWgsl({ dispatch: result.dispatch })).toContain('var pt_array_0: texture_2d_array<f32>');
     expect(dispatch.textures).toHaveLength(3);
     expect(dispatch.dispatcherWgsl).toContain('textureSampleLevel(tex_0,');
@@ -75,8 +75,8 @@ describe('path-tracer texture arrays', () => {
     const result = packPtTextureArrays(dispatch, bindings, 256);
     expect(result.dispatch.textures).toHaveLength(1);
     expect(result.dispatch.textures[0]!.textureKind).toBe('index-array');
-    expect(result.dispatch.opacityDispatcherWgsl).toBe('pt_array_0_layer_1(colors_1, samp, uv, lod, fallback)');
-    expect(result.dispatch.preludes.join('\n')).toContain('textureLoad(pt_array_0, vec2i(floor(uv)), 1, 0).r');
+    expect(result.dispatch.opacityDispatcherWgsl).toBe('pt_array_0_udim(1, colors_1, samp, uv, lod, fallback)');
+    expect(result.dispatch.preludes.join('\n')).toContain('textureLoad(pt_array_0, vec2i(floor(uv)), layer, 0).r');
     expect(result.dispatch.preludes.join('\n')).toContain('if (mapped == 0u) { return fallback; }');
     expect(pathTraceComputeWgsl({ dispatch: result.dispatch })).toContain('var pt_array_0: texture_2d_array<u32>');
   });
@@ -102,7 +102,7 @@ describe('path-tracer texture arrays', () => {
     expect(result.bindings.textures.map(t => [t.textureKind, t.arrayImages, t.udimLayerOffsets]))
       .toEqual([['array', [0, 1], undefined], ['index-array', [0, 1], [0, 2]]]);
     expect(result.dispatch.dispatcherWgsl).toBe(
-      'pt_array_1_layer_0(pt_array_0, samp, uv, 0.0, f)\npt_array_1_layer_1(pt_array_0, samp, uv, 0.0, f)');
+      'pt_array_1_udim(0, pt_array_0, samp, uv, 0.0, f)\npt_array_1_udim(1, pt_array_0, samp, uv, 0.0, f)');
     expect(udimLayerIndex(bindings.images[1]!, 2)[10]).toBe(3);
     expect(packPtTextureArrays(dispatch, bindings, 2).bindings.textures.map(t => t.textureKind))
       .toEqual(['udim', 'index-array', 'udim']);

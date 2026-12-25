@@ -57,6 +57,7 @@ import { maxRecordLobes } from '../../src/render/pathtracing/material-record.ts'
 import { packHdrTexture } from '../../src/assets/hdr-texture.ts';
 import { buildMaterialDispatch } from '../../src/render/pathtracing/material-variant.ts';
 import { buildPtDeviceBindings, type PtImageProvider } from '../../src/render/pathtracing/device-bindings.ts';
+import { packPtTextureArrays } from '../../src/render/pathtracing/texture-arrays.ts';
 import { createGraphMaterialCompiler } from '../../src/render/graph-material-compiler.ts';
 import { loadMaterialXDocuments } from '../../src/materialx/document-source.ts';
 import { loadMaterialXCore } from '../../src/materialx/wasm.ts';
@@ -66,7 +67,7 @@ import { decodeBrowserImage } from '../../src/assets/browser-image.ts';
 import { imageSamplerDescriptor } from '../../src/assets/samplers.ts';
 import { withUdimImages } from '../../src/assets/udim.ts';
 import { sceneUdimIndex } from '../../src/assets/scene-udim.ts';
-import { uploadMaterialImage } from '../../src/gpu/material-texture.ts';
+import { uploadMaterialImage, uploadMaterialImageArray } from '../../src/gpu/material-texture.ts';
 import { materialColorTextureFormat } from '../../src/assets/color-management.ts';
 import {
   parseSurfaceInputsFromMtlx,
@@ -77,9 +78,12 @@ import { importCameras, type SceneCamera } from '../../src/usd/cameras.ts';
 import { importLights } from '../../src/usd/lights.ts';
 import { loadEnvironment, meshSourceFromScene, resolveMaterialImageUrls, type LoadedEnvironment } from '../../src/render/usd-scene-assets.ts';
 import { loadExternalMeshSource } from '../../src/geometry/external-mesh.ts';
-import { importUsdStage, type UsdLayerReader } from '../../src/usd/importer.ts';
+import { composeStage } from '../../src/usd/compose.ts';
+import { loadBrowserOpenUsd } from '../../src/usd/browser-loader.ts';
+import { AssetResolver } from '../../src/assets/resolver.ts';
+import type { Diagnostic } from '../../src/core/diagnostics.ts';
 import { lowerPreviewSurfaceMaterials } from '../../src/usd/preview-surface.ts';
-import { inverse4, lookAt4, multiply4, perspective4, type Mat4, type Vec3 } from '../../src/scene/transforms.ts';
+import { inverse4, lookAt4, multiply4, orthographic4, perspective4, type Mat4, type Vec3 } from '../../src/scene/transforms.ts';
 import type { MaterialXReference, SceneAsset } from '../../src/scene/types.ts';
 
 import { trackGpuMemory, type GpuMemory } from './gpu-memory.ts';
@@ -150,19 +154,6 @@ function joinUrl(baseDir: string, rel: string): string {
   return baseDir + rel.replace(/^\.\//, '');
 }
 
-/** Reads USD layers over HTTP, resolving relative sublayers against the entry dir. */
-function httpReader(entry: string): UsdLayerReader {
-  const baseDir = dirOf(entry);
-  return {
-    async read(uri: string): Promise<string> {
-      const url = uri.startsWith('/') || /^https?:/.test(uri) ? uri : joinUrl(baseDir, uri);
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-      return res.text();
-    },
-  };
-}
-
 /** Resolve a .mtlx surface to the canonical raster surface via the shared bridge.
  *  T055e5: the regex parseOpenPbr is gone -- the raw text is parsed into a
  *  ParsedSurfaceInputs (parseSurfaceInputsFromMtlx) then reduced to the shared
@@ -184,15 +175,15 @@ function surfaceFromMtlx(text: string): RasterSurface {
 }
 
 /** Preview camera + fill that frame the cube/sphere cluster legibly (validate-disney-gold). */
-function previewCamera(exposure: number): FrameCamera {
+function previewCamera(exposure: number, aspect: number): FrameCamera {
   const target: Vec3 = [0, 0.3, 0];
   const dir: Vec3 = [0.657, 0.438, 0.613];
   const dist = 7;
   const eye: Vec3 = [target[0] + dir[0] * dist, target[1] + dir[1] * dist, target[2] + dir[2] * dist];
-  return { viewProj: multiply4(perspective4(0.62, 1, 0.1, 100), lookAt4(eye, target, [0, 1, 0])), eye, exposure };
+  return { viewProj: multiply4(perspective4(0.62, aspect, 0.1, 100), lookAt4(eye, target, [0, 1, 0])), eye, exposure };
 }
 
-/** Builds a render FrameCamera from a UsdGeomCamera, reprojected for the (square)
+/** Builds a render FrameCamera from a UsdGeomCamera, reprojected for the
  *  render target: the authored view transform and vertical FOV are honoured while
  *  the aspect ratio is taken from the output so the subject is not stretched.
  *  `dolly` > 1 pulls the camera straight back along its view axis (keeps the same
@@ -216,24 +207,27 @@ function frameCameraFromUsd(camera: SceneCamera, aspect: number, dolly = 1): Fra
     const projection = perspective4(cameraFovY(camera, aspect), aspect, near, far);
     return { viewProj: multiply4(projection, view), eye, exposure: camera.exposure ?? 0 };
   }
-  const projection =
-    camera.projection === 'orthographic' ? camera.projectionMatrix : perspective4(cameraFovY(camera, aspect), aspect, near, far);
+  const halfHeight = camera.verticalAperture / 20;
+  const projection = camera.projection === 'orthographic'
+    ? orthographic4(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, near, far)
+    : perspective4(cameraFovY(camera, aspect), aspect, near, far);
   return { viewProj: multiply4(projection, camera.view), eye: eye0, exposure: camera.exposure ?? 0 };
 }
 
-/** The scene's camera reprojected for a square target, or the legacy preview.
+/** The scene's camera reprojected for the target, or the legacy preview.
  *  `exposureOverride` (EV) replaces the authored exposure when supplied (CLI);
  *  `dolly` (> 1) pulls the camera back along its view axis to frame the whole subject. */
-function resolveFrameCamera(
+export function resolveFrameCamera(
   cameras: readonly SceneCamera[],
   line: (m: string) => void,
   exposureOverride?: number,
   dolly?: number,
+  aspect = 1,
 ): FrameCamera {
   const camera = cameras[0];
   const back = dolly !== undefined && Number.isFinite(dolly) ? dolly : 1;
   if (back !== 1) line(`diag cam back=${back}`);
-  const base = camera ? (line(`diag camera=${camera.path} fovY=${cameraFovY(camera, 1).toFixed(3)} (USD)`), frameCameraFromUsd(camera, 1, back)) : previewCamera(0);
+  const base = camera ? (line(`diag camera=${camera.path} fovY=${cameraFovY(camera, aspect).toFixed(3)} (USD)`), frameCameraFromUsd(camera, aspect, back)) : previewCamera(0, aspect);
   if (exposureOverride !== undefined && Number.isFinite(exposureOverride)) {
     line(`diag exposure override=${exposureOverride}`);
     return { ...base, exposure: exposureOverride };
@@ -452,7 +446,7 @@ async function loadMtlxSceneContext(
   const texts = new Map<string, string>();
   const materialDirs: string[] = [];
   for (const ref of scene.materials) {
-    const url = joinUrl(baseDir, ref.assetPath);
+    const url = new URL(ref.assetPath, new URL(ref.authoringLayer ?? entry, document.baseURI)).href;
     const dir = dirOf(url);
     if (!materialDirs.includes(dir)) materialDirs.push(dir);
     try {
@@ -462,7 +456,7 @@ async function loadMtlxSceneContext(
       texts.set(ref.assetPath, text);
       surfaces.set(ref.materialName, surfaceFromMtlx(text));
     } catch (error) {
-      line(`MaterialX introuvable: ${ref.assetPath}`);
+      line(`Echec MaterialX: ${url}: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
   }
@@ -574,7 +568,23 @@ export async function loadRenderScene(
       resources:loaded.resources,...loaded.mtlx,compiled:loaded.compiled,
     };
   }
-  const scene = await importUsdStage(entry,{ reader:httpReader(entry),sink });
+  let compositionFailed = false;
+  const compositionSink = (diagnostic: Diagnostic): void => {
+    if (diagnostic.level === 'error' || diagnostic.message.startsWith('Arc layer unavailable (')) compositionFailed = true;
+    sink(diagnostic);
+  };
+  const stageUrl = new URL(entry, document.baseURI).href;
+  const scene = await composeStage(stageUrl, {
+    resolver: new AssetResolver({ rootUrl: dirOf(stageUrl), onDiagnostic: compositionSink }),
+    source: { fetchBytes: async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+      return new Uint8Array(await response.arrayBuffer());
+    } },
+    loadCrateModule: loadBrowserOpenUsd,
+    sink: compositionSink,
+  });
+  if (compositionFailed) throw new Error('USD composition failed. See scene diagnostics.');
   if (materialOverride) await overrideMaterialWithMtlx(scene,OPENPBR_MATERIAL_PATH,materialOverride,line);
   const lights = importLights(scene,{ sink });
   const cameras = importCameras(scene,{ sink });
@@ -1126,6 +1136,7 @@ async function renderUsdOnDevice(
   device: GPUDevice,
   entry: string,
   res: number,
+  height: number,
   samples: number,
   line: (m: string) => void,
   materialOverride?: string,
@@ -1160,7 +1171,7 @@ async function renderUsdOnDevice(
     throw new Error('Compiled scenes use their embedded BVH; source geometry cache options are unavailable.');
   }
 
-  const frameCamera = resolveFrameCamera(cameras, line, exposureOverride, camBackOverride);
+  const frameCamera = resolveFrameCamera(cameras, line, exposureOverride, camBackOverride, res / height);
   const exposure = frameCamera.exposure;
   // Upload the dome texture + luminance CDF up front so the frame environment config
   // can carry the CDF dimensions/sum used by the tracer's importance sampling.
@@ -1205,10 +1216,11 @@ async function renderUsdOnDevice(
 
   // Build the megakernel dispatch from the resolved variant sources and the device
   // bindings plan (T057m2); textures are decoded by the shared image provider.
-  const dispatch = compiled?.dispatch ?? buildMaterialDispatch(ptScene.variantSources);
+  const sourceDispatch = compiled?.dispatch ?? buildMaterialDispatch(ptScene.variantSources);
+  const sourceBindings = await buildPtDeviceBindings(sourceDispatch, ptScene, imageProvider, { sink });
+  const { dispatch, bindings } = packPtTextureArrays(sourceDispatch, sourceBindings, device.limits.maxTextureArrayLayers);
   const opaque = pathTraceOpaqueScene(dispatch, ptScene.materials);
   line(`diag transport depth=${ptScene.settings?.maxDepth ?? 64} rr=${ptScene.settings?.rouletteDepth ?? 3} analyticLights=${ptScene.analyticLightCount ?? 0} opaqueShadows=${opaque}`);
-  const bindings = await buildPtDeviceBindings(dispatch, ptScene, imageProvider, { sink });
   phase(compiled ? 'materialBindingsAndTextures' : 'materialDispatchAndTextures');
   const fireflyClamp = Number.isFinite(fireflyOverride) ? (fireflyOverride as number) : 0;
   const sky = ptScene.environment;
@@ -1216,7 +1228,8 @@ async function renderUsdOnDevice(
     sky.hasTexture && skyColorOverride ? ` sky-color=[${(sky.tint ?? [1, 1, 1]).map((x) => x.toFixed(2)).join(',')}]` : '';
   const skyPowerDiag = sky.hasTexture && skyPowerOverride !== undefined ? ` sky-power=${sky.intensity}` : '';
   line(
-    `diag variants=${dispatch.variants.length} textures=${bindings.textures.length} exposure=${exposure}` +
+    `diag variants=${dispatch.variants.length} textures=${sourceBindings.textures.length}->${bindings.textures.length}` +
+      ` materialBytes=${new TextEncoder().encode(dispatch.dispatcherWgsl + dispatch.opacityDispatcherWgsl).byteLength} exposure=${exposure}` +
       (fireflyClamp > 0 ? ` firefly=${fireflyClamp}` : '') +
       skyPowerDiag +
       skyDiag,
@@ -1266,13 +1279,13 @@ async function renderUsdOnDevice(
   const storageData = (data: Float32Array | Uint32Array): GPUBuffer =>
     storage(data.byteLength > 0 ? data : data instanceof Uint32Array ? new Uint32Array(1) : new Float32Array(1));
 
-  const accumBytes = res * res * 16;
+  const accumBytes = res * height * 16;
   const accumBuffer = device.createBuffer({
     size: accumBytes,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
   });
-  device.queue.writeBuffer(accumBuffer, 0, new Float32Array(res * res * 4));
-  const tileUniforms = Array.from({ length: pathTraceTileCount(res, res) }, () =>
+  device.queue.writeBuffer(accumBuffer, 0, new Float32Array(res * height * 4));
+  const tileUniforms = Array.from({ length: pathTraceTileCount(res, height) }, () =>
     device.createBuffer({ size: PT_UNIFORM_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
   );
 
@@ -1329,8 +1342,10 @@ async function renderUsdOnDevice(
   const textureViews = new Map<number, GPUTextureView>();
   for (const tex of bindings.textures) {
     const image = bindings.images[tex.imageIndex];
-    const gpuTex = uploadMaterialImage(device, image, tex.format, tex.textureKind, tex.colorSpace);
-    textureViews.set(tex.binding, gpuTex.createView(tex.textureKind === 'udim' ? { dimension: '2d-array' } : {}));
+    const gpuTex = tex.arrayImages
+      ? uploadMaterialImageArray(device, tex.arrayImages.map(index => bindings.images[index]), tex.format, tex.textureKind === 'index-array', tex.colorSpace, tex.udimLayerOffsets)
+      : uploadMaterialImage(device, image, tex.format, tex.textureKind, tex.colorSpace, tex.udimLayerOffsets?.[0]);
+    textureViews.set(tex.binding, gpuTex.createView(tex.arrayImages || tex.textureKind === 'udim' ? { dimension: '2d-array' } : {}));
   }
   const group1 =
     bindings.textures.length > 0
@@ -1428,7 +1443,7 @@ async function renderUsdOnDevice(
   }
 
   phase('gpuResources');
-  const queryCount = Math.ceil(samples / maxSamplesPerDispatch) * pathTraceTileCount(res, res) * 2;
+  const queryCount = Math.ceil(samples / maxSamplesPerDispatch) * pathTraceTileCount(res, height) * 2;
   const timestampStatus = !device.features.has('timestamp-query') ? 'unsupported'
     : queryCount > 8192 ? 'budget-exceeded' : 'available';
   const timestampSupported = timestampStatus === 'available';
@@ -1437,7 +1452,7 @@ async function renderUsdOnDevice(
   }
   const trace = async (): Promise<{ renderMs: number; gpuMs: number | null; mean: Float32Array<ArrayBuffer> }> => {
     backend.resetAccumulation();
-    device.queue.writeBuffer(accumBuffer, 0, new Float32Array(res * res * 4));
+    device.queue.writeBuffer(accumBuffer, 0, new Float32Array(res * height * 4));
     // WebGPU limits each query set to 4096 entries; high-spp references need more.
     const queriesPerSet = 4096;
     const querySets = benchmarkOptions && timestampSupported
@@ -1455,14 +1470,14 @@ async function renderUsdOnDevice(
           // Keep the viewer's tiles to respect the mobile GPU watchdog.
           let tileIndex = 0;
           while (backend.frameIndex === f) {
-            const { tile, frameIndex } = backend.advanceTile(res, res);
+            const { tile, frameIndex } = backend.advanceTile(res, height);
             if (tile.width === 0 || tile.height === 0) { continue; }
             const [wgX, wgY] = backend.workgroupCount(tile.width, tile.height);
             const tileUniform = tileUniforms[tileIndex];
             const group0 = group0s[tileIndex];
             if (!tileUniform || !group0) throw new Error(`Missing path-tracing resources for tile ${tileIndex}`);
             device.queue.writeBuffer(tileUniform, 0, buildPathTraceUniform(
-              ptScene, frameIndex, frameSamples, res, res, fireflyClamp, tile,
+              ptScene, frameIndex, frameSamples, res, height, fireflyClamp, tile,
             ));
             const encoder = device.createCommandEncoder();
             const queries = querySets[Math.floor(queryIndex / queriesPerSet)];
@@ -1540,7 +1555,7 @@ async function renderUsdOnDevice(
   const { renderMs, gpuMs, mean } = await trace();
   let nonFinite = 0;
   const nonFinitePixels: string[] = [];
-  for (let p = 0; p < res * res; p++) {
+  for (let p = 0; p < res * height; p++) {
     let bad = false;
     for (let c = 0; c < 3; c++) if (!Number.isFinite(mean[p * 4 + c])) { nonFinite++; bad = true; }
     if (bad && nonFinitePixels.length < 8) {
@@ -1553,7 +1568,7 @@ async function renderUsdOnDevice(
   }
   let benchmark: PathTraceBenchmarkResult | undefined;
   if (benchmarkOptions) {
-    for (let p = 0; p < res * res; p++) {
+    for (let p = 0; p < res * height; p++) {
       if (mean[p * 4 + 3] !== samples) throw new Error(`Invalid sample count at pixel ${p}: ${mean[p * 4 + 3]} != ${samples}`);
     }
     const bytes = new Uint8Array(mean.buffer, mean.byteOffset, mean.byteLength);
@@ -1564,10 +1579,10 @@ async function renderUsdOnDevice(
       sceneMetadata: { triangleCount: ptScene.triangleCount, nodeCount: ptScene.nodeCount,
         materialCount: ptScene.materialCount, maxDepth: ptScene.settings?.maxDepth ?? 64, opaque,
         nodeBytes: ptScene.nodes.byteLength },
-      counters: { pixels: res * res, samplesPerPixel: samples, totalSamples: res * res * samples } };
+      counters: { pixels: res * height, samplesPerPixel: samples, totalSamples: res * height * samples } };
   }
-  const rgba = new Uint8ClampedArray(res * res * 4);
-  for (let p = 0; p < res * res; p++) {
+  const rgba = new Uint8ClampedArray(res * height * 4);
+  for (let p = 0; p < res * height; p++) {
     const o = p * 4;
     const color = resolvePixel([[mean[o]!, mean[o + 1]!, mean[o + 2]!]], { exposureEv: exposure }).color;
     rgba[o] = Math.round(color[0] * 255);
@@ -1579,7 +1594,7 @@ async function renderUsdOnDevice(
     let accMax = 0;
     let accSum = 0;
     let nan = 0;
-    for (let i = 0; i < res * res * 4; i++) {
+    for (let i = 0; i < res * height * 4; i++) {
       const v = mean[i]!;
       if (Number.isNaN(v)) nan++;
       else {
@@ -1589,13 +1604,13 @@ async function renderUsdOnDevice(
     }
     let outMax = 0;
     let outNonZero = 0;
-    for (let p = 0; p < res * res; p++) {
+    for (let p = 0; p < res * height; p++) {
       const o = p * 4;
       const m = Math.max(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!);
       if (m > outMax) outMax = m;
       if (m > 0) outNonZero++;
     }
-    line(`diag accum max=${accMax.toFixed(3)} mean=${(accSum / (res * res * 4)).toFixed(4)} nan=${nan} outMax=${outMax} lit=${outNonZero}/${res * res}`);
+    line(`diag accum max=${accMax.toFixed(3)} mean=${(accSum / (res * height * 4)).toFixed(4)} nan=${nan} outMax=${outMax} lit=${outNonZero}/${res * height}`);
   }
   phase('readbackAndTonemap');
   return { rgba, renderMs, ...(benchmark ? { benchmark } : {}) };
@@ -1619,7 +1634,12 @@ export async function bootstrapUsdImage(
   benchmarkOptions?: PathTraceBenchmarkOptions,
   maxDepth?: number,
   parameterMode: 'literal' | 'uniform' = 'literal',
+  height = res,
 ): Promise<UsdSceneImage | null> {
+  if (!Number.isSafeInteger(res) || res < 1 || !Number.isSafeInteger(height) || height < 1) {
+    throw new Error('Image dimensions must be positive integers');
+  }
+  if (backend === 'raster' && height !== res) throw new Error('Rectangular captures require path tracing');
   const started = performance.now();
   let phaseStarted = started;
   const timings: Record<string, number> = {};
@@ -1699,19 +1719,19 @@ export async function bootstrapUsdImage(
     line(`Rendu raster GPU de ${entry} (${res}x${res})...`);
     ({ rgba, renderMs } = await renderUsdRasterOnDevice(device, entry, res, line, materialOverride, exposure, camBack, dispScale, tracedShadows, lightDir, phase, loaded));
   } else {
-    line(`Rendu path-trace GPU de ${entry} (${res}x${res}, ${samples} spp)...`);
-    ({ rgba, renderMs, benchmark } = await renderUsdOnDevice(device, entry, res, samples, line, materialOverride, exposure, firefly, skyPower, skyColor, camBack, dispScale, phase, maxSamplesPerDispatch, benchmarkOptions, loaded, maxDepth));
+    line(`Rendu path-trace GPU de ${entry} (${res}x${height}, ${samples} spp)...`);
+    ({ rgba, renderMs, benchmark } = await renderUsdOnDevice(device, entry, res, height, samples, line, materialOverride, exposure, firefly, skyPower, skyColor, camBack, dispScale, phase, maxSamplesPerDispatch, benchmarkOptions, loaded, maxDepth));
   }
 
   const canvas = document.createElement('canvas');
   canvas.width = res;
-  canvas.height = res;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     line('Canvas 2D indisponible.');
     return fail();
   }
-  ctx.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, res, res), 0, 0);
+  ctx.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, res, height), 0, 0);
   const dataUrl = canvas.toDataURL('image/png');
 
   const img = document.createElement('img');
@@ -1735,7 +1755,7 @@ export async function bootstrapUsdImage(
   timings.pageLoadAndModules = completedCases === 0 ? started : 0;
   line(`timing total: ${timings.total.toFixed(1)} ms (page/modules: ${timings.pageLoadAndModules.toFixed(1)} ms)`);
   const image: UsdSceneImage = {
-    entry, width: res, height: res, samples: effectiveSamples, dataUrl, backend, renderMs, stats, timings,
+    entry, width: res, height, samples: effectiveSamples, dataUrl, backend, renderMs, stats, timings,
     adapter: { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description },
     userAgent: navigator.userAgent,
     ...(benchmark ? { benchmark } : {}),

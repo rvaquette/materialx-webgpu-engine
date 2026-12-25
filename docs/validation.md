@@ -781,8 +781,11 @@ Le path tracer construit un BVH SAH à 16 bins, parcourt le fils le plus proche
 en premier et invalide les anciens BVH persistants. Les ombres utilisent une
 traversée any-hit sans construction de closure uniquement si tous les matériaux
 sont prouvés opaques (opacité de couverture, pas transmission physique du verre).
-Les fonctions MaterialX constantes identiques sont mutualisées ; les lobes
-Disney de poids statiquement nul sont retirés, sans figer les paramètres éditables.
+Les fonctions MaterialX de structure identique sont mutualisées lorsque leurs
+ressources sont compatibles : les valeurs différentes, les uniformes éditables et
+les couches de textures empaquetées restent propres à chaque matériau. Les
+textures non compatibles conservent leurs variantes distinctes. Les lobes Disney
+de poids statiquement nul sont retirés, sans figer les paramètres éditables.
 L'échantillonnage sous un coat évite une évaluation redondante du mélange de base.
 
 Pour réduire la compilation, le viewer et le harnais retirent les fonctions WGSL
@@ -808,6 +811,37 @@ désormais `diag shader validation` (création du module et compilation info) de
 le nombre de fonctions du shader. Mesurer des compilations à froid séparément des
 réutilisations du cache de session ; aucune persistance de binaire GPU n'est
 promise entre devices ou redémarrages.
+
+Le harnais compose les références et sous-couches USD avant de préparer la scène
+et empaquette les textures du path tracer comme le viewer. Il indique aussi les
+comptes de textures avant/après empaquetage et la taille du dispatch matériau.
+Ses options de shader et sa résolution de capture ne sont pas nécessairement
+identiques à celles du viewer : comparer les mêmes options et le même GPU.
+
+```powershell
+npm run test:shaderball -- --target local --backends pathtracing --entry /scenes/OpenPBRShaderPlayground/playground_site_view.usda --res 64 --spp 1 --tilespp 1 --timeout 1200000
+```
+
+Le path tracing accepte aussi les captures rectangulaires avec `--res 640x480`
+et `--backends pathtracing` ; le raster du harnais reste limité aux carrés.
+
+Sur le GPU NVIDIA Turing local, une mesure avant/après avec ce harnais donne
+52,2 s puis 42,3 s pour `pipelineCompilation` (-18,9 %). Le shader passe de
+241 229 à 183 024 octets et de 340 à 204 fonctions ; le dispatch matériau passe
+de 87 662 à 63 313 octets. La scène contient 49 variantes et 169 textures
+réduites à 7 après empaquetage. Les PNG 64 x 64 à 1 spp sont identiques pixel
+par pixel. Il s'agit d'une exécution par version : le cache du pilote et la
+variabilité des mesures ne sont pas contrôlés, et cette capture limitée ne
+prouve pas une parité visuelle complète ni le même gain dans le viewer.
+
+Sur ce même GPU, `playground_site_view.usda` à 640 x 480 et 64 spp
+(`--tilespp 1`) prend 41,6 s de compilation du pipeline et 53,1 s de rendu
+chronométré, avec un cache de géométrie présent. Le script complet prend
+206,5 s. Ces durées proviennent d'une seule exécution et ne sont pas des
+timestamps GPU purs ; les réglages du harnais peuvent différer du viewer.
+Ce relevé précède la correction du rapport d'aspect de la caméra dans le
+harnais : son image rectangulaire était déformée et son temps de rendu ne
+représente pas nécessairement celui du cadrage corrigé.
 
 Les soumissions restent séparées par tuile 4×4 pour limiter le risque watchdog.
 Le harnais local échantillonne jusqu'à 4 spp par dispatch et attend la file GPU

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MaterialX - rendu USD sur GPU</title>
+    <style>body{color:#eee;background:#111;margin:1rem;font-family:system-ui,sans-serif}</style>
+  </head>
+  <body>
+    <h1>Scene USD rendue sur le GPU</h1>
+    <div id="log"></div>
+    <script type="module">
+      import { bootstrapUsdImage } from '/tests/render/usd-scene.harness.ts';
+
+      let rendering = false;
+      globalThis.__MX_RENDER__ = async (search) => {
+        if (rendering) throw new Error('A render is already running');
+        rendering = true;
+        delete globalThis.__MX_IMAGE__;
+        const log = document.getElementById('log');
+        log.replaceChildren();
+        try {
+          const params = new URLSearchParams(search);
+          const number = (name) => params.has(name) ? Number(params.get(name)) : undefined;
+          const vector = (name) => params.has(name) ? params.get(name).split(',').map(Number) : undefined;
+          const tileSpp = number('tileSpp') ?? 1;
+          if (!Number.isInteger(tileSpp) || tileSpp < 1) throw new Error('tileSpp must be a positive integer');
+          const cache = params.get('cache') ?? 'use';
+          if (!['use', 'refresh', 'verify', 'bypass'].includes(cache)) throw new Error(`Unknown cache mode: ${cache}`);
+          const parameterMode = params.get('parameterMode') ?? 'literal';
+          if (!['literal', 'uniform'].includes(parameterMode)) throw new Error(`Unknown parameter mode: ${parameterMode}`);
+          const resolution = params.get('res') ?? '256';
+          if (!/^\d+(?:x\d+)?$/.test(resolution)) throw new Error('res must be N or WIDTHxHEIGHT');
+          const [width, height = width] = resolution.split('x').map(Number);
+          await bootstrapUsdImage(
+            params.get('entry') ?? undefined,
+            width,
+            number('spp') ?? 192,
+            params.get('backend') === 'raster' ? 'raster' : 'pathtracing',
+            params.get('openpbr') ?? undefined,
+            number('exposure'), number('firefly'), number('skyPower'), vector('skyColor'),
+            number('camBack'), number('dispScale'),
+            params.has('shadows') && !['0', 'false'].includes(params.get('shadows')),
+            vector('lightDir'), tileSpp,
+            params.has('benchmark') ? { cacheMode: cache } : undefined,
+            number('maxDepth'), parameterMode, height,
+          );
+        } catch (error) {
+          globalThis.__MX_IMAGE__ = null;
+          const line = document.createElement('p');
+          line.textContent = `Echec: ${error instanceof Error ? error.message : String(error)}`;
+          log.appendChild(line);
+        } finally {
+          rendering = false;
+        }
+      };
+      if (!new URLSearchParams(location.search).has('session')) globalThis.__MX_RENDER__(location.search);
+    </script>
+  </body>
+</html>

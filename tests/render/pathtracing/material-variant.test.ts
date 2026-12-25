@@ -126,7 +126,8 @@ describe('buildMaterialDispatch (T057g)', () => {
     const dispatch = buildMaterialDispatch([source(0, graph), source(7, graph)]);
     expect(dispatch.variants.map(v => v.index)).toEqual([0, 7]);
     expect(dispatch.dispatcherWgsl.match(/fn mx_surface_layered_/g)).toHaveLength(1);
-    expect(dispatch.dispatcherWgsl).toContain('case 7u: { return mx_surface_layered_0(vary); }');
+    expect(dispatch.dispatcherWgsl).toContain('case 0u, 7u:');
+    expect(dispatch.dispatcherWgsl.match(/return mx_surface_layered_0\(vary\)/g)).toHaveLength(1);
     expect(dispatch.variants[0]!.lobeCount).toBe(1);
     expect(dispatch.variants[0]!.features?.opaque).toBe(true);
   });
@@ -139,10 +140,11 @@ describe('buildMaterialDispatch (T057g)', () => {
     // Variants sorted by material index.
     expect(dispatch.variants.map((v) => v.index)).toEqual([0, 2]);
     expect(dispatch.dispatcherWgsl).toContain('fn mx_eval_material(matId: u32, vary: MxVaryings) -> LayeredClosure {');
-    expect(dispatch.dispatcherWgsl).toContain('case 0u: { return mx_surface_layered_0(vary); }');
-    expect(dispatch.dispatcherWgsl).toContain('case 2u: { return mx_surface_layered_2(vary); }');
+    expect(dispatch.dispatcherWgsl).toContain('case 0u, 2u:');
+    expect(dispatch.dispatcherWgsl).toMatch(/case 0u: \{ mx_shared_arg_\d+ = vec3f\(0\.8, 0\.1, 0\.1\); \}/);
+    expect(dispatch.dispatcherWgsl).toMatch(/case 2u: \{ mx_shared_arg_\d+ = vec3f\(0\.2, 0\.4, 0\.6\); \}/);
     expect(dispatch.dispatcherWgsl).toContain('default: { return mx_material_closure(matId); }');
-    // Both fill functions precede the dispatcher.
+    // The shared fill function precedes the dispatcher.
     expect(dispatch.dispatcherWgsl.indexOf('fn mx_surface_layered_0('))
       .toBeLessThan(dispatch.dispatcherWgsl.indexOf('fn mx_eval_material('));
   });
@@ -156,7 +158,7 @@ describe('buildMaterialDispatch (T057g)', () => {
     );
   });
 
-  it('remaps compatible bindings while keeping independent material functions', () => {
+  it('shares material functions after remapping compatible bindings', () => {
     const dispatch = buildMaterialDispatch([
       source(0, texturedBaseColor('albedo.png')),
       source(1, texturedBaseColor('albedo.png')),
@@ -169,9 +171,71 @@ describe('buildMaterialDispatch (T057g)', () => {
     expect(dispatch.dispatcherWgsl).toContain('m0_tex_tex');
     expect(dispatch.dispatcherWgsl).not.toContain('m1_tex_tex');
     expect(dispatch.dispatcherWgsl).not.toContain('m1_samp_tex');
-    expect(dispatch.dispatcherWgsl).toContain('fn mx_surface_layered_1(');
+    expect(dispatch.dispatcherWgsl).not.toContain('fn mx_surface_layered_1(');
+    expect(dispatch.dispatcherWgsl).toContain('case 0u, 1u:');
     // The textured input forces the st primvar into the merged varyings.
     expect(dispatch.primvarFields.has('st')).toBe(true);
+  });
+
+  it.each([false, true])('shares compatible distinct images through array layers (UDIM: %s)', udim => {
+    const suffix = udim ? '.<UDIM>.png' : '.png';
+    const dispatch = buildMaterialDispatch([
+      source(0, texturedBaseColor(`first${suffix}`)),
+      source(1, texturedBaseColor(`second${suffix}`)),
+    ]);
+    expect(dispatch.dispatcherWgsl).toContain('fn mx_surface_layered_1(');
+    const pixel = {
+      kind: 'pixels' as const, componentType: 'uint8' as const, channels: 4 as const,
+      width: 1, height: 1, colorSpace: 'raw', data: new Uint8Array([128, 128, 128, 255]),
+    };
+    const bindings: PtDeviceBindings = {
+      group0: [], samplers: [],
+      images: dispatch.textureRegistry.images.map(() => udim ? { ...pixel, udim: [{ tile: 1001, image: pixel }] } : pixel),
+      textures: dispatch.textures.map(t => ({
+        binding: t.binding, handle: t.handle, imageIndex: dispatch.textureRegistry.textureImage[t.binding]!,
+        format: t.textureKind === 'udim-index' ? 'r32uint' : 'rgba8unorm',
+        ...(t.textureKind ? { textureKind: t.textureKind } : {}),
+      })),
+    };
+    const packed = packPtTextureArrays(dispatch, bindings, 256).dispatch.dispatcherWgsl;
+    expect(packed.match(/fn mx_surface_layered_/g)).toHaveLength(1);
+    expect(packed).toContain('case 0u, 1u:');
+    expect(packed).toContain('case 0u: { mx_shared_arg_0 = 0; }');
+    expect(packed).toContain('case 1u: { mx_shared_arg_0 = 1; }');
+    expect(packed.match(/return mx_surface_layered_0\(vary, mx_shared_arg_0\)/g)).toHaveLength(1);
+    expect(packed).toContain(udim ? '_udim(mx_shared_arg_0,' : '_sample(mx_shared_arg_0,');
+  });
+
+  it('keeps variants with incompatible texture formats separate', () => {
+    const dispatch = buildMaterialDispatch([source(0, texturedBaseColor('first.png')), source(1, texturedBaseColor('second.png'))]);
+    const pixel = {
+      kind: 'pixels' as const, componentType: 'uint8' as const, channels: 4 as const,
+      width: 1, height: 1, colorSpace: 'raw', data: new Uint8Array([128, 128, 128, 255]),
+    };
+    const packed = packPtTextureArrays(dispatch, {
+      group0: [], samplers: [], images: [pixel, pixel],
+      textures: dispatch.textures.map(t => ({
+        binding: t.binding, handle: t.handle, imageIndex: dispatch.textureRegistry.textureImage[t.binding]!,
+        format: t.binding === 0 ? 'rgba8unorm' : 'rgba8unorm-srgb',
+      })),
+    }, 256);
+    expect(packed.dispatch.dispatcherWgsl.match(/fn mx_surface_layered_/g)).toHaveLength(2);
+    expect(packed.dispatch.textures).toHaveLength(2);
+  });
+
+  it('keeps edited uniform values independent when sharing a surface', () => {
+    const graph = surfaceGraph('standard_surface', [value('specular_roughness', 'float', '0.2')]);
+    const editable = (index: number) => {
+      const item = source(index, graph);
+      const inputs = new Map(item.surface.inputs);
+      inputs.set('specular_roughness', { ...inputs.get('specular_roughness')!, parameter: 'roughness' });
+      return { ...item, surface: { ...item.surface, inputs } };
+    };
+    const dispatch = buildMaterialDispatch([editable(0), editable(1)]);
+    expect(dispatch.dispatcherWgsl.match(/fn mx_surface_layered_/g)).toHaveLength(1);
+    expect(dispatch.dispatcherWgsl).toContain('mx_shared_arg_0 = u.m0_roughness;');
+    expect(dispatch.dispatcherWgsl).toContain('mx_shared_arg_0 = u.m1_roughness;');
+    expect(dispatch.dispatcherWgsl.match(/return mx_surface_layered_0\(vary, mx_shared_arg_0\)/g)).toHaveLength(1);
   });
 });
 
@@ -225,8 +289,8 @@ describe('buildMaterialDispatch opacity-only dispatcher', () => {
       expect(code).not.toMatch(/\bm1_(tex|samp)_(alphaTex|albedoTex)\b/);
       expect(code).toContain('m0_samp_');
     }
-    expect(dispatch.dispatcherWgsl).toContain('case 1u:');
-    expect(dispatch.opacityDispatcherWgsl).toContain('case 1u:');
+    expect(dispatch.dispatcherWgsl).toContain('case 0u, 1u:');
+    expect(dispatch.opacityDispatcherWgsl).toContain('case 0u, 1u:');
   });
 
   it('switches mixed graph materials to opacity-only functions with a packed-record fallback', () => {
@@ -236,8 +300,7 @@ describe('buildMaterialDispatch opacity-only dispatcher', () => {
     expect(wgsl).toContain(`fn ${PT_MATERIAL_OPACITY_ENTRY}(matId: u32, vary: MxVaryings) -> f32 {`);
     expect(wgsl).toContain('case 0u: { return mx_surface_opacity_0(vary); }');
     // Identical constant opacity functions are shared like the closure functions.
-    expect(wgsl).toContain('case 2u: { return mx_surface_opacity_2(vary); }');
-    expect(wgsl).toContain('case 5u: { return mx_surface_opacity_2(vary); }');
+    expect(wgsl).toContain('case 2u, 5u: { return mx_surface_opacity_2(vary); }');
     expect(wgsl.match(/fn mx_surface_opacity_/g)).toHaveLength(2);
     expect(wgsl).toContain('0.4');
     expect(wgsl).toContain('default: { return clamp(mx_material_opacity(matId), 0.0, 1.0); }');

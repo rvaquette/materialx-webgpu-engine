@@ -659,12 +659,12 @@ function wgslIntegrator(
     ? '  return clamp(mx_material_opacity(tri_material(hit.tri)), 0.0, 1.0);'
     : [
       '  let matId = tri_material(hit.tri);',
+      '  var vary: MxVaryings;',
       ...(dispatch.opacityReadsVaryings
         ? [`  if (${PT_MATERIAL_OPACITY_VARYINGS}(matId)) {`,
-          `    return ${PT_MATERIAL_OPACITY_ENTRY}(matId, mx_hit_varyings(hit, pos, surface_hit_normal(hit), normalize(-rd)));`,
+          '    vary = mx_hit_varyings(hit, pos, surface_hit_normal(hit), normalize(-rd));',
           '  }']
         : []),
-      '  var vary: MxVaryings;',
       `  return ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary);`,
     ].join('\n');
   const texHelpers = textures
@@ -848,20 +848,19 @@ ${opacityBuild}
 fn mx_visibility(origin: vec3f, direction: vec3f, distance: f32) -> f32 {
 ${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < distance) { return 0.0; }' : ''}
 ${opaque ? '  return select(1.0, 0.0, traverse(origin, direction, distance, true).hitAny);' : `
-  // Keep the common opaque first hit outside the nested alpha/BVH loops.
-  let first = traverse(origin, direction, distance, false);
-  if (!first.hitAny) { return 1.0; }
-  let firstPos = origin + direction * first.t;
-  var visibility = 1.0 - mx_hit_opacity(first, firstPos, direction);
-  if (visibility <= 0.0) { return 0.0; }
-  var ro = firstPos + direction * RAY_EPS;
-  for (var layer = 1u; layer < 128u; layer++) {
-    let hit = traverse(ro, direction, distance - dot(ro - origin, direction), false);
-    if (!hit.hitAny) { return visibility; }
-    let pos = ro + direction * hit.t;
+  var hit = traverse(origin, direction, distance, false);
+  if (!hit.hitAny) { return 1.0; }
+  var pos = origin + direction * hit.t;
+  var visibility = 1.0;
+  var ro = origin;
+  for (var layer = 0u; layer < 128u; layer++) {
     visibility = visibility * (1.0 - mx_hit_opacity(hit, pos, direction));
     if (visibility <= 0.0) { return 0.0; }
+    if (layer == 127u) { break; }
     ro = pos + direction * RAY_EPS;
+    hit = traverse(ro, direction, distance - dot(ro - origin, direction), false);
+    if (!hit.hitAny) { return visibility; }
+    pos = ro + direction * hit.t;
   }
   return 0.0;
 `}

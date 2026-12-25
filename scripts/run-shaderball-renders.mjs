@@ -174,7 +174,7 @@ async function main() {
   if (values.help) {
     console.log('--headed: visible Chrome, no captures/report. --integrated: print URLs for VS Code, no Chrome/CDP or captures/report. Both keep the server alive until Ctrl+C.');
     console.log('--server vite|static (default vite). Static mode requires npm run build:shaderball.');
-    console.log('npm run test:shaderball -- [--entry /scenes/.../scene.usda|/scenes/.../scene.json] [--target mobile|local] [--backends raster,pathtracing] [--materials <filter>|all] [--res N] [--spp N] [--tilespp N] [--timeout ms] [--port N] [--device serial] [--out-dir dir] [--black-threshold fraction] [--max-recoveries N] [--resume] [--list]');
+    console.log('npm run test:shaderball -- [--entry /scenes/.../scene.usda|/scenes/.../scene.json] [--target mobile|local] [--backends raster,pathtracing] [--materials <filter>|all] [--res N|WIDTHxHEIGHT] [--spp N] [--tilespp N] [--timeout ms] [--port N] [--device serial] [--out-dir dir] [--black-threshold fraction] [--max-recoveries N] [--resume] [--list]');
     console.log('Compiled scene.json entries restore their prepared resources without USD/MaterialX import. --materials cannot be used with compiled scenes.');
     console.log('--tilespp: positive integer samples per tile dispatch (default 4 local, 1 mobile); pathtracing captures only. Larger values can exceed the mobile GPU watchdog budget.');
     console.log('Without --materials, render only the scene with its authored materials and bindings (no override).');
@@ -186,6 +186,9 @@ async function main() {
     throw new Error('--tilespp must be a positive safe integer');
   }
   if (!['vite', 'static'].includes(values.server)) throw new Error('--server must be vite or static');
+  if (!/^\d+(?:x\d+)?$/.test(values.res) || values.res.split('x').some(n => !Number.isSafeInteger(Number(n)) || Number(n) < 1)) {
+    throw new Error('--res must be N or WIDTHxHEIGHT with positive safe integers');
+  }
   const displayMode = values.headed || values.integrated;
   if (displayMode && ![256, 512, 1024].includes(Number(values.res))) throw new Error('Interactive --res must be 256, 512 or 1024');
   if (values.headed && values.integrated) throw new Error('--headed and --integrated are mutually exclusive');
@@ -200,6 +203,8 @@ async function main() {
   if (compiledEntry && values.materials !== undefined) throw new Error('--materials is unavailable for compiled scenes; load the source USD instead.');
   const backends = values.backends.split(',').map((backend) => backend.trim()).filter(Boolean);
   if (backends.length === 0 || backends.some((backend) => !['raster', 'pathtracing'].includes(backend))) throw new Error('--backends accepts raster and/or pathtracing');
+  const [width, height = width] = values.res.split('x').map(Number);
+  if (width !== height && backends.includes('raster')) throw new Error('Rectangular captures require --backends pathtracing');
 
   const overrides = [];
   if (values.materials !== undefined) {
@@ -224,7 +229,7 @@ async function main() {
   const outDir = resolve(ROOT, values['out-dir'], ...(sceneName ? [sceneName] : []), values.target);
   if (!displayMode) mkdirSync(outDir, { recursive: true });
   const reportFile = join(outDir, 'report.json');
-  const report = { startedAt: new Date().toISOString(), target: values.target, entry: values.entry, res: Number(values.res), spp: Number(values.spp), tileSpp: Number(values.tilespp), cases: [] };
+  const report = { startedAt: new Date().toISOString(), target: values.target, entry: values.entry, res: width === height ? width : `${width}x${height}`, spp: Number(values.spp), tileSpp: Number(values.tilespp), cases: [] };
   report.timings = {};
   if (values.resume) {
     if (!existsSync(reportFile)) throw new Error(`--resume: no report at ${relative(ROOT, reportFile)}`);
