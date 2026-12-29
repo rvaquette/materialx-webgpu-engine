@@ -103,6 +103,7 @@ export const COLORSPACE_TO_TRANSFORM_NODE: ReadonlyMap<string, string | null> = 
 /** OCIO config aliases (ACES studio/cg configs) for MaterialX colorspace names. */
 const COLORSPACE_ALIASES: ReadonlyMap<string, string> = new Map([
   ['srgb_tx', 'srgb_texture'],
+  ['gamma22', 'g22_rec709'],
   ['lin_ap1_scene', 'acescg'],
 ]);
 

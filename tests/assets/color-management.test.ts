@@ -48,4 +48,10 @@ describe('MaterialX texture color management', () => {
     expect(convertColorImageToLinearRec709(image, 'srgb_tx')).toBe(image);
     expect(colorSpaceTransform('srgb_tx')).toEqual(colorSpaceTransform('srgb_texture'));
   });
+
+  it('treats gamma22 as the Rec.709 gamma 2.2 transfer', () => {
+    const color = [0.5, 0.25, 1, 0.3];
+    expect(transformColor(color, colorSpaceTransform('gamma22')!)).toEqual([0.5 ** 2.2, 0.25 ** 2.2, 1, 0.3]);
+    expect(materialColorTextureFormat('gamma22')).toBe('rgba16float');
+  });
 });

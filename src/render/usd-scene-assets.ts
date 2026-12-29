@@ -327,12 +327,14 @@ export async function loadMtlxSceneContext(
   const singleImageProvider: PtImageProvider = {
     async decode(fileRef: string): Promise<DecodedPixelImage | undefined> {
       const localUrls = [...new Set(materialDirs.map(dir => joinUrl(dir, fileRef)))];
-      const urls = [...localUrls, ...localUrls.flatMap(url => testSuiteSharedTextureUrl(url) ?? [])];
+      const sharedUrls = new Set(localUrls.flatMap(url => testSuiteSharedTextureUrl(url) ?? []));
+      const urls = [...localUrls, ...sharedUrls];
       for (const url of new Set(urls)) {
         try {
           return await decodedTextureCache.get(url, async (signal) => {
             const resp = await fetch(url, { signal });
-            if (resp.status === 404 || (resp.ok && testSuiteSharedTextureUrl(url) && resp.headers.get('content-type')?.includes('text/html'))) {
+            if (resp.status === 404 || (resp.ok && (sharedUrls.has(url) || testSuiteSharedTextureUrl(url))
+                && resp.headers.get('content-type')?.includes('text/html'))) {
               throw new MissingTextureError(`Texture not found: ${url}`);
             }
             if (!resp.ok) throw new Error(`HTTP ${resp.status} for texture ${url}`);

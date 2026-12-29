@@ -446,7 +446,7 @@ surface.specular_roughness = 0.3;
   nœud à sortie unique peut être affecté directement (`m.fg = img`).
 - `noeud.colorspace = "srgb_texture"` fixe l'espace colorimétrique du nœud ;
   l'export l'écrit sur ses entrées `filename`. Les espaces pris en charge sont
-  `srgb_texture`, `lin_rec709`, `g22_rec709`, `g18_rec709`, `acescg`,
+  `srgb_texture`, `lin_rec709`, `g22_rec709`, `gamma22` (alias de `g22_rec709`), `g18_rec709`, `acescg`,
   `lin_ap1`, `g22_ap1`, `g18_ap1`, `lin_srgb`, `adobergb`, `lin_adobergb`,
   `srgb_displayp3`, `lin_displayp3`, `lin_ap0_scene`, `lin_rec2020_scene`,
   `lin_ciexyzd65_scene`, `srgb_ap1_scene` et `data`. Les valeurs couleur

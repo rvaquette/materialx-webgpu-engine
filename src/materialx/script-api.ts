@@ -545,7 +545,7 @@ export interface ScriptGraph {
 
 /** Standard MaterialX color spaces, offered for the `colorspace` node attribute. */
 export const MATERIALX_COLORSPACES: readonly string[] = [
-  'srgb_texture', 'lin_rec709', 'g22_rec709', 'g18_rec709', 'acescg', 'lin_ap1', 'g22_ap1', 'g18_ap1',
+  'srgb_texture', 'lin_rec709', 'g22_rec709', 'gamma22', 'g18_rec709', 'acescg', 'lin_ap1', 'g22_ap1', 'g18_ap1',
   'lin_srgb', 'adobergb', 'lin_adobergb', 'srgb_displayp3', 'lin_displayp3',
   'lin_ap0_scene', 'lin_rec2020_scene', 'lin_ciexyzd65_scene', 'srgb_ap1_scene', 'data',
 ];

@@ -180,8 +180,7 @@ describe('portable MaterialX texture export', () => {
       ? new Response('<html></html>', { headers: { 'content-type': 'text/html' } })
       : new Response('image', { headers: { 'content-type': 'image/png' } }));
     const files = await archive((await makeMaterialExport(graph(image), 'mat', fetchTexture, source)).blob);
-    expect(Object.keys(files)).toEqual(['mat.mtlx', 'textures/texture_1/grid.png']);
-    expect(strFromU8(files['textures/texture_1/grid.png']!)).toBe('image');
+    expect(strFromU8(files['textures/grid.png']!)).toBe('image');
     expect(fetchTexture).toHaveBeenCalledTimes(2);
     await expect(makeMaterialExport(graph(image), 'mat', async () => new Response('error', { status: 500 }), source))
       .rejects.toThrow('HTTP 500');

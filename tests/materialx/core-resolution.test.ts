@@ -28,6 +28,31 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('compiles the official gamma22 color space material', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'pbrlib', 'surfaceshader', 'mapped_surfaceshader.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['mapped', xml]]) });
+    try {
+      const diagnostics: Diagnostic[] = [];
+      const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+        assetPath: 'mapped', materialName: 'ColorSpaceShaderMaterial', referencedPrimPath: '/material', boundPrims: [],
+      });
+      expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+      expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+      const closure = evaluateSurfaceToLayered(build!.graph!, build!.surface!);
+      const color = closure.lobes.find(lobe => lobe.kind === 'burley_diffuse')?.color;
+      expect(color?.[0]).toBeCloseTo(0.5 ** 2.2);
+      expect(color?.slice(1)).toEqual([0, 0]);
+      expect(build!.layered?.code).toContain('pow(max(');
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('resolves document-level multioutput connections in official materials', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());
