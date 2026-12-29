@@ -28,6 +28,45 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('compiles the official TiledBrass UsdUVTexture material', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'pbrlib', 'surfaceshader', 'usd_uv_texture.mtlx'), 'utf8');
+    const overridden = xml.replace('<UsdUVTexture name="texture_roughness" type="multioutput">',
+      '<UsdUVTexture name="texture_roughness" type="multioutput"><input name="st" type="vector2" value="0.4, 0.6" />');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([
+      ['usd_uv_texture', xml], ['usd_uv_texture_override', overridden],
+    ]) });
+    try {
+      for (const assetPath of ['usd_uv_texture', 'usd_uv_texture_override']) {
+        const diagnostics: Diagnostic[] = [];
+        const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+          assetPath, materialName: 'TiledBrass', referencedPrimPath: '/material', boundPrims: [],
+        });
+        expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+        expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+        expect(build!.layered?.textures).toHaveLength(2);
+        const sampled = new Map<string, number[]>();
+        const textures = Object.fromEntries(build!.layered!.textures.map(texture => [texture.name, (u: number, v: number) => {
+          sampled.set(texture.name, [u, v]);
+          return [0.2, 0.3, 0.4, 1];
+        }]));
+        evaluateSurfaceToLayered(build!.graph!, build!.surface!, { primvars: { st: [0.15, 0.85] }, textures });
+        expect(sampled.size).toBe(2);
+        for (const [name, uv] of sampled) {
+          const expected = assetPath.endsWith('_override') && name.includes('texture_roughness') ? [0.4, 0.4] : [0.15, 0.15];
+          expect(uv[0]).toBeCloseTo(expected[0]!);
+          expect(uv[1]).toBeCloseTo(expected[1]!);
+        }
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('compiles the official gamma22 color space material', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());

@@ -631,6 +631,19 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
     const prefix = `${id}/`;
     const innerIds = new Set(inner.nodes.keys());
     const remap = (nodeId: string): string => innerIds.has(nodeId) ? `${prefix}${nodeId}` : nodeId;
+    const defaultGeomprops = new Map<string, string>();
+    const defaultGeomprop = (name: string, type: string, property: string, provenance: Provenance): string => {
+      const existing = defaultGeomprops.get(name);
+      if (existing) return existing;
+      let nodeId = `${prefix}__defaultgeomprop_${name}`;
+      while (nodes.has(nodeId) || [...innerIds].some(innerId => remap(innerId) === nodeId)) nodeId += '_';
+      nodes.set(nodeId, {
+        id: nodeId, category: 'geompropvalue', type, provenance,
+        inputs: [{ name: 'geomprop', type: 'string', source: { kind: 'value', type: 'string', value: property }, provenance }],
+      });
+      defaultGeomprops.set(name, nodeId);
+      return nodeId;
+    };
     for (const innerNode of inner.nodes.values()) {
       const inputs = innerNode.inputs.map(input => {
         if (input.interfaceName) {
@@ -638,6 +651,10 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
           const fallback = instance.nodeDef?.inputs?.find(candidate => candidate.name === input.interfaceName);
           const source = binding && binding.source.kind !== 'default' ? binding.source
             : fallback?.value !== undefined ? { kind: 'value' as const, type: fallback.type, value: fallback.value }
+              : fallback?.geomprop !== undefined ? {
+                kind: 'connection' as const,
+                nodeId: defaultGeomprop(input.interfaceName, fallback.type, fallback.geomprop, input.provenance),
+              }
               : input.source.kind === 'value' ? input.source
                 : input.source.kind === 'connection' ? { ...input.source, nodeId: remap(input.source.nodeId) }
               : undefined;

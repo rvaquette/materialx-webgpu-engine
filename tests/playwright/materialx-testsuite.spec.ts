@@ -78,11 +78,17 @@ test('résout les textures partagées de la TestSuite sans masquer les textures 
       if (!file) throw new Error('Texture grid.png absente du matériau compilé.');
       const shared = await scene.mtlx.imageProvider.decode(file);
       const local = await scene.mtlx.imageProvider.decode(`${file}?local=1`);
+      let missing = '';
+      try {
+        await scene.mtlx.imageProvider.decode(file.replace('grid.png', 'missing.png'));
+      } catch (error) {
+        missing = String(error);
+      }
       return {
         shared: shared && [shared.width, shared.height],
         local: local && [local.width, local.height],
         sources: scene.mtlx.imageProvider.exportSource?.(file)?.urls,
-        diagnostics,
+        diagnostics, missing,
       };
     } finally {
       scene.mtlx.documents?.delete();
@@ -91,6 +97,7 @@ test('résout les textures partagées de la TestSuite sans masquer les textures 
   expect(result.shared?.[0]).toBeGreaterThan(0);
   expect(result.local).toEqual(result.shared);
   expect(result.diagnostics).toEqual([]);
+  expect(result.missing).toContain('Texture introuvable');
   expect(result.sources).toEqual([
     `${baseURL}/scenes/mtlx-library/TestSuite/pbrlib/surfaceshader/resources/Images/grid.png`,
     `${baseURL}/scenes/mtlx-library/resources/Images/grid.png`,
@@ -98,7 +105,7 @@ test('résout les textures partagées de la TestSuite sans masquer les textures 
   expect(requests.filter(url => url.includes('/mtlx-library/resources/Images/grid.png'))).toHaveLength(1);
 });
 
-test('rend les matériaux de normale TestSuite avec leur texture partagée', async ({ baseURL }) => {
+test('rend les matériaux de normale TestSuite en raster avec leur texture partagée', async ({ baseURL }) => {
   test.setTimeout(360_000);
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -109,15 +116,13 @@ test('rend les matériaux de normale TestSuite avec leur texture partagée', asy
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   try {
     const entry = './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=pbrlib%2Fsurfaceshader%2Fnormalmapped_surfaceshader.mtlx&material=NormalMappedMaterial';
-    await page.goto(`${baseURL}/?backend=pathtracing&res=128&entry=${encodeURIComponent(entry)}`);
+    await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
     await expect.poll(() => page.evaluate(() => {
       return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
     }), { timeout: 90_000 }).toBe(entry);
-    await expect.poll(() => page.evaluate(() => {
-      return (globalThis as typeof globalThis & { __mxProgress: () => { samples: number } }).__mxProgress().samples;
-    }), { timeout: 180_000 }).toBeGreaterThan(0);
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
     await expect(page.locator('#shader-messages')).toBeEmpty();
     await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
     const select = page.locator('#mobile-scene-select');
@@ -132,13 +137,98 @@ test('rend les matériaux de normale TestSuite avec leur texture partagée', asy
       await expect.poll(() => page.evaluate(() => {
         return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
       }), { timeout: 90_000 }).toBe(selectedEntry);
-      await expect.poll(() => page.evaluate(() => {
-        return (globalThis as typeof globalThis & { __mxProgress: () => { samples: number } }).__mxProgress().samples;
-      }), { timeout: 180_000 }).toBeGreaterThan(0);
+      await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
       await expect(page.locator('#shader-messages')).toBeEmpty();
       await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
     }
     expect(errors.filter(message => /Texture decode failed|Material compile failed|Path tracer/.test(message))).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('compile NormalMapMaterial pour le path tracing avec sa carte de normales', async ({ baseURL }) => {
+  test.setTimeout(180_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  try {
+    await page.route('**/normalmap-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto(`${baseURL}/normalmap-blank`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    const result = await page.evaluate(async () => {
+      const sceneModule = '/src/render/usd-scene-assets.ts';
+      const variantModule = '/src/render/pathtracing/material-variant.ts';
+      const computeModule = '/src/render/pathtracing/compute.ts';
+      const { loadUsdScene } = await import(sceneModule) as typeof import('../../src/render/usd-scene-assets.ts');
+      const { buildMaterialDispatch } = await import(variantModule) as typeof import('../../src/render/pathtracing/material-variant.ts');
+      const { pathTraceComputeWgsl } = await import(computeModule) as typeof import('../../src/render/pathtracing/compute.ts');
+      const sceneUrl = new URL('./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda', document.baseURI).href;
+      const materialUrl = new URL('./scenes/mtlx-library/TestSuite/pbrlib/surfaceshader/mapped_surfaceshader.mtlx', document.baseURI).href;
+      const diagnostics: string[] = [];
+      const scene = await loadUsdScene(sceneUrl, diagnostic => {
+        if (diagnostic.level === 'error') diagnostics.push(diagnostic.message);
+      }, undefined, new Map([['/World/Geometry/Preview_Mesh', {
+        assetPath: materialUrl, materialName: 'NormalMapMaterial',
+      }]]), { strictTextures: true });
+      try {
+        const material = [...scene.resources.materials.values()].find(item => item.materialName === 'NormalMapMaterial');
+        if (!material?.surfaceGraph || !material.resolvedSurface) throw new Error('Graphe du matériau introuvable.');
+        const dispatch = buildMaterialDispatch([{ materialIndex: 0, graph: material.surfaceGraph, surface: material.resolvedSurface }]);
+        const texture = dispatch.textureRegistry.images.find(file => file?.endsWith('/mesh_wire_norm.png'));
+        if (!texture) throw new Error('Carte de normales absente du path tracer.');
+        const image = await scene.mtlx.imageProvider.decode(texture);
+        const adapter = await navigator.gpu.requestAdapter();
+        if (!adapter) throw new Error('WebGPU indisponible.');
+        const device = await adapter.requestDevice();
+        try {
+          const shader = device.createShaderModule({ code: pathTraceComputeWgsl({ dispatch }) });
+          const shaderErrors = (await shader.getCompilationInfo()).messages.filter(message => message.type === 'error')
+            .map(message => message.message);
+          return { diagnostics, shaderErrors, width: image?.width };
+        } finally {
+          device.destroy();
+        }
+      } finally {
+        scene.mtlx.documents?.delete();
+      }
+    });
+    expect(result.width).toBeGreaterThan(0);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.shaderErrors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('charge TiledBrass avec ses textures partagées', async ({ baseURL }) => {
+  test.setTimeout(180_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  const requests: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('request', request => {
+    if (/\/mtlx-library\/resources\/Images\/brass_(color|roughness)\.jpg/.test(request.url())) requests.push(request.url());
+  });
+  try {
+    const entry = './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=pbrlib%2Fsurfaceshader%2Fusd_uv_texture.mtlx&material=TiledBrass';
+    await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await expect.poll(() => page.evaluate(() => {
+      return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
+    }), { timeout: 90_000 }).toBe(entry);
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await expect(page.locator('#shader-messages')).toBeEmpty();
+    expect(errors.filter(message => /Texture decode failed|Material compile failed/.test(message))).toEqual([]);
+    expect(requests.some(url => url.endsWith('/brass_color.jpg'))).toBe(true);
+    expect(requests.some(url => url.endsWith('/brass_roughness.jpg'))).toBe(true);
   } finally {
     await browser.close();
   }
@@ -158,6 +248,9 @@ test('charge ColorSpaceShaderMaterial avec gamma22', async ({ baseURL }) => {
     await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await expect.poll(() => page.evaluate(() => {
+      return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
+    }), { timeout: 90_000 }).toBe(entry);
     await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
     await expect(page.locator('#shader-messages')).toBeEmpty();
     expect(errors.filter(message => /Material compile failed|Unsupported MaterialX value colorspace/.test(message))).toEqual([]);
