@@ -33,6 +33,21 @@ nœuds par un backend, ni la fidélité des pixels.
 
 ## Comment examiner un matériau
 
+Les surfaces personnalisées peuvent utiliser un nodegraph d'implémentation :
+le compilateur développe son unique sortie de surface en conservant les valeurs,
+connexions et défauts de l'instance. Les nœuds internes doivent eux-mêmes être
+pris en charge ; une implémentation absente, récursive ou sans sortie connectée
+reste une erreur. Par exemple, `Brass_Wire_Mesh` de la TestSuite utilise ainsi
+`testmetal` et ses trois textures. Cela ne garantit pas l'équivalence de rendu
+avec MaterialXView pour tous les nodegraphs personnalisés.
+
+Les nœuds de valeur sans prise en charge native peuvent également être
+développés à partir d'un nodegraph d'implémentation à sortie unique, notamment
+`gooch_shade` de `nprlib`. Pour `surface_unlit`, l'émission et l'opacité sont
+prises en charge ; une transmission non nulle ou connectée est rejetée.
+Ces possibilités ne garantissent pas la prise en charge de tous les nœuds
+internes ni une équivalence avec MaterialXView.
+
 1. Relever les catégories, NodeDefs, types, entrées connectées et littérales,
    les sorties, espaces, unités, couleurs et chemins de textures. L'interface
    **Documentation des nœuds** donne les variantes et entrées des bibliothèques

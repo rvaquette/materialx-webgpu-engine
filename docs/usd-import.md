@@ -283,6 +283,12 @@ The local ceramic mug material removes a duplicate `base_color` input so its
 authored base-color texture takes precedence over the conflicting blue value.
 
 The scene selector lists `scenes/OpenPBRShaderPlayground/*_grp/*_grp.usda`.
+
+It also lists each `surfacematerial` in the MaterialX TestSuite as a separate
+`MaterialX TestSuite` scene. These entries load the simple shader ball and bind
+the selected material to `/World/Geometry/Preview_Mesh`; the calibration mesh
+keeps its original material. Test documents may require textures, includes, or
+MaterialX features not present in the scene pack or supported by the renderer.
 `npm run build` copies the entire `OpenPBRShaderPlayground` directory into
 `dist/scenes`, preserving the relative paths of referenced USD geometry,
 material layers and textures. Rebuild after adding or removing scenes, and

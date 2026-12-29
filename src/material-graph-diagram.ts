@@ -3,7 +3,7 @@ import { SURFACE_IR_UPSTREAM } from './compiler/surface-ir.ts';
 import { compareMaterialGraphs } from './materialx/graph-comparison.ts';
 import { makeBakedMaterialExport, makeMaterialExport, type TextureSourceResolver } from './materialx/graph-export.ts';
 import type { BakedMaterialMaps } from './materialx/bake.ts';
-import type { ResolvedGraph, ResolvedNodeDefRef } from './materialx/graph.ts';
+import type { ResolvedGraph, ResolvedNode, ResolvedNodeDefRef } from './materialx/graph.ts';
 import type { SurfaceInputDiagnostic } from './materialx/surface-graph.ts';
 import { requestNodeReference } from './materialx/node-reference.ts';
 import type { BackendKind, InteractiveViewer, MaterialVariantSlot } from './render/viewer.ts';
@@ -808,6 +808,10 @@ export function showMaterialGraph(
     }
     return { kind: 'text' };
   }
+  function inputDisplayName(node: ResolvedNode, name: string): string {
+    return node.inputs.find(input => input.name === name)?.uiName
+      ?? node.nodeDef?.inputs?.find(input => input.name === name)?.uiName ?? name;
+  }
   function graphModel(): { models: GraphNode[]; links: GraphLink[] } {
     const models: GraphNode[] = [];
     const links: GraphLink[] = [];
@@ -825,16 +829,19 @@ export function showMaterialGraph(
         const input = authored.get(name);
         const definition = definitions.find(candidate => candidate.name === name);
         const type = input?.type ?? definition!.type;
-        if (input?.source.kind === 'connection' || input?.source.kind === 'interface' || type === 'filename') return { name, type };
+        const label = inputDisplayName(node, name);
+        const folder = input?.uiFolder ?? definition?.uiFolder;
+        const identity = { name, type, label, ...(folder !== undefined ? { folder } : {}) };
+        if (input?.source.kind === 'connection' || input?.source.kind === 'interface' || type === 'filename') return identity;
         const parameter = input?.source.kind === 'value' ? parameters.get(name) : undefined;
         if (parameter) {
           const scalar = parameter.value.length === 1;
           const value: GraphValue = parameter.type === 'boolean' ? parameter.value[0] === 1 : scalar ? parameter.value[0]! : parameter.value;
-          return { name, type, value, widget: scalar ? widgetFor(parameter.type, parameter.min?.[0], parameter.max?.[0]) : { kind: 'text' } };
+          return { ...identity, value, widget: scalar ? widgetFor(parameter.type, parameter.min?.[0], parameter.max?.[0]) : { kind: 'text' } };
         }
         const text = input?.source.kind === 'value' ? input.source.value : definition?.geomprop === undefined ? definition?.value : undefined;
         const value = literalValue(type, text);
-        return value === undefined ? { name, type } : { name, type, value, widget: widgetFor(type, definition?.uiMin, definition?.uiMax) };
+        return value === undefined ? identity : { ...identity, value, widget: widgetFor(type, definition?.uiMin, definition?.uiMax) };
       });
       for (const input of node.inputs) {
         if (input.source.kind !== 'connection' || !nodes.has(input.source.nodeId)) continue;
@@ -901,6 +908,8 @@ export function showMaterialGraph(
   }
   function pickUpstream(id: string, input: string, value: string): void {
     const choice = JSON.parse(value) as UpstreamChoice;
+    const node = nodes.get(id);
+    const label = node ? inputDisplayName(node, input) : input;
     void graphEdit(
       () => choice.kind === 'existing' ? editing!.setInputLink(id, input, choice.nodeId, choice.output)
         : editing!.addNode(id, input, choice.nodeDef, choice.output),
@@ -908,7 +917,7 @@ export function showMaterialGraph(
         const binding = updated.nodes.get(id)?.inputs.find(candidate => candidate.name === input)?.source;
         return binding?.kind === 'connection' ? binding.nodeId : id;
       },
-      choice.kind === 'new' ? `Nœud MaterialX ajouté en amont de ${input}.` : `Sortie connectée à ${input}.`,
+      choice.kind === 'new' ? `Nœud MaterialX ajouté en amont de ${label}.` : `Sortie connectée à ${label}.`,
     );
   }
   void loadNodeGraphView().then(({ NodeGraphView: View }) => {
@@ -931,6 +940,7 @@ export function showMaterialGraph(
       onValue: (id, input, value) => {
         const parameter = editing?.parameters(id).find(candidate => candidate.input === input);
         const node = nodes.get(id);
+        const label = node ? inputDisplayName(node, input) : input;
         if (parameter && node?.inputs.find(candidate => candidate.name === input)?.source.kind === 'value') {
           const values = typeof value === 'boolean' ? [Number(value)] : typeof value === 'number' ? [value] : Array.isArray(value) ? [...value] : undefined;
           if (!values || values.length !== parameter.value.length) return;
@@ -938,18 +948,19 @@ export function showMaterialGraph(
             const updated = await editing!.apply(new Map([[parameter.id, values]]));
             if (updated) { currentGraph = updated; nodes = updated.nodes; savedPositions.set(updated, overrides); }
             return undefined;
-          }, () => id, `${input} modifié.`);
+          }, () => id, `${label} modifié.`);
           return;
         }
         const text = Array.isArray(value) ? value.join(', ') : String(value);
-        void graphEdit(() => editing!.setInputValue(id, input, text), () => id, `${input} modifié.`);
+        void graphEdit(() => editing!.setInputValue(id, input, text), () => id, `${label} modifié.`);
       },
       onLink: link => void graphEdit(() => editing!.setInputLink(link.to, link.input, link.from, link.output), () => link.to, 'Sortie connectée.'),
       onUnlink: (id, input) => {
         if (editing?.canUnlinkInput(id, input)) {
           void graphEdit(() => editing.setInputLink(id, input, null), () => id, 'Connexion précédente restaurée.');
         } else {
-          exportStatus.textContent = `${input} : pas de connexion précédente à restaurer ; connecte une autre sortie à la place.`;
+          const node = nodes.get(id);
+          exportStatus.textContent = `${node ? inputDisplayName(node, input) : input} : pas de connexion précédente à restaurer ; connecte une autre sortie à la place.`;
           showGraphView(false);
         }
       },
@@ -1092,13 +1103,13 @@ export function showMaterialGraph(
     for (const diagnostic of editing?.diagnostics(id) ?? []) {
       const warning = document.createElement('p');
       warning.className = 'material-graph-warning';
-      warning.textContent = `${diagnostic.input} : ${diagnosticText(diagnostic)}`;
+      warning.textContent = `${inputDisplayName(node, diagnostic.input)} : ${diagnosticText(diagnostic)}`;
       details.append(warning);
     }
     const files = node.inputs.filter(input => input.type === 'filename' && input.source.kind === 'value');
     if (files.length) {
       const note = document.createElement('p');
-      note.textContent = `Fichiers (lecture seule) : ${files.map(input => `${input.name} = ${input.source.kind === 'value' ? input.source.value : ''}`).join(' ; ')}`;
+      note.textContent = `Fichiers (lecture seule) : ${files.map(input => `${inputDisplayName(node, input.name)} = ${input.source.kind === 'value' ? input.source.value : ''}`).join(' ; ')}`;
       details.append(note);
     }
     if (variantComparisonTable) details.append(variantComparisonTable);

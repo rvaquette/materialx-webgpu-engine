@@ -6,7 +6,7 @@
 // are enough for Core resolution/traversal, and WGSL lowering is TypeScript-owned.
 
 import { throwIfAborted, defaultDiagnosticSink, type DiagnosticSink } from '../core/diagnostics.ts';
-import type { MaterialXCore, MxDocument } from './wasm.ts';
+import type { MaterialXCore, MxDocument, MxElement } from './wasm.ts';
 import defaultLibraryFiles from './default-library-files.json';
 import { ENGINE_SHADER_LIBRARY_XML } from './engine-shaders.ts';
 
@@ -120,6 +120,13 @@ export function defaultLibrarySources(
   return files.map((file) => ({ name: file, url: `${base}/${file}` }));
 }
 
+function childrenOf(doc: MxDocument): MxElement[] {
+  const children = doc.getChildren?.();
+  if (!children) return [];
+  if (Array.isArray(children)) return children;
+  return Array.from({ length: children.size() }, (_, index) => children.get(index));
+}
+
 /** Loads MaterialX library documents and imports them into content documents. */
 export class MaterialXLibraries {
   private libraryDoc: MxDocument | undefined;
@@ -137,10 +144,29 @@ export class MaterialXLibraries {
       const texts = await Promise.all(options.sources.map((source) => options.fetchText(source.url, options.signal)));
       for (const xml of texts) {
         throwIfAborted(options.signal);
+        const previous = childrenOf(doc);
+        const names = new Set(previous.map(child => child.getName()));
+        for (const child of previous) child.delete();
         await this.core.readXmlString(doc, xml, {
           ...(options.searchPath !== undefined ? { searchPath: options.searchPath } : {}),
           readXIncludes: true,
         });
+        const colorSpace = doc.getColorSpace?.();
+        if (colorSpace) {
+          if (!doc.getChildren || !doc.removeAttribute) throw new Error('MaterialX Core cannot preserve library colorspaces.');
+          const children = childrenOf(doc);
+          try {
+            for (const child of children) {
+              if (!names.has(child.getName()) && !child.getColorSpace?.()) {
+                if (!child.setColorSpace) throw new Error('MaterialX Core cannot set a library colorspace.');
+                child.setColorSpace(colorSpace);
+              }
+            }
+          } finally {
+            for (const child of children) child.delete();
+          }
+          doc.removeAttribute('colorspace');
+        }
       }
       if (options.sources.some(source => source.name === 'stdlib/stdlib_defs.mtlx')) {
         await this.core.readXmlString(doc, IMAGE_EXTENSION_DEFS, { readXIncludes: false });

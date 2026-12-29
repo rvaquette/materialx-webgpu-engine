@@ -1614,7 +1614,9 @@ async function main(): Promise<void> {
     let imported: LocalGltfScene | undefined;
     try {
       const config = SCENE_CATALOG.find(scene => scene.entry === entry);
-      const url = new URL(entry, document.baseURI).href;
+      const sceneUrl = new URL(entry, document.baseURI);
+      if (config?.materialOverride) sceneUrl.hash = '';
+      const url = sceneUrl.href;
       if (/\.(gltf|glb)$/i.test(new URL(url).pathname)) {
         const { importLocalGltf } = await import('./scene/local-gltf.ts');
         imported = await importLocalGltf([], undefined, url);
@@ -1622,7 +1624,14 @@ async function main(): Promise<void> {
       const localFile = imported?.localFiles?.entry ?? (localScene?.entry === entry ? localScene.localFiles?.entry : undefined);
       const cameraKey = entry === scriptStageEntry() ? scriptStageCameraKey
         : localFile ? await localCameraKey(localFile) : `url:${url}`;
-      await viewer.load(url, new Map(), preserveCamera, {
+      const materialOverride = config?.materialOverride;
+      const overrides = materialOverride
+        ? new Map([[materialOverride.objectPath, {
+          assetPath: new URL(materialOverride.assetPath, document.baseURI).href,
+          materialName: materialOverride.materialName,
+        }]])
+        : new Map();
+      await viewer.load(url, overrides, preserveCamera, {
         ...(imported ? imported.options : {}),
         ...(!imported && localScene?.entry === entry ? localScene.options : {}),
         ...(scriptStage && entry === scriptStageEntry() ? scriptStage : {}),

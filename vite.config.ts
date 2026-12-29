@@ -12,14 +12,15 @@ const crossOriginIsolationHeaders = {
 };
 
 // Serve the real MaterialX Core WASM module and standard library .mtlx tree at
-// /materialx/ so the graph material compiler (T057m) loads them in the browser
-// without copying the large binaries into the repo. Paths point at the local
-// MaterialX-rva install and are overridable via env for other machines.
+// /materialx/. Core remains external; the vendored libraries are the default.
 const MATERIALX_CORE_DIR =
   process.env['MX_CORE_DIR'] ??
   'D:/WebGL2/MaterialX/MaterialX-rva/javascript/build/installed/JavaScript/MaterialX';
 const MATERIALX_LIB_ROOT =
-  process.env['MX_LIB_ROOT'] ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries';
+  process.env['MX_LIB_ROOT'] ?? fileURLToPath(new URL('./vendor/materialx/libraries', import.meta.url));
+const MATERIALX_LIGHT_ROOT = process.env['MX_LIB_ROOT']
+  ? join(MATERIALX_LIB_ROOT, '..', 'resources', 'Lights')
+  : 'D:/WebGL2/MaterialX/MaterialX-rva/resources/Lights';
 const PLAYGROUND_ROOT = process.env['MX_PLAYGROUND_ROOT'] ??
   'D:\\WebGL2\\MaterialX\\OpenPBRShaderPlayground\\ShdrPlygrnd';
 const OPENUSD_ROOT = join('node_modules', '@needle-tools', 'usd', 'src', 'bindings');
@@ -64,7 +65,7 @@ const materialxAssets = {
       const rel = decodeURIComponent(path.slice('/materialx/'.length));
       const underLibraries = rel.startsWith('libraries/');
       const underResources = rel.startsWith('resources/Lights/');
-      const root = underLibraries ? MATERIALX_LIB_ROOT : underResources ? join(MATERIALX_LIB_ROOT, '..', 'resources', 'Lights') : MATERIALX_CORE_DIR;
+      const root = underLibraries ? MATERIALX_LIB_ROOT : underResources ? MATERIALX_LIGHT_ROOT : MATERIALX_CORE_DIR;
       const sub = underLibraries ? rel.slice('libraries/'.length) : underResources ? rel.slice('resources/Lights/'.length) : rel;
       const file = normalize(join(root, sub));
       // Guard against path traversal outside the served roots.

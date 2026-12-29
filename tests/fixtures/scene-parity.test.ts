@@ -56,7 +56,7 @@ interface Rep {
   readonly canon: CanonicalSurfaceInputs;
 }
 
-type CanonicalFamily = Exclude<SurfaceFamily, 'simple_hair' | 'surface'>;
+type CanonicalFamily = Exclude<SurfaceFamily, 'simple_hair' | 'surface' | 'surface_unlit'>;
 
 const REPS: Readonly<Record<CanonicalFamily, Rep>> = {
   standard_surface: {

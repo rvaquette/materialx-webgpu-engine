@@ -64,6 +64,7 @@ function isType(type: string): type is MaterialParameter['type'] { return numeri
 type FeatureRule = 'positive' | 'positive-color' | 'coverage';
 
 const POSITIVE_FEATURES: Partial<Record<ResolvedSurface['family'], ReadonlySet<string>>> = {
+  surface_unlit: new Set(['transmission']),
   standard_surface: new Set(['base', 'metalness', 'transmission', 'specular', 'subsurface', 'coat', 'sheen', 'thin_film_thickness', 'emission', 'transmission_dispersion']),
   open_pbr_surface: new Set(['base_weight', 'base_metalness', 'specular_weight', 'transmission_weight', 'subsurface_weight', 'coat_weight', 'fuzz_weight', 'thin_film_weight', 'emission_luminance', 'transmission_dispersion_scale']),
   gltf_pbr: new Set(['metallic', 'transmission', 'specular', 'dispersion', 'clearcoat', 'iridescence']),
@@ -1161,6 +1162,10 @@ export function changeMaterialParameters(
     if (!change) return parameter;
     if (parameter.linkedSource) throw new Error(`Entrée connectée : ${parameter.input}.`);
     const value = parameterValues(parameter, change);
+    if (!parameter.nodeId && material.resolvedSurface?.family === 'surface_unlit'
+      && parameter.input === 'transmission' && value[0] !== 0) {
+      throw new Error('surface_unlit transmission is not supported.');
+    }
     if (parameter.nodeId) {
       const node = nodes.get(parameter.nodeId)!;
       const replacement = {

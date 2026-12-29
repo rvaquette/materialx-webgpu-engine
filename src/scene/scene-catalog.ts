@@ -5,7 +5,45 @@ export interface SceneCatalogEntry {
   label: string;
   entry: string;
   textureRoot?: string;
+  materialOverride?: { objectPath: string; assetPath: string; materialName: string };
 }
+
+const shaderBall = './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda';
+const testSuiteRoot = '/scenes/mtlx-library/TestSuite/';
+
+/** One shader-ball scene per material, including documents containing several materials. */
+export function testSuiteScenes(documents: Readonly<Record<string, string>>): SceneCatalogEntry[] {
+  return Object.entries(documents).sort(([a], [b]) => a.localeCompare(b)).flatMap(([path, xml]) => {
+    const relative = path.slice(testSuiteRoot.length);
+    const stack: { tag: string; name: string | undefined }[] = [];
+    const scenes: SceneCatalogEntry[] = [];
+    for (const [token] of xml.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[\w:.-]+(?:\s+(?:"[^"]*"|'[^']*'|[^'">])*)?\s*\/?>/g)) {
+      if (token.startsWith('<!') || token.startsWith('<?')) continue;
+      if (token.startsWith('</')) {
+        stack.pop();
+        continue;
+      }
+      const tag = /^<([\w:.-]+)/.exec(token)?.[1];
+      if (!tag) continue;
+      const name = /\bname\s*=\s*(["'])(.*?)\1/.exec(token)?.[2];
+      if (tag === 'surfacematerial' && name &&
+          stack[0]?.tag === 'materialx' && stack.slice(1).every(parent => parent.tag === 'nodegraph' && parent.name)) {
+        const materialName = [...stack.slice(1).map(parent => parent.name!), name].join('/');
+        scenes.push({
+          label: `MaterialX TestSuite - ${relative} - ${materialName}`,
+          entry: `${shaderBall}#testsuite=${encodeURIComponent(relative)}&material=${encodeURIComponent(materialName)}`,
+          materialOverride: { objectPath: '/World/Geometry/Preview_Mesh', assetPath: `.${path}`, materialName },
+        });
+      }
+      if (!token.endsWith('/>')) stack.push({ tag, name });
+    }
+    return scenes;
+  });
+}
+
+const materialTestScenes = testSuiteScenes(import.meta.glob<string>(
+  '/scenes/mtlx-library/TestSuite/**/*.mtlx', { query: '?raw', import: 'default', eager: true },
+));
 
 const pathTracerScenes = Object.keys(import.meta.glob('/scenes/pathtracer/*.usda', { query: '?raw', import: 'default' }))
   .sort()
@@ -81,8 +119,9 @@ const openPbrScenes = Object.keys(import.meta.glob('/scenes/OpenPBRShaderPlaygro
 
 /** Every selectable source scene. */
 export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
-  { label: 'Simple shader ball', entry: './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda' },
+  { label: 'Simple shader ball', entry: shaderBall },
   { label: 'Standard shader ball', entry: './scenes/standard-shader-ball/standard-shader-ball.usda' },
+  ...materialTestScenes,
   ...pathTracerScenes,
   ...lamaScenes,
   ...conductorScenes,
@@ -105,7 +144,16 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
 
 /** Source scenes, served from the external scene pack when one is configured. */
 export function sceneCatalog(sources: readonly SceneCatalogEntry[], assetBaseUrl?: string): SceneCatalogEntry[] {
-  return sources.map(source => ({ ...source, entry: sceneAssetUrl(source.entry, assetBaseUrl) }));
+  return sources.map(source => ({
+    ...source,
+    entry: sceneAssetUrl(source.entry, assetBaseUrl),
+    ...(source.materialOverride ? {
+      materialOverride: {
+        ...source.materialOverride,
+        assetPath: sceneAssetUrl(source.materialOverride.assetPath, assetBaseUrl),
+      },
+    } : {}),
+  }));
 }
 
 export const SCENE_CATALOG: readonly SceneCatalogEntry[] = sceneCatalog(SOURCE_SCENE_CATALOG);

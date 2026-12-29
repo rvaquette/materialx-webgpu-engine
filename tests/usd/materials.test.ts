@@ -185,6 +185,19 @@ function materialNode(name: string, inputs: MtlxMaterialInput[]): MtlxMaterialNo
 }
 
 describe('materialGraphRoots', () => {
+  it('resolves a material inside a nodegraph by its full name path', () => {
+    const surf = { id: 'nested' } as unknown as MxNode;
+    const material = materialNode('material', [input('surfaceshader', 'surfaceshader', surf)]);
+    const doc: MtlxDocumentView = {
+      getDescendant: path => path === 'graph/material' ? material : null,
+      getChild: () => materialNode('wrong', []),
+    };
+    expect(materialGraphRoots(doc, 'graph/material')).toEqual([
+      { name: 'surfaceshader', type: 'surfaceshader', node: surf },
+    ]);
+    expect(materialGraphRoots(doc, 'other/material')).toEqual([]);
+  });
+
   it('uses LamaSurface materialFront when the document exposes a material node directly', () => {
     const front = { id: 'front' } as unknown as MxNode;
     const material = {

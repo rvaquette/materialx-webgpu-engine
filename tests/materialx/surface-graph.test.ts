@@ -64,6 +64,21 @@ function upstream(id: string, category: string): ResolvedNode {
 }
 
 describe('resolveSurface (T055a)', () => {
+  it('reports unsupported unlit transmission instead of ignoring it', () => {
+    const sink = vi.fn();
+    const graph = graphOf({ category: 'surface_unlit', inputs: [
+      input('transmission', 'float', { kind: 'value', type: 'float', value: '0.5' }),
+    ] });
+    expect(resolveSurface(graph, { onDiagnostic: sink })).toBeNull();
+    expect(sink).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'error', message: expect.stringContaining('surface_unlit transmission'),
+    }));
+    const connected = graphOf({ category: 'surface_unlit', inputs: [
+      input('transmission', 'float', { kind: 'connection', nodeId: 'source' }),
+    ] });
+    expect(resolveSurface(connected, { onDiagnostic: sink })).toBeNull();
+  });
+
   it('uses the loaded active NodeDef interface and its own types/defaults before family fallbacks', () => {
     const graph = graphOf({ category: 'standard_surface' });
     const node = graph.nodes.get('SR')!;

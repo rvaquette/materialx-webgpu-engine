@@ -19,12 +19,60 @@ import { evaluateVolumeIr } from '../../src/compiler/volume-ir.ts';
 
 const coreRoot = process.env['MX_CORE_DIR']
   ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\javascript\\build\\installed\\JavaScript\\MaterialX';
-const libraryRoot = process.env['MX_LIB_ROOT'] ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\libraries';
+const libraryRoot = process.env['MX_LIB_ROOT'] ?? join('vendor', 'materialx', 'libraries');
 const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
   ?? 'D:\\WebGL2\\MaterialX\\OpenPBRShaderPlayground\\ShdrPlygrnd';
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('keeps library document colorspaces scoped to their own children', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    const texts = new Map([
+      ['colored', '<materialx version="1.39" colorspace="lin_ap1_scene"><nodegraph name="colored"/><nodegraph name="explicit" colorspace="srgb_texture"/></materialx>'],
+      ['plain', '<materialx version="1.39"><nodegraph name="plain"/></materialx>'],
+    ]);
+    try {
+      const doc = await libraries.load({
+        sources: [...texts.keys()].map(name => ({ name, url: name })),
+        fetchText: async url => texts.get(url)!,
+      });
+      expect(doc.getColorSpace?.()).toBe('');
+      expect(doc.getChild?.('colored')?.getColorSpace?.()).toBe('lin_ap1_scene');
+      expect(doc.getChild?.('explicit')?.getColorSpace?.()).toBe('srgb_texture');
+      expect(doc.getChild?.('plain')?.getColorSpace?.()).toBe('');
+    } finally {
+      libraries.delete();
+    }
+  }, 30000);
+
+  it('compiles both official Gooch TestSuite materials using the bundled libraries', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'nprlib', 'gooch_shade.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['gooch', xml]]) });
+    try {
+      for (const materialName of ['default_gooch_material', 'redblue_gooch_material']) {
+        const diagnostics: Diagnostic[] = [];
+        const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+          assetPath: 'gooch', materialName, referencedPrimPath: '/material', boundPrims: [],
+        });
+        expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+        expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+        expect(diagnostics.filter(diagnostic => /unsupported node|contribution would be lost/i.test(diagnostic.message))).toEqual([]);
+        expect([...build!.graph!.nodes.values()].some(node => node.category === 'gooch_shade')).toBe(false);
+        expect([...build!.graph!.nodes.values()].some(node => node.category === 'viewdirection')).toBe(true);
+        expect(build!.layered?.code).toContain('c.emission =');
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('validates the P28 standard and expanded preset documents with the official libraries', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());
@@ -788,7 +836,7 @@ def Mesh "Teapot" { rel material:binding = </Mat> }` } });
       const nodes = [...build!.graph!.nodes.values()];
       expect(nodes.map(node => [node.category, node.nodeDef?.name])).toContainEqual(['image', 'ND_engine_image_color3']);
       expect(nodes.find(node => node.category === 'colorcorrect')?.nodeDef?.inputs)
-        .toContainEqual({ name: 'saturation', type: 'float', value: '1' });
+        .toContainEqual(expect.objectContaining({ name: 'saturation', type: 'float', value: '1' }));
       await compiler.compile({
         assetPath: 'invalid', materialName: 'material', referencedPrimPath: '/MaterialX/Materials/material', boundPrims: [],
       });

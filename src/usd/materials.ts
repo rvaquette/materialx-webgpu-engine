@@ -171,6 +171,7 @@ export interface MtlxMaterialNode extends MxElement {
 export interface MtlxDocumentView {
   getMaterialNode?(name: string): MtlxMaterialNode | null;
   getChild?(name: string): MtlxMaterialNode | null;
+  getDescendant?(namePath: string): MtlxMaterialNode | null;
   /** Enumerates the document's surfacematerial nodes (robust-name fallback). */
   getMaterialNodes?(): MxVector<MtlxMaterialNode> | MtlxMaterialNode[];
 }
@@ -201,6 +202,7 @@ function findMaterialNode(
   materialName: string,
   emit: (d: Diagnostic) => void,
 ): MtlxMaterialNode | null {
+  if (materialName.includes('/')) return doc.getDescendant?.(materialName) ?? null;
   const exact = doc.getMaterialNode?.(materialName) ?? doc.getChild?.(materialName) ?? null;
   if (exact) return exact;
 

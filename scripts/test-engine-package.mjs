@@ -52,7 +52,7 @@ test(`installs the packed engine and captures a USD scene (${pathTracing ? 'rast
     });
     const core = process.env.MX_CORE_DIR ??
       'D:/WebGL2/MaterialX/MaterialX-rva/javascript/build/installed/JavaScript/MaterialX';
-    const libraries = process.env.MX_LIB_ROOT ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries';
+    const libraries = process.env.MX_LIB_ROOT ?? join(root, 'vendor', 'materialx', 'libraries');
     const coreOutput = join(dist, 'engine-assets', 'core');
     await mkdir(coreOutput, { recursive: true });
     for (const file of ['JsMaterialXCore.js', 'JsMaterialXCore.wasm']) {

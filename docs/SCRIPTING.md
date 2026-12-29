@@ -62,6 +62,11 @@ requièrent aucune conversion : commentaires et modifications manuelles sont
 conservés. L'export **.mtlx** de la barre du script reste, lui, généré depuis
 le script courant. Les erreurs de presse-papiers ou de lecture sont affichées.
 Le graphe du matériau de l'objet sélectionné s'ouvre depuis **View**.
+Ses entrées affichent leur `uiname` MaterialX lorsqu'il est défini sur l'entrée
+ou son NodeDef ; sinon, elles affichent leur nom technique. Les connexions et
+les modifications continuent d'utiliser ce nom technique. Lorsqu'un `uifolder`
+est défini, les entrées sont regroupées sous son nom ; les autres apparaissent
+dans « Autres ».
 **Tools / Materials Library** reste accessible sans sélection pour parcourir
 les matériaux et calculer leurs vignettes. L'application d'un matériau et
 **Restore original material** sont désactivés tant qu'aucun objet n'est sélectionné.

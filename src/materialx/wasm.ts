@@ -17,12 +17,15 @@ export interface MxElement extends MxObject {
   getAttribute?(name: string): string;
   getCategory?(): string;
   getColorSpace?(): string;
+  setColorSpace?(colorSpace: string): void;
+  removeAttribute?(name: string): void;
   getParent?(): MxElement | null;
   validate(): boolean;
 }
 
 export interface MxDocument extends MxElement {
   importLibrary(library: MxDocument): void;
+  getChildren?(): MxElement[] | { size(): number; get(index: number): MxElement };
   getChild?(name: string): MxElement | null;
   getNodes?(): MxLibraryNode[];
   getNodeDefs?(): MxNodeDef[] | { size(): number; get(index: number): MxNodeDef };

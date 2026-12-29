@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { sceneCatalog, SCENE_CATALOG, SOURCE_SCENE_CATALOG } from '../../src/scene/scene-catalog.ts';
+import { sceneCatalog, SCENE_CATALOG, SOURCE_SCENE_CATALOG, testSuiteScenes } from '../../src/scene/scene-catalog.ts';
 import { materialCatalog } from '../../src/scene/material-catalog.ts';
 import { resolveSceneAssetEntry, scriptSceneAssetPath } from '../../src/scene/scene-asset-url.ts';
 import { filterMaterials } from '../../src/material-library.ts';
@@ -11,6 +11,36 @@ import {
 import { parseCompiledLayerReferences } from '../../src/scene/compiled-scene.ts';
 
 describe('scene selector catalog', () => {
+  it('creates a separate shader-ball scene for each TestSuite surface material', () => {
+    const path = '/scenes/mtlx-library/TestSuite/pbrlib/example.mtlx';
+    const scenes = testSuiteScenes({
+      [path]: `<materialx>
+        <!-- <surfacematerial name="ignored"/> -->
+        <surfacematerial name="first" type="material"/>
+        <surfacematerial type="material" name='second'/>
+        <nodegraph name="graph"><surfacematerial name="first"/></nodegraph>
+      </materialx>`,
+      '/scenes/mtlx-library/TestSuite/empty.mtlx': '<materialx/>',
+    });
+    expect(scenes).toHaveLength(3);
+    expect(new Set(scenes.map(scene => scene.entry)).size).toBe(3);
+    expect(scenes.map(scene => scene.materialOverride)).toEqual(['first', 'second', 'graph/first'].map(materialName => ({
+      objectPath: '/World/Geometry/Preview_Mesh', assetPath: `.${path}`, materialName,
+    })));
+    const [external] = sceneCatalog([scenes[1]!], 'https://storage.example/pack');
+    expect(external!.entry).toContain('https://storage.example/pack/scenes/standard-shader-ball/');
+    expect(external!.materialOverride?.assetPath).toBe(`https://storage.example/pack${path}`);
+  });
+
+  it('lists all the materials in a multi-material TestSuite document independently', () => {
+    const scenes = SOURCE_SCENE_CATALOG.filter(scene =>
+      scene.materialOverride?.assetPath.endsWith('/pbrlib/surfaceshader/mapped_surfaceshader.mtlx'));
+    expect(scenes.map(scene => scene.materialOverride?.materialName)).toEqual([
+      'MappedShaderMaterial', 'UnitMappedShaderMaterial', 'ColorSpaceShaderMaterial', 'NormalMapMaterial',
+    ]);
+    expect(scenes.every(scene => scene.materialOverride?.objectPath === '/World/Geometry/Preview_Mesh')).toBe(true);
+  });
+
   it('resolves script scene paths against the external pack while preserving remote entries', () => {
     const pack = 'https://storage.example/container/versions/abc';
     const app = 'https://app.example/materialx/';

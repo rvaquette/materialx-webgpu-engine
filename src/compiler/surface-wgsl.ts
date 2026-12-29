@@ -297,6 +297,7 @@ function mayBeBelowOne(c: Ctx, name: string, fallback = 0): boolean {
 }
 
 function opaqueSurface(family: SurfaceFamily, c: Ctx): boolean {
+  if (family === 'surface_unlit') return c.literal('opacity') && c.lit('opacity', 1) >= 1;
   if (family === 'disney_principled' || family === 'simple_hair') return true;
   if (family === 'gltf_pbr') {
     if (c.literal('alpha_mode') && c.lit('alpha_mode', 0) === 0) return true;
@@ -323,6 +324,7 @@ interface OpacityWgsl {
 function familyOpacity(family: SurfaceFamily, c: Ctx): OpacityWgsl {
   switch (family) {
     case 'surface':
+    case 'surface_unlit':
       return { locals: [], expr: c.s('opacity', 1) };
     case 'standard_surface':
       return { locals: [], expr: avgOpacity(c.col('opacity', [1, 1, 1])) };
@@ -565,6 +567,11 @@ function lowerFamily(family: SurfaceFamily, c: Ctx): FamilyWgsl {
   switch (family) {
     case 'surface':
       return { locals: [], lobes: [], opacity: familyOpacity('surface', c).expr };
+    case 'surface_unlit':
+      return {
+        locals: [], lobes: [], opacity: familyOpacity('surface_unlit', c).expr,
+        emission: `(${c.s('emission', 1)} * ${c.col('emission_color', [1, 1, 1])})`,
+      };
     case 'simple_hair':
       return {
         locals: [

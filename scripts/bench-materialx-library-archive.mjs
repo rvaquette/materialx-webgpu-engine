@@ -1,10 +1,10 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'three/addons/libs/fflate.module.js';
 
-const root = process.env.MX_LIB_ROOT ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries';
+const root = process.env.MX_LIB_ROOT ?? fileURLToPath(new URL('../vendor/materialx/libraries', import.meta.url));
 const coreRoot = process.env.MX_CORE_DIR
   ?? 'D:/WebGL2/MaterialX/MaterialX-rva/javascript/build/installed/JavaScript/MaterialX';
 const files = JSON.parse(readFileSync(new URL('../src/materialx/default-library-files.json', import.meta.url), 'utf8'));

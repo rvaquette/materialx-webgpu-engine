@@ -15,6 +15,7 @@ import { COLOR_TRANSFORMS } from '../compiler/color-transforms.ts';
 /** Surface-shader families with a known interface contract. */
 export type SurfaceFamily =
   | 'surface'
+  | 'surface_unlit'
   | 'standard_surface'
   | 'open_pbr_surface'
   | 'disney_principled'
@@ -283,8 +284,17 @@ const GENERIC_SURFACE: readonly SurfaceInputDef[] = [
   f('opacity', 1),
 ];
 
+const UNLIT_SURFACE: readonly SurfaceInputDef[] = [
+  f('emission', 1),
+  c('emission_color', 1, 1, 1),
+  f('transmission', 0),
+  c('transmission_color', 1, 1, 1),
+  f('opacity', 1),
+];
+
 const FAMILY_INPUTS: Record<SurfaceFamily, readonly SurfaceInputDef[]> = {
   surface: GENERIC_SURFACE,
+  surface_unlit: UNLIT_SURFACE,
   simple_hair: SIMPLE_HAIR,
   standard_surface: STANDARD_SURFACE_100,
   open_pbr_surface: OPEN_PBR_SURFACE,
@@ -298,6 +308,10 @@ const DIRECT_LAMA_BSDFS = new Set([
   'LamaAdd', 'LamaConductor', 'LamaDielectric', 'LamaDiffuse', 'LamaGeneralizedSchlick',
   'LamaIridescence', 'LamaLayer', 'LamaMix', 'LamaSheen', 'LamaSSS', 'LamaTranslucent',
 ]);
+
+export function isSupportedSurfaceFamily(category: string): boolean {
+  return KNOWN_FAMILIES.has(category) || DIRECT_LAMA_BSDFS.has(category);
+}
 
 /** Upstream node categories the texture/procedural lowering (T055c) can emit. */
 export const DEFAULT_SUPPORTED_UPSTREAM: ReadonlySet<string> = new Set([
@@ -596,6 +610,15 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
         message: `Unknown input '${input.name}' on '${family}' surface (${node.id}); not part of the nodedef interface and ignored (REQ-013).`,
         detail: { family, input: input.name, nodeId: node.id },
       });
+    }
+  }
+
+  if (family === 'surface_unlit') {
+    const transmission = inputs.get('transmission')?.source;
+    if (transmission && (transmission.kind === 'connection' || transmission.kind === 'geomprop'
+      || transmission.value[0] !== 0)) {
+      diag({ level: 'error', message: `surface_unlit transmission is not supported (${node.id}).`, detail: { nodeId: node.id } });
+      return null;
     }
   }
 

@@ -2012,7 +2012,7 @@ Wood.surfaceshader = s.out;
   });
 });
 
-const LIBRARY_ROOT = process.env['MX_LIB_ROOT'] ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries';
+const LIBRARY_ROOT = process.env['MX_LIB_ROOT'] ?? join('vendor', 'materialx', 'libraries');
 
 describe.skipIf(!existsSync(join(LIBRARY_ROOT, 'stdlib', 'stdlib_defs.mtlx')))('installed MaterialX libraries', () => {
   it('scripts a standard_surface material from the real NodeDefs', async () => {

@@ -53,6 +53,8 @@ interface MxTokenScope extends MxElement {
 
 export interface MxOutput extends MxElement {
   getType(): string;
+  getConnectedNode?(): MxNode | null;
+  getOutputString?(): string;
 }
 
 export interface MxNode extends MxElement {
@@ -68,6 +70,8 @@ export interface MxInterfaceElement extends MxElement {
   getTarget?(): string;
   getFunction?(): string;
   getFile?(): string;
+  getOutput?(name: string): MxOutput | null;
+  getOutputs?(): MxVector<MxOutput> | MxOutput[];
 }
 
 export interface MxNodeDef extends MxElement {
@@ -104,6 +108,8 @@ export interface ResolvedInput {
   name: string;
   type: string;
   source: ResolvedValueSource;
+  uiName?: string;
+  uiFolder?: string;
   /** Preserve interface bindings even when their source resolves to a literal. */
   interfaceName?: string;
   /** MaterialX token values in scope for an authored filename. */
@@ -143,7 +149,7 @@ export interface ResolvedNodeDefRef {
   version?: string;
   implementation: ResolvedImplementation;
   inputs?: readonly {
-    name: string; type: string; value?: string; geomprop?: string; uiMin?: number; uiMax?: number;
+    name: string; type: string; value?: string; geomprop?: string; uiName?: string; uiFolder?: string; uiMin?: number; uiMax?: number;
     uiMinComponents?: readonly number[]; uiMaxComponents?: readonly number[];
   }[];
   outputs?: readonly { name: string; type: string }[];
@@ -194,6 +200,10 @@ export interface ResolveGraphOptions {
   /** True when the renderer lowers this node category directly to WGSL, so a
    *  missing MaterialX implementation element is expected and not warned on. */
   isCovered?: (category: string) => boolean;
+  /** Expand unsupported surface nodes through their MaterialX nodegraph implementation. */
+  expandSurface?: (node: ResolvedNode) => boolean;
+  /** Expand unsupported value nodes through single-output nodegraph implementations. */
+  expandValue?: (node: ResolvedNode) => boolean;
 }
 
 function toArray<T>(v: MxVector<T> | T[]): T[] {
@@ -267,6 +277,8 @@ function resolveInput(input: MxInput): { resolved: ResolvedInput; connected: MxN
   const type = input.getType();
   const provenance = provenanceOf(input);
   const colorSpace = activeColorSpace(input);
+  const uiName = nonEmpty(input.getAttribute?.('uiname')?.trim());
+  const uiFolder = nonEmpty(input.getAttribute?.('uifolder')?.trim());
   const unit = nonEmpty(input.getUnit?.());
   const unitType = nonEmpty(input.getUnitType?.());
   const editable = nonEmpty(input.getAttribute?.('engine:editable')) ?? nonEmpty(input.getAttribute?.('engine_editable'));
@@ -377,6 +389,8 @@ function resolveInput(input: MxInput): { resolved: ResolvedInput; connected: MxN
       name,
       type,
       source,
+      ...(uiName !== undefined ? { uiName } : {}),
+      ...(uiFolder !== undefined ? { uiFolder } : {}),
       ...(interfaceName !== undefined ? { interfaceName } : {}),
       ...(filenameTokens !== undefined ? { filenameTokens } : {}),
       ...(filenameTokenScopes !== undefined ? { filenameTokenScopes } : {}),
@@ -421,6 +435,8 @@ function resolveNodeDefReference(
   const inputs = toArray(nodeDef.getActiveInputs?.() ?? nodeDef.getInputs?.() ?? []).map((input) => {
     const value = nonEmpty(input.getValueString());
     const geomprop = nonEmpty(input.getDefaultGeomPropString?.());
+    const uiName = nonEmpty(input.getAttribute?.('uiname')?.trim());
+    const uiFolder = nonEmpty(input.getAttribute?.('uifolder')?.trim());
     const type = input.getType();
     const uiMinValues = type === 'float' || type === 'color3'
       ? parseUiLimit(input.getAttribute?.('uimin'), type, 'uimin', input.getNamePath()) : undefined;
@@ -434,6 +450,8 @@ function resolveNodeDefReference(
       type,
       ...(value !== undefined ? { value } : {}),
       ...(geomprop !== undefined ? { geomprop } : {}),
+      ...(uiName !== undefined ? { uiName } : {}),
+      ...(uiFolder !== undefined ? { uiFolder } : {}),
       ...(type === 'float' && uiMinValues ? { uiMin: uiMinValues[0] } : {}),
       ...(type === 'float' && uiMaxValues ? { uiMax: uiMaxValues[0] } : {}),
       ...(type === 'color3' && uiMinValues ? { uiMinComponents: uiMinValues } : {}),
@@ -476,8 +494,13 @@ export function resolveNodeDefCatalog(document: MxDocument, target?: string): Re
 
 /** Resolve the subgraphs reachable from each terminal into a plain graph. */
 export function resolveGraph(options: ResolveGraphOptions): ResolvedGraph {
+  return resolveGraphInternal(options, []);
+}
+
+function resolveGraphInternal(options: ResolveGraphOptions, implementations: readonly string[]): ResolvedGraph {
   const diag = options.onDiagnostic ?? defaultDiagnosticSink;
   const nodes = new Map<string, ResolvedNode>();
+  const sourceNodes = new Map<string, MxNode>();
   const terminals: ResolvedTerminal[] = [];
   const stack: MxNode[] = [];
   let lamaSurface: ResolvedGraph['lamaSurface'];
@@ -505,6 +528,7 @@ export function resolveGraph(options: ResolveGraphOptions): ResolvedGraph {
     const node = stack.pop() as MxNode;
     const id = node.getNamePath();
     if (nodes.has(id)) continue; // dedupe + cycle guard
+    sourceNodes.set(id, node);
 
     const resolvedInputs: ResolvedInput[] = [];
     for (const input of toArray(node.getInputs())) {
@@ -539,5 +563,91 @@ export function resolveGraph(options: ResolveGraphOptions): ResolvedGraph {
     });
   }
 
-  return { terminals, nodes, ...(lamaSurface ? { lamaSurface } : {}) };
+  const graph: ResolvedGraph = { terminals, nodes, ...(lamaSurface ? { lamaSurface } : {}) };
+  if (!options.expandSurface && !options.expandValue) return graph;
+
+  for (const [id, instance] of [...nodes]) {
+    const surface = instance.type === 'surfaceshader';
+    if (!(surface ? options.expandSurface?.(instance) : options.expandValue?.(instance))) continue;
+    const definition = sourceNodes.get(id)?.getNodeDef?.(options.target ?? '');
+    const implementation = definition?.getImplementation?.(options.target ?? '');
+    if (!implementation || implementation.getCategory?.() !== 'nodegraph') continue;
+    const implementationPath = implementation.getNamePath();
+    if (implementations.includes(implementationPath)) {
+      throw new Error(`Cyclic MaterialX nodegraph implementation: ${implementationPath}`);
+    }
+    const outputs = toArray(implementation.getOutputs?.() ?? []);
+    const matchingOutputs = outputs.filter(candidate => candidate.getType() === instance.type);
+    if (surface && matchingOutputs.length > 1) throw new Error(`MaterialX nodegraph ${implementationPath} has multiple surface outputs.`);
+    if (!surface && outputs.length > 1) continue;
+    const output = matchingOutputs[0] ?? (outputs.length === 0 ? implementation.getOutput?.('out') : undefined);
+    const outputNode = output?.getConnectedNode?.();
+    if (!outputNode) throw new Error(`MaterialX nodegraph ${implementationPath} has no connected output.`);
+
+    const inner = resolveGraphInternal({
+      ...options,
+      roots: [{ name: output?.getName() ?? 'out', type: instance.type, node: outputNode }],
+    }, [...implementations, implementationPath]);
+    const prefix = `${id}/`;
+    const innerIds = new Set(inner.nodes.keys());
+    const remap = (nodeId: string): string => innerIds.has(nodeId) ? `${prefix}${nodeId}` : nodeId;
+    for (const innerNode of inner.nodes.values()) {
+      const inputs = innerNode.inputs.map(input => {
+        if (input.interfaceName) {
+          const binding = instance.inputs.find(candidate => candidate.name === input.interfaceName);
+          const fallback = instance.nodeDef?.inputs?.find(candidate => candidate.name === input.interfaceName);
+          const source = binding && binding.source.kind !== 'default' ? binding.source
+            : fallback?.value !== undefined ? { kind: 'value' as const, type: fallback.type, value: fallback.value }
+              : input.source.kind === 'value' ? input.source
+                : input.source.kind === 'connection' ? { ...input.source, nodeId: remap(input.source.nodeId) }
+              : undefined;
+          if (!source) throw new Error(`MaterialX interface ${input.interfaceName} has no value on ${id}.`);
+          const { interfaceName: _interfaceName, ...resolved } = input;
+          const uiName = binding?.uiName ?? fallback?.uiName ?? input.uiName;
+          const uiFolder = binding?.uiFolder ?? fallback?.uiFolder ?? input.uiFolder;
+          return {
+            ...resolved,
+            ...(uiName !== undefined ? { uiName } : {}),
+            ...(uiFolder !== undefined ? { uiFolder } : {}),
+            ...(binding?.interfaceName ? { interfaceName: binding.interfaceName } : {}),
+            ...(binding?.colorSpace ? { colorSpace: binding.colorSpace } : {}),
+            ...(binding?.unit ? { unit: binding.unit } : {}),
+            ...(binding?.unitType ? { unitType: binding.unitType } : {}),
+            ...(binding?.filenameTokens ? { filenameTokens: binding.filenameTokens } : {}),
+            ...(binding?.filenameTokenScopes ? { filenameTokenScopes: binding.filenameTokenScopes } : {}),
+            ...(binding?.editable !== undefined ? { editable: binding.editable } : {}),
+            ...(binding ? { provenance: binding.provenance } : {}),
+            source,
+          };
+        }
+        return input.source.kind === 'connection'
+          ? { ...input, source: { ...input.source, nodeId: remap(input.source.nodeId) } }
+          : input;
+      });
+      const newId = remap(innerNode.id);
+      if (nodes.has(newId)) throw new Error(`MaterialX nodegraph instance has a conflicting node path: ${newId}`);
+      nodes.set(newId, { ...innerNode, id: newId, inputs });
+    }
+    const innerRoot = inner.terminals[0]?.nodeId;
+    if (!innerRoot) throw new Error(`MaterialX nodegraph ${implementationPath} has no connected output.`);
+    const replacement = remap(innerRoot);
+    const innerOutput = nonEmpty(output?.getOutputString?.());
+    for (const terminal of terminals) if (terminal.nodeId === id) terminal.nodeId = replacement;
+    if (lamaSurface?.backNodeId === id) lamaSurface.backNodeId = replacement;
+    if (lamaSurface?.presence?.source.kind === 'connection' && lamaSurface.presence.source.nodeId === id) {
+      lamaSurface.presence.source = { ...lamaSurface.presence.source, nodeId: replacement };
+    }
+    for (const node of nodes.values()) {
+      for (const input of node.inputs) {
+        if (input.source.kind === 'connection' && input.source.nodeId === id) {
+          if (input.source.output && input.source.output !== output?.getName()) {
+            throw new Error(`MaterialX nodegraph ${implementationPath} has no output '${input.source.output}'.`);
+          }
+          input.source = { kind: 'connection', nodeId: replacement, ...(innerOutput ? { output: innerOutput } : {}) };
+        }
+      }
+    }
+    nodes.delete(id);
+  }
+  return graph;
 }

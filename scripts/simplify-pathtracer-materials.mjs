@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../scenes/pathtracer/', import.meta.url));
-export const defaultLibraryRoot = process.env.MX_LIB_ROOT ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\libraries';
+export const defaultLibraryRoot = process.env.MX_LIB_ROOT ?? fileURLToPath(new URL('../vendor/materialx/libraries', import.meta.url));
 const attributesOf = text => Object.fromEntries([...text.matchAll(/(\w+)="([^"]*)"/g)].map(item => [item[1], item[2]]));
 
 export function surfaceDefaults(libraryRoot) {

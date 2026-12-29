@@ -15,7 +15,7 @@ import { FLOAT, IrModuleBuilder, shaderType, type ShaderIr } from '../compiler/i
 import { isNodeCovered } from '../compiler/nodes.ts';
 import { lowerValueInputsToIr, SURFACE_IR_UPSTREAM } from '../compiler/surface-ir.ts';
 import { resolveGraph } from '../materialx/graph.ts';
-import { resolveSurface, type NormalizedSurfaceInput, type ResolveSurfaceOptions, type SurfaceInputType } from '../materialx/surface-graph.ts';
+import { isSupportedSurfaceFamily, resolveSurface, type NormalizedSurfaceInput, type ResolveSurfaceOptions, type SurfaceInputType } from '../materialx/surface-graph.ts';
 import { resolveVolume, hasVolumeTerminal } from '../materialx/volume-graph.ts';
 import { appendVolumeIr } from '../compiler/volume-ir.ts';
 import { evaluateIrRef } from '../compiler/ir-eval.ts';
@@ -180,7 +180,10 @@ export function createGraphMaterialCompiler(options: GraphMaterialCompilerOption
         const graph = resolveGraph({
           roots,
           onDiagnostic: emit,
-          isCovered: (category) => category === 'volume' || category === 'LamaConductor' || category === 'LamaDielectric' || category === 'LamaGeneralizedSchlick' || isNodeCovered(category) || SURFACE_IR_UPSTREAM.has(category),
+          isCovered: (category) => category === 'volume' || category === 'surface_unlit' || category === 'LamaConductor' || category === 'LamaDielectric' || category === 'LamaGeneralizedSchlick' || isNodeCovered(category) || SURFACE_IR_UPSTREAM.has(category),
+          expandSurface: node => !isSupportedSurfaceFamily(node.nodeDef?.nodeString ?? node.category),
+          expandValue: node => ['float', 'color3', 'color4', 'vector2', 'vector3', 'vector4', 'integer', 'boolean'].includes(node.type)
+            && !SURFACE_IR_UPSTREAM.has(node.nodeDef?.nodeString ?? node.category),
           ...(options.target !== undefined ? { target: options.target } : {}),
         });
 

@@ -22,6 +22,8 @@ interface FakeInputSpec {
   unitType?: string;
   editable?: string;
   legacyEditable?: string;
+  uiName?: string;
+  uiFolder?: string;
   uiMin?: string;
   uiMax?: string;
 }
@@ -41,6 +43,8 @@ function fakeInput(spec: FakeInputSpec): MxInput {
     getUnitType: () => spec.unitType ?? '',
     getAttribute: name => name === 'engine:editable' ? spec.editable ?? ''
       : name === 'engine_editable' ? spec.legacyEditable ?? ''
+      : name === 'uiname' ? spec.uiName ?? ''
+      : name === 'uifolder' ? spec.uiFolder ?? ''
       : name === 'uimin' ? spec.uiMin ?? '' : name === 'uimax' ? spec.uiMax ?? '' : '',
     validate: () => true,
     delete: () => {},
@@ -116,6 +120,124 @@ function fakeNode(opts: {
 }
 
 describe('resolveGraph', () => {
+  it('expands single-output value nodegraphs and keeps instance bindings and connections', () => {
+    const inner = fakeNode({ name: 'add', category: 'add', type: 'float',
+      inputs: [fakeInput({ name: 'in1', type: 'float', interfaceName: 'gain' })] });
+    const output: MxOutput = {
+      getName: () => 'out', getNamePath: () => '/impl/value/out', getType: () => 'float',
+      getConnectedNode: () => inner, validate: () => true, delete: () => {},
+    };
+    const impl = { ...fakeImpl('nodegraph', { name: 'value' }), getOutputs: () => [output] };
+    const definition = fakeNodeDef({ name: 'ND_value', nodeString: 'value', type: 'float', impl });
+    definition.getActiveInputs = () => [fakeInput({ name: 'gain', type: 'float', value: '0.5' })];
+    const custom = fakeNode({ name: 'custom', category: 'value', type: 'float', nodeDef: definition,
+      inputs: [fakeInput({ name: 'gain', type: 'float', value: '0.8' })] });
+    const surface = fakeNode({ name: 'surface', category: 'standard_surface', type: 'surfaceshader',
+      inputs: [fakeInput({ name: 'specular', type: 'float', connected: custom, output: 'out' })] });
+    const graph = resolveGraph({
+      roots: [{ name: 'surfaceshader', type: 'surfaceshader', node: surface }],
+      expandValue: node => node.category === 'value', onDiagnostic: () => {},
+    });
+    expect(graph.nodes.has('/mat/custom')).toBe(false);
+    expect(graph.nodes.get('/mat/surface')?.inputs[0]?.source)
+      .toEqual({ kind: 'connection', nodeId: '/mat/custom//mat/add' });
+    expect(graph.nodes.get('/mat/custom//mat/add')?.inputs[0]?.source)
+      .toEqual({ kind: 'value', type: 'float', value: '0.8' });
+  });
+
+  it('expands separate surface nodegraph instances with their own bindings and defaults', () => {
+    const texture = fakeNode({ name: 'texture', category: 'image', type: 'float' });
+    const inner = fakeNode({
+      name: 'inner', category: 'standard_surface', type: 'surfaceshader',
+      inputs: [
+        fakeInput({ name: 'base_color', type: 'color3', interfaceName: 'color' }),
+        fakeInput({ name: 'specular_roughness', type: 'float', interfaceName: 'roughness' }),
+        fakeInput({ name: 'metalness', type: 'float', interfaceName: 'metalness' }),
+      ],
+    });
+    const output: MxOutput = {
+      getName: () => 'out', getNamePath: () => '/impl/custom/out', getType: () => 'surfaceshader',
+      getConnectedNode: () => inner, validate: () => true, delete: () => {},
+    };
+    const impl = { ...fakeImpl('nodegraph', { name: 'custom' }), getOutput: () => output };
+    const definition = fakeNodeDef({ name: 'ND_custom', nodeString: 'custom', type: 'surfaceshader', impl });
+    definition.getActiveInputs = () => [
+      fakeInput({ name: 'color', type: 'color3', value: '1, 1, 1', uiName: 'Definition color', uiFolder: 'Basic' }),
+      fakeInput({ name: 'roughness', type: 'float', value: '0.2', uiName: 'Roughness', uiFolder: 'Highlights' }),
+      fakeInput({ name: 'metalness', type: 'float', value: '0.8' }),
+    ];
+    const first = fakeNode({
+      name: 'first', category: 'custom', type: 'surfaceshader', nodeDef: definition,
+      inputs: [
+        fakeInput({ name: 'color', type: 'color3', value: '0.9, 0.6, 0.2', colorSpace: 'lin_rec709', uiName: 'Instance color', uiFolder: 'Custom' }),
+        fakeInput({ name: 'roughness', type: 'float', connected: texture, output: 'out' }),
+      ],
+    });
+    const second = fakeNode({
+      name: 'second', category: 'custom', type: 'surfaceshader', nodeDef: definition,
+      inputs: [fakeInput({ name: 'color', type: 'color3', value: '0, 0, 1' })],
+    });
+    const graph = resolveGraph({
+      roots: [{ name: 'front', type: 'surfaceshader', node: first }, { name: 'back', type: 'surfaceshader', node: second }],
+      expandSurface: node => node.category === 'custom', onDiagnostic: () => {},
+    });
+    const a = graph.nodes.get(graph.terminals[0]!.nodeId!)!;
+    const b = graph.nodes.get(graph.terminals[1]!.nodeId!)!;
+    expect(a.id).not.toBe(b.id);
+    expect(a.category).toBe('standard_surface');
+    expect(a.inputs[0]).toMatchObject({ source: { kind: 'value', value: '0.9, 0.6, 0.2' }, colorSpace: 'lin_rec709', uiName: 'Instance color' });
+    expect(a.inputs[0]?.uiFolder).toBe('Custom');
+    expect(a.inputs[1]?.source).toEqual({ kind: 'connection', nodeId: '/mat/texture', output: 'out' });
+    expect(a.inputs[1]?.uiName).toBe('Roughness');
+    expect(a.inputs[1]?.uiFolder).toBe('Highlights');
+    expect(a.inputs[2]?.source).toEqual({ kind: 'value', type: 'float', value: '0.8' });
+    expect(b.inputs[0]?.source).toMatchObject({ kind: 'value', value: '0, 0, 1' });
+    expect(b.inputs[0]?.uiName).toBe('Definition color');
+    expect(b.inputs[0]?.uiFolder).toBe('Basic');
+    expect(a.inputs[2]?.uiFolder).toBeUndefined();
+    expect(b.inputs[1]?.source).toEqual({ kind: 'value', type: 'float', value: '0.2' });
+    expect(graph.nodes.has('/mat/texture')).toBe(true);
+  });
+
+  it('rejects recursive surface nodegraph implementations', () => {
+    let node: FakeNode;
+    const output: MxOutput = {
+      getName: () => 'out', getNamePath: () => '/impl/recursive/out', getType: () => 'surfaceshader',
+      getConnectedNode: () => node, validate: () => true, delete: () => {},
+    };
+    const impl = { ...fakeImpl('nodegraph', { name: 'recursive' }), getOutput: () => output };
+    const definition = fakeNodeDef({ name: 'ND_recursive', nodeString: 'recursive', type: 'surfaceshader', impl });
+    node = fakeNode({ name: 'recursive', category: 'recursive', type: 'surfaceshader', nodeDef: definition });
+    expect(() => resolveGraph({
+      roots: [{ name: 'surface', type: 'surfaceshader', node }],
+      expandSurface: () => true, onDiagnostic: () => {},
+    })).toThrow('Cyclic MaterialX nodegraph implementation');
+  });
+
+  it('forwards interface bindings through nested surface implementations', () => {
+    const surface = fakeNode({ name: 'surface', category: 'standard_surface', type: 'surfaceshader',
+      inputs: [fakeInput({ name: 'base_color', type: 'color3', interfaceName: 'inner_color' })] });
+    const output = (name: string, node: MxNode): MxOutput => ({
+      getName: () => 'out', getNamePath: () => `/impl/${name}/out`, getType: () => 'surfaceshader',
+      getConnectedNode: () => node, validate: () => true, delete: () => {},
+    });
+    const nestedImpl = { ...fakeImpl('nodegraph', { name: 'nested' }), getOutput: () => output('nested', surface) };
+    const nestedDef = fakeNodeDef({ name: 'ND_nested', nodeString: 'nested', type: 'surfaceshader', impl: nestedImpl });
+    const nested = fakeNode({ name: 'nested', category: 'nested', type: 'surfaceshader', nodeDef: nestedDef,
+      inputs: [fakeInput({ name: 'inner_color', type: 'color3', interfaceName: 'outer_color' })] });
+    const outerImpl = { ...fakeImpl('nodegraph', { name: 'outer' }), getOutput: () => output('outer', nested) };
+    const outerDef = fakeNodeDef({ name: 'ND_outer', nodeString: 'outer', type: 'surfaceshader', impl: outerImpl });
+    const outer = fakeNode({ name: 'outer', category: 'outer', type: 'surfaceshader', nodeDef: outerDef,
+      inputs: [fakeInput({ name: 'outer_color', type: 'color3', value: '0.2, 0.3, 0.4' })] });
+    const graph = resolveGraph({
+      roots: [{ name: 'surface', type: 'surfaceshader', node: outer }],
+      expandSurface: node => node.category !== 'standard_surface', onDiagnostic: () => {},
+    });
+    const resolved = graph.nodes.get(graph.terminals[0]!.nodeId!);
+    expect(resolved?.category).toBe('standard_surface');
+    expect(resolved?.inputs[0]?.source).toEqual({ kind: 'value', type: 'color3', value: '0.2, 0.3, 0.4' });
+  });
+
   it('enumerates NodeDef output ports for the editor catalog', () => {
     const outputs: MxOutput[] = ['outx', 'outy', 'outz'].map(name => ({
       getName: () => name, getNamePath: () => `/nd/ND_separate3_vector3/${name}`, getType: () => 'float',
@@ -195,19 +317,22 @@ describe('resolveGraph', () => {
     const definition = fakeNodeDef({ name: 'ND_mix_color3', nodeString: 'mix', type: 'color3' });
     definition.getInputs = () => [fakeInput({ name: 'mix', type: 'float', value: '0.25' })];
     definition.getActiveInputs = () => [
-      fakeInput({ name: 'bg', type: 'color3', value: '0.2, 0.4, 0.6' }),
+      fakeInput({ name: 'bg', type: 'color3', value: '0.2, 0.4, 0.6', uiName: 'Background', uiFolder: 'Layers' }),
       fakeInput({ name: 'fg', type: 'color3', value: '1, 0, 0' }),
       fakeInput({ name: 'mix', type: 'float', value: '0.25' }),
-      fakeInput({ name: 'normal', type: 'vector3' }),
+      fakeInput({ name: 'normal', type: 'vector3', uiName: ' ', uiFolder: ' ' }),
     ];
-    const node = fakeNode({ name: 'blend', category: 'mix', type: 'color3', nodeDef: definition });
+    const node = fakeNode({ name: 'blend', category: 'mix', type: 'color3', nodeDef: definition,
+      inputs: [fakeInput({ name: 'bg', type: 'color3', value: '0, 0, 0', uiName: 'My background', uiFolder: 'My layers' })] });
     const graph = resolveGraph({ roots: [{ name: 'color', type: 'color3', node: node as unknown as MxNode }], onDiagnostic: () => {} });
     expect(graph.nodes.get('/mat/blend')?.nodeDef?.inputs).toEqual([
-      { name: 'bg', type: 'color3', value: '0.2, 0.4, 0.6' },
+      { name: 'bg', type: 'color3', value: '0.2, 0.4, 0.6', uiName: 'Background', uiFolder: 'Layers' },
       { name: 'fg', type: 'color3', value: '1, 0, 0' },
       { name: 'mix', type: 'float', value: '0.25' },
       { name: 'normal', type: 'vector3' },
     ]);
+    expect(graph.nodes.get('/mat/blend')?.inputs[0]?.uiName).toBe('My background');
+    expect(graph.nodes.get('/mat/blend')?.inputs[0]?.uiFolder).toBe('My layers');
   });
 
   it('walks connected nodes, resolves inputs, nodedef and provenance', () => {

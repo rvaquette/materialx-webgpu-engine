@@ -61,7 +61,7 @@ describe('MaterialX node reference examples', () => {
   });
 });
 
-const LIBRARY_ROOT = process.env['MX_LIB_ROOT'] ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries';
+const LIBRARY_ROOT = process.env['MX_LIB_ROOT'] ?? join('vendor', 'materialx', 'libraries');
 
 describe.skipIf(!existsSync(join(LIBRARY_ROOT, 'stdlib', 'stdlib_defs.mtlx')))('installed MaterialX node reference examples', () => {
   it('executes a generated example for every NodeDef', async () => {

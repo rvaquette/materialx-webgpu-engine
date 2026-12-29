@@ -230,6 +230,32 @@ export function resolveMaterialImageUrls(text: string, directory: string, textur
   return new XMLSerializer().serializeToString(document);
 }
 
+/** Resolve XIncludes relative to each document before handing XML to the WASM reader. */
+export async function resolveMaterialIncludes(
+  text: string, url: string, textureRoot?: string, ancestors: readonly string[] = [],
+): Promise<string> {
+  const resolved = resolveMaterialImageUrls(text, dirOf(url), textureRoot);
+  if (!resolved.includes('include')) return resolved;
+  const document = new DOMParser().parseFromString(resolved, 'application/xml');
+  if (document.querySelector('parsererror')) throw new Error(`Invalid MaterialX XML: ${url}`);
+  const includes = [...document.getElementsByTagNameNS('http://www.w3.org/2001/XInclude', 'include')];
+  for (const include of includes) {
+    const href = include.getAttribute('href');
+    if (!href || (include.getAttribute('parse') && include.getAttribute('parse') !== 'xml')) {
+      throw new Error(`Unsupported MaterialX XInclude in ${url}`);
+    }
+    const childUrl = new URL(href, url).href;
+    if ([...ancestors, url].includes(childUrl)) throw new Error(`Cyclic MaterialX XInclude: ${childUrl}`);
+    const response = await fetch(childUrl);
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${childUrl}`);
+    const childText = await resolveMaterialIncludes(await response.text(), childUrl, textureRoot, [...ancestors, url]);
+    const child = new DOMParser().parseFromString(childText, 'application/xml');
+    if (child.documentElement.localName !== 'materialx') throw new Error(`Invalid MaterialX XInclude root: ${childUrl}`);
+    include.replaceWith(...[...child.documentElement.childNodes].map(node => document.importNode(node, true)));
+  }
+  return new XMLSerializer().serializeToString(document);
+}
+
 /** Load the MaterialX Core WASM + standard libraries, read every referenced .mtlx
  *  into a document source, and return the graph-compiler document set plus an image
  *  provider that decodes texture files off a 2D canvas. */
@@ -260,7 +286,7 @@ export async function loadMtlxSceneContext(
         if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
         xml = await response.text();
       }
-      const text = resolveMaterialImageUrls(xml, dir, ref.authoringLayer ? textureRoot : undefined);
+      const text = await resolveMaterialIncludes(xml, url, ref.authoringLayer ? textureRoot : undefined);
       texts.set(ref.assetPath, text);
       surfaces.set(ref.materialName, surfaceFromMtlx(text));
     } catch (error) {

@@ -5,7 +5,7 @@ import { runScript, ScriptLibrary, SCRIPT_LIBRARY_FILES, toXml } from '../src/ma
 import { ENGINE_SHADER_LIBRARY_XML } from '../src/materialx/engine-shaders.ts';
 import { writeStageUsda, type StageObject } from '../src/materialx/script-scene.ts';
 
-const libraryRoot = process.env['MX_LIB_ROOT'] ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\libraries';
+const libraryRoot = process.env['MX_LIB_ROOT'] ?? resolve('vendor', 'materialx', 'libraries');
 const library = ScriptLibrary.fromXml([
   ...await Promise.all(SCRIPT_LIBRARY_FILES.map(file => readFile(join(libraryRoot, file), 'utf8'))),
   ENGINE_SHADER_LIBRARY_XML,

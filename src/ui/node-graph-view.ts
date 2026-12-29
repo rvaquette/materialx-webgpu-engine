@@ -19,6 +19,10 @@ export interface GraphWidget {
 export interface GraphInput {
   name: string;
   type: string;
+  /** Display name; `name` remains the identifier used by links and edits. */
+  label?: string;
+  /** Optional group displayed around related inputs. */
+  folder?: string;
   /** Value of an unconnected input, edited with `widget` when the node is editable. */
   value?: GraphValue;
   widget?: GraphWidget;
@@ -32,7 +36,7 @@ export interface GraphNode {
   inputs: readonly GraphInput[];
   outputs: readonly { name: string; type: string }[];
   /** Inputs not shown that the node's context menu can add. */
-  optionalInputs?: readonly { name: string; type: string }[];
+  optionalInputs?: readonly Pick<GraphInput, 'name' | 'type' | 'label'>[];
   editable: boolean;
   /** Omit the delete action for nodes representing several instructions. */
   removable?: boolean;
@@ -97,6 +101,16 @@ export interface GraphViewport {
 
 type OverviewProjection = { left: number; top: number; scale: number; x: number; y: number };
 
+function inputGroups(inputs: readonly GraphInput[]): Array<{ folder: string | undefined; inputs: GraphInput[] }> {
+  const groups = new Map<string | undefined, GraphInput[]>();
+  for (const input of inputs) {
+    const group = groups.get(input.folder) ?? [];
+    if (!groups.has(input.folder)) groups.set(input.folder, group);
+    group.push(input);
+  }
+  return [...groups].map(([folder, grouped]) => ({ folder, inputs: grouped }));
+}
+
 const graphTouchStyle = (graph: string): string => `
 ${graph}:not(.mx-graph-show-canvas) .mx-graph-overview { display: none; }
 ${graph} .mx-graph-map-actions button { min-height: 44px; }
@@ -116,6 +130,7 @@ ${graph} .mx-graph-mobile input[type="checkbox"] { width: 44px; }
 ${graph} .mx-graph-mobile select { flex: 1; min-width: 0; }
 ${graph} .mx-graph-mobile p { margin: 0; }
 ${graph} .mx-graph-mobile .mx-graph-form { display: flex; flex-direction: column; gap: 10px; }
+${graph} .mx-graph-mobile fieldset { display: flex; flex-direction: column; gap: 10px; min-width: 0; border: 1px solid #596278; }
 ${graph} .mx-graph-mobile [role="alert"] { color: #f48771; }
 ${graph}.mx-graph-show-canvas .mx-graph-mobile > :not(.mx-graph-actions) { display: none; }
 `;
@@ -558,15 +573,26 @@ export class NodeGraphView {
       remove.addEventListener('click', () => this.#handlers.onRemove?.(node.id));
       this.#mobileForm.append(remove);
     }
-    for (const input of node.inputs) {
+    const grouped = node.inputs.some(input => input.folder !== undefined);
+    const groups = inputGroups(node.inputs);
+    const containers = new Map<string | undefined, HTMLElement>();
+    if (grouped) for (const group of groups) {
+      const fieldset = document.createElement('fieldset');
+      fieldset.append(Object.assign(document.createElement('legend'), { textContent: group.folder ?? 'Autres' }));
+      this.#mobileForm.append(fieldset);
+      containers.set(group.folder, fieldset);
+    }
+    for (const input of groups.flatMap(group => group.inputs)) {
+      const container = containers.get(input.folder) ?? this.#mobileForm;
+      const inputLabel = input.label ?? input.name;
       const label = document.createElement('div');
       label.className = 'mx-graph-input';
-      label.append(Object.assign(document.createElement('span'), { textContent: `${input.name} (${input.type})` }));
+      label.append(Object.assign(document.createElement('span'), { textContent: `${inputLabel} (${input.type})` }));
       const link = this.#model.links.find(candidate => candidate.to === node.id && candidate.input === input.name);
       if (link) {
         label.append(Object.assign(document.createElement('span'), { textContent: `Connecté à ${link.from}.${link.output}` }));
         if (node.editable && this.#handlers.onUnlink) {
-          const unlink = Object.assign(document.createElement('button'), { type: 'button', textContent: `Déconnecter ${input.name}` });
+          const unlink = Object.assign(document.createElement('button'), { type: 'button', textContent: `Déconnecter ${inputLabel}` });
           unlink.addEventListener('click', () => this.#handlers.onUnlink?.(node.id, input.name));
           label.append(unlink);
         }
@@ -593,7 +619,7 @@ export class NodeGraphView {
             control = field;
           }
           control.disabled = !node.editable || !this.#handlers.onValue;
-          control.setAttribute('aria-label', `${input.name}${values.length > 1 ? ` ${controls.length + 1}` : ''}`);
+          control.setAttribute('aria-label', `${inputLabel}${values.length > 1 ? ` ${controls.length + 1}` : ''}`);
           controls.push(control);
           control.addEventListener('change', () => {
             if (controls.some(item => !item.checkValidity())) {
@@ -629,7 +655,7 @@ export class NodeGraphView {
             .map(output => ({ node: candidate, output })));
         if (choices.length) {
           const chooser = document.createElement('select');
-          chooser.setAttribute('aria-label', `Connecter ${input.name}`);
+          chooser.setAttribute('aria-label', `Connecter ${inputLabel}`);
           chooser.add(new Option('Connecter à…', ''));
           for (const [index, choice] of choices.entries()) chooser.add(new Option(`${choice.node.title} · ${choice.output.name}`, String(index)));
           chooser.addEventListener('change', () => {
@@ -642,14 +668,14 @@ export class NodeGraphView {
         }
       }
       if (node.editable && this.#handlers.onConnectIndexed && (this.#handlers.canConnectIndexed?.(node.id, input.name) ?? true)) {
-        const connect = Object.assign(document.createElement('button'), { type: 'button', textContent: `Connecter un résultat indexé à ${input.name}` });
+        const connect = Object.assign(document.createElement('button'), { type: 'button', textContent: `Connecter un résultat indexé à ${inputLabel}` });
         connect.addEventListener('click', () => this.#handlers.onConnectIndexed?.(node.id, input.name));
         label.append(connect);
       }
-      this.#mobileForm.append(label);
+      container.append(label);
     }
     for (const input of node.editable && this.#handlers.onAddInput ? node.optionalInputs ?? [] : []) {
-      const add = Object.assign(document.createElement('button'), { type: 'button', textContent: `Ajouter ${input.name} (${input.type})` });
+      const add = Object.assign(document.createElement('button'), { type: 'button', textContent: `Ajouter ${input.label ?? input.name} (${input.type})` });
       add.addEventListener('click', () => this.#handlers.onAddInput?.(node.id, input.name));
       this.#mobileForm.append(add);
     }
@@ -963,9 +989,44 @@ export class NodeGraphView {
     node.resizable = true;
     node.onConnectInput = () => this.#updating || model.editable;
     for (const output of model.outputs) node.addOutput(output.name, output.type);
-    for (const input of model.inputs) {
-      const widget = model.editable && input.widget && input.value !== undefined ? this.#addWidget(node, model, input) : undefined;
-      node.addInput(input.name, input.type, widget ? { widget: { name: widget } } : {});
+    const grouped = model.inputs.some(input => input.folder !== undefined);
+    const addInput = (input: GraphInput): void => {
+      let widget = model.editable && input.widget && input.value !== undefined ? this.#addWidget(node, model, input) : undefined;
+      if (grouped && !widget) {
+        node.addCustomWidget({
+          name: input.name, type: 'custom', value: '', options: {}, y: 0,
+          computeSize: (): [number, number] => [0, LiteGraph.NODE_WIDGET_HEIGHT],
+          draw: (ctx: CanvasRenderingContext2D, _node: LGraphNode, width: number, y: number) => {
+            ctx.save();
+            ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
+            ctx.font = '12px system-ui, sans-serif';
+            ctx.fillText(input.label ?? input.name, 20, y + 15, width - 30);
+            ctx.restore();
+          },
+        });
+        widget = input.name;
+      }
+      node.addInput(input.name, input.type, {
+        ...(input.label !== undefined ? { label: input.label } : {}),
+        ...(widget ? { widget: { name: widget } } : {}),
+      });
+    };
+    for (const [index, group] of inputGroups(model.inputs).entries()) {
+      if (grouped) {
+        const title = group.folder ?? 'Autres';
+        node.addCustomWidget({
+          name: `\u0000folder-${index}`, type: 'custom', value: '', options: {}, y: 0,
+          computeSize: (): [number, number] => [0, 20],
+          draw: (ctx: CanvasRenderingContext2D, _node: LGraphNode, width: number, y: number) => {
+            ctx.save();
+            ctx.fillStyle = '#b9c9e6';
+            ctx.font = 'bold 12px system-ui, sans-serif';
+            ctx.fillText(title, 20, y + 15, width - 30);
+            ctx.restore();
+          },
+        });
+      }
+      for (const input of group.inputs) addInput(input);
     }
     node.onConnectionsChange = (type, index) => {
       if (this.#updating || type !== LiteGraph.INPUT) return;
@@ -1057,6 +1118,8 @@ export class NodeGraphView {
     } else {
       node.addWidget('text', input.name, String(value), (next: unknown) => report(String(next)));
     }
+    const added = node.widgets?.find(widget => widget.name === input.name);
+    if (added && input.label !== undefined) added.label = input.label;
     return input.name;
   }
 
@@ -1098,14 +1161,14 @@ export class NodeGraphView {
       items.push({
         content: 'Connecter un résultat indexé à', has_submenu: true,
         submenu: { options: indexedInputs.map(input => ({
-          content: input.name, callback: () => { this.#handlers.onConnectIndexed!(id, input.name); },
+          content: input.label ?? input.name, callback: () => { this.#handlers.onConnectIndexed!(id, input.name); },
         })) },
       } as IContextMenuValue<string>);
     }
     if (model.editable && model.optionalInputs?.length && this.#handlers.onAddInput) {
       items.push({
         content: 'Ajouter une entrée', has_submenu: true,
-        submenu: { options: model.optionalInputs.map(input => ({ content: `${input.name} (${input.type})`, callback: () => { this.#handlers.onAddInput!(id, input.name); } })) },
+        submenu: { options: model.optionalInputs.map(input => ({ content: `${input.label ?? input.name} (${input.type})`, callback: () => { this.#handlers.onAddInput!(id, input.name); } })) },
       } as IContextMenuValue<string>);
     }
     if (model.editable && (model.inputs.length || model.optionalInputs?.length) && this.#handlers.upstreamChoices) {
@@ -1113,7 +1176,7 @@ export class NodeGraphView {
         content: 'Ajouter un nœud en amont de', has_submenu: true,
         submenu: {
           options: [...model.inputs, ...model.optionalInputs ?? []].map(input => ({
-            content: `${input.name} (${input.type})`,
+            content: `${input.label ?? input.name} (${input.type})`,
             callback: (_value: unknown, _options: unknown, event?: MouseEvent) => { void this.#openUpstream(id, input.name, event); },
           })),
         },
@@ -1127,9 +1190,10 @@ export class NodeGraphView {
   async openUpstream(id: string, input: string, at?: { x: number; y: number }): Promise<void> {
     const choices = this.#handlers.upstreamChoices?.(id, input) ?? [];
     const model = this.#model.nodes.find(node => node.id === id);
-    const type = [...model?.inputs ?? [], ...model?.optionalInputs ?? []].find(candidate => candidate.name === input)?.type ?? '';
+    const selected = [...model?.inputs ?? [], ...model?.optionalInputs ?? []].find(candidate => candidate.name === input);
+    const type = selected?.type ?? '';
     const bounds = this.element.getBoundingClientRect();
-    const value = await this.pick(at ?? { x: bounds.left + 24, y: bounds.top + 24 }, `En amont de ${input}${type ? ` (${type})` : ''}`, choices);
+    const value = await this.pick(at ?? { x: bounds.left + 24, y: bounds.top + 24 }, `En amont de ${selected?.label ?? input}${type ? ` (${type})` : ''}`, choices);
     if (value !== undefined) this.#handlers.onPickUpstream?.(id, input, value);
   }
 

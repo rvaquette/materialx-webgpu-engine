@@ -75,10 +75,16 @@ from the TypeScript IR and WGSL backend.
 
 ## Library archive and WASM decision
 
+The official MaterialX libraries are vendored under `vendor/materialx/libraries`
+from revision `a3aabb27b51e61076763b805d342ffd460d42916`, with their Apache-2.0
+license in `vendor/materialx/LICENSE`. The development server, static package,
+and library-consuming tools use this copy by default; `MX_LIB_ROOT` overrides it.
+MaterialX Core and the light resources remain separate external assets.
+
 The default library inventory is shared by the loader and the archive prototype
 in `src/materialx/default-library-files.json`. Run
-`node scripts/bench-materialx-library-archive.mjs` with `MX_LIB_ROOT` and
-`MX_CORE_DIR` pointing at a local MaterialX installation to compare ZIP round
+`node scripts/bench-materialx-library-archive.mjs` with `MX_CORE_DIR` pointing
+at a local MaterialX installation to compare ZIP round
 trip, XML parsing/validation, and Core startup. The prototype uses the existing
 `fflate` copy shipped by Three.js and leaves the production loader unchanged.
 

@@ -8,7 +8,7 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distRoot = join(projectRoot, 'dist');
 const coreRoot = process.env.MX_CORE_DIR ??
   'D:/WebGL2/MaterialX/MaterialX-rva/javascript/build/installed/JavaScript/MaterialX';
-const libraryRoot = process.env.MX_LIB_ROOT ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries';
+const libraryRoot = process.env.MX_LIB_ROOT ?? join(projectRoot, 'vendor', 'materialx', 'libraries');
 const sceneNames = [
   'standard-shader-ball',
   'mtlx-library',
@@ -90,7 +90,7 @@ for (const file of ['JsMaterialXCore.js', 'JsMaterialXCore.wasm']) {
 }
 optimizeCoreWasm(join(materialxRoot, 'JsMaterialXCore.wasm'));
 cpSync(libraryRoot, join(materialxRoot, 'libraries'), { recursive: true });
-const lightResources = join(dirname(libraryRoot), 'resources', 'Lights');
+const lightResources = join(dirname(process.env.MX_LIB_ROOT ?? 'D:/WebGL2/MaterialX/MaterialX-rva/libraries'), 'resources', 'Lights');
 requirePath(lightResources, 'MaterialX light resources');
 cpSync(lightResources, join(materialxRoot, 'resources', 'Lights'), { recursive: true });
 

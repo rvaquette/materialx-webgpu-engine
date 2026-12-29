@@ -268,7 +268,7 @@ async function main() {
       server = await createShaderballStaticServer({
         root: ROOT, port: Number(values.port),
         coreRoot: process.env.MX_CORE_DIR ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\javascript\\build\\installed\\JavaScript\\MaterialX',
-        libraryRoot: process.env.MX_LIB_ROOT ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\libraries',
+        libraryRoot: process.env.MX_LIB_ROOT ?? join(ROOT, 'vendor', 'materialx', 'libraries'),
         playgroundRoot: process.env.MX_PLAYGROUND_ROOT ?? 'D:\\WebGL2\\MaterialX\\OpenPBRShaderPlayground\\ShdrPlygrnd',
       });
     } else {

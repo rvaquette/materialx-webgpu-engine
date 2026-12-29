@@ -75,6 +75,19 @@ def Mesh "b" { rel material:binding = </Mat> }` } });
 }
 
 describe('dynamic MaterialX parameters', () => {
+  it('rejects unsupported unlit transmission edits', async () => {
+    const resources = await fixture(false, graph => {
+      const surface = graph.nodes.get('surface')!;
+      surface.category = 'surface_unlit';
+      surface.inputs = [{ name: 'transmission', type: 'float',
+        source: { kind: 'value', type: 'float', value: '0' }, provenance: { namePath: '/surface/transmission' } }];
+    });
+    const material = [...resources.materials.values()][0]!;
+    expect(() => changeMaterialParameters(material, new Map([['surface:transmission', [0.5]]])))
+      .toThrow('surface_unlit transmission is not supported');
+    expect(() => changeMaterialParameters(material, new Map([['surface:transmission', [0]]]))).not.toThrow();
+  });
+
   it('adds arbitrary typed NodeDefs from a compatible port and restores its previous source', async () => {
     const resources = await fixture(false, graph => {
       const surface = graph.nodes.get('surface')!;
