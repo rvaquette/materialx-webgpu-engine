@@ -449,7 +449,16 @@ surface.specular_roughness = 0.3;
   `srgb_texture`, `lin_rec709`, `g22_rec709`, `gamma22` (alias de `g22_rec709`), `g18_rec709`, `acescg`,
   `lin_ap1`, `g22_ap1`, `g18_ap1`, `lin_srgb`, `adobergb`, `lin_adobergb`,
   `srgb_displayp3`, `lin_displayp3`, `lin_ap0_scene`, `lin_rec2020_scene`,
-  `lin_ciexyzd65_scene`, `srgb_ap1_scene` et `data`. Les valeurs couleur
+  `lin_ciexyzd65_scene`, `srgb_ap1_scene`, `rec709_display` et `data`. Les
+  alias Color Interop reconnus sont `none`, `gamma18`, `gamma22`, `gamma24`,
+  `g18_rec709_scene`, `g22_rec709_scene`, `g24_rec709_scene`,
+  `lin_rec709_scene`, `lin_ap1_scene`, `g22_ap1_scene`, `srgb_rec709_scene`,
+  `lin_adobergb_scene`, `g22_adobergb_scene`, `srgb_p3d65_scene` et
+  `lin_p3d65_scene`. Les noms OCIO reconnus comprennent `ACES2065-1`,
+  `Utility - sRGB - Texture`, `sRGB Encoded Rec.709 (sRGB)`,
+  `sRGB Encoded P3-D65`, `CIE XYZ-D65 - Scene-referred`, `Linear P3-D65`,
+  `Linear Rec.2020`, `Gamma 2.2 Encoded AdobeRGB` et
+  `Gamma 2.4 Encoded Rec.709`. Les valeurs couleur
   utilisent aussi l'espace hérité des éléments ancêtres MaterialX et sont
   converties vers `lin_rec709` ; les textures
   sont converties avant filtrage, avec alpha préservé. `data` reste inchangé.

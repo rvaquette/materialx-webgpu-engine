@@ -28,6 +28,92 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('compiles the official material with nested custom definitions', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'stdlib', 'definition', 'definition_using_definitions.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['definitions', xml]]) });
+    try {
+      const diagnostics: Diagnostic[] = [];
+      const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+        assetPath: 'definitions', materialName: 'material_layered', referencedPrimPath: '/material', boundPrims: [],
+      });
+      expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+      expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
+  it('renders the official OCIO color management material consistently across its ten spaces', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'stdlib', 'color_management', 'ocio_color_management.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['ocio', xml]]) });
+    try {
+      const diagnostics: Diagnostic[] = [];
+      const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+        assetPath: 'ocio', materialName: 'Standard_Surface1', referencedPrimPath: '/material', boundPrims: [],
+      });
+      expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+      expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+      const reference = [
+        [0.4510, 0.3216, 0.2667], [0.7608, 0.5882, 0.5098], [0.3843, 0.4784, 0.6157],
+        [0.3412, 0.4235, 0.2627], [0.5216, 0.5020, 0.6941], [0.4039, 0.7412, 0.6667],
+        [0.8392, 0.4941, 0.1725], [0.3137, 0.3569, 0.6510], [0.7569, 0.3529, 0.3882],
+        [0.3686, 0.2353, 0.4235],
+      ];
+      for (let row = 0; row < 10; row++) {
+        for (let column = 0; column < 10; column++) {
+          const texcoord = [0.4 + (column + 0.5) * 0.02, 0.3 + (row + 0.5) * 0.04];
+          const color = evaluateSurfaceToLayered(build!.graph!, build!.surface!, { texcoord })
+            .lobes.find(lobe => lobe.kind === 'burley_diffuse')?.color;
+          expect(color, `row ${row}, column ${column}`).toBeDefined();
+          for (let channel = 0; channel < 3; channel++) {
+            expect(Math.abs(color![channel]! - reference[column]![channel]!), `row ${row}, column ${column}, channel ${channel}`)
+              .toBeLessThan(0.001);
+          }
+        }
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
+  it('renders every color band in the official color interoperability material', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'stdlib', 'color_management', 'all_colorspace_names.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['colors', xml]]) });
+    try {
+      const diagnostics: Diagnostic[] = [];
+      const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+        assetPath: 'colors', materialName: 'color_interop_naming', referencedPrimPath: '/material', boundPrims: [],
+      });
+      expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+      expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+      for (let band = 1; band <= 32; band++) {
+        const v = 0.3 + (band - 0.5) * 0.4 / 32;
+        const emission = evaluateSurfaceToLayered(build!.graph!, build!.surface!, { texcoord: [0.5, v] }).emission;
+        expect(emission, `band ${band}`).toBeDefined();
+        for (const [channel, expected] of [0.5776, 0.1274, 0.0319].entries()) {
+          expect(emission![channel], `band ${band}, channel ${channel}`).toBeCloseTo(expected, 3);
+        }
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('compiles the official TiledBrass UsdUVTexture material', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());

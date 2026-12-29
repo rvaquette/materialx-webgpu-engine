@@ -63,6 +63,7 @@ export const COLORSPACE_TO_LIN_REC709: ReadonlyMap<string, ColorTransform | null
   ['srgb_texture', { transfer: 'srgb' }],
   ['g18_rec709', { transfer: 1.8 }],
   ['g22_rec709', { transfer: 2.2 }],
+  ['rec709_display', { transfer: 2.4 }],
   ['acescg', { transfer: 'linear', matrix: ACESCG }],
   ['lin_ap1', { transfer: 'linear', matrix: ACESCG }],
   ['g18_ap1', { transfer: 1.8, matrix: ACESCG }],
@@ -86,6 +87,7 @@ export const COLORSPACE_TO_TRANSFORM_NODE: ReadonlyMap<string, string | null> = 
   ['srgb_texture', 'srgb_texture_to_lin_rec709'],
   ['g18_rec709', 'g18_rec709_to_lin_rec709'],
   ['g22_rec709', 'g22_rec709_to_lin_rec709'],
+  ['rec709_display', 'rec709_display_to_lin_rec709'],
   ['acescg', 'acescg_to_lin_rec709'],
   ['lin_ap1', 'acescg_to_lin_rec709'],
   ['g18_ap1', 'g18_ap1_to_lin_rec709'],
@@ -100,11 +102,33 @@ export const COLORSPACE_TO_TRANSFORM_NODE: ReadonlyMap<string, string | null> = 
   ['srgb_ap1_scene', 'srgb_ap1_scene_to_lin_rec709'],
 ]);
 
-/** OCIO config aliases (ACES studio/cg configs) for MaterialX colorspace names. */
+/** MaterialX Color Interop Forum and OCIO aliases for supported colorspace names. */
 const COLORSPACE_ALIASES: ReadonlyMap<string, string> = new Map([
   ['srgb_tx', 'srgb_texture'],
+  ['none', 'data'],
+  ['gamma18', 'g18_rec709'],
   ['gamma22', 'g22_rec709'],
+  ['gamma24', 'rec709_display'],
+  ['g18_rec709_scene', 'g18_rec709'],
+  ['g22_rec709_scene', 'g22_rec709'],
+  ['g24_rec709_scene', 'rec709_display'],
+  ['lin_rec709_scene', 'lin_rec709'],
   ['lin_ap1_scene', 'acescg'],
+  ['g22_ap1_scene', 'g22_ap1'],
+  ['srgb_rec709_scene', 'srgb_texture'],
+  ['lin_adobergb_scene', 'lin_adobergb'],
+  ['g22_adobergb_scene', 'adobergb'],
+  ['srgb_p3d65_scene', 'srgb_displayp3'],
+  ['lin_p3d65_scene', 'lin_displayp3'],
+  ['ACES2065-1', 'lin_ap0_scene'],
+  ['Utility - sRGB - Texture', 'srgb_texture'],
+  ['sRGB Encoded Rec.709 (sRGB)', 'srgb_texture'],
+  ['sRGB Encoded P3-D65', 'srgb_displayp3'],
+  ['CIE XYZ-D65 - Scene-referred', 'lin_ciexyzd65_scene'],
+  ['Linear P3-D65', 'lin_displayp3'],
+  ['Linear Rec.2020', 'lin_rec2020_scene'],
+  ['Gamma 2.2 Encoded AdobeRGB', 'adobergb'],
+  ['Gamma 2.4 Encoded Rec.709', 'rec709_display'],
 ]);
 
 export function canonicalColorSpace(colorSpace: string): string {

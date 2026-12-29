@@ -234,6 +234,34 @@ test('charge TiledBrass avec ses textures partagées', async ({ baseURL }) => {
   }
 });
 
+for (const [label, file, material] of [
+  ['Color Interop', 'all_colorspace_names.mtlx', 'color_interop_naming'],
+  ['OCIO', 'ocio_color_management.mtlx', 'Standard_Surface1'],
+]) test(`charge le matériau ${label} de la TestSuite`, async ({ baseURL }) => {
+  test.setTimeout(180_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  try {
+    const entry = `./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=stdlib%2Fcolor_management%2F${file}&material=${material}`;
+    await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await expect.poll(() => page.evaluate(() => {
+      return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
+    }), { timeout: 90_000 }).toBe(entry);
+    await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+    await expect(page.locator('#shader-messages')).toBeEmpty();
+    expect(errors.filter(message => /Material compile failed|Unsupported MaterialX value colorspace/.test(message))).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('charge ColorSpaceShaderMaterial avec gamma22', async ({ baseURL }) => {
   test.setTimeout(180_000);
   const browser = await chromium.launch({

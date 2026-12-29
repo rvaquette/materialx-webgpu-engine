@@ -54,4 +54,24 @@ describe('MaterialX texture color management', () => {
     expect(transformColor(color, colorSpaceTransform('gamma22')!)).toEqual([0.5 ** 2.2, 0.25 ** 2.2, 1, 0.3]);
     expect(materialColorTextureFormat('gamma22')).toBe('rgba16float');
   });
+
+  it('uses the same image conversions for Color Interop aliases', () => {
+    for (const [alias, canonical] of [
+      ['none', 'data'], ['lin_rec709_scene', 'lin_rec709'], ['gamma18', 'g18_rec709'],
+      ['gamma24', 'rec709_display'], ['g18_rec709_scene', 'g18_rec709'],
+      ['g22_rec709_scene', 'g22_rec709'], ['g24_rec709_scene', 'rec709_display'],
+      ['lin_ap1_scene', 'acescg'], ['g22_ap1_scene', 'g22_ap1'],
+      ['srgb_rec709_scene', 'srgb_texture'], ['lin_adobergb_scene', 'lin_adobergb'],
+      ['g22_adobergb_scene', 'adobergb'], ['srgb_p3d65_scene', 'srgb_displayp3'],
+      ['lin_p3d65_scene', 'lin_displayp3'],
+      ['ACES2065-1', 'lin_ap0_scene'], ['Utility - sRGB - Texture', 'srgb_texture'],
+      ['sRGB Encoded Rec.709 (sRGB)', 'srgb_texture'], ['sRGB Encoded P3-D65', 'srgb_displayp3'],
+      ['CIE XYZ-D65 - Scene-referred', 'lin_ciexyzd65_scene'], ['Linear P3-D65', 'lin_displayp3'],
+      ['Linear Rec.2020', 'lin_rec2020_scene'], ['Gamma 2.2 Encoded AdobeRGB', 'adobergb'],
+      ['Gamma 2.4 Encoded Rec.709', 'rec709_display'],
+    ]) {
+      expect(colorSpaceTransform(alias!)).toEqual(colorSpaceTransform(canonical!));
+      expect(materialColorTextureFormat(alias!)).toBe(materialColorTextureFormat(canonical!));
+    }
+  });
 });
