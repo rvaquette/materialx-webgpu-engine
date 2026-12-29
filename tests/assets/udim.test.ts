@@ -44,6 +44,12 @@ describe('UDIM assets', () => {
       .toEqual([1001]);
   });
 
+  it('inventories all six tiles of the official UDIM test material', () => {
+    const base = 'http://localhost/';
+    expect(sceneUdimTiles(`${base}scenes/mtlx-library/TestSuite/stdlib/texture/resources/Images/grid_udim/grid.<UDIM>.png`, base))
+      .toEqual([1001, 1002, 1003, 1011, 1012, 1013]);
+  });
+
   it('decodes all inventoried tiles, assigns sparse layers and samples by UV', async () => {
     const files = new Map([
       ['color.1001.jpg', pixels([255, 0, 0, 255])],

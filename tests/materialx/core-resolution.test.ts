@@ -28,6 +28,33 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('resolves filename tokens in the official token graph materials', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'stdlib', 'texture', 'token_graph_material.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['tokens', xml]]) });
+    try {
+      for (const [materialName, file] of [
+        ['Token_Silbing_Material', 'wood_color.jpg'],
+        ['Token_Nodedef_Material', 'grid.png'],
+        ['TopLevel_Token_Material', 'brass_color.png'],
+        ['Parent_Token_Material', 'cloth.png'],
+      ]) {
+        const diagnostics: Diagnostic[] = [];
+        const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+          assetPath: 'tokens', materialName: materialName!, referencedPrimPath: '/material', boundPrims: [],
+        });
+        expect(build?.surface, `${materialName}: ${JSON.stringify(diagnostics)}`).toBeDefined();
+        expect(build!.layered?.textures.map(texture => texture.fileRef), materialName).toEqual([`resources/Images/${file}`]);
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('reports the unbound shader interface in the official material graph', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());

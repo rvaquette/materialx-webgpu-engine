@@ -8,7 +8,20 @@ export function parseMaterialXXml(xml: string): Document {
   const original = parser.parseFromString(xml, 'application/xml');
   if (!original.querySelector('parsererror')) return original;
 
-  const tokens = [...xml.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[A-Za-z_][\w.:-]*(?:\s+(?:"[^"]*"|'[^']*'|[^'">])*)?\s*\/?>/g)];
+  const tagPattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[A-Za-z_][\w.:-]*(?:\s+(?:"[^"]*"|'[^']*'|[^'">])*)?\s*\/?>/g;
+  const normalized = xml.replace(tagPattern, token => {
+    if (/^<[/!?]/.test(token)) return token;
+    const attributes = [...token.matchAll(/\s+([A-Za-z_][\w.:-]*)\s*=\s*(["'])([\s\S]*?)\2/g)];
+    if (!attributes.some(attribute => attribute[1] === 'type' && attribute[3] === 'filename')) return token;
+    const value = attributes.find(attribute => attribute[1] === 'value');
+    if (!value) return token;
+    return token.slice(0, value.index) + value[0].replace(/<UDIM>/gi, '&lt;UDIM&gt;') + token.slice(value.index + value[0].length);
+  });
+  if (normalized !== xml) {
+    const parsed = parser.parseFromString(normalized, 'application/xml');
+    if (!parsed.querySelector('parsererror')) return parsed;
+  }
+  const tokens = [...normalized.matchAll(tagPattern)];
   const root = tokens.find(match => !/^<[/!?]/.test(match[0]));
   if (!root || !/^<materialx(?=[\s/>])/.test(root[0])) return original;
 
@@ -35,6 +48,6 @@ export function parseMaterialXXml(xml: string): Document {
 
   const declarations = [...prefixes].map(prefix => ` xmlns:${prefix}="urn:materialx:namespace:${prefix}"`).join('');
   const position = root.index! + '<materialx'.length;
-  const parsed = parser.parseFromString(xml.slice(0, position) + declarations + xml.slice(position), 'application/xml');
+  const parsed = parser.parseFromString(normalized.slice(0, position) + declarations + normalized.slice(position), 'application/xml');
   return parsed.querySelector('parsererror') ? original : parsed;
 }

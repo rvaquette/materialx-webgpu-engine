@@ -2,13 +2,58 @@ import { chromium, expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
 
+test('charge les textures tokenisées et les six tuiles UDIM de la TestSuite', async ({ page, baseURL }) => {
+  test.setTimeout(240_000);
+  await page.route('**/texture-tests-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(`${baseURL}/texture-tests-blank`);
+  const result = await page.evaluate(async () => {
+    const sceneModule = '/src/render/usd-scene-assets.ts';
+    const { loadUsdScene } = await import(sceneModule) as typeof import('../../src/render/usd-scene-assets.ts');
+    const sceneUrl = new URL('./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda', document.baseURI).href;
+    const cases = [
+      ['token_graph_material.mtlx', 'Token_Silbing_Material', 'wood_color.jpg'],
+      ['token_graph_material.mtlx', 'Token_Nodedef_Material', 'grid.png'],
+      ['token_graph_material.mtlx', 'TopLevel_Token_Material', 'brass_color.png'],
+      ['token_graph_material.mtlx', 'Parent_Token_Material', 'cloth.png'],
+      ['udim.mtlx', 'cube_material', 'grid.%3CUDIM%3E.png'],
+    ];
+    const results: { name: string; file: string; width: number; tiles: number[]; errors: string[] }[] = [];
+    for (const [fileName, name, expected] of cases) {
+      const materialUrl = new URL(`./scenes/mtlx-library/TestSuite/stdlib/texture/${fileName}`, document.baseURI).href;
+      const errors: string[] = [];
+      const scene = await loadUsdScene(sceneUrl, diagnostic => {
+        if (diagnostic.level === 'error') errors.push(diagnostic.message);
+      }, undefined, new Map([['/World/Geometry/Preview_Mesh', {
+        assetPath: materialUrl, materialName: name!,
+      }]]), { strictTextures: true });
+      try {
+        const material = [...scene.resources.materials.values()].find(item => item.materialName === name);
+        const texture = material?.surfaceModule?.textures.find(item => item.fileRef?.endsWith(expected!));
+        if (!texture?.fileRef) throw new Error(`Texture ${expected} absente de ${name}.`);
+        const image = await scene.mtlx.imageProvider.decode(texture.fileRef);
+        if (!image) throw new Error(`Texture non décodée : ${texture.fileRef}`);
+        results.push({ name: name!, file: texture.fileRef, width: image.width, tiles: image.udim?.map(tile => tile.tile) ?? [], errors });
+      } finally {
+        scene.mtlx.documents?.delete();
+      }
+    }
+    return results;
+  });
+  expect(result).toHaveLength(5);
+  for (const item of result) {
+    expect(item.width).toBeGreaterThan(0);
+    expect(item.errors).toEqual([]);
+  }
+  expect(result[4]?.tiles).toEqual([1001, 1002, 1003, 1011, 1012, 1013]);
+});
+
 test('explique au centre de la vue une interface shader non connectée', async ({ baseURL }) => {
   test.setTimeout(180_000);
   const browser = await chromium.launch({
     channel: 'chrome',
     args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
   });
-  const page = await browser.newPage({ viewport: { width: 1000, height: 750 } });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 750 }, hasTouch: true });
   try {
     const entry = './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=stdlib%2Fmaterials%2Fsurfacematerial_interface_input.mtlx&material=green_material_graph%2Fmat';
     await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
@@ -59,6 +104,7 @@ test('preserves MaterialX names and XML namespaces without accepting malformed X
     const doc = parseMaterialXXml(resolved);
     const node = doc.getElementsByTagName('npr_test:toon')[0]!;
     const child = doc.getElementsByTagName('other:sample')[0];
+    const udim = parseMaterialXXml(`<materialx><mx:image><input value="grid.<UDIM>.png" type="filename"/></mx:image></materialx>`);
     return {
       realNamespace: doc.getElementsByTagName('known:node')[0]?.namespaceURI,
       nodeCategory: node.tagName,
@@ -69,6 +115,9 @@ test('preserves MaterialX names and XML namespaces without accepting malformed X
       syntheticIgnored: doc.documentElement.hasAttribute('xmlns:ignored'),
       broken: Boolean(parseMaterialXXml('<materialx><npr:node></materialx>').querySelector('parsererror')),
       unboundInclude: Boolean(parseMaterialXXml('<materialx><xi:include href="missing.mtlx"/></materialx>').querySelector('parsererror')),
+      udim: udim.querySelector('input')?.getAttribute('value'),
+      invalidNonFilename: Boolean(parseMaterialXXml('<materialx><input type="string" value="<UDIM>"/></materialx>').querySelector('parsererror')),
+      invalidQuotedAttributes: Boolean(parseMaterialXXml(`<materialx><input type="string" note=" type='filename' value='<UDIM>'"/></materialx>`).querySelector('parsererror')),
     };
   });
   expect(result.realNamespace).toBe('urn:real');
@@ -80,6 +129,9 @@ test('preserves MaterialX names and XML namespaces without accepting malformed X
   expect(result.syntheticIgnored).toBe(false);
   expect(result.broken).toBe(true);
   expect(result.unboundInclude).toBe(true);
+  expect(result.udim).toBe('grid.<UDIM>.png');
+  expect(result.invalidNonFilename).toBe(true);
+  expect(result.invalidQuotedAttributes).toBe(true);
 });
 
 test('résout les textures partagées de la TestSuite sans masquer les textures locales', async ({ page, baseURL }) => {
@@ -273,6 +325,8 @@ for (const [label, file, material] of [
   ['Color Interop', 'color_management%2Fall_colorspace_names.mtlx', 'color_interop_naming'],
   ['OCIO', 'color_management%2Focio_color_management.mtlx', 'Standard_Surface1'],
   ['définitions imbriquées', 'definition%2Fdefinition_using_definitions.mtlx', 'material_layered'],
+  ['tokens de texture', 'texture%2Ftoken_graph_material.mtlx', 'Parent_Token_Material'],
+  ['tuiles UDIM', 'texture%2Fudim.mtlx', 'cube_material'],
 ]) test(`charge le matériau ${label} de la TestSuite`, async ({ baseURL }) => {
   test.setTimeout(180_000);
   const browser = await chromium.launch({
@@ -292,7 +346,7 @@ for (const [label, file, material] of [
     }), { timeout: 90_000 }).toBe(entry);
     await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
     await expect(page.locator('#shader-messages')).toBeEmpty();
-    expect(errors.filter(message => /Material compile failed|Unsupported MaterialX value colorspace/.test(message))).toEqual([]);
+    expect(errors.filter(message => /Material compile failed|Unsupported MaterialX value colorspace|Texture decode failed|UDIM texture load failed/.test(message))).toEqual([]);
   } finally {
     await browser.close();
   }

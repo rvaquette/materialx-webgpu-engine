@@ -252,7 +252,7 @@ export function lowerValueInputsToIr(
   const declareTextureAndSampler = (nodeId: string, valueType: IrType) => {
     const node = graph.nodes.get(nodeId)!;
     const file = node.inputs.find((i) => i.name === 'file');
-    const fileRef = file?.source.kind === 'value' ? file.source.value
+    const fileRef = file?.source.kind === 'value' ? staticStringInput(nodeId, 'file', '', true)
       : node.category === 'latlongimage' ? node.nodeDef?.inputs?.find((input) => input.name === 'file')?.value : undefined;
     const udim = AssetResolver.hasUdim(fileRef ?? '');
     // Record the image reference so the PT texture registry can dedup shared files.
