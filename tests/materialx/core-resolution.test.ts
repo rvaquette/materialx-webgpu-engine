@@ -28,6 +28,32 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('resolves document-level multioutput connections in official materials', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'pbrlib', 'multioutput', 'multioutput.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['multioutput', xml]]) });
+    try {
+      for (const materialName of ['multioutput_test5', 'multioutput_test6']) {
+        const diagnostics: Diagnostic[] = [];
+        const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+          assetPath: 'multioutput', materialName, referencedPrimPath: '/material', boundPrims: [],
+        });
+        expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+        expect(diagnostics.filter(diagnostic => diagnostic.level === 'error'
+          || /unresolved|unsupported node|contribution would be lost/i.test(diagnostic.message))).toEqual([]);
+        const closure = evaluateSurfaceToLayered(build!.graph!, build!.surface!);
+        expect(closure.lobes.find(lobe => lobe.kind === 'burley_diffuse')?.color).toEqual([1, 0.25, 0.25]);
+        expect(closure.lobes.find(lobe => lobe.kind === 'dielectric_reflection')?.roughness).toBeCloseTo(0.42);
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('resolves both named outputs of the multioutput TestSuite nodegraphs', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());

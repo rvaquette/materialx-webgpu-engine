@@ -1364,7 +1364,7 @@ async function main(): Promise<void> {
   viewer.setBackend(initialBackend);
 
   const graphButton = document.querySelector<HTMLButtonElement>('#open-material-graph');
-  const graphDialog = document.querySelector<HTMLDialogElement>('#material-graph');
+  const graphDialog = materialGraph;
   const libraryButton = document.querySelector<HTMLButtonElement>('#open-material-library');
   const libraryDialog = document.querySelector<HTMLDialogElement>('#material-library');
   const mobileLibraryButton = document.querySelector<HTMLButtonElement>('#mobile-material-library');

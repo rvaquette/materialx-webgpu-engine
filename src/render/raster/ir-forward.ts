@@ -505,17 +505,35 @@ fn ${IR_FORWARD_FRAGMENT_ENTRY}(${implicit ? 'proxy: MxVertexOut' : 'fin: MxVert
   vary.viewDir = normalize(fin.viewDir);
   vary.frontFacing = select(-1.0, 1.0, frontFacing);
   vary.texcoord = fin.texcoord;${primvarAssigns ? '\n' + primvarAssigns : ''}${transformAssigns ? '\n' + transformAssigns : ''}${objectAssigns ? '\n' + objectAssigns : ''}
-${surfaceMix ? `  let mixWeight = ${surfaceMix.weightEntry}(vary);
-  if (!(mixWeight >= 0.0 && mixWeight <= 1.0)) {
-    ${implicit ? 'return MxImplicitFragment(vec4f(bitcast<f32>(0x7fc00000u)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));' : 'return vec4f(bitcast<f32>(0x7fc00000u));'}
+${surfaceMix && surfaceMix.leafCount > 2 ? `  var radiance = vec3f(0.0);
+  var opacity = 0.0;${unlitFilter ? '\n  var tint = vec3f(0.0);' : ''}
+  for (var branch = 0u; branch < ${surfaceMix.leafCount}u; branch++) {
+    let weight = ${surfaceMix.leafWeightEntry}(vary, branch);
+    let c = ${surfaceMix.leafBranchEntry}(vary, branch);
+    radiance += mx_forward_shade_surface(c, vary, fin, frontFacing) * weight;
+    opacity += c.opacity * weight;${unlitFilter ? '\n    if (c.hasUnlitTransmission != 0u) { tint += c.unlitTransmission * weight; }' : ''}
   }
+  ${unlitFilter ? `if (MX_UNLIT_FILTER) {
+    let transmittance = mix(vec3f(1.0), tint, clamp(opacity, 0.0, 1.0));
+    ${implicit ? 'return MxImplicitFragment(vec4f(transmittance, 0.0), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));' : 'return vec4f(transmittance, 0.0);'}
+  }` : ''}
+  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, clamp(opacity, 0.0, 1.0)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
+    : 'return vec4f(radiance, clamp(opacity, 0.0, 1.0));'}
+` : surfaceMix ? `  let mixWeight = ${surfaceMix.weightEntry}(vary);
   var radiance = vec3f(0.0);
+  var opacity = 0.0;${unlitFilter ? '\n  var tint = vec3f(0.0);' : ''}
   for (var branch = 0u; branch < 2u; branch++) {
     let c = ${surfaceMix.branchEntry}(vary, branch == 1u);
-    radiance += mx_forward_shade_surface(c, vary, fin, frontFacing) * select(1.0 - mixWeight, mixWeight, branch == 1u);
+    let weight = select(1.0 - mixWeight, mixWeight, branch == 1u);
+    radiance += mx_forward_shade_surface(c, vary, fin, frontFacing) * weight;
+    opacity += c.opacity * weight;${unlitFilter ? '\n    if (c.hasUnlitTransmission != 0u) { tint += c.unlitTransmission * weight; }' : ''}
   }
-  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, 1.0), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
-    : 'return vec4f(radiance, 1.0);'}
+  ${unlitFilter ? `if (MX_UNLIT_FILTER) {
+    let transmittance = mix(vec3f(1.0), tint, clamp(opacity, 0.0, 1.0));
+    ${implicit ? 'return MxImplicitFragment(vec4f(transmittance, 0.0), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));' : 'return vec4f(transmittance, 0.0);'}
+  }` : ''}
+  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, clamp(opacity, 0.0, 1.0)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
+    : 'return vec4f(radiance, clamp(opacity, 0.0, 1.0));'}
 ` : `  var c = ${surfaceEntry}(vary);
   if (c.opacity <= 0.0) { discard; }
 ${unlitFilter ? `  if (MX_UNLIT_FILTER) {
@@ -652,7 +670,8 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
   const implicit = options.implicit !== undefined;
   const rasterQuality = options.rasterQuality ?? 'reference';
   const features = surface.features ?? ALL_FEATURES;
-  const unlitFilter = surface.family === 'surface_unlit' && features.transmission && !options.implicit?.hasShade;
+  const unlitFilter = (surface.family === 'surface_unlit' && features.transmission
+    || surface.mix !== undefined && features.unlitTransmission === true) && !options.implicit?.hasShade;
   // Handles derive from MaterialX node names; renaming them by bind slot makes
   // structurally identical materials emit identical WGSL and share one pipeline.
   const handles = [...surface.textures, ...surface.samplers]

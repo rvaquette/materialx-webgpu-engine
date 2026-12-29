@@ -120,7 +120,8 @@ export function pathTraceOpaqueScene(dispatch: PtMaterialDispatch, materials: Fl
 }
 
 export function pathTraceHasUnlitTransmission(dispatch: PtMaterialDispatch, materials: Float32Array): boolean {
-  if (dispatch.variants.some(v => v.family === 'surface_unlit' && v.features?.transmission !== false)) return true;
+  if (dispatch.variants.some(v => v.features?.unlitTransmission === true
+    || v.family === 'surface_unlit' && v.features?.transmission !== false)) return true;
   const variants = new Set(dispatch.variants.map(v => v.index));
   for (let base = 0, index = 0; base < materials.length; base += PT_MATERIAL_RECORD_FLOATS, index++) {
     if (!variants.has(index) && materials[base + 2] === PT_UNLIT_MARKER
@@ -667,7 +668,13 @@ function wgslIntegrator(
     let vary = mx_hit_varyings(hit, pos, n, normalize(-rd));
     let matId = tri_material(hit.tri);
     var c: LayeredClosure;
-    if (mx_material_is_mix(matId)) { c = mx_eval_material_sample(matId, vary, rng_next(state)); }
+    if (mx_material_is_mix(matId)) {
+      let selected = mx_eval_material_weighted(matId, vary, rng_next(state));
+      c = selected.surface;
+      c.opacity = ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary);
+      beta *= selected.factor;
+      environmentBeta *= selected.factor;
+    }
     else { c = ${PT_MATERIAL_DISPATCH_ENTRY}(matId, vary); }
     c = mx_material_apply_volume(matId, c);` : closureBuild;
   // Opacity-only path: the dispatcher's dependency-pruned per-variant opacity
@@ -686,6 +693,7 @@ function wgslIntegrator(
       `  return ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary);`,
     ].join('\n');
   const shadowVariants = dispatch?.variants.filter(v => v.family === 'surface_unlit' && v.features?.transmission !== false) ?? [];
+  const shadowMixVariants = dispatch?.variants.filter(v => v.mix && v.features?.unlitTransmission === true) ?? [];
   const shadowFunctions = shadowVariants.map(v => v.fnCode.replace(`fn ${v.fnName}(`, `fn ${v.fnName}_shadow(`)).join('\n\n');
   const shadowTransmittanceBuild = dispatch ? `
   let matId = tri_material(hit.tri);
@@ -695,7 +703,18 @@ ${shadowVariants.map(v => `    case ${v.index}u: {
       let c = ${v.fnName}_shadow(vary);
       return mix(vec3f(1.0), c.unlitTransmission, clamp(c.opacity, 0.0, 1.0));
     }`).join('\n')}
-${dispatch.variants.filter(v => !shadowVariants.includes(v)).map(v => `    case ${v.index}u: { return vec3f(1.0 - ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary)); }`).join('\n')}
+${shadowMixVariants.map(v => `    case ${v.index}u: {
+      var opacity = 0.0;
+      var tint = vec3f(0.0);
+      for (var index = 0u; index < ${v.mix!.leafCount}u; index++) {
+        let weight = ${v.mix!.leafWeightEntry}(vary, index);
+        let c = ${v.mix!.leafBranchEntry}(vary, index);
+        opacity += weight * c.opacity;
+        if (c.hasUnlitTransmission != 0u) { tint += weight * c.unlitTransmission; }
+      }
+      return mix(vec3f(1.0), tint, clamp(opacity, 0.0, 1.0));
+    }`).join('\n')}
+${dispatch.variants.filter(v => !shadowVariants.includes(v) && !shadowMixVariants.includes(v)).map(v => `    case ${v.index}u: { return vec3f(1.0 - ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary)); }`).join('\n')}
     default: { return mx_record_transmittance(matId); }
   }` : '  return mx_record_transmittance(tri_material(hit.tri));';
   const texHelpers = textures
@@ -1241,7 +1260,7 @@ ${analyticLights ? (media ? '        analyticNee = volumeNee && mx_light_count()
         rd = wiM;
         let rouletteDepth = select(bounce, subsurfaceEvents, subsurfaceWalk);
         if (rouletteDepth >= ${rouletteDepthExpr} && (!subsurfaceWalk || (subsurfaceEvents - ${rouletteDepthExpr}) % 32 == 0)) {
-          let q = clamp(max(beta.x, max(beta.y, beta.z)), 0.0, 0.95);
+          let q = clamp(max(abs(beta.x), max(abs(beta.y), abs(beta.z))), 0.0, 0.95);
           if (rng_next(state) >= q) { break; }
           beta = beta / q;
           environmentBeta = environmentBeta / q;
@@ -1272,9 +1291,9 @@ ${displayAovs ? `      if (cameraSegment) {
 ${
         environment
           ? /* wgsl */ `        if (cameraSegment && U.envTexture.y > 0.5) {
-          radiance = radiance + beta * env_radiance(backgroundDirection);
+          return radiance + beta * env_radiance(backgroundDirection);
         } else if (specularBounce) {
-          radiance = radiance + beta * ${envMiss};
+          return radiance + beta * ${envMiss};
         } else if (splitFuzzEnvironment || !diffuseBounce) {
           // Full diffuse/glossy transport, or the residual glossy response when
           // the preceding surface used the separate fuzz/SH integration.
@@ -1283,18 +1302,18 @@ ${
           else if (phaseBounce) { envPdf = 1.0 / (4.0 * PI); }
           let w = power_heuristic(1.0, bsdfPdf, 1.0, envPdf);
           let missBeta = select(beta, environmentBeta, splitFuzzEnvironment);
-          radiance = radiance + missBeta * ${envMiss} * w;
+          return radiance + missBeta * ${envMiss} * w;
         }`
           : /* wgsl */ `        if (specularBounce) {
-          radiance = radiance + beta * ${envMiss};
+          return radiance + beta * ${envMiss};
         } else {
           let envPdf = select(max(dot(lastN, rd), 0.0) / PI, 1.0 / (4.0 * PI), phaseBounce);
           let w = power_heuristic(1.0, bsdfPdf, 1.0, envPdf);
-          radiance = radiance + beta * ${envMiss} * w;
+          return radiance + beta * ${envMiss} * w;
         }`
       }
       }
-      break;
+      return radiance;
     }
     var pos = ro + rd * hit.t;
     var geometricNormal = surface_hit_geometric_normal(hit);
@@ -1310,7 +1329,7 @@ ${primaryClosureBuild}
         rd = reflect(rd, geometricNormal); ro = pos + rd * 1e-6;
         if (subsurfaceWalk) {
           if (subsurfaceEvents >= ${rouletteDepthExpr} && (subsurfaceEvents - ${rouletteDepthExpr}) % 32 == 0) {
-            let probability = clamp(max(beta.x, max(beta.y, beta.z)), 0.0, 0.95);
+            let probability = clamp(max(abs(beta.x), max(abs(beta.y), abs(beta.z))), 0.0, 0.95);
             if (rng_next(state) >= probability) { break; }
             beta /= probability; environmentBeta /= probability;
           }
@@ -1379,7 +1398,7 @@ ${displayAovs ? `    let aovMode = u32(U.envTexture.w);
 ${unlitTransmission ? `    if (c.hasUnlitTransmission != 0u) {
       beta *= c.unlitTransmission;
       environmentBeta *= c.unlitTransmission;
-      if (all(beta <= vec3f(0.0))) { break; }
+      if (all(beta == vec3f(0.0))) { break; }
       ro = pos + rd * RAY_EPS;
       continue;
     }` : ''}
@@ -1738,7 +1757,7 @@ ${analyticLights ? '    analyticNee = allowDirectLighting && !specular && mx_lig
     }
 
     if (bounce >= ${rouletteDepthExpr}) {
-      let q = clamp(max(beta.x, max(beta.y, beta.z)), 0.0, 0.95);
+      let q = clamp(max(abs(beta.x), max(abs(beta.y), abs(beta.z))), 0.0, 0.95);
       if (rng_next(state) >= q) { break; }
       beta = beta / q;
       environmentBeta = environmentBeta / q;

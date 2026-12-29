@@ -8,7 +8,7 @@
 // No asset path is repaired silently; unbound gprims are reported (REQ-013).
 
 import type { Diagnostic, DiagnosticSink } from '../core/diagnostics.ts';
-import type { GraphRoot, MxNode, MxVector, ResolvedInput } from '../materialx/graph.ts';
+import { connectedNodeOutputName, type GraphRoot, type MxNode, type MxVector, type ResolvedInput } from '../materialx/graph.ts';
 import type { MxElement } from '../materialx/wasm.ts';
 import type {
   BindingStrength,
@@ -154,6 +154,7 @@ export function resolveSceneMaterials(
 export interface MtlxMaterialInput {
   getName(): string;
   getType(): string;
+  getAttribute?(name: string): string;
   getConnectedNode?(): MxNode | null;
   getValueString?(): string;
   hasValue?(): boolean;
@@ -255,9 +256,7 @@ export function materialGraphRoots(
     if (presenceInput) {
       const raw = presenceInput.getValueString?.() ?? '';
       const hasValue = presenceInput.hasValue?.() ?? raw !== '';
-      const output = presenceInput.getNodeGraphString?.()
-        ? presenceInput.getConnectedOutput?.()?.getOutputString?.()
-        : presenceInput.getOutputString?.();
+      const output = connectedNodeOutputName(presenceInput);
       presence = {
         name: 'presence', type: 'float',
         source: presenceNode
@@ -284,7 +283,8 @@ export function materialGraphRoots(
       });
       continue;
     }
-    roots.push({ name: terminal, type: input.getType(), node });
+    const output = connectedNodeOutputName(input);
+    roots.push({ name: terminal, type: input.getType(), node, ...(output ? { output } : {}) });
   }
 
   if (roots.length === 0) {

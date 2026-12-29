@@ -44,9 +44,16 @@ avec MaterialXView pour tous les nodegraphs personnalisés.
 Les nœuds de valeur sans prise en charge native peuvent également être
 développés à partir d'un nodegraph d'implémentation à sortie unique, notamment
 `gooch_shade` de `nprlib`. Les sorties nommées d'un nodegraph `multioutput`
-sont aussi résolues indépendamment. Cela ne suffit toutefois pas pour les
-matériaux `mixedoutput` de la TestSuite : le mélange de `surfaceshader` n'est
-pas encore pris en charge. Pour `surface_unlit`, l'émission, l'opacité et la
+sont aussi résolues indépendamment. Les matériaux `mixedoutput` de la TestSuite
+sont pris en charge en raster et en path tracing : les branches restent des
+closures séparées, avec un poids numérique connecté ou uniforme.
+Pour un poids intermédiaire, les deux branches doivent être opaques, sans
+transmission, sous-surface, `surface_unlit` ni surface générique `surface` ;
+les mélanges intermédiaires imbriqués respectent ces mêmes restrictions pour
+chacune de leurs branches. Les poids littéraux 0 et 1 sélectionnent la branche
+entière sans ces restrictions. Les poids finis hors de `[0, 1]` extrapolent :
+le path tracing échantillonne les branches selon la valeur absolue de leurs poids.
+Pour `surface_unlit`, l'émission, l'opacité et la
 transmission RVB sont prises en charge : le raster compose le filtre et l'émission,
 et le path tracing transmet aussi les ombres colorées. Comme dans la sémantique
 GLSL MaterialX, la transmission ne réduit pas l'émission. En raster, les objets

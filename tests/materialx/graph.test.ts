@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  connectedNodeOutputName,
   resolveGraph,
   resolveNodeDefCatalog,
   type MxNode,
@@ -120,6 +121,18 @@ function fakeNode(opts: {
 }
 
 describe('resolveGraph', () => {
+  it('distinguishes document output aliases from named node outputs', () => {
+    const alias = {
+      getOutputString: () => 'document_alias',
+      getConnectedOutput: () => ({ getOutputString: () => 'colour' }),
+      getAttribute: () => '',
+    };
+    expect(connectedNodeOutputName(alias)).toBe('colour');
+    expect(connectedNodeOutputName({ ...alias, getAttribute: name => name === 'nodename' ? 'source' : '' }))
+      .toBe('document_alias');
+    expect(connectedNodeOutputName({ ...alias, getNodeGraphString: () => 'graph' })).toBe('colour');
+  });
+
   it.each([false, true])('expands named multioutput connections independently (reversed: %s)', reverse => {
     const color = fakeNode({ name: 'color', category: 'constant', type: 'color3' });
     const weight = fakeNode({ name: 'weight', category: 'sin', type: 'float' });

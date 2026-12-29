@@ -275,6 +275,18 @@ function activeColorSpace(element: MxElement): string | undefined {
   return undefined;
 }
 
+export function connectedNodeOutputName(input: {
+  getAttribute?(name: string): string;
+  getNodeGraphString?(): string;
+  getOutputString?(): string;
+  getConnectedOutput?(): { getOutputString?(): string } | null;
+}): string | undefined {
+  const graph = nonEmpty(input.getNodeGraphString?.());
+  const connectedOutput = input.getConnectedOutput?.();
+  const viaOutput = graph !== undefined || (connectedOutput != null && !nonEmpty(input.getAttribute?.('nodename')));
+  return nonEmpty(viaOutput ? connectedOutput?.getOutputString?.() : input.getOutputString?.());
+}
+
 function resolveInput(input: MxInput): { resolved: ResolvedInput; connected: MxNode | null } {
   const name = input.getName();
   const type = input.getType();
@@ -310,9 +322,9 @@ function resolveInput(input: MxInput): { resolved: ResolvedInput; connected: MxN
     // interface marker when the binding can't be read (e.g. mocked inputs).
     const iface = input.getInterfaceInput?.() ?? null;
     const ifaceConnected = iface?.getConnectedNode?.() ?? null;
-    if (ifaceConnected) {
+    if (iface && ifaceConnected) {
       connected = ifaceConnected;
-      const output = nonEmpty(iface?.getOutputString?.());
+      const output = connectedNodeOutputName(iface);
       source = output !== undefined
         ? { kind: 'connection', nodeId: ifaceConnected.getNamePath(), output }
         : { kind: 'connection', nodeId: ifaceConnected.getNamePath() };
@@ -327,12 +339,7 @@ function resolveInput(input: MxInput): { resolved: ResolvedInput; connected: MxN
     }
   } else if (connectedNode) {
     connected = connectedNode;
-    // A nodegraph connection names the graph <output>; the upstream node output
-    // (e.g. separate2.outy) is the output string carried by that graph output.
-    const viaGraph = nonEmpty(input.getNodeGraphString?.()) !== undefined;
-    const output = viaGraph
-      ? nonEmpty(input.getConnectedOutput?.()?.getOutputString?.())
-      : nonEmpty(input.getOutputString?.());
+    const output = connectedNodeOutputName(input);
     source = output !== undefined
       ? { kind: 'connection', nodeId: connectedNode.getNamePath(), output }
       : { kind: 'connection', nodeId: connectedNode.getNamePath() };

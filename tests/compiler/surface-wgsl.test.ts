@@ -57,7 +57,7 @@ function emit(graph: ResolvedGraph, sink?: (d: Diagnostic) => void) {
 }
 
 describe('emitLayeredSurface (T055d)', () => {
-  it('selects complete surfaces at constant mix endpoints and rejects other weights', () => {
+  it('selects complete surfaces at endpoints and retains unlit transmission in mixes', () => {
     const graph = surfaceGraph('mix', [
       conn('fg', 'surfaceshader', 'foreground'), conn('bg', 'surfaceshader', 'background'), value('mix', 'float', '0.5'),
     ], [upstream('foreground', 'surface_unlit', 'surfaceshader', [value('transmission', 'float', '0.5')]),
@@ -71,15 +71,21 @@ describe('emitLayeredSurface (T055d)', () => {
       expect(emitLayeredSurface(graph, mixed)).toEqual(emitLayeredSurface(graph, selected));
       expect(emitSurfaceVariant(graph, mixed, 0)).toEqual(emitSurfaceVariant(graph, selected, 0));
     }
-    expect(() => emitLayeredSurface(graph, surface)).toThrow('opaque, non-transmissive branches');
-    expect(() => emitSurfaceVariant(graph, surface, 0)).toThrow('opaque, non-transmissive branches');
+    expect(emitLayeredSurface(graph, surface).features?.unlitTransmission).toBe(true);
+    expect(emitSurfaceVariant(graph, surface, 0).features?.unlitTransmission).toBe(true);
     const dynamic = new Map(surface.inputs);
     dynamic.set('mix', { name: 'mix', type: 'float', source: { kind: 'value', value: [0] }, parameter: 'weight' });
-    expect(() => emitSurfaceVariant(graph, { ...surface, inputs: dynamic }, 0)).toThrow('opaque, non-transmissive branches');
-    dynamic.set('mix', { name: 'mix', type: 'float', source: { kind: 'connection', nodeId: 'mask' } });
-    expect(() => emitLayeredSurface(graph, { ...surface, inputs: dynamic })).toThrow('opaque, non-transmissive branches');
-    dynamic.set('mix', { name: 'mix', type: 'float', source: { kind: 'value', value: [-1] } });
-    expect(() => emitLayeredSurface(graph, { ...surface, inputs: dynamic })).toThrow('weight must be in [0, 1]');
+    expect(emitSurfaceVariant(graph, { ...surface, inputs: dynamic }, 0).features?.unlitTransmission).toBe(true);
+    dynamic.set('mix', { name: 'mix', type: 'float', source: { kind: 'value', value: [Number.NaN] } });
+    expect(() => emitLayeredSurface(graph, { ...surface, inputs: dynamic })).toThrow('weight must be finite');
+  });
+
+  it('rejects intermediate mixes with refractive branches', () => {
+    const graph = surfaceGraph('mix', [
+      conn('fg', 'surfaceshader', 'glass'), conn('bg', 'surfaceshader', 'other'), value('mix', 'float', '0.5'),
+    ], [upstream('glass', 'standard_surface', 'surfaceshader', [value('transmission', 'float', '1')]),
+      upstream('other', 'standard_surface', 'surfaceshader', [])]);
+    expect(() => emitLayeredSurface(graph, resolveSurface(graph)!)).toThrow('refractive transmission');
   });
 
   it('selects nested endpoint mixes', () => {
@@ -129,6 +135,38 @@ describe('emitLayeredSurface (T055d)', () => {
     expect(compute.fnCode).toContain('sin(');
     expect(compute.fnCode).toContain('fn mx_surface_layered_3_fg(');
     expect(compute.fnCode).toContain('fn mx_surface_layered_3_bg(');
+  });
+
+  it('preserves mixed opacity for transparent branches', () => {
+    const root = [conn('fg', 'surfaceshader', 'red'), conn('bg', 'surfaceshader', 'blue'), value('mix', 'float', '0.5')];
+    const transparent = surfaceGraph('mix', root, [
+      upstream('red', 'standard_surface', 'surfaceshader', [value('opacity', 'color3', '0.5,0.5,0.5')]),
+      upstream('blue', 'standard_surface', 'surfaceshader', []),
+    ]);
+    const surface = resolveSurface(transparent)!;
+    expect(emitLayeredSurface(transparent, surface).features?.opaque).toBe(false);
+    const variant = emitSurfaceVariant(transparent, surface, 0);
+    expect(variant.features?.opaque).toBe(false);
+    expect(variant.opacity?.fnCode).toContain('opacity += mx_surface_layered_0_leaf_weight(vary, index) * branch.opacity');
+  });
+
+  it('keeps every opaque branch of a nested mix independent', () => {
+    const root = [conn('fg', 'surfaceshader', 'red'), conn('bg', 'surfaceshader', 'blue'), value('mix', 'float', '0.5')];
+    const nested = surfaceGraph('mix', root, [
+      upstream('red', 'mix', 'surfaceshader', [
+        conn('fg', 'surfaceshader', 'a'), conn('bg', 'surfaceshader', 'b'), value('mix', 'float', '0.5'),
+      ]),
+      upstream('a', 'standard_surface', 'surfaceshader', []),
+      upstream('b', 'standard_surface', 'surfaceshader', []),
+      upstream('blue', 'standard_surface', 'surfaceshader', []),
+    ]);
+    const surface = resolveSurface(nested)!;
+    const raster = emitLayeredSurface(nested, surface);
+    const variant = emitSurfaceVariant(nested, surface, 0);
+    expect(raster.mix?.leafCount).toBe(3);
+    expect(variant.mix?.leafCount).toBe(3);
+    expect(variant.fnCode).toContain('mx_surface_layered_0_fg_leaf_weight(vary, index - 1u)');
+    expect(variant.fnCode).toContain('mx_surface_layered_0_fg_leaf_branch(vary, index - 1u)');
   });
 
   it('emits OpenPBR thin-walled transmission for raster and path tracing', () => {

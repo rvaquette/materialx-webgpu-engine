@@ -182,20 +182,17 @@ fn mx_material_is_mix(matId: u32) -> bool {
     default: { return false; }
   }
 }
-fn mx_eval_material_sample(matId: u32, vary: MxVaryings, choice: f32) -> LayeredClosure {
+struct MxSurfaceMixSample {
+  surface: LayeredClosure,
+  factor: f32,
+};
+fn mx_eval_material_weighted(matId: u32, vary: MxVaryings, choice: f32) -> MxSurfaceMixSample {
   switch matId {
 ${mixed.map(v => `    case ${v.index}u: {
-      let weight = ${v.mix!.weightEntry}(vary);
-      if (!(weight >= 0.0 && weight <= 1.0)) {
-        var invalid: LayeredClosure;
-        invalid.opacity = 1.0;
-        invalid.hasEmission = 1u;
-        invalid.emission = vec3f(bitcast<f32>(0x7fc00000u));
-        return invalid;
-      }
-      return ${v.mix!.branchEntry}(vary, choice < weight);
+      let selected = ${v.mix!.sampleEntry}(vary, choice);
+      return MxSurfaceMixSample(${v.mix!.leafBranchEntry}(vary, u32(selected.x)), selected.y);
     }`).join('\n')}
-    default: { return ${PT_MATERIAL_DISPATCH_ENTRY}(matId, vary); }
+    default: { return MxSurfaceMixSample(${PT_MATERIAL_DISPATCH_ENTRY}(matId, vary), 1.0); }
   }
 }` : '';
   return `${fns ? fns + '\n\n' : ''}fn ${PT_MATERIAL_DISPATCH_ENTRY}(matId: u32, vary: MxVaryings) -> LayeredClosure {\n  switch matId {\n${cases.join('\n')}${cases.length ? '\n' : ''}    default: { return ${PT_MATERIAL_FALLBACK}(matId); }\n  }\n}${sampleDispatcher}`;

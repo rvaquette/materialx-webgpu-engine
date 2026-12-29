@@ -197,6 +197,19 @@ describe('integratePath', () => {
     });
     expect(integratePath(scene, cameraRay, createPcg32(1), { maxBounces: 0 })).toEqual([0.2, 0.4, 0.6]);
   });
+
+  it('preserves the previous MIS density through a mixed null event', () => {
+    let intersections = 0;
+    const scene = makeScene({
+      intersect: () => intersections++ < 2 ? { position: [0, 0, 0], normal: [0, 0, 1] } : null,
+      environment: () => [1, 1, 1],
+      environmentPdf: () => 0.5,
+      sampleBsdf: () => intersections === 1
+        ? { direction: [0, 0, 1], value: [0.5, 0.5, 0.5], pdf: 0.5 }
+        : { direction: [0, 0, 1], value: [0.2, 0.4, 0.6], pdf: 1, nullEvent: true },
+    });
+    expect(integratePath(scene, cameraRay, createPcg32(1), { maxBounces: 1 })).toEqual([0.1, 0.2, 0.3]);
+  });
 });
 
 describe('integratePath MIS on a surface light (T057e)', () => {

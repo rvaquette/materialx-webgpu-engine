@@ -46,6 +46,73 @@ test('preserves MaterialX names and XML namespaces without accepting malformed X
   expect(result.unboundInclude).toBe(true);
 });
 
+test('rouvre le graphe simple_hair après restauration du panneau', async ({ baseURL }) => {
+  test.setTimeout(180_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await page.route('**/workbench-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto(`${baseURL}/workbench-blank`);
+    await page.evaluate(async () => {
+      const path = '/src/ui/workbench.ts';
+      const { Workbench } = await import(path) as typeof import('../../src/ui/workbench.ts');
+      const host = document.createElement('div');
+      document.body.append(host);
+      const workbench = new Workbench(host, [
+        { id: 'view', title: 'View', create: () => document.createElement('div'), placement: { direction: 'within' } },
+        { id: 'graph', title: 'Material graph', create: () => document.createElement('div'), placement: { direction: 'right' } },
+      ]);
+      workbench.show('view');
+      workbench.show('graph');
+      localStorage.setItem('materialx-webgpu-engine.workbench.v1', JSON.stringify(workbench.api.toJSON()));
+    });
+    const entry = './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=pbrlib%2Fsurfaceshader%2Fchiang_hair_surfaceshader.mtlx&material=simple_hair_default';
+    await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
+    await page.locator('#mobile-object-select').selectOption('/World/Geometry/Preview_Mesh');
+    await openRenderView(page);
+    await page.locator('#view-material-graph').tap();
+    await expect(page.locator('#material-graph .mx-node-graph')).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('charge les sorties multioutput du document sur la shader ball', async ({ baseURL }) => {
+  test.setTimeout(240_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await page.goto(`${baseURL}/?backend=raster&res=128`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
+    const select = page.locator('#mobile-scene-select');
+    for (const material of ['multioutput_test5', 'multioutput_test6']) {
+      const label = `MaterialX TestSuite - pbrlib/multioutput/multioutput.mtlx - ${material}`;
+      const entry = await select.locator('option', { hasText: label }).getAttribute('value');
+      expect(entry).toBeTruthy();
+      await select.selectOption({ label });
+      await expect.poll(() => page.evaluate(() => {
+        return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
+      }), { timeout: 90_000 }).toBe(entry);
+      await expect(page.locator('#view')).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
+      await expect(page.locator('#shader-messages')).toBeEmpty();
+      await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('charge un matériau TestSuite sur la shader ball depuis le sélecteur de scènes', async ({ baseURL }) => {
   test.setTimeout(360_000);
   const browser = await chromium.launch({

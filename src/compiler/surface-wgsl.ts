@@ -199,6 +199,8 @@ export interface SurfaceFeatures {
   exactConductor?: boolean;
   coat: boolean;
   transmission: boolean;
+  /** A reachable surface_unlit branch can transmit light without refraction. */
+  unlitTransmission?: boolean;
   dispersion: boolean;
   thinFilm: boolean;
   /** MX_LOBE_* kinds of the lobes whose weight may be non-zero. */
@@ -230,7 +232,16 @@ export interface LayeredSurfaceModule {
   lighting?: { group: number; binding: number };
   /** Absent for hand-built modules: hosts must then assume every feature. */
   features?: SurfaceFeatures;
-  mix?: { branchEntry: string; weightEntry: string };
+  mix?: SurfaceMixFunctions;
+}
+
+interface SurfaceMixFunctions {
+  branchEntry: string;
+  weightEntry: string;
+  leafBranchEntry: string;
+  leafWeightEntry: string;
+  sampleEntry: string;
+  leafCount: number;
 }
 
 /** Build the WGSL expression helpers for one surface. `s`/`col` resolve an input
@@ -1332,7 +1343,7 @@ interface SurfaceFnParts {
   features: SurfaceFeatures;
   lobeCount: number;
   opacity?: SurfaceOpacityFn;
-  mix?: { branchEntry: string; weightEntry: string };
+  mix?: SurfaceMixFunctions;
 }
 
 /** Resolve only mix endpoints that select an entire branch without blending it. */
@@ -1385,6 +1396,9 @@ function buildSurfaceFn(
     if (constant !== 0 && constant !== 1) {
       return buildMixedSurfaceFn(graph, surface, entryName, sink, handlePrefix, computeStage, pruneInactiveLobes, opacityEntryName);
     }
+    if (!surface.mix) throw new Error('Surface mix has no resolved branches.');
+    return buildSurfaceFn(graph, constant === 1 ? surface.mix.foreground : surface.mix.background,
+      entryName, sink, handlePrefix, computeStage, pruneInactiveLobes, opacityEntryName);
   }
   surface = selectedGpuSurface(graph, surface, sink);
   if (surface.family === 'surface') {
@@ -1441,6 +1455,7 @@ function buildSurfaceFn(
     exactConductor: lobes.some(lobe => lobe.active !== false && lobe.kind === 'conductor' && lobe.conductorEta !== undefined),
     coat: fam.coat !== undefined,
     transmission,
+    unlitTransmission: surface.family === 'surface_unlit' && transmission,
     dispersion: transmission && (fam.dispersion ?? lobes.some((lobe) => lobe.kind === 'dielectric_transmission' && lobe.dispersion !== undefined)),
     thinFilm: fam.thinFilm !== undefined,
     lobeKinds: [...new Set(lobes.filter((lobe) => lobe.active !== false).map((lobe) => LOBE_KIND_NUM[lobe.kind]))],
@@ -1475,47 +1490,90 @@ function buildMixedSurfaceFn(
   if (!surface.mix) throw new Error('Surface mix has no resolved branches.');
   const input = surface.inputs.get('mix');
   if (!input || input.type !== 'float') throw new Error('GPU surface mix requires a float weight.');
-  if (surface.mix.foreground.family === 'mix' || surface.mix.background.family === 'mix') {
-    throw new Error('GPU surface mix does not yet support nested non-endpoint mixes.');
-  }
   const weightSource = input.source;
   if ((weightSource.kind === 'value' || weightSource.kind === 'default')
-    && input.parameter === undefined && (weightSource.value[0] === undefined || !Number.isFinite(weightSource.value[0])
-      || weightSource.value[0] < 0 || weightSource.value[0] > 1)) {
-    throw new Error('GPU surface mix weight must be in [0, 1].');
+    && input.parameter === undefined && (weightSource.value[0] === undefined || !Number.isFinite(weightSource.value[0]))) {
+    throw new Error('GPU surface mix weight must be finite.');
   }
-  const fg = buildSurfaceFn(graph, surface.mix.foreground, `${entryName}_fg`, sink, `${handlePrefix}fg_`, computeStage, pruneInactiveLobes);
-  const bg = buildSurfaceFn(graph, surface.mix.background, `${entryName}_bg`, sink, `${handlePrefix}bg_`, computeStage, pruneInactiveLobes);
+  const strictSink: DiagnosticSink = diagnostic => {
+    sink(diagnostic);
+    if (diagnostic.level === 'warning' || diagnostic.level === 'error') {
+      throw new Error(`Unsupported GPU surface mix input: ${diagnostic.message}`);
+    }
+  };
+  const fg = buildSurfaceFn(graph, surface.mix.foreground, `${entryName}_fg`, strictSink, `${handlePrefix}fg_`, computeStage, pruneInactiveLobes);
+  const bg = buildSurfaceFn(graph, surface.mix.background, `${entryName}_bg`, strictSink, `${handlePrefix}bg_`, computeStage, pruneInactiveLobes);
   for (const branch of [fg, bg]) {
-    if (!branch.features.opaque || branch.features.transmission || branch.features.spatialSubsurface
-      || branch.family === 'surface_unlit' || branch.features.lobeKinds.includes(7)) {
-      throw new Error('GPU surface mix currently requires opaque, non-transmissive branches without subsurface or unlit transport.');
+    if (branch.family === 'surface') throw new Error('GPU surface mix does not yet support generic surface branches.');
+    if ((branch.features.transmission && !branch.features.unlitTransmission) || branch.features.spatialSubsurface
+      || branch.features.lobeKinds.includes(7)) {
+      throw new Error('GPU surface mix currently requires branches without refractive transmission or subsurface transport.');
     }
   }
   const builder = new IrModuleBuilder();
-  const lowered = lowerSurfaceInputsToIr(graph, surface, builder, sink);
+  const lowered = lowerSurfaceInputsToIr(graph, surface, builder, strictSink);
   const weight = lowered.inputs.get('mix');
   if (!weight) throw new Error('GPU surface mix has no weight expression.');
   builder.output({ name: weight, type: FLOAT, ref: weight });
   const exprs = lowerExprs(builder.build(), `${handlePrefix}weight_`, computeStage);
   const weightEntry = `${entryName}_weight`;
   const branchEntry = `${entryName}_branch`;
+  const leafWeightEntry = `${entryName}_leaf_weight`;
+  const leafBranchEntry = `${entryName}_leaf_branch`;
+  const sampleEntry = `${entryName}_sample`;
+  const bgCount = bg.mix?.leafCount ?? 1;
+  const fgCount = fg.mix?.leafCount ?? 1;
+  const childWeight = (branch: SurfaceFnParts, index: string) => branch.mix
+    ? `${branch.mix.leafWeightEntry}(vary, ${index})` : '1.0';
+  const childBranch = (branch: SurfaceFnParts, index: string) => branch.mix
+    ? `${branch.mix.leafBranchEntry}(vary, ${index})` : `${branch.fnName}(vary)`;
+  const childSample = (branch: SurfaceFnParts, choice: string) => branch.mix
+    ? `${branch.mix.sampleEntry}(vary, ${choice})` : 'vec2f(0.0, 1.0)';
   const fnCode = [
     fg.fnCode, bg.fnCode,
     `fn ${weightEntry}(vary: MxVaryings) -> f32 {\n${exprs.body.join('\n')}\n  return ${weight};\n}`,
     `fn ${branchEntry}(vary: MxVaryings, foreground: bool) -> LayeredClosure {\n  if (foreground) { return ${fg.fnName}(vary); }\n  return ${bg.fnName}(vary);\n}`,
+    `fn ${leafWeightEntry}(vary: MxVaryings, index: u32) -> f32 {
+  let weight = ${weightEntry}(vary);
+  if (index < ${bgCount}u) { return (1.0 - weight) * ${childWeight(bg, 'index')}; }
+  return weight * ${childWeight(fg, `index - ${bgCount}u`)};
+}`,
+    `fn ${leafBranchEntry}(vary: MxVaryings, index: u32) -> LayeredClosure {
+  if (index < ${bgCount}u) { return ${childBranch(bg, 'index')}; }
+  return ${childBranch(fg, `index - ${bgCount}u`)};
+}`,
+    `fn ${sampleEntry}(vary: MxVaryings, choice: f32) -> vec2f {
+  let weight = ${weightEntry}(vary);
+  let bgWeight = 1.0 - weight;
+  let largest = max(abs(weight), abs(bgWeight));
+  let fgMagnitude = abs(weight) / largest;
+  let bgMagnitude = abs(bgWeight) / largest;
+  let total = fgMagnitude + bgMagnitude;
+  let bgProbability = bgMagnitude / total;
+  let sampleChoice = min(choice, 0.99999994);
+  if (sampleChoice < bgProbability) {
+    let child = ${childSample(bg, 'sampleChoice / bgProbability')};
+    return vec2f(child.x, child.y * select(-largest * total, largest * total, bgWeight >= 0.0));
+  }
+  let child = ${childSample(fg, '(sampleChoice - bgProbability) / (1.0 - bgProbability)')};
+  return vec2f(child.x + ${bgCount}.0, child.y * select(-largest * total, largest * total, weight >= 0.0));
+}`,
     `fn ${entryName}(vary: MxVaryings) -> LayeredClosure { return ${bg.fnName}(vary); }`,
   ].join('\n\n');
   const features: SurfaceFeatures = {
-    opaque: true, coat: fg.features.coat || bg.features.coat, fuzz: fg.features.fuzz !== false || bg.features.fuzz !== false,
+    opaque: fg.features.opaque === true && bg.features.opaque === true,
+    coat: fg.features.coat || bg.features.coat, fuzz: fg.features.fuzz !== false || bg.features.fuzz !== false,
     exactConductor: fg.features.exactConductor !== false || bg.features.exactConductor !== false,
-    transmission: false, dispersion: false, thinFilm: fg.features.thinFilm || bg.features.thinFilm,
+    transmission: fg.features.transmission || bg.features.transmission,
+    unlitTransmission: fg.features.unlitTransmission === true || bg.features.unlitTransmission === true,
+    dispersion: false, thinFilm: fg.features.thinFilm || bg.features.thinFilm,
     lobeKinds: [...new Set([...fg.features.lobeKinds, ...bg.features.lobeKinds])], spatialSubsurface: false,
   };
   const textures = [...fg.textures, ...bg.textures, ...exprs.textures].map((binding, i) => ({ ...binding, binding: i }));
   const samplers = [...fg.samplers, ...bg.samplers, ...exprs.samplers].map((binding, i) => ({ ...binding, binding: i }));
   return {
-    fnName: entryName, fnCode, family: 'mix', mix: { branchEntry, weightEntry }, features,
+    fnName: entryName, fnCode, family: 'mix',
+    mix: { branchEntry, weightEntry, leafBranchEntry, leafWeightEntry, sampleEntry, leafCount: bgCount + fgCount }, features,
     lobeCount: Math.max(fg.lobeCount, bg.lobeCount),
     preludes: [...new Set([...fg.preludes, ...bg.preludes, ...exprs.preludes])],
     uniforms: [...fg.uniforms, ...bg.uniforms, ...exprs.uniforms], textures, samplers,
@@ -1523,7 +1581,16 @@ function buildMixedSurfaceFn(
     extraInputs: new Map([...fg.extraInputs, ...bg.extraInputs, ...exprs.extraInputs]),
     usesLighting: fg.usesLighting || bg.usesLighting || exprs.usesLighting,
     ...(opacityEntryName ? { opacity: {
-      fnName: opacityEntryName, fnCode: `fn ${opacityEntryName}(vary: MxVaryings) -> f32 { return 1.0; }`, readsVaryings: false,
+      fnName: opacityEntryName, fnCode: features.opaque
+        ? `fn ${opacityEntryName}(vary: MxVaryings) -> f32 { return 1.0; }`
+        : `fn ${opacityEntryName}(vary: MxVaryings) -> f32 {
+  var opacity = 0.0;
+  for (var index = 0u; index < ${bgCount + fgCount}u; index++) {
+    let branch = ${leafBranchEntry}(vary, index);
+    opacity += ${leafWeightEntry}(vary, index) * branch.opacity;
+  }
+  return clamp(opacity, 0.0, 1.0);
+}`, readsVaryings: !features.opaque,
     } } : {}),
   };
 }
@@ -1623,7 +1690,7 @@ export interface SurfaceVariantModule {
   features?: SurfaceFeatures;
   /** Opacity-only evaluator; absent for hand-built modules (dispatch then reads the full closure). */
   opacity?: SurfaceOpacityFn;
-  mix?: { branchEntry: string; weightEntry: string };
+  mix?: SurfaceMixFunctions;
 }
 
 /** Lower a resolved surface to a megakernel variant keyed by its scene material
