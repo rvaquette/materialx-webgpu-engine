@@ -119,6 +119,9 @@ describe('MIS heuristics', () => {
 });
 
 describe('russianRoulette', () => {
+  it('uses absolute throughput for signed surface mixtures', () => {
+    expect(russianRoulette([-0.5, 0, 0], 0.4)).toEqual({ survive: true, scale: 2 });
+  });
   it('survives below the survival probability and compensates throughput', () => {
     expect(russianRoulette([0.5, 0.5, 0.5], 0.4)).toEqual({ survive: true, scale: 2 });
     expect(russianRoulette([0.5, 0.5, 0.5], 0.6)).toEqual({ survive: false, scale: 0 });
@@ -171,6 +174,28 @@ describe('integratePath', () => {
     const result = integratePath(scene, cameraRay, createPcg32(1));
     expect(result[0]).toBeCloseTo(expected);
     expect(result[1]).toBeCloseTo(expected);
+  });
+
+  it('applies colored shadow transmittance to direct surface lighting', () => {
+    const hit: SurfaceHit = { position: [0, 0, 0], normal: [0, 0, 1] };
+    const scene = makeScene({
+      intersect: () => hit,
+      sampleLight: () => ({ direction: [0, 0, 1], radiance: [1, 1, 1], pdf: 1, distance: 10 }),
+      transmittance: () => [0.2, 0.4, 0.6],
+      evalBsdf: () => ({ value: [1, 1, 1], pdf: 0 }),
+      sampleBsdf: () => null,
+    });
+    expect(integratePath(scene, cameraRay, createPcg32(1))).toEqual([0.2, 0.4, 0.6]);
+  });
+
+  it('continues a mixed straight-through null event without consuming a bounce', () => {
+    let intersections = 0;
+    const scene = makeScene({
+      intersect: () => intersections++ === 0 ? { position: [0, 0, 0], normal: [0, 0, 1] } : null,
+      environment: () => [1, 1, 1],
+      sampleBsdf: () => ({ direction: [0, 0, -1], value: [0.2, 0.4, 0.6], pdf: 1, nullEvent: true }),
+    });
+    expect(integratePath(scene, cameraRay, createPcg32(1), { maxBounces: 0 })).toEqual([0.2, 0.4, 0.6]);
   });
 });
 

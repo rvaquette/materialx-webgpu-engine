@@ -120,6 +120,79 @@ function fakeNode(opts: {
 }
 
 describe('resolveGraph', () => {
+  it.each([false, true])('expands named multioutput connections independently (reversed: %s)', reverse => {
+    const color = fakeNode({ name: 'color', category: 'constant', type: 'color3' });
+    const weight = fakeNode({ name: 'weight', category: 'sin', type: 'float' });
+    const output = (name: string, type: string, node: FakeNode): MxOutput => ({
+      getName: () => name, getNamePath: () => `/impl/multi/${name}`, getType: () => type,
+      getConnectedNode: () => node, validate: () => true, delete: () => {},
+    });
+    const outputs = [output('color', 'color3', color), output('weight', 'float', weight)];
+    if (reverse) outputs.reverse();
+    const impl = { ...fakeImpl('nodegraph', { name: 'multi' }), getOutputs: () => outputs };
+    const source = fakeNode({ name: 'source', category: 'custom', type: 'multioutput',
+      nodeDef: fakeNodeDef({ name: 'ND_multi', nodeString: 'custom', type: 'multioutput', impl }) });
+    const surface = fakeNode({ name: 'surface', category: 'standard_surface', type: 'surfaceshader', inputs: [
+      fakeInput({ name: 'base_color', type: 'color3', connected: source, output: 'color' }),
+      fakeInput({ name: 'specular', type: 'float', connected: source, output: 'weight' }),
+    ] });
+    const graph = resolveGraph({
+      roots: [{ name: 'surfaceshader', type: 'surfaceshader', node: surface }],
+      expandValue: node => node.type === 'multioutput', onDiagnostic: () => {},
+    });
+    expect(graph.nodes.has('/mat/source')).toBe(false);
+    expect(graph.nodes.get('/mat/surface')?.inputs.map(input => input.source)).toEqual([
+      { kind: 'connection', nodeId: '/mat/source//mat/color' },
+      { kind: 'connection', nodeId: '/mat/source//mat/weight' },
+    ]);
+  });
+
+  it('rejects missing and incorrectly typed multioutput connections', () => {
+    const inner = fakeNode({ name: 'inner', category: 'constant', type: 'float' });
+    const impl = { ...fakeImpl('nodegraph', { name: 'multi' }), getOutputs: (): MxOutput[] => [{
+      getName: () => 'weight', getNamePath: () => '/impl/multi/weight', getType: () => 'float',
+      getConnectedNode: () => inner, validate: () => true, delete: () => {},
+    }] };
+    const source = fakeNode({ name: 'source', category: 'custom', type: 'multioutput',
+      nodeDef: fakeNodeDef({ name: 'ND_multi', nodeString: 'custom', type: 'multioutput', impl }) });
+    const resolve = (output: string, type: string) => {
+      const surface = fakeNode({ name: 'surface', category: 'standard_surface', type: 'surfaceshader',
+        inputs: [fakeInput({ name: 'base_color', type, connected: source, output })] });
+      return resolveGraph({ roots: [{ name: 'surfaceshader', type: 'surfaceshader', node: surface }],
+        expandValue: node => node.type === 'multioutput', onDiagnostic: () => {} });
+    };
+    expect(() => resolve('missing', 'float')).toThrow("no unique output 'missing'");
+    expect(() => resolve('weight', 'color3')).toThrow("has type 'float', expected 'color3'");
+  });
+
+  it('resolves named outputs through nested nodegraphs without requiring unused outputs', () => {
+    const leaf = fakeNode({ name: 'leaf', category: 'constant', type: 'float' });
+    const innerImpl = { ...fakeImpl('nodegraph', { name: 'inner' }), getOutputs: (): MxOutput[] => [{
+      getName: () => 'weight', getNamePath: () => '/impl/inner/weight', getType: () => 'float',
+      getConnectedNode: () => leaf, validate: () => true, delete: () => {},
+    }] };
+    const inner = fakeNode({ name: 'inner', category: 'inner', type: 'multioutput',
+      nodeDef: fakeNodeDef({ name: 'ND_inner', nodeString: 'inner', type: 'multioutput', impl: innerImpl }) });
+    const outerImpl = { ...fakeImpl('nodegraph', { name: 'outer' }), getOutputs: (): MxOutput[] => [{
+      getName: () => 'value', getNamePath: () => '/impl/outer/value', getType: () => 'float',
+      getConnectedNode: () => inner, getOutputString: () => 'weight', validate: () => true, delete: () => {},
+    }, {
+      getName: () => 'unused', getNamePath: () => '/impl/outer/unused', getType: () => 'color3',
+      getConnectedNode: () => null, validate: () => true, delete: () => {},
+    }] };
+    const outer = fakeNode({ name: 'outer', category: 'outer', type: 'multioutput',
+      nodeDef: fakeNodeDef({ name: 'ND_outer', nodeString: 'outer', type: 'multioutput', impl: outerImpl }) });
+    const surface = fakeNode({ name: 'surface', category: 'standard_surface', type: 'surfaceshader',
+      inputs: [fakeInput({ name: 'specular', type: 'float', connected: outer, output: 'value' })] });
+    const graph = resolveGraph({ roots: [{ name: 'surfaceshader', type: 'surfaceshader', node: surface }],
+      expandValue: node => node.type === 'multioutput', onDiagnostic: () => {} });
+    const source = graph.nodes.get('/mat/surface')!.inputs[0]!.source;
+    expect(source.kind).toBe('connection');
+    if (source.kind !== 'connection') throw new Error('Missing output connection');
+    expect(graph.nodes.get(source.nodeId)?.category).toBe('constant');
+    expect(source.output).toBeUndefined();
+  });
+
   it('expands single-output value nodegraphs and keeps instance bindings and connections', () => {
     const inner = fakeNode({ name: 'add', category: 'add', type: 'float',
       inputs: [fakeInput({ name: 'in1', type: 'float', interfaceName: 'gain' })] });

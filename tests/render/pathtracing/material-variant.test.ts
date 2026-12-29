@@ -88,6 +88,22 @@ describe('emitSurfaceVariant (T057g)', () => {
 });
 
 describe('buildMaterialDispatch (T057g)', () => {
+  it('refreshes cached mix branches when editor graph nodes change in place', () => {
+    const graph = surfaceGraph('mix', [
+      conn('fg', 'surfaceshader', 'front'), conn('bg', 'surfaceshader', 'back'), value('mix', 'float', '1'),
+    ], [upstream('front', 'surface_unlit', 'surfaceshader', [value('transmission', 'float', '0.1')]),
+      upstream('back', 'standard_surface', 'surfaceshader', [])]);
+    const item = source(0, graph);
+    const cache: PtMaterialVariantCache = new Map();
+    const before = buildMaterialDispatch([item], cache);
+    (graph.nodes as Map<string, ResolvedNode>).set('front',
+      upstream('front', 'surface_unlit', 'surfaceshader', [value('transmission', 'float', '0.8')]));
+    const after = buildMaterialDispatch([item], cache);
+    expect(before.dispatcherWgsl).toContain('0.1');
+    expect(after.dispatcherWgsl).toContain('0.8');
+    expect(after.variants[0]!.family).toBe('surface_unlit');
+  });
+
   it('reuses unchanged variants without retaining aliases from the previous texture registry', () => {
     const first = source(0, texturedBaseColor('shared.png'));
     const second = source(1, texturedBaseColor('shared.png'));

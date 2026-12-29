@@ -59,7 +59,7 @@ export interface ScriptEditorOptions {
   /** Layout element the panel is docked in (as its last child); without it the panel floats over the page. */
   dock?: HTMLElement | null;
   /** Dockable workbench hosting the editor as its « script » panel (instead of `dock`). */
-  workbench?: Pick<Workbench, 'register' | 'show' | 'hide' | 'isVisible' | 'onVisibilityChange'>;
+  workbench?: Pick<Workbench, 'register' | 'show' | 'hide' | 'isVisible' | 'isPanelShown' | 'onVisibilityChange'>;
 }
 
 export const DEFAULT_SCRIPT = `// Matériau procédural : un bruit fractal mélange deux couleurs.
@@ -461,7 +461,7 @@ export function attachScriptEditor(toolbar: HTMLElement | null, options: ScriptE
     refreshSelection() { createdEditor?.refreshSelectionActions(); },
     async toggle(visible) {
       if (workbench) {
-        const show = visible ?? !workbench.isVisible('script');
+        const show = visible ?? !workbench.isPanelShown('script');
         if (show) {
           workbench.show('script');
           (await attachment.editor).focus();

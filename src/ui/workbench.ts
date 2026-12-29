@@ -162,6 +162,7 @@ export class Workbench {
   #restoring = false;
   #rebuilding = false;
   #defaultLayout = false;
+  #multiWindow = false;
   #compact: { desktop: SerializedDockview; selected: string } | undefined;
 
   constructor(host: HTMLElement, panels: readonly WorkbenchPanel[]) {
@@ -257,6 +258,10 @@ export class Workbench {
     return this.api.getPanel(id) !== undefined;
   }
 
+  isPanelShown(id: string): boolean {
+    return this.api.getPanel(id)?.api.isVisible ?? false;
+  }
+
   show(id: string, focus = true): void {
     if (this.#compact) {
       this.showCompact(id);
@@ -277,7 +282,13 @@ export class Workbench {
       this.#pending.set(id, placement);
       return;
     }
-    const { direction, reference = 'view', size } = placement ?? spec.placement;
+    const otherEditor = id === 'graph' ? 'script' : id === 'script' ? 'graph' : undefined;
+    const editorPlacement: PanelPlacement | undefined = this.#multiWindow && otherEditor && this.isVisible(otherEditor)
+      ? { direction: 'within', reference: otherEditor } : undefined;
+    const viewAnchor = this.isVisible('script') ? 'script' : this.isVisible('graph') ? 'graph' : undefined;
+    const viewPlacement: PanelPlacement | undefined = this.#multiWindow && id === 'view' && viewAnchor
+      ? { direction: 'left', reference: viewAnchor, size: Math.floor(this.api.width / 2) } : undefined;
+    const { direction, reference = 'view', size } = placement ?? editorPlacement ?? viewPlacement ?? spec.placement;
     if (reference !== id && this.#pending.has(reference)) {
       this.#pending.set(id, placement);
       return;
@@ -337,6 +348,24 @@ export class Workbench {
     this.#replaceLayout([...this.#panels.values()].filter(panel => panel.visible).map(panel => ({ id: panel.id })));
   }
 
+  /** Switch between the single-panel workspace and a render/editor split. */
+  setMultiWindowMode(enabled: boolean): void {
+    if (enabled === this.#multiWindow) return;
+    if (enabled) {
+      const editor = this.isVisible('graph') ? 'graph' : 'script';
+      this.#multiWindow = true;
+      this.#compact = undefined;
+      this.#defaultLayout = false;
+      this.#replaceLayout([
+        { id: 'view' },
+        { id: editor, placement: { direction: 'right', size: Math.floor(this.api.width / 2) } },
+      ]);
+    } else {
+      this.#multiWindow = false;
+      this.setCompactMode(true);
+    }
+  }
+
   #replaceLayout(panels: readonly { id: string; placement?: PanelPlacement }[]): void {
     this.#pending.clear();
     this.#hiddenPending.clear();
@@ -370,6 +399,10 @@ export class Workbench {
 
   /** Show a single maximized panel in compact mode, waiting for late registration if necessary. */
   showCompact(id: string): void {
+    if (this.#multiWindow) {
+      this.show(id);
+      return;
+    }
     if (!this.#compact) this.setCompactMode(true);
     this.#compact!.selected = id;
     if (this.api.panels.length === 1 && this.isVisible(id) && this.api.getPanel(id)!.group.api.isMaximized()) return;

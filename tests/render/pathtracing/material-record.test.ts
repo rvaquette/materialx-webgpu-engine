@@ -32,6 +32,12 @@ function expectLobesClose(a: LayeredClosure, b: LayeredClosure): void {
 }
 
 describe('T057b material-record codec', () => {
+  it('rejects mixed closures instead of silently packing an empty material', () => {
+    const branch = { opacity: 1, lobes: [] };
+    expect(() => packLayeredMaterial({ ...branch, mix: { foreground: branch, background: branch, weight: 0.5 } }))
+      .toThrow('Surface mixtures cannot be stored in a flat material record');
+  });
+
   it('round-trips unlit transmission without interpreting its tint as a coat', () => {
     const closure: LayeredClosure = { opacity: 0.5, lobes: [], unlitTransmission: [0.2, 0.5, 0.8] };
     const decoded = unpackLayeredMaterial(packLayeredMaterial(closure));

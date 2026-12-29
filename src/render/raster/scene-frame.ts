@@ -186,7 +186,9 @@ function passFor(material: MaterialResource | undefined, surface: RasterSurface)
     && !(resolved.family === 'gltf_pbr'
       && (modeSource?.kind === 'value' || modeSource?.kind === 'default')
       && modeSource.value[0] === 0);
-  const transparent = resolved !== undefined && (alphaConnected || surfaceGraphToLayered(resolved).opacity < 1);
+  const transparent = resolved?.family === 'mix'
+    ? material?.surfaceModule?.features?.opaque !== true
+    : resolved !== undefined && (alphaConnected || surfaceGraphToLayered(resolved).opacity < 1);
   return transmits || transparent || (!fullyMetallic && surface.transmission > 0) ? 'transmission' : 'opaque';
 }
 

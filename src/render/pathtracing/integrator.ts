@@ -20,6 +20,7 @@ const scale = (a: V, s: number): V => [a[0] * s, a[1] * s, a[2] * s];
 const neg = (a: V): V => [-a[0], -a[1], -a[2]];
 const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const maxComponent = (a: V): number => Math.max(a[0], a[1], a[2]);
+const maxAbsComponent = (a: V): number => Math.max(Math.abs(a[0]), Math.abs(a[1]), Math.abs(a[2]));
 const distanceBetween = (a: V, b: V): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /**
@@ -65,11 +66,11 @@ export interface RouletteDecision {
 
 /**
  * Unbiased Russian-roulette decision from the current throughput. Survival
- * probability is the largest throughput channel clamped to [0,0.95]; survivors
+ * probability is the largest absolute throughput channel clamped to [0,0.95]; survivors
  * are scaled by 1/q so the estimator stays unbiased.
  */
 export function russianRoulette(throughput: Vec3, u: number): RouletteDecision {
-  const q = Math.min(Math.max(maxComponent(throughput), 0), 0.95);
+  const q = Math.min(maxAbsComponent(throughput), 0.95);
   if (q <= 0 || u >= q) return { survive: false, scale: 0 };
   return { survive: true, scale: 1 / q };
 }
@@ -138,6 +139,8 @@ export interface BsdfSample {
   specular?: boolean;
   /** The sampled direction crossed the surface (refraction/transmission), toggling the active medium. */
   transmission?: boolean;
+  /** Straight-through null event; does not consume a bounce or cross a medium boundary. */
+  nullEvent?: boolean;
 }
 
 export interface LightSample {
@@ -269,7 +272,7 @@ export function integratePath(
           const ls = scene.sampleLight({ position: point, normal: wo }, rng);
           if (ls && ls.pdf > 0) {
             const tr = scene.transmittance(point, ls.direction, ls.distance, rng);
-            if (maxComponent(tr) > 0) {
+            if (maxAbsComponent(tr) > 0) {
               const phase = phaseHG(dot(wo, ls.direction), g);
               const contrib = scale(mul(tr, ls.radiance), phase / ls.pdf);
               radiance = add(radiance, mul(beta, contrib));
@@ -346,7 +349,7 @@ export function integratePath(
           }
           subsurfaceEvents++;
         } else {
-          if (bounces >= maxBounces) break;
+                if (bounces >= maxBounces) break;
           bounces++;
         }
         continue;
@@ -368,12 +371,19 @@ export function integratePath(
     }
     if (hit.unlitTransmission) {
       beta = mul(beta, hit.unlitTransmission);
-      if (maxComponent(beta) <= 0) break;
+      if (maxAbsComponent(beta) === 0) break;
       ray = { origin: add(hit.position, scale(ray.direction, 1e-4)), direction: ray.direction };
       continue;
     }
     if (subsurfaceExit && subsurfaceMode === 1) break;
-    if (bounces >= maxBounces) break;
+    if (bounces >= maxBounces) {
+      const nullSample = scene.sampleBsdf(hit, neg(ray.direction), rng);
+      if (!nullSample?.nullEvent || nullSample.pdf <= 0) break;
+      beta = mul(beta, scale(nullSample.value, Math.abs(dot(hit.normal, nullSample.direction)) / nullSample.pdf));
+      if (maxAbsComponent(beta) === 0) break;
+      ray = { origin: add(hit.position, scale(nullSample.direction, 1e-4)), direction: nullSample.direction };
+      continue;
+    }
 
     let wo = neg(ray.direction);
     let directLighting = !subsurfaceExit || subsurfaceMode === 2;
@@ -389,12 +399,14 @@ export function integratePath(
     }
 
     const ls = directLighting ? scene.sampleLight(hit, rng) : null;
-    if (ls && ls.pdf > 0 && !scene.occluded(hit.position, ls.direction, ls.distance)) {
+    if (ls && ls.pdf > 0) {
+      const tr = scene.transmittance?.(hit.position, ls.direction, ls.distance, rng)
+        ?? (scene.occluded(hit.position, ls.direction, ls.distance) ? [0, 0, 0] : [1, 1, 1]);
       const { value: f, pdf: scatterPdf } = scene.evalBsdf(hit, wo, ls.direction);
-      if (maxComponent(f) > 0) {
+      if (maxAbsComponent(f) > 0 && maxAbsComponent(tr) > 0) {
         const cosTheta = Math.abs(dot(hit.normal, ls.direction));
         const w = powerHeuristic(1, ls.pdf, 1, scatterPdf);
-        const contrib = scale(mul(f, ls.radiance), (w * cosTheta) / ls.pdf);
+        const contrib = scale(mul(mul(f, ls.radiance), tr), (w * cosTheta) / ls.pdf);
         radiance = add(radiance, mul(beta, contrib));
       }
     }
@@ -413,6 +425,11 @@ export function integratePath(
     if (!bs || bs.pdf <= 0) break;
     const cosScatter = Math.abs(dot(hit.normal, bs.direction));
     beta = mul(beta, scale(bs.value, cosScatter / bs.pdf));
+    if (bs.nullEvent) {
+      if (maxAbsComponent(beta) === 0) break;
+      ray = { origin: add(hit.position, scale(bs.direction, 1e-4)), direction: bs.direction };
+      continue;
+    }
     bsdfPdf = bs.pdf;
     specularBounce = !directLighting || (bs.specular ?? false);
     volumeEmissionNee = scene.sampleVolumeLight !== undefined && !specularBounce;

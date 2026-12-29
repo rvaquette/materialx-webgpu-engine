@@ -3,8 +3,13 @@
 Le viewer permet de créer un matériau MaterialX avec un script JavaScript
 minimal. Ouvrir l'éditeur avec la touche **F2** ou depuis le graphe de scène.
 Sur ordinateur comme sur téléphone, une seule icône **Scene / Project** ouvre
-directement le panneau de scène, sans menu déroulant. Un seul panneau est
-visible à la fois, sans onglet d'ancrage ni bouton de fermeture.
+directement le panneau de scène, sans menu déroulant. Par défaut, un seul panneau
+est visible à la fois. Le bouton **Split workspace** active un espace partagé :
+le rendu reste à gauche et le script à droite. Depuis le rendu, sélectionner un
+objet puis ouvrir **Material graph** affiche son graphe à côté du rendu ; les
+onglets permettent de revenir au script. Les séparateurs redimensionnent les
+panneaux, dont les onglets peuvent être déplacés ou détachés. Un second clic sur
+**Split workspace** revient à l'affichage d'un seul panneau.
 Les fonctions complémentaires se trouvent dans les écrans concernés ;
 **View → Settings** propose trois sous-onglets : **Render** (rendu local),
 **Camera** (caméra et vues) et **Remote** (connexion et grille).
@@ -15,7 +20,7 @@ le dernier onglet consulté est conservé pendant la session.
 **Open or save a project**, pour ouvrir ou enregistrer un projet.
 La liste **Scene creation scripts** propose les scripts de création de scène :
 en choisir un charge son code dans l'éditeur, le lance immédiatement et
-bascule sur la vue du rendu. La liste reste accessible pendant l'exécution :
+affiche la vue du rendu (sans fermer l'éditeur en mode partagé). La liste reste accessible pendant l'exécution :
 choisir un autre script arrête le précédent avant de lancer le nouveau.
 Pause et Stop restent accessibles depuis le panneau Script ou les tâches.
 La vue du rendu propose **Scene script**, toujours visible et activé, même
@@ -84,8 +89,8 @@ réglages de rendu s'appliquent immédiatement à la scène chargée, sans exéc
 remplacer le script. La matrice est une transformation monde 4 × 4, en ordre
 colonne ; changer la translation conserve rotation et échelle. Un double-clic
 sur un matériau ouvre son graphe MaterialX lorsqu'il est disponible.
-Les graphes de scène et de matériau sont deux panneaux indépendants, sans
-onglets. **Scene graph** rejoint le panneau de scène depuis le matériau.
+Les graphes de scène et de matériau sont deux panneaux indépendants.
+**Scene graph** rejoint le panneau de scène depuis le matériau.
 Dans le panneau de scène, le bouton **Material graph** reste désactivé tant qu'aucun
 matériau disposant d'un graphe n'est sélectionné ; sélectionner un objet ou
 **Render** ne l'active pas. Il ouvre le graphe du matériau sélectionné.

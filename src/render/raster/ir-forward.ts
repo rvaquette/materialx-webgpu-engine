@@ -411,7 +411,7 @@ ${position ? '  out.objectPos = localPos;\n' : ''}${normal ? '  out.objectNormal
  *  `implicit`, the proxy box fragment sphere-traces the field from the eye, discards
  *  misses and shades the surface point (its object position, gradient normal and
  *  `attributes` primvar) with the same body, writing its depth. */
-function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicitProgram?: ImplicitProgram, unlitFilter = false): string {
+function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicitProgram?: ImplicitProgram, unlitFilter = false, surfaceMix?: LayeredSurfaceModule['mix']): string {
   const implicit = implicitProgram !== undefined;
   const reference = quality === 'reference';
   const samples = reference ? 64 : 16;
@@ -505,12 +505,31 @@ fn ${IR_FORWARD_FRAGMENT_ENTRY}(${implicit ? 'proxy: MxVertexOut' : 'fin: MxVert
   vary.viewDir = normalize(fin.viewDir);
   vary.frontFacing = select(-1.0, 1.0, frontFacing);
   vary.texcoord = fin.texcoord;${primvarAssigns ? '\n' + primvarAssigns : ''}${transformAssigns ? '\n' + transformAssigns : ''}${objectAssigns ? '\n' + objectAssigns : ''}
-  var c = ${surfaceEntry}(vary);
+${surfaceMix ? `  let mixWeight = ${surfaceMix.weightEntry}(vary);
+  if (!(mixWeight >= 0.0 && mixWeight <= 1.0)) {
+    ${implicit ? 'return MxImplicitFragment(vec4f(bitcast<f32>(0x7fc00000u)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));' : 'return vec4f(bitcast<f32>(0x7fc00000u));'}
+  }
+  var radiance = vec3f(0.0);
+  for (var branch = 0u; branch < 2u; branch++) {
+    let c = ${surfaceMix.branchEntry}(vary, branch == 1u);
+    radiance += mx_forward_shade_surface(c, vary, fin, frontFacing) * select(1.0 - mixWeight, mixWeight, branch == 1u);
+  }
+  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, 1.0), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
+    : 'return vec4f(radiance, 1.0);'}
+` : `  var c = ${surfaceEntry}(vary);
   if (c.opacity <= 0.0) { discard; }
 ${unlitFilter ? `  if (MX_UNLIT_FILTER) {
     let transmittance = mix(vec3f(1.0), c.unlitTransmission, clamp(c.opacity, 0.0, 1.0));
     ${implicit ? 'return MxImplicitFragment(vec4f(transmittance, 0.0), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));' : 'return vec4f(transmittance, 0.0);'}
   }` : ''}
+  let radiance = mx_forward_shade_surface(c, vary, fin, frontFacing);
+  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, clamp(c.opacity, 0.0, 1.0)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
+    : 'return vec4f(radiance, clamp(c.opacity, 0.0, 1.0));'}
+`}
+}
+
+fn mx_forward_shade_surface(closure: LayeredClosure, vary: MxVaryings, fin: MxVertexOut, frontFacing: bool) -> vec3f {
+  var c = closure;
   var authoredNormal = mx_closure_shading_normal(c, vary.normal);
   let facing = dot(authoredNormal, vary.viewDir);
   // Smoothed front-face normals can cross the silhouette's viewing hemisphere.
@@ -533,8 +552,7 @@ ${f.dispersion ? `  if (mx_closure_has_dispersion(c)) {
   } else {
     radiance = mx_forward_lighting(c, n, wo, sframe, fin.worldPos);
   }` : '  radiance = mx_forward_lighting(c, n, wo, sframe, fin.worldPos);'}
-  ${implicit ? 'return MxImplicitFragment(vec4f(radiance, clamp(c.opacity, 0.0, 1.0)), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));'
-    : 'return vec4f(radiance, clamp(c.opacity, 0.0, 1.0));'}
+  return radiance;
 }
 
 fn mx_forward_lighting(c: LayeredClosure, n: vec3f, wo: vec3f, sframe: mat3x3f, position: vec3f) -> vec3f {
@@ -653,7 +671,7 @@ ${implicitLibraryWgsl([options.implicit])}`] : []),
     ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),
     basisHelper(),
     vertexStage(displacement, [...surface.extraInputs.keys()]),
-    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, options.implicit, unlitFilter),
+    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, options.implicit, unlitFilter, surface.mix),
   ].join('\n\n') + '\n';
   return {
     code,

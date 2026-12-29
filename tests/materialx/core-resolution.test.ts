@@ -16,6 +16,9 @@ import type { Diagnostic } from '../../src/core/diagnostics.ts';
 import { runScript, ScriptLibrary, SCRIPT_LIBRARY_FILES, toXml } from '../../src/materialx/script-api.ts';
 import { ENGINE_SHADER_LIBRARY_XML } from '../../src/materialx/engine-shaders.ts';
 import { evaluateVolumeIr } from '../../src/compiler/volume-ir.ts';
+import { resolveGraph } from '../../src/materialx/graph.ts';
+import { resolveSurface } from '../../src/materialx/surface-graph.ts';
+import { materialGraphRoots } from '../../src/usd/materials.ts';
 
 const coreRoot = process.env['MX_CORE_DIR']
   ?? 'D:\\WebGL2\\MaterialX\\MaterialX-rva\\javascript\\build\\installed\\JavaScript\\MaterialX';
@@ -25,6 +28,47 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('resolves both named outputs of the multioutput TestSuite nodegraphs', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const texts = new Map(['mixedoutput', 'mixedoutput2'].map(name => [
+      name, readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'pbrlib', 'multioutput', `${name}.mtlx`), 'utf8'),
+    ]));
+    const documents = await loadMaterialXDocuments({ core, libraries, texts });
+    try {
+      for (const name of texts.keys()) {
+        const doc = documents.documentFor({ assetPath: name, materialName: `${name}_material`, referencedPrimPath: '/material', boundPrims: [] });
+        expect(doc).toBeDefined();
+        const graph = resolveGraph({
+          roots: materialGraphRoots(doc!, `${name}_material`),
+          expandValue: node => node.type === 'multioutput',
+          onDiagnostic: () => {},
+        });
+        const inputs = graph.nodes.get('result')!.inputs;
+        const foreground = inputs.find(input => input.name === 'fg')!.source;
+        const weight = inputs.find(input => input.name === 'mix')!.source;
+        expect(foreground.kind).toBe('connection');
+        expect(weight.kind).toBe('connection');
+        if (foreground.kind !== 'connection' || weight.kind !== 'connection') throw new Error('Missing output connections');
+        expect(graph.nodes.get(foreground.nodeId)?.category).toBe('standard_surface');
+        expect(graph.nodes.get(weight.nodeId)?.category).toBe('sin');
+        const surface = resolveSurface(graph);
+        expect(surface?.mix?.foreground.family).toBe('standard_surface');
+        expect(surface?.mix?.background.family).toBe('standard_surface');
+        expect(surface?.inputs.get('mix')?.source).toEqual({ kind: 'connection', nodeId: weight.nodeId });
+        const closure = evaluateSurfaceToLayered(graph, surface!);
+        expect(closure.mix?.weight).toBeCloseTo(Math.sin(0.5));
+        expect(closure.mix?.foreground.lobes.find(lobe => lobe.kind === 'burley_diffuse')?.color).toEqual([1, 0, 0]);
+        expect(closure.mix?.background.lobes.find(lobe => lobe.kind === 'burley_diffuse')?.color).toEqual([0, 0, 1]);
+      }
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('keeps library document colorspaces scoped to their own children', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());

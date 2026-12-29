@@ -64,6 +64,30 @@ function upstream(id: string, category: string): ResolvedNode {
 }
 
 describe('resolveSurface (T055a)', () => {
+  it('retains both surfaces and the connected weight of a surface mix', () => {
+    const graph = graphOf({ category: 'mix', inputs: [
+      input('fg', 'surfaceshader', { kind: 'connection', nodeId: 'foreground' }),
+      input('bg', 'surfaceshader', { kind: 'connection', nodeId: 'background' }),
+      input('mix', 'float', { kind: 'connection', nodeId: 'weight' }),
+    ], extraNodes: [
+      { ...upstream('foreground', 'standard_surface'), type: 'surfaceshader' },
+      { ...upstream('background', 'surface_unlit'), type: 'surfaceshader' },
+      { ...upstream('weight', 'sin'), type: 'float' },
+    ] });
+    const resolved = resolveSurface(graph)!;
+    expect(resolved.mix?.foreground.family).toBe('standard_surface');
+    expect(resolved.mix?.background.family).toBe('surface_unlit');
+    expect(resolved.inputs.get('mix')?.source).toEqual({ kind: 'connection', nodeId: 'weight' });
+  });
+
+  it('rejects cyclic surface mixes', () => {
+    const graph = graphOf({ category: 'mix', inputs: [
+      input('fg', 'surfaceshader', { kind: 'connection', nodeId: 'SR' }),
+      input('bg', 'surfaceshader', { kind: 'connection', nodeId: 'SR' }),
+    ] });
+    expect(() => resolveSurface(graph)).toThrow('Cyclic surface mix');
+  });
+
   it('preserves literal and connected unlit transmission', () => {
     const sink = vi.fn();
     const graph = graphOf({ category: 'surface_unlit', inputs: [

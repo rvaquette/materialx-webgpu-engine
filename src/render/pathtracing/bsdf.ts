@@ -50,6 +50,8 @@ export interface BsdfSampleLocal {
   pdf: number;
   /** True only for delta lobes; these lobes are all rough (false). */
   specular: boolean;
+  /** Straight-through null event: preserve the previous path state and bounce count. */
+  nullEvent?: boolean;
 }
 
 export interface Lobe {
@@ -1152,6 +1154,50 @@ function fuzzOverBase(fuzz: NonNullable<LayeredClosure['fuzz']>, base: Lobe): Lo
  * layered model.
  */
 export function layeredSurfaceBsdf(closure: LayeredClosure, channel: 0 | 1 | 2 = 1): Lobe {
+  if (closure.mix) {
+    const { foreground, background, weight } = closure.mix;
+    const fg = layeredSurfaceBsdf(foreground, channel);
+    const bg = layeredSurfaceBsdf(background, channel);
+    const fgWeight = weight;
+    const bgWeight = 1 - weight;
+    const largest = Math.max(Math.abs(fgWeight), Math.abs(bgWeight));
+    const fgMagnitude = Math.abs(fgWeight) / largest;
+    const bgMagnitude = Math.abs(bgWeight) / largest;
+    const fgProbability = fgMagnitude / (fgMagnitude + bgMagnitude);
+    const evaluate = (wo: Vec3, wi: Vec3): BsdfEval => {
+      const a = fg.eval(wo, wi);
+      const b = bg.eval(wo, wi);
+      return {
+        value: add(scale(a.value, fgWeight), scale(b.value, bgWeight)),
+        pdf: fgProbability * a.pdf + (1 - fgProbability) * b.pdf,
+      };
+    };
+    return {
+      eval: evaluate,
+      sample(wo, rng) {
+        const chooseFg = rng() < fgProbability;
+        const sample = (chooseFg ? fg : bg).sample(wo, rng);
+        if (!sample) return null;
+        if (sample.specular) {
+          const factor = chooseFg ? fgWeight : bgWeight;
+          const probability = chooseFg ? fgProbability : 1 - fgProbability;
+          return { ...sample, value: scale(sample.value, factor), pdf: sample.pdf * probability };
+        }
+        const result = evaluate(wo, sample.wi);
+        return result.pdf > 0 ? { ...sample, ...result } : null;
+      },
+    };
+  }
+  if (closure.unlitTransmission) {
+    const tint = closure.unlitTransmission;
+    return {
+      eval: () => ({ value: [0, 0, 0], pdf: 0 }),
+      sample(wo) {
+        if (wo[2] === 0 || tint.every(value => value === 0)) return null;
+        return { wi: scale(wo, -1), value: scale(tint, 1 / Math.abs(wo[2])), pdf: 1, specular: true, nullEvent: true };
+      },
+    };
+  }
   const film = closure.thinFilm;
   const entries: WeightedLobe[] = [];
   for (const l of closure.lobes) {
@@ -1254,6 +1300,7 @@ export interface WorldBsdfSample {
   value: Vec3;
   pdf: number;
   specular: boolean;
+  nullEvent?: boolean;
 }
 
 /** Sample a lobe in world space; returns a world-space scattering direction. */
@@ -1266,6 +1313,7 @@ export function sampleWorld(lobe: Lobe, n: Vec3, woWorld: Vec3, rng: Rng): World
     value: s.value,
     pdf: s.pdf,
     specular: s.specular,
+    ...(s.nullEvent ? { nullEvent: true } : {}),
   };
 }
 

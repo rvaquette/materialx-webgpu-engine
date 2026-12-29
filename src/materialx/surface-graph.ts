@@ -14,6 +14,7 @@ import { COLOR_TRANSFORMS } from '../compiler/color-transforms.ts';
 
 /** Surface-shader families with a known interface contract. */
 export type SurfaceFamily =
+  | 'mix'
   | 'surface'
   | 'surface_unlit'
   | 'standard_surface'
@@ -67,6 +68,7 @@ export interface ResolvedSurface {
   readonly version?: string;
   /** Every declared interface input, resolved to a normalized source. */
   readonly inputs: ReadonlyMap<string, NormalizedSurfaceInput>;
+  readonly mix?: { readonly foreground: ResolvedSurface; readonly background: ResolvedSurface };
   readonly inputDiagnostics?: readonly SurfaceInputDiagnostic[];
 }
 
@@ -293,6 +295,7 @@ const UNLIT_SURFACE: readonly SurfaceInputDef[] = [
 ];
 
 const FAMILY_INPUTS: Record<SurfaceFamily, readonly SurfaceInputDef[]> = {
+  mix: [f('mix', 0)],
   surface: GENERIC_SURFACE,
   surface_unlit: UNLIT_SURFACE,
   simple_hair: SIMPLE_HAIR,
@@ -310,7 +313,7 @@ const DIRECT_LAMA_BSDFS = new Set([
 ]);
 
 export function isSupportedSurfaceFamily(category: string): boolean {
-  return KNOWN_FAMILIES.has(category) || DIRECT_LAMA_BSDFS.has(category);
+  return category !== 'mix' && (KNOWN_FAMILIES.has(category) || DIRECT_LAMA_BSDFS.has(category));
 }
 
 /** Upstream node categories the texture/procedural lowering (T055c) can emit. */
@@ -488,6 +491,21 @@ function familyInputs(family: SurfaceFamily, version: string | undefined): reado
  * normalized interface map. Returns null when there is no supported surface.
  */
 export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOptions = {}): ResolvedSurface | null {
+  return resolveSurfaceInternal(graph, options, new Set());
+}
+
+/** Refresh mix branches after graph edits, retaining root uniforms assigned by the editor. */
+export function refreshSurfaceMix(graph: ResolvedGraph, surface: ResolvedSurface, options: ResolveSurfaceOptions = {}): ResolvedSurface {
+  if (surface.family !== 'mix') return surface;
+  const resolved = resolveSurface({
+    nodes: graph.nodes,
+    terminals: [{ name: 'surfaceshader', type: 'surfaceshader', nodeId: surface.nodeId, provenance: { namePath: surface.nodeId } }],
+  }, options);
+  if (!resolved?.mix) throw new Error(`Surface mix '${surface.nodeId}' could not be refreshed.`);
+  return { ...surface, mix: resolved.mix };
+}
+
+function resolveSurfaceInternal(graph: ResolvedGraph, options: ResolveSurfaceOptions, visiting: Set<string>): ResolvedSurface | null {
   const diag = options.onDiagnostic ?? defaultDiagnosticSink;
   const supportedUpstream = options.supportedUpstream ?? DEFAULT_SUPPORTED_UPSTREAM;
 
@@ -512,6 +530,7 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
   }
 
   const familyKey = node.nodeDef?.nodeString ?? node.category;
+  if (familyKey === 'mix' && visiting.has(node.id)) throw new Error(`Cyclic surface mix at '${node.id}'.`);
   const resolvedFamilyKey = DIRECT_LAMA_BSDFS.has(familyKey) ? 'surface' : familyKey;
   if (!KNOWN_FAMILIES.has(resolvedFamilyKey)) {
     diag({
@@ -540,7 +559,7 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
       }];
     })
     : fallbackDefs;
-  const declared = new Set(defs.map((d) => d.name));
+  const declared = new Set([...defs.map((d) => d.name), ...(family === 'mix' ? ['fg', 'bg'] : [])]);
 
   const authored = new Map(node.inputs.map((input) => [input.name, input] as const));
   const inputs = new Map<string, NormalizedSurfaceInput>();
@@ -599,6 +618,7 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
     inputs.set(def.name, {
       name: def.name, type: def.type, source,
       ...(input?.colorSpace !== undefined ? { colorSpace: input.colorSpace } : {}),
+      ...(input?.parameter !== undefined ? { parameter: input.parameter } : {}),
     });
   }
 
@@ -629,6 +649,24 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
     inputs.set('opacity', { name: 'opacity', type: 'float', source });
   }
 
+  let mix: ResolvedSurface['mix'];
+  if (family === 'mix') {
+    visiting.add(node.id);
+    const resolveBranch = (name: string): ResolvedSurface => {
+      const source = authored.get(name)?.source;
+      if (source?.kind !== 'connection') throw new Error(`Surface mix '${node.id}' requires a connected '${name}' surface.`);
+      const branch = resolveSurfaceInternal({
+        nodes: graph.nodes,
+        terminals: [{ name: 'surfaceshader', type: 'surfaceshader', nodeId: source.nodeId, provenance: node.provenance }],
+      }, options, visiting);
+      if (!branch) throw new Error(`Surface mix '${node.id}' cannot resolve '${name}'.`);
+      return branch;
+    };
+    const foreground = resolveBranch('fg');
+    const background = resolveBranch('bg');
+    visiting.delete(node.id);
+    mix = { foreground, background };
+  }
   return {
     family,
     nodeId: node.id,
@@ -636,6 +674,7 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
     ...(node.nodeDef?.name !== undefined ? { nodeDefName: node.nodeDef.name } : {}),
     ...(version !== undefined ? { version } : {}),
     inputs,
+    ...(mix ? { mix } : {}),
     ...(inputDiagnostics.length ? { inputDiagnostics } : {}),
   };
 }

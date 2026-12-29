@@ -13,10 +13,11 @@
 import { IrModuleBuilder, type LayeredClosure, type ShaderIr } from './ir.ts';
 import { evaluateIrRef, IrEvalFlakeError, IrEvalTransformError, IrEvalWorleyError, type IrEvalVaryings } from './ir-eval.ts';
 import { lowerSurfaceInputsToIr } from './surface-ir.ts';
-import { surfaceGraphToLayered } from './surface-lower.ts';
+import { mixLayeredClosures, surfaceGraphToLayered } from './surface-lower.ts';
 import type { DiagnosticSink } from '../core/diagnostics.ts';
 import type { ResolvedGraph, ResolvedInput, ResolvedNode } from '../materialx/graph.ts';
 import type { NormalizedSurfaceInput, ResolvedSurface, SurfaceInputType } from '../materialx/surface-graph.ts';
+import { refreshSurfaceMix } from '../materialx/surface-graph.ts';
 
 /** A surface whose inputs have been lowered to IR once, ready for per-point eval. */
 export interface PreparedSurface {
@@ -29,6 +30,7 @@ export interface PreparedSurface {
   readonly connected: ReadonlySet<string>;
   /** Connected numeric inputs on Lama BSDF/EDF nodes, keyed by node and input. */
   readonly lamaInputs: readonly { nodeId: string; input: ResolvedInput; ref: string }[];
+  readonly mix?: { foreground: PreparedSurface; background: PreparedSurface };
 }
 
 const silentSink: DiagnosticSink = () => {};
@@ -73,12 +75,14 @@ export function prepareSurface(
   surface: ResolvedSurface,
   sink: DiagnosticSink = silentSink,
 ): PreparedSurface {
+  surface = refreshSurfaceMix(graph, surface, { onDiagnostic: sink });
   const builder = new IrModuleBuilder();
   const valueInputs = new Map([...surface.inputs].filter(([, input]) => input.type !== 'BSDF' && input.type !== 'EDF'));
   const lowered = lowerSurfaceInputsToIr(graph, { ...surface, inputs: valueInputs }, builder, sink);
   const connected = new Set<string>();
   for (const [name, input] of surface.inputs) {
-    if (input.source.kind === 'connection' && input.type !== 'BSDF' && input.type !== 'EDF') connected.add(name);
+    if ((input.source.kind === 'connection' || input.parameter !== undefined)
+      && input.type !== 'BSDF' && input.type !== 'EDF') connected.add(name);
   }
   const lamaInputs: Array<{ nodeId: string; input: ResolvedInput; ref: string }> = [];
   for (const node of graph.nodes.values()) {
@@ -91,11 +95,27 @@ export function prepareSurface(
       if (ref !== undefined) lamaInputs.push({ nodeId: node.id, input: authored, ref });
     }
   }
-  return { graph, surface, ir: builder.build(), inputs: lowered.inputs, connected, lamaInputs };
+  const mix = surface.mix ? {
+    foreground: prepareSurface(graph, surface.mix.foreground, sink),
+    background: prepareSurface(graph, surface.mix.background, sink),
+  } : undefined;
+  return { graph, surface, ir: builder.build(), inputs: lowered.inputs, connected, lamaInputs, ...(mix ? { mix } : {}) };
 }
 
 /** Compose a prepared surface into a LayeredClosure at one shading point. */
 export function composeSurfaceLayered(prepared: PreparedSurface, env: IrEvalVaryings = {}): LayeredClosure {
+  if (prepared.surface.family === 'mix') {
+    if (!prepared.mix) throw new Error('Surface mix has no prepared branches.');
+    const ref = prepared.inputs.get('mix');
+    if (!ref) throw new Error('Surface mix has no weight.');
+    const weight = evaluateIrRef(prepared.ir, ref, env)[0];
+    if (weight === undefined || !Number.isFinite(weight)) throw new Error('Surface mix weight must be finite.');
+    return mixLayeredClosures(
+      composeSurfaceLayered(prepared.mix.foreground, env),
+      composeSurfaceLayered(prepared.mix.background, env),
+      weight,
+    );
+  }
   const frame = {
     ...(env.normal !== undefined ? { normal: env.normal } : {}),
     ...(env.tangent !== undefined ? { tangent: env.tangent } : {}),
@@ -107,7 +127,7 @@ export function composeSurfaceLayered(prepared: PreparedSurface, env: IrEvalVary
   const cache = new Map<string, readonly number[]>();
   const overridden = new Map<string, NormalizedSurfaceInput>();
   for (const [name, input] of prepared.surface.inputs) {
-    const ref = input.source.kind === 'connection' ? prepared.inputs.get(name) : undefined;
+    const ref = input.source.kind === 'connection' || input.parameter !== undefined ? prepared.inputs.get(name) : undefined;
     let value: readonly number[] | undefined;
     if (ref !== undefined) {
       try {

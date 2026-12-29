@@ -171,6 +171,7 @@ export interface ResolvedTerminal {
   name: string;
   type: string;
   nodeId?: string;
+  output?: string;
   provenance: Provenance;
 }
 
@@ -187,6 +188,8 @@ export interface GraphRoot {
   type: string;
   /** Shader node connected to the terminal, or null when unconnected. */
   node: MxNode | null;
+  /** Named output on a multioutput node. */
+  output?: string;
   /** Material-level LamaSurface inputs that are not shader-node terminals. */
   lamaSurface?: { presence?: ResolvedInput; presenceNode?: MxNode | null; backNode?: MxNode | null };
   provenance?: Provenance;
@@ -202,7 +205,7 @@ export interface ResolveGraphOptions {
   isCovered?: (category: string) => boolean;
   /** Expand unsupported surface nodes through their MaterialX nodegraph implementation. */
   expandSurface?: (node: ResolvedNode) => boolean;
-  /** Expand unsupported value nodes through single-output nodegraph implementations. */
+  /** Expand unsupported value nodes through nodegraph implementations. */
   expandValue?: (node: ResolvedNode) => boolean;
 }
 
@@ -510,6 +513,7 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
       name: root.name,
       type: root.type,
       ...(root.node ? { nodeId: root.node.getNamePath() } : {}),
+      ...(root.output ? { output: root.output } : {}),
       provenance: root.provenance ?? (root.node ? provenanceOf(root.node) : { namePath: root.name }),
     };
     terminals.push(terminal);
@@ -577,16 +581,45 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
       throw new Error(`Cyclic MaterialX nodegraph implementation: ${implementationPath}`);
     }
     const outputs = toArray(implementation.getOutputs?.() ?? []);
+    const multioutput = instance.type === 'multioutput';
     const matchingOutputs = outputs.filter(candidate => candidate.getType() === instance.type);
     if (surface && matchingOutputs.length > 1) throw new Error(`MaterialX nodegraph ${implementationPath} has multiple surface outputs.`);
-    if (!surface && outputs.length > 1) continue;
-    const output = matchingOutputs[0] ?? (outputs.length === 0 ? implementation.getOutput?.('out') : undefined);
-    const outputNode = output?.getConnectedNode?.();
-    if (!outputNode) throw new Error(`MaterialX nodegraph ${implementationPath} has no connected output.`);
+    if (!surface && !multioutput && outputs.length > 1) continue;
+    const selectOutput = (name: string | undefined, type: string): MxOutput => {
+      const candidates = outputs.filter(output => name ? output.getName() === name : output.getType() === type);
+      if (candidates.length !== 1) {
+        throw new Error(`MaterialX nodegraph ${implementationPath} has no unique output ${name ? `'${name}'` : `of type '${type}'`}.`);
+      }
+      const output = candidates[0]!;
+      if (output.getType() !== type) {
+        throw new Error(`MaterialX nodegraph ${implementationPath} output '${output.getName()}' has type '${output.getType()}', expected '${type}'.`);
+      }
+      return output;
+    };
+    const selectedOutputs = multioutput ? [...new Set([
+      ...terminals.filter(terminal => terminal.nodeId === id).map(terminal => selectOutput(terminal.output, terminal.type)),
+      ...(lamaSurface?.backNodeId === id ? [selectOutput(undefined, instance.type)] : []),
+      ...(lamaSurface?.presence?.source.kind === 'connection' && lamaSurface.presence.source.nodeId === id
+        ? [selectOutput(lamaSurface.presence.source.output, lamaSurface.presence.type)] : []),
+      ...[...nodes.values()].flatMap(node => node.inputs.flatMap(input =>
+        input.source.kind === 'connection' && input.source.nodeId === id
+          ? [selectOutput(input.source.output, input.type)] : [])),
+    ])] : [matchingOutputs[0] ?? (outputs.length === 0 ? implementation.getOutput?.('out') : undefined)];
+    if (!selectedOutputs.length || selectedOutputs.some(output => !output?.getConnectedNode?.())) {
+      throw new Error(`MaterialX nodegraph ${implementationPath} has no connected output.`);
+    }
 
     const inner = resolveGraphInternal({
       ...options,
-      roots: [{ name: output?.getName() ?? 'out', type: instance.type, node: outputNode }],
+      roots: selectedOutputs.map(output => {
+        const outputName = nonEmpty(output!.getOutputString?.());
+        return {
+          name: output!.getName(),
+          type: output!.getType(),
+          node: output!.getConnectedNode!()!,
+          ...(outputName ? { output: outputName } : {}),
+        };
+      }),
     }, [...implementations, implementationPath]);
     const prefix = `${id}/`;
     const innerIds = new Set(inner.nodes.keys());
@@ -628,22 +661,34 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
       if (nodes.has(newId)) throw new Error(`MaterialX nodegraph instance has a conflicting node path: ${newId}`);
       nodes.set(newId, { ...innerNode, id: newId, inputs });
     }
-    const innerRoot = inner.terminals[0]?.nodeId;
-    if (!innerRoot) throw new Error(`MaterialX nodegraph ${implementationPath} has no connected output.`);
-    const replacement = remap(innerRoot);
-    const innerOutput = nonEmpty(output?.getOutputString?.());
-    for (const terminal of terminals) if (terminal.nodeId === id) terminal.nodeId = replacement;
-    if (lamaSurface?.backNodeId === id) lamaSurface.backNodeId = replacement;
+    const replacementFor = (name: string | undefined, type: string): { nodeId: string; output?: string } => {
+      const candidates = selectedOutputs.filter(output =>
+        output && (name ? output.getName() === name : output.getType() === type));
+      if (candidates.length !== 1) {
+        throw new Error(`MaterialX nodegraph ${implementationPath} has no unique output ${name ? `'${name}'` : `of type '${type}'`}.`);
+      }
+      const output = candidates[0]!;
+      if (output.getType() !== type) {
+        throw new Error(`MaterialX nodegraph ${implementationPath} output '${output.getName()}' has type '${output.getType()}', expected '${type}'.`);
+      }
+      const innerTerminal = inner.terminals.find(terminal => terminal.name === output.getName());
+      if (!innerTerminal?.nodeId) throw new Error(`MaterialX nodegraph ${implementationPath} output '${output.getName()}' is not connected.`);
+      return { nodeId: remap(innerTerminal.nodeId), ...(innerTerminal.output ? { output: innerTerminal.output } : {}) };
+    };
+    for (const terminal of terminals) if (terminal.nodeId === id) {
+      const replacement = replacementFor(terminal.output, terminal.type);
+      terminal.nodeId = replacement.nodeId;
+      if (replacement.output) terminal.output = replacement.output;
+      else delete terminal.output;
+    }
+    if (lamaSurface?.backNodeId === id) lamaSurface.backNodeId = replacementFor(undefined, instance.type).nodeId;
     if (lamaSurface?.presence?.source.kind === 'connection' && lamaSurface.presence.source.nodeId === id) {
-      lamaSurface.presence.source = { ...lamaSurface.presence.source, nodeId: replacement };
+      lamaSurface.presence.source = { kind: 'connection', ...replacementFor(lamaSurface.presence.source.output, lamaSurface.presence.type) };
     }
     for (const node of nodes.values()) {
       for (const input of node.inputs) {
         if (input.source.kind === 'connection' && input.source.nodeId === id) {
-          if (input.source.output && input.source.output !== output?.getName()) {
-            throw new Error(`MaterialX nodegraph ${implementationPath} has no output '${input.source.output}'.`);
-          }
-          input.source = { kind: 'connection', nodeId: replacement, ...(innerOutput ? { output: innerOutput } : {}) };
+          input.source = { kind: 'connection', ...replacementFor(input.source.output, input.type) };
         }
       }
     }

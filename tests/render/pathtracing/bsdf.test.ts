@@ -18,6 +18,7 @@ import {
   orenNayarLobe,
   dielectricLobe,
   surfaceBsdf,
+  layeredSurfaceBsdf,
   hemisphericalReflectance,
   evalWorld,
   sampleWorld,
@@ -31,6 +32,7 @@ import {
   type SurfaceHit,
 } from '../../../src/render/pathtracing/integrator.ts';
 import type { Vec3 } from '../../../src/scene/transforms.ts';
+import { mixLayeredClosures } from '../../../src/compiler/surface-lower.ts';
 
 type V = [number, number, number];
 
@@ -59,6 +61,58 @@ function uniformReflectance(lobe: Lobe, wo: V, rng: () => number, samples: numbe
 }
 
 describe('diffuse lobes (T044)', () => {
+  it.each([0, 0.25, 1, -0.5, 1.5])('mixes complete BSDFs with weight %s', weight => {
+    const fg = { lobes: [{ kind: 'burley_diffuse' as const, weight: 1, color: [1, 0, 0] as const }], opacity: 1 };
+    const bg = { lobes: [{ kind: 'burley_diffuse' as const, weight: 1, color: [0, 0, 1] as const }], opacity: 1 };
+    const wo: V = [0, 0, 1];
+    const wi: V = [0, 0.6, 0.8];
+    const a = layeredSurfaceBsdf(fg).eval(wo, wi);
+    const b = layeredSurfaceBsdf(bg).eval(wo, wi);
+    const mixed = layeredSurfaceBsdf(mixLayeredClosures(fg, bg, weight));
+    const evaluated = mixed.eval(wo, wi);
+    const probability = Math.abs(weight) / (Math.abs(weight) + Math.abs(1 - weight));
+    for (let i = 0; i < 3; i++) expect(evaluated.value[i]).toBeCloseTo(a.value[i]! * weight + b.value[i]! * (1 - weight), 10);
+    expect(evaluated.pdf).toBeCloseTo(a.pdf * probability + b.pdf * (1 - probability), 10);
+    const sampled = mixed.sample(wo, () => 0.2)!;
+    expect(sampled.pdf).toBeCloseTo(mixed.eval(wo, sampled.wi).pdf, 10);
+  });
+
+  it('samples unlit straight-through transmission as a delta in a surface mixture', () => {
+    const fg = { lobes: [], opacity: 1, unlitTransmission: [0.2, 0.4, 0.6] as const };
+    const bg = { lobes: [{ kind: 'burley_diffuse' as const, weight: 1, color: [1, 1, 1] as const }], opacity: 1 };
+    const mixed = layeredSurfaceBsdf(mixLayeredClosures(fg, bg, 0.5));
+    const sample = mixed.sample([0, 0, 1], () => 0.25)!;
+    expect(sample.specular).toBe(true);
+    expect(sample.wi).toEqual([-0, -0, -1]);
+    expect(sample.pdf).toBe(0.5);
+    expect(sample.value).toEqual([0.1, 0.2, 0.3]);
+  });
+
+  it('preserves independent coating in nested BSDF mixtures', () => {
+    const red = { lobes: [{ kind: 'burley_diffuse' as const, weight: 1, color: [1, 0, 0] as const }], opacity: 1,
+      coat: { weight: 0.7, color: [1, 1, 1] as const, roughness: 0.2, ior: 1.5 } };
+    const green = { lobes: [{ kind: 'burley_diffuse' as const, weight: 1, color: [0, 1, 0] as const }], opacity: 0.6 };
+    const blue = { lobes: [{ kind: 'burley_diffuse' as const, weight: 1, color: [0, 0, 1] as const }], opacity: 0.2 };
+    const nested = mixLayeredClosures(mixLayeredClosures(red, green, 0.4), blue, 0.3);
+    const wo: V = [0, 0, 1];
+    const wi: V = [0, 0.6, 0.8];
+    const a = layeredSurfaceBsdf(red).eval(wo, wi);
+    const b = layeredSurfaceBsdf(green).eval(wo, wi);
+    const c = layeredSurfaceBsdf(blue).eval(wo, wi);
+    const result = layeredSurfaceBsdf(nested).eval(wo, wi);
+    for (let i = 0; i < 3; i++) expect(result.value[i]).toBeCloseTo(a.value[i]! * 0.12 + b.value[i]! * 0.18 + c.value[i]! * 0.7, 10);
+    expect(nested.opacity).toBeCloseTo((1 * 0.4 + 0.6 * 0.6) * 0.3 + 0.2 * 0.7);
+  });
+
+  it('mixes emission and opacity independently from scattering', () => {
+    const fg = { lobes: [], opacity: 0.25, emission: [2, 0, 0] as const };
+    const bg = { lobes: [], opacity: 0.75, emission: [0, 0, 4] as const };
+    const mixed = mixLayeredClosures(fg, bg, 0.25);
+    expect(mixed.emission).toEqual([0.5, 0, 3]);
+    expect(mixed.opacity).toBe(0.625);
+    expect(layeredSurfaceBsdf(mixed).eval([0, 0, 1], [0, 0, 1]).value).toEqual([0, 0, 0]);
+  });
+
   it.each([0, 0.1, 0.5, 1])('samples directional translucent roughness %s with matching eval and PDF', roughness => {
     const lobe = directionalTranslucentLobe([0.8, 0.4, 0.2], roughness);
     const rng = createPcg32(19);

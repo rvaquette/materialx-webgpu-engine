@@ -182,7 +182,7 @@ export function createGraphMaterialCompiler(options: GraphMaterialCompilerOption
           onDiagnostic: emit,
           isCovered: (category) => category === 'volume' || category === 'surface_unlit' || category === 'LamaConductor' || category === 'LamaDielectric' || category === 'LamaGeneralizedSchlick' || isNodeCovered(category) || SURFACE_IR_UPSTREAM.has(category),
           expandSurface: node => !isSupportedSurfaceFamily(node.nodeDef?.nodeString ?? node.category),
-          expandValue: node => ['float', 'color3', 'color4', 'vector2', 'vector3', 'vector4', 'integer', 'boolean'].includes(node.type)
+          expandValue: node => ['float', 'color3', 'color4', 'vector2', 'vector3', 'vector4', 'integer', 'boolean', 'multioutput'].includes(node.type)
             && !SURFACE_IR_UPSTREAM.has(node.nodeDef?.nodeString ?? node.category),
           ...(options.target !== undefined ? { target: options.target } : {}),
         });

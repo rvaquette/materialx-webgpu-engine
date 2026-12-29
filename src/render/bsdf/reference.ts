@@ -454,6 +454,13 @@ export function evaluateLayeredSurface(
   geom: ShadingGeometry,
   lighting: ReferenceLighting,
 ): ReferenceClosure {
+  if (closure.mix) {
+    const { foreground, background, weight } = closure.mix;
+    const fg = evaluateLayeredSurface(foreground, geom, lighting);
+    const bg = evaluateLayeredSurface(background, geom, lighting);
+    return { color: add(scale(bg.color, 1 - weight), scale(fg.color, weight)),
+      weight: clampScalar(closure.opacity, 0, 1) };
+  }
   let acc = closureZero();
   for (const lobe of closure.lobes) {
     if (lobe.weight <= 0) continue;

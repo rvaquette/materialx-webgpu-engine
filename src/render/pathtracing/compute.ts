@@ -663,6 +663,13 @@ function wgslIntegrator(
     var c = ${PT_MATERIAL_DISPATCH_ENTRY}(tri_material(hit.tri), vary);
     c = mx_material_apply_volume(tri_material(hit.tri), c);`
     : /* wgsl */ `    var c = mx_material_closure(tri_material(hit.tri));${texOverride}`;
+  const primaryClosureBuild = dispatch?.variants.some(v => v.mix) ? /* wgsl */ `
+    let vary = mx_hit_varyings(hit, pos, n, normalize(-rd));
+    let matId = tri_material(hit.tri);
+    var c: LayeredClosure;
+    if (mx_material_is_mix(matId)) { c = mx_eval_material_sample(matId, vary, rng_next(state)); }
+    else { c = ${PT_MATERIAL_DISPATCH_ENTRY}(matId, vary); }
+    c = mx_material_apply_volume(matId, c);` : closureBuild;
   // Opacity-only path: the dispatcher's dependency-pruned per-variant opacity
   // functions, or the packed record's opacity slot (baked textures never alter
   // opacity). Varyings are interpolated only for materials whose opacity reads them.
@@ -1292,7 +1299,7 @@ ${
     var pos = ro + rd * hit.t;
     var geometricNormal = surface_hit_geometric_normal(hit);
     var n = surface_hit_normal(hit);
-${closureBuild}
+${primaryClosureBuild}
     let subsurfaceExit = inMedium && subsurfaceWalk && dot(rd, geometricNormal) > 0.0;
     if (inMedium${volumeDomains ? ' && !mx_material_volume_boundary(tri_material(hit.tri))' : ''} && dot(rd, geometricNormal) > 0.0) {
       let cosine = dot(rd, geometricNormal);

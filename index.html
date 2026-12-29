@@ -187,10 +187,12 @@
       #activity-bar { display: none; }
       #workbench { z-index: 0; }
       #workbench .dv-tabs-and-actions-container { display: none; }
+      #app[data-multi-window] #workbench .dv-tabs-and-actions-container { display: flex; }
       #mobile-toolbar { position: relative; z-index: 20; display: flex; order: -1; flex: none; min-width: 0; padding-top: env(safe-area-inset-top); background: #18181f; }
-      #scene-project-button, #navigation-back { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
+      #scene-project-button, #navigation-back, #multi-window { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 48px; color: inherit; background: none; border: 0; cursor: pointer; }
       #navigation-back:disabled { opacity: .4; cursor: default; }
       #scene-project-button[aria-pressed="true"] { background: #2a2a36; }
+      #multi-window[aria-pressed="true"] { background: #2a2a36; }
       #quick-view { position: fixed; top: env(safe-area-inset-top); right: env(safe-area-inset-right); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
       #quick-view[aria-expanded="true"] { background: #2a2a36; }
       #quick-tools { position: fixed; top: env(safe-area-inset-top); right: calc(48px + env(safe-area-inset-right)); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: inherit; background: #18181f; border: 0; cursor: pointer; }
@@ -287,6 +289,7 @@
       <div id="mobile-toolbar">
       <button type="button" id="scene-project-button" data-panel="mobile-scene" aria-label="Scene and project" title="Scene / Project" aria-pressed="false">Scene / Project</button>
       <button type="button" id="navigation-back" aria-label="Back to previous panel" title="Back to previous panel" disabled>Back</button>
+      <button type="button" id="multi-window" aria-label="Split workspace" title="Split workspace" aria-pressed="false">Split workspace</button>
       <button type="button" id="quick-tools" aria-label="Tools" title="Tools" aria-haspopup="dialog" aria-controls="mobile-tools-dialog" aria-expanded="false">Tools</button>
       <button type="button" id="quick-view" aria-label="Render preview" aria-controls="quick-preview" aria-expanded="false">View</button>
       <div id="quick-preview" hidden>

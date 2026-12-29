@@ -208,6 +208,7 @@ function readLobe(buf: ArrayLike<number>, base: number): LayeredBsdfLobe {
 
 /** Pack one LayeredClosure into a flat record of PT_MATERIAL_RECORD_FLOATS floats. */
 export function packLayeredMaterial(closure: LayeredClosure, medium?: VolumeMedium, volumeBoundary = false): Float32Array {
+  if (closure.mix) throw new Error('Surface mixtures cannot be stored in a flat material record; use the material graph.');
   const out = new Float32Array(PT_MATERIAL_RECORD_FLOATS);
   const lobeCount = Math.min(closure.lobes.length, PT_MAX_LOBES);
   out[0] = lobeCount;

@@ -14,6 +14,7 @@ import { sssCoefficientsWgsl } from '../render/pathtracing/subsurface.ts';
 import { defaultDiagnosticSink, type DiagnosticSink } from '../core/diagnostics.ts';
 import type { ResolvedGraph } from '../materialx/graph.ts';
 import { resolveLamaLayerMode } from './surface-lower.ts';
+import { refreshSurfaceMix } from '../materialx/surface-graph.ts';
 import type {
   NormalizedSurfaceInput,
   ResolvedSurface,
@@ -229,6 +230,7 @@ export interface LayeredSurfaceModule {
   lighting?: { group: number; binding: number };
   /** Absent for hand-built modules: hosts must then assume every feature. */
   features?: SurfaceFeatures;
+  mix?: { branchEntry: string; weightEntry: string };
 }
 
 /** Build the WGSL expression helpers for one surface. `s`/`col` resolve an input
@@ -327,6 +329,8 @@ interface OpacityWgsl {
 
 function familyOpacity(family: SurfaceFamily, c: Ctx): OpacityWgsl {
   switch (family) {
+    case 'mix':
+      throw new Error('Surface closure mixing is not yet supported by the WGSL renderer.');
     case 'surface':
     case 'surface_unlit':
       return { locals: [], expr: c.s('opacity', 1) };
@@ -569,6 +573,8 @@ function disneyPrincipled(c: Ctx): FamilyWgsl {
 
 function lowerFamily(family: SurfaceFamily, c: Ctx): FamilyWgsl {
   switch (family) {
+    case 'mix':
+      throw new Error('Surface closure mixing is not yet supported by the WGSL renderer.');
     case 'surface':
       return { locals: [], lobes: [], opacity: familyOpacity('surface', c).expr };
     case 'surface_unlit':
@@ -1326,6 +1332,26 @@ interface SurfaceFnParts {
   features: SurfaceFeatures;
   lobeCount: number;
   opacity?: SurfaceOpacityFn;
+  mix?: { branchEntry: string; weightEntry: string };
+}
+
+/** Resolve only mix endpoints that select an entire branch without blending it. */
+export function selectedGpuSurface(graph: ResolvedGraph, surface: ResolvedSurface, sink: DiagnosticSink = defaultDiagnosticSink): ResolvedSurface {
+  surface = refreshSurfaceMix(graph, surface, { onDiagnostic: sink });
+  const seen = new Set<ResolvedSurface>();
+  while (surface.family === 'mix') {
+    if (seen.has(surface)) throw new Error('Surface mix contains a cycle.');
+    seen.add(surface);
+    if (!surface.mix) throw new Error('Surface mix has no resolved branches.');
+    const input = surface.inputs.get('mix');
+    const source = input?.source;
+    const weight = source && (source.kind === 'value' || source.kind === 'default') ? source.value[0] : undefined;
+    if (input?.type !== 'float' || input.parameter !== undefined || (weight !== 0 && weight !== 1)) {
+      throw new Error('Surface closure mixing is not yet supported by the WGSL renderer except for constant weights 0 and 1.');
+    }
+    surface = weight === 1 ? surface.mix.foreground : surface.mix.background;
+  }
+  return surface;
 }
 
 /** Opacity-only evaluator emitted beside a variant's closure fill function. */
@@ -1350,6 +1376,17 @@ function buildSurfaceFn(
   pruneInactiveLobes = false,
   opacityEntryName?: string,
 ): SurfaceFnParts {
+  if (surface.family === 'mix') {
+    surface = refreshSurfaceMix(graph, surface, { onDiagnostic: sink });
+    const input = surface.inputs.get('mix');
+    const source = input?.source;
+    const constant = source && (source.kind === 'value' || source.kind === 'default') && input?.parameter === undefined
+      ? source.value[0] : undefined;
+    if (constant !== 0 && constant !== 1) {
+      return buildMixedSurfaceFn(graph, surface, entryName, sink, handlePrefix, computeStage, pruneInactiveLobes, opacityEntryName);
+    }
+  }
+  surface = selectedGpuSurface(graph, surface, sink);
   if (surface.family === 'surface') {
     return buildGenericSurfaceFn(graph, surface, entryName, opacityEntryName, sink, handlePrefix, computeStage);
   }
@@ -1431,6 +1468,66 @@ function buildSurfaceFn(
   };
 }
 
+function buildMixedSurfaceFn(
+  graph: ResolvedGraph, surface: ResolvedSurface, entryName: string, sink: DiagnosticSink,
+  handlePrefix: string, computeStage: boolean, pruneInactiveLobes: boolean, opacityEntryName?: string,
+): SurfaceFnParts {
+  if (!surface.mix) throw new Error('Surface mix has no resolved branches.');
+  const input = surface.inputs.get('mix');
+  if (!input || input.type !== 'float') throw new Error('GPU surface mix requires a float weight.');
+  if (surface.mix.foreground.family === 'mix' || surface.mix.background.family === 'mix') {
+    throw new Error('GPU surface mix does not yet support nested non-endpoint mixes.');
+  }
+  const weightSource = input.source;
+  if ((weightSource.kind === 'value' || weightSource.kind === 'default')
+    && input.parameter === undefined && (weightSource.value[0] === undefined || !Number.isFinite(weightSource.value[0])
+      || weightSource.value[0] < 0 || weightSource.value[0] > 1)) {
+    throw new Error('GPU surface mix weight must be in [0, 1].');
+  }
+  const fg = buildSurfaceFn(graph, surface.mix.foreground, `${entryName}_fg`, sink, `${handlePrefix}fg_`, computeStage, pruneInactiveLobes);
+  const bg = buildSurfaceFn(graph, surface.mix.background, `${entryName}_bg`, sink, `${handlePrefix}bg_`, computeStage, pruneInactiveLobes);
+  for (const branch of [fg, bg]) {
+    if (!branch.features.opaque || branch.features.transmission || branch.features.spatialSubsurface
+      || branch.family === 'surface_unlit' || branch.features.lobeKinds.includes(7)) {
+      throw new Error('GPU surface mix currently requires opaque, non-transmissive branches without subsurface or unlit transport.');
+    }
+  }
+  const builder = new IrModuleBuilder();
+  const lowered = lowerSurfaceInputsToIr(graph, surface, builder, sink);
+  const weight = lowered.inputs.get('mix');
+  if (!weight) throw new Error('GPU surface mix has no weight expression.');
+  builder.output({ name: weight, type: FLOAT, ref: weight });
+  const exprs = lowerExprs(builder.build(), `${handlePrefix}weight_`, computeStage);
+  const weightEntry = `${entryName}_weight`;
+  const branchEntry = `${entryName}_branch`;
+  const fnCode = [
+    fg.fnCode, bg.fnCode,
+    `fn ${weightEntry}(vary: MxVaryings) -> f32 {\n${exprs.body.join('\n')}\n  return ${weight};\n}`,
+    `fn ${branchEntry}(vary: MxVaryings, foreground: bool) -> LayeredClosure {\n  if (foreground) { return ${fg.fnName}(vary); }\n  return ${bg.fnName}(vary);\n}`,
+    `fn ${entryName}(vary: MxVaryings) -> LayeredClosure { return ${bg.fnName}(vary); }`,
+  ].join('\n\n');
+  const features: SurfaceFeatures = {
+    opaque: true, coat: fg.features.coat || bg.features.coat, fuzz: fg.features.fuzz !== false || bg.features.fuzz !== false,
+    exactConductor: fg.features.exactConductor !== false || bg.features.exactConductor !== false,
+    transmission: false, dispersion: false, thinFilm: fg.features.thinFilm || bg.features.thinFilm,
+    lobeKinds: [...new Set([...fg.features.lobeKinds, ...bg.features.lobeKinds])], spatialSubsurface: false,
+  };
+  const textures = [...fg.textures, ...bg.textures, ...exprs.textures].map((binding, i) => ({ ...binding, binding: i }));
+  const samplers = [...fg.samplers, ...bg.samplers, ...exprs.samplers].map((binding, i) => ({ ...binding, binding: i }));
+  return {
+    fnName: entryName, fnCode, family: 'mix', mix: { branchEntry, weightEntry }, features,
+    lobeCount: Math.max(fg.lobeCount, bg.lobeCount),
+    preludes: [...new Set([...fg.preludes, ...bg.preludes, ...exprs.preludes])],
+    uniforms: [...fg.uniforms, ...bg.uniforms, ...exprs.uniforms], textures, samplers,
+    primvarFields: new Map([...fg.primvarFields, ...bg.primvarFields, ...exprs.primvarFields]),
+    extraInputs: new Map([...fg.extraInputs, ...bg.extraInputs, ...exprs.extraInputs]),
+    usesLighting: fg.usesLighting || bg.usesLighting || exprs.usesLighting,
+    ...(opacityEntryName ? { opacity: {
+      fnName: opacityEntryName, fnCode: `fn ${opacityEntryName}(vary: MxVaryings) -> f32 { return 1.0; }`, readsVaryings: false,
+    } } : {}),
+  };
+}
+
 /** Emit `fn <entryName>(vary) -> f32` evaluating only the coverage opacity. It reuses
  *  the surface's lowered IR (same refs, texture handles and params as the closure
  *  fill function) but lowers just the sub-graphs reachable from the family opacity
@@ -1502,6 +1599,7 @@ export function emitLayeredSurface(
     extraInputs: fn.extraInputs,
     ...(fn.usesLighting ? { lighting: { group: 0, binding: 1 } } : {}),
     features: fn.features,
+    ...(fn.mix ? { mix: fn.mix } : {}),
   };
 }
 
@@ -1525,6 +1623,7 @@ export interface SurfaceVariantModule {
   features?: SurfaceFeatures;
   /** Opacity-only evaluator; absent for hand-built modules (dispatch then reads the full closure). */
   opacity?: SurfaceOpacityFn;
+  mix?: { branchEntry: string; weightEntry: string };
 }
 
 /** Lower a resolved surface to a megakernel variant keyed by its scene material
@@ -1538,6 +1637,7 @@ export function emitSurfaceVariant(
 ): SurfaceVariantModule {
   const fn = buildSurfaceFn(graph, surface, `${SURFACE_ENTRY}_${index}`, sink, `m${index}_`, true, true, `${SURFACE_OPACITY_ENTRY}_${index}`);
   return {
+    ...(fn.mix ? { mix: fn.mix } : {}),
     ...(fn.opacity !== undefined ? { opacity: fn.opacity } : {}),
     index,
     family: fn.family,

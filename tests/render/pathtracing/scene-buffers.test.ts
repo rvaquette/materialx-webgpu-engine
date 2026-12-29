@@ -537,6 +537,42 @@ describe('variantSources classification (T057i1)', () => {
 });
 
 describe('createSceneSampler procedural oracle (T057i3)', () => {
+  it('evaluates a mixed unlit and reflective surface without losing its shadow tint', () => {
+    const node = (id: string, category: string, inputs: ResolvedNode['inputs']): ResolvedNode => ({
+      id, category, type: 'surfaceshader', inputs, provenance: { namePath: id },
+    });
+    const lit = node('lit', 'standard_surface', []);
+    const unlit = node('unlit', 'surface_unlit', [
+      { name: 'transmission', type: 'float', source: { kind: 'value', type: 'float', value: '1' }, provenance: { namePath: 'transmission' } },
+      { name: 'transmission_color', type: 'color3', source: { kind: 'value', type: 'color3', value: '0.2,0.4,0.6' }, provenance: { namePath: 'color' } },
+    ]);
+    const root = node('mix', 'mix', [
+      { name: 'fg', type: 'surfaceshader', source: { kind: 'connection', nodeId: 'unlit' }, provenance: { namePath: 'fg' } },
+      { name: 'bg', type: 'surfaceshader', source: { kind: 'connection', nodeId: 'lit' }, provenance: { namePath: 'bg' } },
+      { name: 'mix', type: 'float', source: { kind: 'value', type: 'float', value: '0.5' }, provenance: { namePath: 'weight' } },
+    ]);
+    const graph: ResolvedGraph = {
+      terminals: [{ name: 'surfaceshader', type: 'surfaceshader', nodeId: 'mix', provenance: { namePath: 'mix' } }],
+      nodes: new Map([[root.id, root], [lit.id, lit], [unlit.id, unlit]]),
+    };
+    const scene = { ...build(), variantSources: [{ materialIndex: 0, graph, surface: resolveSurface(graph)! }] };
+    const sampler = createSceneSampler(scene);
+    const hit = sampler.intersect({ origin: [0.2, 0.1, 1], direction: [0, 0, -1] })!;
+    expect(hit).toBeTruthy();
+    const sample = sampler.sampleBsdf(hit, [0, 0, 1], () => 0.25)!;
+    expect(sample.specular).toBe(true);
+    expect(sample.pdf).toBe(0.5);
+    const shadow = sampler.transmittance!([0.2, 0.1, 1], [0, 0, -1], 2);
+    expect(shadow[0]).toBeCloseTo(0.1);
+    expect(shadow[1]).toBeCloseTo(0.2);
+    expect(shadow[2]).toBeCloseTo(0.3);
+
+    lit.inputs.push({ name: 'transmission', type: 'float',
+      source: { kind: 'value', type: 'float', value: '1' }, provenance: { namePath: 'transmission' } });
+    expect(() => createSceneSampler(scene).intersect({ origin: [0.2, 0.1, 1], direction: [0, 0, -1] }))
+      .toThrow('CPU path tracing does not yet support mixed subsurface or solid transmission interiors');
+  });
+
   const normalLength = Math.hypot(0.475, 0.775);
   const interpolatedNormal = [0.475 / normalLength, 0, 0.775 / normalLength];
 

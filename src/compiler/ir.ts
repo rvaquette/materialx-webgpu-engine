@@ -420,6 +420,8 @@ export interface ThinFilmLayer {
 /** A surface lowered to its runtime closure stack. */
 export interface LayeredClosure {
   lobes: readonly LayeredBsdfLobe[];
+  /** A surface mixture retains both complete stacks rather than merging their layers. */
+  mix?: { foreground: LayeredClosure; background: LayeredClosure; weight: number };
   coat?: CoatLayer;
   sheen?: SheenLayer;
   fuzz?: FuzzLayer;

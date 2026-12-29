@@ -16,7 +16,7 @@
 
 import type { ResolvedGraph } from '../../materialx/graph.ts';
 import type { ResolvedSurface } from '../../materialx/surface-graph.ts';
-import { emitSurfaceVariant, type SurfaceVariantModule } from '../../compiler/surface-wgsl.ts';
+import { emitSurfaceVariant, selectedGpuSurface, type SurfaceVariantModule } from '../../compiler/surface-wgsl.ts';
 import { surfaceGraphToLayered } from '../../compiler/surface-lower.ts';
 import type { IrType } from '../../compiler/ir.ts';
 import type { WgslBinding, WgslUniformField } from '../../compiler/wgsl.ts';
@@ -174,7 +174,31 @@ export function buildSurfaceDispatch(variants: readonly SurfaceVariantModule[]):
     ].join('\n'));
   }
   const fns = functions.join('\n\n');
-  return `${fns ? fns + '\n\n' : ''}fn ${PT_MATERIAL_DISPATCH_ENTRY}(matId: u32, vary: MxVaryings) -> LayeredClosure {\n  switch matId {\n${cases.join('\n')}${cases.length ? '\n' : ''}    default: { return ${PT_MATERIAL_FALLBACK}(matId); }\n  }\n}`;
+  const mixed = variants.filter(variant => variant.mix);
+  const sampleDispatcher = mixed.length ? `
+fn mx_material_is_mix(matId: u32) -> bool {
+  switch matId {
+    case ${mixed.map(v => `${v.index}u`).join(', ')}: { return true; }
+    default: { return false; }
+  }
+}
+fn mx_eval_material_sample(matId: u32, vary: MxVaryings, choice: f32) -> LayeredClosure {
+  switch matId {
+${mixed.map(v => `    case ${v.index}u: {
+      let weight = ${v.mix!.weightEntry}(vary);
+      if (!(weight >= 0.0 && weight <= 1.0)) {
+        var invalid: LayeredClosure;
+        invalid.opacity = 1.0;
+        invalid.hasEmission = 1u;
+        invalid.emission = vec3f(bitcast<f32>(0x7fc00000u));
+        return invalid;
+      }
+      return ${v.mix!.branchEntry}(vary, choice < weight);
+    }`).join('\n')}
+    default: { return ${PT_MATERIAL_DISPATCH_ENTRY}(matId, vary); }
+  }
+}` : '';
+  return `${fns ? fns + '\n\n' : ''}fn ${PT_MATERIAL_DISPATCH_ENTRY}(matId: u32, vary: MxVaryings) -> LayeredClosure {\n  switch matId {\n${cases.join('\n')}${cases.length ? '\n' : ''}    default: { return ${PT_MATERIAL_FALLBACK}(matId); }\n  }\n}${sampleDispatcher}`;
 }
 
 /** Lower graph-backed materials and assemble the dispatcher, reusing unchanged variants. */
@@ -187,7 +211,8 @@ export function buildMaterialDispatch(
     .sort((a, b) => a.materialIndex - b.materialIndex)
     .map((source) => {
       const cached = cache?.get(source.materialIndex);
-      const variant = cached?.graph === source.graph && cached.surface === source.surface
+      // Mix branches can be refreshed from graph nodes replaced in place by the editor.
+      const variant = source.surface.family !== 'mix' && cached?.graph === source.graph && cached.surface === source.surface
         ? cached.variant : emitSurfaceVariant(source.graph, source.surface, source.materialIndex);
       cache?.set(source.materialIndex, { graph: source.graph, surface: source.surface, variant });
       // Texture aliases belong to this dispatch, not to the cached raw variant.
@@ -214,8 +239,10 @@ export function buildMaterialDispatch(
   const dispatcherWgsl = buildSurfaceDispatch(variants);
   const { opacityDispatcherWgsl, opacityReadsVaryings } = buildOpacityDispatch(variants);
   const subsetCases = sources.map(source => {
-    const subset = source.surface.family === 'surface'
-      ? surfaceGraphToLayered(source.surface, source.graph).lobes.find(lobe => lobe.kind === 'subsurface')?.subsurfaceSubset ?? 0 : 0;
+    const surface = variants.find(v => v.index === source.materialIndex)?.mix
+      ? source.surface : selectedGpuSurface(source.graph, source.surface);
+    const subset = surface.family === 'surface'
+      ? surfaceGraphToLayered(surface, source.graph).lobes.find(lobe => lobe.kind === 'subsurface')?.subsurfaceSubset ?? 0 : 0;
     return `    case ${source.materialIndex}u: { return ${subset}u; }`;
   });
   const sssSubsetDispatcherWgsl = `fn mx_eval_material_sss_subset(matId: u32) -> u32 {

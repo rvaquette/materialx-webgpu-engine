@@ -87,6 +87,20 @@ function assemble(lobes: LayeredBsdfLobe[], opacity: number, slots: Slots): Laye
   };
 }
 
+/** MaterialX mixes complete surfaces, including their emission and opacity. */
+export function mixLayeredClosures(foreground: LayeredClosure, background: LayeredClosure, weight: number): LayeredClosure {
+  if (!Number.isFinite(weight)) throw new Error('Surface mix weight must be finite.');
+  const emission = foreground.emission || background.emission
+    ? lerpRgb(background.emission ?? [0, 0, 0], foreground.emission ?? [0, 0, 0], weight)
+    : undefined;
+  return {
+    lobes: [],
+    opacity: background.opacity + (foreground.opacity - background.opacity) * weight,
+    mix: { foreground, background, weight },
+    ...(emission ? { emission } : {}),
+  };
+}
+
 // --- standard_surface --------------------------------------------------------
 
 function lowerStandardSurface(m: Inputs): LayeredClosure {
@@ -666,6 +680,16 @@ export function surfaceGraphToLayered(
 ): LayeredClosure {
   const m = surface.inputs;
   switch (surface.family) {
+    case 'mix':
+      if (!surface.mix) throw new Error('Surface mix has no resolved branches.');
+      if (surface.inputs.get('mix')?.source.kind === 'connection' || surface.inputs.get('mix')?.parameter !== undefined) {
+        throw new Error('Dynamic surface mix weights require CPU graph evaluation.');
+      }
+      return mixLayeredClosures(
+        surfaceGraphToLayered(surface.mix.foreground, graph, frame),
+        surfaceGraphToLayered(surface.mix.background, graph, frame),
+        scalarOf(m, 'mix', 0),
+      );
     case 'surface':
       return lowerGenericSurface(surface, graph, frame);
     case 'surface_unlit': {

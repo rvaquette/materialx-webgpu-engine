@@ -433,7 +433,7 @@ async function main(): Promise<void> {
   const workbench = new Workbench(document.getElementById('workbench')!, [
     { id: 'view', title: 'View', create: () => panelContent('canvas-container'), placement: { direction: 'within' }, visible: true },
     { id: 'render', title: 'Interactive render', create: () => renderPanel, placement: { direction: 'left', size: 380 }, visible: true },
-    { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'below', size: 440 } },
+    { id: 'graph', title: 'Material graph', create: () => panelContent('material-graph'), placement: { direction: 'right', size: 560 } },
     { id: 'mobile-scene', title: 'Scene', create: () => scenePanel, placement: { direction: 'within' } },
   ]);
   function showNodeLibrary(category?: string, nodeDef?: string, fromGraph = false): void {
@@ -449,6 +449,14 @@ async function main(): Promise<void> {
   navigationBack.innerHTML = icon('back');
   navigationBack.addEventListener('click', () => workbench.goBack());
   workbench.onNavigationChange(() => { navigationBack.disabled = !workbench.canGoBack; });
+  const multiWindowButton = required(document.querySelector<HTMLButtonElement>('#multi-window'));
+  setIconButton(multiWindowButton, 'dock', 'Split workspace');
+  multiWindowButton.addEventListener('click', () => {
+    const enabled = multiWindowButton.getAttribute('aria-pressed') !== 'true';
+    multiWindowButton.setAttribute('aria-pressed', String(enabled));
+    document.getElementById('app')!.toggleAttribute('data-multi-window', enabled);
+    workbench.setMultiWindowMode(enabled);
+  });
   // The material graph shows in its panel (non-modal); closing either closes the other.
   const materialGraph = panelContent('material-graph') as HTMLDialogElement;
   setIconButton(required(materialGraph.querySelector<HTMLButtonElement>('#material-node-reference')), 'info', 'Selected node information');

@@ -6,6 +6,8 @@ import type { ResolvedGraph, ResolvedNode } from '../../src/materialx/graph.ts';
 import { createImageSampler } from '../../src/render/pathtracing/texture-sample.ts';
 import type { DecodedPixelImage } from '../../src/assets/images.ts';
 import { bakeGraphOutput, bakeMaterialMaps } from '../../src/materialx/bake.ts';
+import { layeredSurfaceBsdf } from '../../src/render/pathtracing/bsdf.ts';
+import { evaluateLayeredSurface, defaultLighting } from '../../src/render/bsdf/reference.ts';
 
 const BRICK: [number, number, number] = [0.661876, 0.19088, 0];
 
@@ -55,6 +57,69 @@ function constantGraph(): ResolvedGraph {
 const diffuse = (c: ReturnType<typeof surfaceGraphToLayered>) => c.lobes.find((l) => l.kind === 'burley_diffuse')!;
 
 describe('evaluateSurfaceToLayered (T057i3)', () => {
+  it('evaluates a connected surface mix without merging its distinct layers', () => {
+    const graph = constantGraph();
+    const fg = graph.nodes.get('SR')!;
+    fg.id = 'foreground';
+    fg.inputs.push(
+      { name: 'coat', type: 'float', source: { kind: 'value', type: 'float', value: '0.7' }, provenance: { namePath: '/mat/coat' } },
+      { name: 'emission', type: 'float', source: { kind: 'value', type: 'float', value: '0.3' }, provenance: { namePath: '/mat/emission' } },
+    );
+    const background: ResolvedNode = {
+      id: 'background', category: 'standard_surface', type: 'surfaceshader', provenance: { namePath: '/mat/background' },
+      inputs: [{ name: 'base_color', type: 'color3', source: { kind: 'value', type: 'color3', value: '0, 0, 1' }, provenance: { namePath: '/mat/color' } }],
+    };
+    const mix: ResolvedNode = {
+      id: 'SR', category: 'mix', type: 'surfaceshader', provenance: { namePath: '/mat/mix' },
+      inputs: [
+        { name: 'fg', type: 'surfaceshader', source: { kind: 'connection', nodeId: 'foreground' }, provenance: { namePath: '/mat/fg' } },
+        { name: 'bg', type: 'surfaceshader', source: { kind: 'connection', nodeId: 'background' }, provenance: { namePath: '/mat/bg' } },
+        { name: 'mix', type: 'float', source: { kind: 'connection', nodeId: 'weight' }, provenance: { namePath: '/mat/mix' } },
+      ],
+    };
+    const weight: ResolvedNode = {
+      id: 'weight', category: 'sin', type: 'float', provenance: { namePath: '/mat/weight' },
+      inputs: [{ name: 'in', type: 'float', source: { kind: 'value', type: 'float', value: '0.5' }, provenance: { namePath: '/mat/weight/in' } }],
+    };
+    graph.nodes.set('SR', mix);
+    graph.nodes.set('foreground', fg);
+    graph.nodes.set('background', background);
+    graph.nodes.set('weight', weight);
+    const surface = resolveSurface(graph)!;
+    const result = evaluateSurfaceToLayered(graph, surface);
+    const branches = result.mix!;
+    const factor = Math.sin(0.5);
+    expect(branches.weight).toBeCloseTo(factor);
+    expect(branches.foreground.coat?.weight).toBeCloseTo(0.7);
+    expect(branches.background.coat).toBeUndefined();
+    expect(result.emission?.[0]).toBeCloseTo(0.3 * factor);
+
+    const wo: [number, number, number] = [0, 0, 1];
+    const wi: [number, number, number] = [0, 0.6, 0.8];
+    const a = layeredSurfaceBsdf(branches.foreground).eval(wo, wi);
+    const b = layeredSurfaceBsdf(branches.background).eval(wo, wi);
+    const blend = layeredSurfaceBsdf(result);
+    const combined = blend.eval(wo, wi);
+    for (let i = 0; i < 3; i++) expect(combined.value[i]).toBeCloseTo(a.value[i]! * factor + b.value[i]! * (1 - factor), 10);
+    expect(combined.pdf).toBeCloseTo(a.pdf * factor + b.pdf * (1 - factor), 10);
+    const sample = blend.sample(wo, () => 0.25)!;
+    expect(sample.pdf).toBeCloseTo(blend.eval(wo, sample.wi).pdf, 10);
+
+    const geom = { normal: wo, view: wo };
+    const lighting = defaultLighting();
+    const evaluated = evaluateLayeredSurface(result, geom, lighting);
+    const aLight = evaluateLayeredSurface(branches.foreground, geom, lighting);
+    const bLight = evaluateLayeredSurface(branches.background, geom, lighting);
+    for (let i = 0; i < 3; i++) expect(evaluated.color[i]).toBeCloseTo(aLight.color[i]! * factor + bLight.color[i]! * (1 - factor), 10);
+
+    background.inputs[0]!.source = { kind: 'value', type: 'color3', value: '0, 1, 0' };
+    const updated = evaluateSurfaceToLayered(graph, surface);
+    expect(diffuse(updated.mix!.background).color).toEqual([0, 1, 0]);
+    background.inputs[0]!.parameter = 'backgroundColor';
+    const uniform = evaluateSurfaceToLayered(graph, surface, { params: { backgroundColor: [0.1, 0.2, 0.3] } });
+    expect(diffuse(uniform.mix!.background).color).toEqual([0.1, 0.2, 0.3]);
+  });
+
   it('does not silently replace invalid Worley coordinates in surface or Lama closures', () => {
     const graph = brickGraph();
     graph.nodes.set('brick', {

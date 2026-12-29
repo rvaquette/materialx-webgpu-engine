@@ -1026,7 +1026,13 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
   for (const v of scene.variantSources) prepared.set(v.materialIndex, prepareSurface(v.graph, v.surface));
   const transformNeeds = new Map<number, { model: boolean; inverse: boolean; geometry: boolean }>();
   for (const [index, variant] of prepared) {
-    const names = new Set([...variant.ir.exprs.values()].filter(expr => expr.kind === 'input').map(expr => expr.name));
+    const stack = [variant];
+    const names = new Set<string>();
+    while (stack.length) {
+      const current = stack.pop()!;
+      for (const expr of current.ir.exprs.values()) if (expr.kind === 'input') names.add(expr.name);
+      if (current.mix) stack.push(current.mix.foreground, current.mix.background);
+    }
     const geometry = [...names].some(name => OBJECT_GEOMETRY_INPUTS.has(name));
     if (names.has(OBJECT_TO_WORLD_INPUT) || names.has(WORLD_TO_OBJECT_INPUT) || geometry) {
       transformNeeds.set(index, { model: names.has(OBJECT_TO_WORLD_INPUT), inverse: names.has(WORLD_TO_OBJECT_INPUT), geometry });
@@ -1082,12 +1088,31 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
     return layeredSurfaceBsdf(closureFor(hit as PtHit));
   }
 
+  function needsMixedInterior(item: LayeredClosure): boolean {
+    return item.mix
+      ? needsMixedInterior(item.mix.foreground) || needsMixedInterior(item.mix.background)
+      : item.lobes.some(lobe => lobe.kind === 'subsurface'
+        || lobe.kind === 'dielectric_transmission' && !lobe.thinWalled);
+  }
+
+  function unlitTint(item: LayeredClosure): Vec3 {
+    if (!item.mix) return item.unlitTransmission ?? [0, 0, 0];
+    const fg = unlitTint(item.mix.foreground);
+    const bg = unlitTint(item.mix.background);
+    const weight = item.mix.weight;
+    return [bg[0] + (fg[0] - bg[0]) * weight, bg[1] + (fg[1] - bg[1]) * weight,
+      bg[2] + (fg[2] - bg[2]) * weight];
+  }
+
   // Interior entered on transmission: volumetric subsurface takes priority, then
   // glass absorption; a closure with neither returns no medium (vacuum interior).
   function interiorMediumFor(hit: PtHit): HomogeneousMedium | null {
     const explicit = unpackMaterialMedium(scene.materials, hit.materialIndex);
     if (explicit) return explicit;
     const closure = closureFor(hit);
+    if (closure.mix && needsMixedInterior(closure)) {
+      throw new Error('CPU path tracing does not yet support mixed subsurface or solid transmission interiors.');
+    }
     const sss = closure.lobes.find((l) => l.kind === 'subsurface' && l.subsurfaceRadius !== undefined);
     if (sss?.subsurfaceRadius && (sss.subsurfaceTransport ?? 1) < 2) {
       return sss.subsurfaceTransport !== undefined
@@ -1206,7 +1231,8 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
       if (!s) return null;
       // Direction crossed the interface (sign flip of the normal projection) -> transmission.
       const transmission = dot3(hit.normal, wo) > 0 !== dot3(hit.normal, s.direction) > 0;
-      return { direction: s.direction, value: spatialValue(hit, s.direction, s.value), pdf: s.pdf, specular: s.specular, transmission };
+      return { direction: s.direction, value: spatialValue(hit, s.direction, s.value), pdf: s.pdf, specular: s.specular, transmission,
+        ...(s.nullEvent ? { nullEvent: true } : {}) };
     },
     evalBsdf(hit: SurfaceHit, wo: Vec3, wi: Vec3) {
       const evaluated = evalWorld(lobeFor(hit), hit.normal, wo, wi);
@@ -1278,11 +1304,11 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
       if (!isVolumeBoundary(scene.materials, surface.materialIndex)) {
         const closure = closureFor(surface);
         const opacity = Math.max(0, Math.min(1, closure.opacity));
-        const tint = closure.unlitTransmission ?? [0, 0, 0];
+        const tint = unlitTint(closure);
         tr = [tr[0] * (1 - opacity + opacity * tint[0]),
           tr[1] * (1 - opacity + opacity * tint[1]),
           tr[2] * (1 - opacity + opacity * tint[2])];
-        if (tr.every(value => value <= 0)) return [0, 0, 0];
+        if (tr.every(value => value === 0)) return [0, 0, 0];
       }
       const step = hit.t + RAY_EPS;
       origin = add3(origin, scale3(direction, step));
