@@ -101,7 +101,7 @@ describe('<materialx-viewer>', () => {
     const { element, events } = await viewer({ src: 'a.usda' });
     element.connect();
     element.setAttribute('src', 'a.usda');
-    element.setAttribute('backend', 'disney');
+    element.setAttribute('backend', 'pathtracing');
     const material = element.setMaterial('/World/Ball', { url: 'orange.mtlx' });
     element.setAttribute('src', 'b.usda');
     await material;
@@ -109,12 +109,12 @@ describe('<materialx-viewer>', () => {
     const engine = engines[0]!;
     // Attributes changed before the engine exists are read when it loads: only the latest src is loaded.
     expect(engine.loadUsd.mock.calls.map(([url]) => String(url))).toEqual(['https://host/app/b.usda']);
-    expect(engine.render.mock.calls).toEqual([[{ backend: 'disney' }], [{ backend: 'disney' }]]);
+    expect(engine.render.mock.calls).toEqual([[{ backend: 'pathtracing' }], [{ backend: 'pathtracing' }]]);
     expect(engine.setMaterial).toHaveBeenCalledWith('/World/Ball', { url: 'orange.mtlx' });
 
-    element.setAttribute('backend', 'vulkan');
+    element.setAttribute('backend', 'disney');
     await element.updateComplete;
-    expect(events.at(-1)).toMatchObject({ type: 'materialx-error', detail: { error: new Error('Unsupported backend "vulkan".') } });
+    expect(events.at(-1)).toMatchObject({ type: 'materialx-error', detail: { error: new Error('Unsupported backend "disney".') } });
     engine.setMaterial.mockRejectedValueOnce(new Error('bad material'));
     await expect(element.setMaterial('/World/Ball')).rejects.toThrow('bad material');
     expect(events.filter(event => event.type === 'materialx-error')).toHaveLength(1);

@@ -1,5 +1,5 @@
 // Per-material approximations of the MaterialX raster and path-tracing backends,
-// shown next to the material graph like the Disney conversion report. Lowering
+// shown next to the material graph. Lowering
 // warnings are recomputed from the material's resolved graph (no pipeline is
 // compiled) and are shared by both backends, which consume the same layered
 // closure; raster-only approximations follow from the closure features and the

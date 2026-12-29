@@ -48,7 +48,7 @@ En plus des signatures, le contrat comprend les comportements suivants :
   il rejette la promesse de l'opération ou produit un diagnostic (avec `code`
   stable, voir [INTEGRATION.md](INTEGRATION.md)), conservé dans
   `diagnostics` et exporté par `exportDiagnostics()` ;
-- si le path tracing ou Disney dépasse une limite du GPU pour la scène, les
+- si le path tracing dépasse une limite du GPU pour la scène, les
   images interactives sont rendues en raster et `EngineStatus.fallback` en
   donne la raison ; `capture({ backend: 'pathtracing' })` rejette alors sa
   promesse ;
@@ -118,7 +118,7 @@ Pour un changement voulu :
 | Attribut | Effet |
 |---|---|
 | `src` | scène USD à charger ; une nouvelle valeur recharge la scène |
-| `backend` | `raster` (défaut), `pathtracing` ou `disney` |
+| `backend` | `raster` (défaut) ou `pathtracing` |
 | `target-noise` | arrêt automatique du path tracing à ce bruit relatif |
 | `width`, `height` | taille du canvas en pixels (256 par défaut) ; un changement recrée le moteur |
 | `orbit-controls` | interaction caméra, sauf avec la valeur `"false"` |

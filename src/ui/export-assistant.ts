@@ -6,8 +6,6 @@ export interface ExportContext {
   height: number;
   outputFormat: string;
   busy: boolean;
-  disneyState?: 'idle' | 'compiling' | 'ready' | 'error';
-  disneySamples?: number;
   fallback?: string;
   timeline?: { start: number; end: number; fps: number };
 }
@@ -32,13 +30,6 @@ export function fileNameIssue(name: string): string | undefined {
   return;
 }
 
-export function disneyImageIssue(state: ExportContext['disneyState'], samples: number | undefined): string | undefined {
-  if (state === 'error') return 'The Disney tracer has failed; the image is unavailable.';
-  if (state !== 'ready') return 'The Disney tracer is preparing; wait until it is ready.';
-  if (!(samples !== undefined && samples > 0)) return 'The Disney tracer is ready; wait for the first frame.';
-  return;
-}
-
 export function exportIssue(request: ExportRequest, context: ExportContext, offscreen: boolean): string | undefined {
   if (context.busy) return 'The viewer is busy or the device is lost.';
   if (!formats[request.kind]?.some(([format]) => format === request.format)) return 'Unknown export format.';
@@ -46,10 +37,7 @@ export function exportIssue(request: ExportRequest, context: ExportContext, offs
   if (nameIssue) return nameIssue;
   if (request.kind === 'scene') return;
   if (context.fallback) return `Rendering uses a raster fallback: ${context.fallback}`;
-  if (request.kind === 'image' && context.backend === 'disney') {
-    const issue = disneyImageIssue(context.disneyState, context.disneySamples);
-    if (issue) return issue;
-  }
+  if (context.backend !== 'raster' && context.backend !== 'pathtracing') return `Unsupported backend: ${context.backend}.`;
   if ((request.kind === 'video' || context.backend === 'raster' || context.backend === 'pathtracing') &&
       context.outputFormat !== 'rgba8unorm' && context.outputFormat !== 'bgra8unorm') return `Unsupported GPU format: ${context.outputFormat}.`;
   if ((request.kind === 'video' || context.backend === 'raster' || context.backend === 'pathtracing') && !offscreen) {
@@ -59,7 +47,6 @@ export function exportIssue(request: ExportRequest, context: ExportContext, offs
     if (!Number.isSafeInteger(request.samples) || request.samples < 1) return 'Samples must be a positive integer.';
   }
   if (request.kind === 'video') {
-    if (context.backend !== 'raster' && context.backend !== 'pathtracing') return 'Video requires the raster or path tracing backend; Disney is not supported.';
     if (!Number.isFinite(request.start) || !Number.isFinite(request.end) || request.end <= request.start) return 'The end must be greater than the start.';
     if (!Number.isFinite(request.fps) || request.fps <= 0 || request.fps > 120) return 'Frame rate must be greater than 0 and at most 120 fps.';
     const count = Math.ceil((request.end - request.start) * request.fps / (context.timeline?.fps ?? 24));

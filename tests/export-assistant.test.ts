@@ -9,7 +9,7 @@ const video: ExportRequest = { kind: 'video', format: 'mp4', name: 'animation', 
 
 describe('export preflight', () => {
   it('rejects unsupported backends, fallback, browser and GPU capture formats', () => {
-    expect(exportIssue(video, { ...context, backend: 'disney' }, true)).toContain('Disney');
+    expect(exportIssue(video, { ...context, backend: 'disney' }, true)).toContain('Unsupported backend');
     expect(exportIssue(video, { ...context, fallback: 'mémoire' }, true)).toContain('mémoire');
     expect(exportIssue(video, context, false)).toContain('OffscreenCanvas');
     expect(exportIssue(video, { ...context, outputFormat: 'rgba16float' }, true)).toContain('GPU');
@@ -35,14 +35,4 @@ describe('export preflight', () => {
     expect(exportIssue({ ...video, kind: 'scene', format: 'usd.zip' }, context, false)).toBeUndefined();
   });
 
-  it('only allows a Disney PNG after the first ready frame', () => {
-    const image: ExportRequest = { ...video, kind: 'image', format: 'png' };
-    const disney: ExportContext = { ...context, backend: 'disney' };
-    expect(exportIssue(image, disney, true)).toContain('preparing');
-    expect(exportIssue(image, { ...disney, disneyState: 'compiling' }, true)).toContain('preparing');
-    expect(exportIssue(image, { ...disney, disneyState: 'error' }, true)).toContain('failed');
-    expect(exportIssue(image, { ...disney, disneyState: 'ready', disneySamples: 0 }, true)).toContain('first frame');
-    expect(exportIssue(image, { ...disney, disneyState: 'ready', disneySamples: 1 }, true)).toBeUndefined();
-    expect(exportIssue({ ...video, kind: 'scene', format: 'glb' }, disney, true)).toBeUndefined();
-  });
 });

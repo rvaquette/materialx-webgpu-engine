@@ -41,6 +41,7 @@ describe('single-file project', () => {
 
   it('round-trips editable stage, script, scene overrides, camera and render settings', async () => {
     const original = project();
+    original.settings = { ...original.settings, fireflyClamp: 8.5 };
     const restored = decodeProject(encodeProject(original));
     expect(restored).toEqual(original);
     const imported = await importUsdaLayer('mem:/scene.usda', restored.stage.usda, new Map(restored.stage.materials));
@@ -49,6 +50,13 @@ describe('single-file project', () => {
     expect(camera.eye).toEqual(original.scene.camera.eye);
     expect(camera.distance).toBe(2);
     expect(camera.projection).toBe('orthographic');
+  });
+
+  it('rejects invalid firefly thresholds in projects', () => {
+    const value = project();
+    for (const fireflyClamp of [-1, NaN, Infinity, 1e100]) {
+      expect(() => encodeProject({ ...value, settings: { ...value.settings, fireflyClamp } })).toThrow();
+    }
   });
 
   it('accepts embedded MaterialX references but rejects missing assets and textures', () => {
@@ -74,7 +82,9 @@ describe('single-file project', () => {
       projection: 'fisheye', apertureRadius: 0.1, focusDistance: 4, bokehBlades: 6, bokehRotation: 20,
       toon: true, toonLevels: 5, outlineStrength: 0.8, outlineThreshold: 0.2 };
     expect(decodeProject(encodeProject(value)).shaders.image).toEqual(value.shaders.image);
-    expect(() => encodeProject({ ...value, settings: { ...value.settings, backend: 'disney' } })).toThrow('lentille incompatible');
+    expect(() => encodeProject({ ...value, settings: { ...value.settings, backend: 'raster' } })).toThrow('lentille incompatible');
+    expect(() => decodeProject(JSON.stringify({ ...value, settings: { ...value.settings, backend: 'disney' } })))
+      .toThrow('moteur Disney a été supprimé');
     value.shaders.image.toonLevels = 1;
     expect(() => encodeProject(value)).toThrow('post-traitement invalide');
     value.shaders.image.toonLevels = 5;

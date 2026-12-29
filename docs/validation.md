@@ -391,6 +391,12 @@ Cela ne rend pas identiques les intégrateurs raster et path tracing.
 
 ### Fond et débruitage
 
+Dans **Render**, **Firefly clamp (0 = off)** limite la luminance de chaque
+échantillon du path tracer MaterialX avant accumulation. La valeur par défaut
+`0` désactive cette limite ; une valeur positive réduit les points très
+lumineux mais peut biaiser l'image. Le changement relance l'accumulation et
+invalide le débruitage. Ce réglage ne s'applique pas au moteur Disney.
+
 Dans le viewer, le compute accumule séparément radiance de premier plan
 et couverture. Le panorama visible est échantillonné directement
 à la résolution de sortie, puis composé en HDR avec le premier plan. Il est net

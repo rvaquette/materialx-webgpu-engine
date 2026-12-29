@@ -21,7 +21,7 @@ incluse plus bas provient de la baseline précédente `bea1e925` ; elle n'a pas
 été régénérée avec le commit de référence actuel. C'est un rendu de référence
 reproductible, pas une comparaison pixel à pixel : MaterialXView utilise son
 shader-ball, sa caméra et son éclairage par défaut, contrairement à l'exemple
-du moteur. Cela ne fournit pas de baseline officielle path tracing, Disney ou
+du moteur. Cela ne fournit pas de baseline officielle path tracing ou
 baking.
 
 Le moteur emploie le Core officiel pour la lecture et la validation structurelle,
@@ -97,14 +97,14 @@ sur la shader ball.
 `P` : partiel ou limité aux cas indiqués ; `A` : approximation ; `N` : non
 pris en charge pour ce cas ; `E` : extension moteur ; `?` : équivalence non
 établie. `P` ne signifie pas conforme pour toutes les variantes. Raster et
-PT désignent les deux backends MaterialX ; Disney est le backend Disney séparé.
+PT désignent les deux backends MaterialX.
 CPU désigne l'évaluation de valeurs et la cuisson, pas un renderer complet.
 
 ### Matrice par NodeDef
 
 Dans l'[inventaire JSON](generated/materialx-nodedefs.json), rechercher le nom
 `nodedef` puis suivre sa clé `compatibility` dans `compatibilityCases`. Celle-ci
-indique un statut pour chacun des quatre backends, une condition et les sources
+indique un statut pour chacun des trois contextes, une condition et les sources
 de preuve. Les statuts sont `partial` (P), `approximated` (A), `unsupported`
 (N), `extension` (E) et `unknown` (?). `origin: engine` identifie une extension,
 dont les statuts par backend sont distincts ; `extension` seul ne signifie pas
@@ -145,7 +145,7 @@ npm run audit:mtlx -- --target local --root docs\images\p28 --filter p28-standar
 
 Le rapport JSON et son résumé Markdown sont écrasés à cet emplacement.
 L'audit ne décode pas les textures et ne compare pas les pixels ni la fidélité
-physique ; il ne teste pas le backend Disney. Les NodeDefs résolues doivent
+physique. Les NodeDefs résolues doivent
 ensuite être recherchées dans les matrices et leurs conditions ci-dessus.
 
 Le champ `cpuProbe` précise le résultat d'une sonde numérique : une seule
@@ -161,30 +161,13 @@ prouve pas que tous les graphes utilisant le nœud échouent.
 817 définitions des bibliothèques officielles, dont `nprlib`, et 17 extensions
 du moteur. Deux anciennes versions sont accessibles par nom. Parmi ces
 définitions, 633 variantes disposent d'une sonde CPU réussie. Les matrices
-par backend combinent les conditions documentées, les sondes CPU/Disney et
+par backend combinent les conditions documentées, les sondes CPU et
 les relevés de rendu ci-dessous ; chaque statut n'est valable que dans la
 condition indiquée. Une sonde isolée ne démontre ni la fidélité à MaterialX ni
 la prise en charge de tous les graphes utilisant le nœud. Les statuts
 `unknown` signalent une absence de preuve dans le contexte considéré, pas un
 rejet avéré. Chaque NodeDef et son statut par backend sont consultables dans
 les fichiers JSON de l'inventaire et de la matrice ci-dessus.
-
-### Sonde de connexion Disney
-
-Pour chaque variante officielle à sortie unique `float` ou `color3`, le champ
-`disneyProbe` indique le résultat réel de la conversion d'un graphe synthétique :
-un nœud avec les valeurs de NodeDef reconnues, sans entrée renseignée, est connecté
-directement à `standard_surface.base` ou `base_color`, sans paramètre d'éditeur.
-Les 231 essais éligibles sont rejetés ; le message exact et les diagnostics
-de résolution sont conservés. Les autres règles conservent leur contexte
-propre ; consulter le champ `disneyProbe` séparément.
-
-Ce résultat ne signifie pas que tous les graphes utilisant ces catégories sont
-rejetés : certaines formes de textures sont acceptées et les paramètres
-d'éditeur peuvent remplacer une connexion par une constante. Les autres types,
-sorties multiples et extensions ne sont pas testés par cette sonde. Elle est
-exécutée par [materialx-compatibility-disney.ts](../scripts/materialx-compatibility-disney.ts)
-et contrôlée par [materialx-compatibility.test.ts](../tests/materialx/materialx-compatibility.test.ts).
 
 ### Sondes GPU isolées
 
@@ -209,7 +192,7 @@ algorithmes à coordonnées égales.
 La sélection exclut les sorties multiples, textures, booléens, entiers et matrices
 ainsi que les sondes CPU non évaluées. Les 565 cas comprennent 565 des 633 cas
 classés selon leur sonde CPU réussie. Une correspondance ne démontre ni l'équivalence à MaterialX,
-ni le fonctionnement dans les pipelines raster, PT ou Disney. Elle ne modifie
+ni le fonctionnement dans les pipelines raster ou PT. Elle ne modifie
 donc pas leurs statuts `unknown`.
 
 ### Sondes de rendu raster et path tracing
@@ -230,9 +213,11 @@ officielle. `different` conserve les deux valeurs et `error` le diagnostic.
 Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
 évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
 Chrome, les empreintes des principales sources et leur état `complete`.
-Les relevés raster sont complets pour les 565 variantes éligibles et rapportent
+Ces relevés historiques ne correspondent plus aux sources actuelles et ne sont pas inclus dans la matrice. Ils doivent être relancés avant de regénérer la matrice avec des preuves GPU.
+
+Les relevés raster étaient complets pour les 565 variantes éligibles et rapportaient
 565 correspondances, aucune différence et aucune erreur. Le relevé path tracing
-est décrit dans sa propre entrée de matrice ; les statuts `unknown` restants
+est conservé dans son fichier historique ; les statuts `unknown` restants
 doivent être lus avec leur condition par backend. Ces chiffres ne valent que
 pour ces scènes
 synthétiques, les variantes éligibles et les conditions décrites ; ils ne
@@ -274,27 +259,27 @@ une erreur ou un résultat non fini est enregistré comme tel, jamais comme succ
 
 ### Vue d'ensemble par famille
 
-| Cas / types et entrées concernés | Raster | PT | Disney | CPU / cuisson | Détails et preuves |
-| --- | --- | --- | --- | --- | --- |
-| `constant`, `add`, `multiply`, `mix` numériques | P | P | P | P | IR partagé et tests par cas ; variantes et conversions dépendent des types. Disney n'accepte que certains graphes convertibles. |
-| `standard_surface`, paramètres de surface | P | P | A | P | Raster/PT évaluent des closures ; Disney convertit un sous-ensemble, avec avertissements et rejets ; la cuisson produit des cartes, pas la closure entière. |
-| `open_pbr_surface`, `gltf_pbr`, `UsdPreviewSurface` | P | P | N | P | Prise en charge dépendant des entrées et du graphe ; Disney refuse les familles autres que `standard_surface` et `disney_principled`. |
-| `disney_principled` littéral | P | P | A | P | Les conventions du modèle Disney diffèrent ; des entrées connectées sont refusées par sa conversion directe. |
-| `BSDF`, `EDF`, `VDF`, `surfaceshader` | P/A | P | P/A | N | Transport et éclairage diffèrent ; l'interpréteur numérique ne retourne pas une closure. La cuisson extrait des cartes de paramètres. |
-| Sous-surface `subsurface_bsdf` | A | P | A | P | Raster : repli diffus sans propagation sous la surface ; Disney remplace rayon, couleur et anisotropie ; PT utilise son transport. |
-| Transmission / réfraction | A | P | P/A | P | Raster : réfraction de l'environnement, pas des objets derrière ; Disney accepte seulement certains paramètres de milieu. |
-| Volume spatial `volumeshader`, `VDF` | A | A | N | P | Champ échantillonné sur une grille CPU 32³ ; les algorithmes raster et PT diffèrent. |
-| `image`, `tiledimage`, UDIM et filtres | P | P | P/A | P | Décodage, couleurs, adressage et ressources influencent le résultat ; Disney utilise un échantillonnage au plus proche pour ses graphes acceptés. |
-| `triplanarprojection.filtertype="cubic"` | A | A | N | A | Filtre cubique remplacé par linéaire avec avertissement. |
-| `position`, `normal`, `tangent`, `bitangent`, `space` | P | P | P | P | Cas objet/modèle/monde pris en charge dans les chemins concernés ; un espace non résolu ou non supporté déclenche un avertissement et un repli. Tangente index 0 seulement dans ces transformations. |
-| `geompropvalue` | P | P | P | P | `st`/`UV0` vector2 et certains champs de volume ; autres propriétés : avertissement et valeur par défaut déclarée. |
-| `float`, `integer`, `boolean`, `color3`, `vector3` | P | P | P | P | Types numériques des aperçus CPU ; chaque nœud et sortie doit aussi être évaluable. |
-| `vector2`, `vector4`, `color4`, matrices | P | P | ? | P | Types et opérations IR existent ; les sorties d'aperçu CPU prises en charge sont plus limitées. |
-| `string`, `filename`, types tableau | P | P | P | N | Utilisés pour la résolution et certains paramètres ; pas des valeurs numériques arbitraires à cuire. |
-| Unités `unit`, `unittype` | ? | ? | ? | ? | Métadonnées conservées dans le graphe et l'export ; leur conservation ne démontre pas une conversion générale des unités. |
-| Espaces colorimétriques et conversions | P | P | A | P | Conversion vers `lin_rec709` pour les espaces reconnus ; `data` est identité. Textures GPU converties avant filtrage, sauf sRGB natif ; pas de garantie OCIO générale. |
-| Shaders `environment_shader`, `image_shader`, `lens_shader`, AOV, filtre et scatter | E | E | E/? | N | Définitions et sémantiques moteur ; la disponibilité dépend de la fonction et du backend, pas d'un shader de surface MaterialX standard. |
-| Préréglages `water`, `lava`, `fire`, etc. | E/P | E/P | ? | P | NodeDefs moteur ; certains s'exportent développés en nœuds standard. Le rendu et les capacités de l'hôte restent à vérifier. |
+| Cas / types et entrées concernés | Raster | PT | CPU / cuisson | Détails et preuves |
+| --- | --- | --- | --- | --- |
+| `constant`, `add`, `multiply`, `mix` numériques | P | P | P | IR partagé et tests par cas ; variantes et conversions dépendent des types. |
+| `standard_surface`, paramètres de surface | P | P | P | Raster/PT évaluent des closures ; la cuisson produit des cartes, pas la closure entière. |
+| `open_pbr_surface`, `gltf_pbr`, `UsdPreviewSurface` | P | P | P | Prise en charge dépendant des entrées et du graphe. |
+| `disney_principled` littéral | P | P | P | Les conventions du modèle MaterialX doivent être respectées. |
+| `BSDF`, `EDF`, `VDF`, `surfaceshader` | P/A | P | N | Transport et éclairage diffèrent ; l'interpréteur numérique ne retourne pas une closure. La cuisson extrait des cartes de paramètres. |
+| Sous-surface `subsurface_bsdf` | A | P | P | Raster : repli diffus sans propagation sous la surface ; PT utilise son transport. |
+| Transmission / réfraction | A | P | P | Raster : réfraction de l'environnement, pas des objets derrière. |
+| Volume spatial `volumeshader`, `VDF` | A | A | P | Champ échantillonné sur une grille CPU 32³ ; les algorithmes raster et PT diffèrent. |
+| `image`, `tiledimage`, UDIM et filtres | P | P | P | Décodage, couleurs, adressage et ressources influencent le résultat. |
+| `triplanarprojection.filtertype="cubic"` | A | A | A | Filtre cubique remplacé par linéaire avec avertissement. |
+| `position`, `normal`, `tangent`, `bitangent`, `space` | P | P | P | Cas objet/modèle/monde pris en charge dans les chemins concernés ; un espace non résolu ou non supporté déclenche un avertissement et un repli. Tangente index 0 seulement dans ces transformations. |
+| `geompropvalue` | P | P | P | `st`/`UV0` vector2 et certains champs de volume ; autres propriétés : avertissement et valeur par défaut déclarée. |
+| `float`, `integer`, `boolean`, `color3`, `vector3` | P | P | P | Types numériques des aperçus CPU ; chaque nœud et sortie doit aussi être évaluable. |
+| `vector2`, `vector4`, `color4`, matrices | P | P | P | Types et opérations IR existent ; les sorties d'aperçu CPU prises en charge sont plus limitées. |
+| `string`, `filename`, types tableau | P | P | N | Utilisés pour la résolution et certains paramètres ; pas des valeurs numériques arbitraires à cuire. |
+| Unités `unit`, `unittype` | ? | ? | ? | Métadonnées conservées dans le graphe et l'export ; leur conservation ne démontre pas une conversion générale des unités. |
+| Espaces colorimétriques et conversions | P | P | P | Conversion vers `lin_rec709` pour les espaces reconnus ; `data` est identité. Textures GPU converties avant filtrage, sauf sRGB natif ; pas de garantie OCIO générale. |
+| Shaders `environment_shader`, `image_shader`, `lens_shader`, AOV, filtre et scatter | E | E | N | Définitions et sémantiques moteur ; la disponibilité dépend de la fonction et du backend, pas d'un shader de surface MaterialX standard. |
+| Préréglages `water`, `lava`, `fire`, etc. | E/P | E/P | P | NodeDefs moteur ; certains s'exportent développés en nœuds standard. Le rendu et les capacités de l'hôte restent à vérifier. |
 
 Un espace `?` ou une variante non listée doit être vérifié, pas supposé
 conforme. Les catégories exactes, signatures et défauts se recherchent dans
@@ -311,19 +296,8 @@ indépendamment certifiés par cette matrice.
 | Propriétés | `geompropvalue` accepte `st` et `UV0` en `vector2` et les champs scalaires nommés dans le contexte volume ; autre cas : avertissement et valeur par défaut. | [surface-ir.ts](../src/compiler/surface-ir.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
 | Unités | `unit` et `unittype` sont conservés dans le graphe et l'export ; aucune conversion générale n'est établie. Normaliser explicitement les valeurs pour l'application cible. | [graph.ts](../src/materialx/graph.ts), [graph-export.ts](../src/materialx/graph-export.ts) |
 | Couleurs | Les valeurs couleur reconnues héritent de l'espace actif des éléments ancêtres MaterialX, sauf surcharge locale, puis sont converties vers `lin_rec709`; liste finie décrite dans [SCRIPTING.md](SCRIPTING.md). Une étiquette inconnue est refusée : aucune transformation OCIO générique n'est impliquée. | [graph.ts](../src/materialx/graph.ts), [core-resolution.test.ts](../tests/materialx/core-resolution.test.ts), [color-transforms.ts](../src/compiler/color-transforms.ts), [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
-| Textures | sRGB utilise le format GPU sRGB ; les autres espaces transformés passent par des pixels `rgba16float` convertis avant filtrage, y compris les tuiles UDIM, avec alpha préservé. Les espaces identité/data gardent leur format d'origine ; un upload source haute précision sans conversion reste limité par les formats GPU actuellement acceptés. Disney limite les graphes et approxime le filtrage. | [color-management.ts](../src/assets/color-management.ts), [material-texture.ts](../src/gpu/material-texture.ts), [bake.ts](../src/materialx/bake.ts), [color-management.test.ts](../tests/assets/color-management.test.ts), [material-texture.test.ts](../tests/gpu/material-texture.test.ts) |
+| Textures | sRGB utilise le format GPU sRGB ; les autres espaces transformés passent par des pixels `rgba16float` convertis avant filtrage, y compris les tuiles UDIM, avec alpha préservé. Les espaces identité/data gardent leur format d'origine ; un upload source haute précision sans conversion reste limité par les formats GPU actuellement acceptés. | [color-management.ts](../src/assets/color-management.ts), [material-texture.ts](../src/gpu/material-texture.ts), [bake.ts](../src/materialx/bake.ts), [color-management.test.ts](../tests/assets/color-management.test.ts), [material-texture.test.ts](../tests/gpu/material-texture.test.ts) |
 | Valeurs et closures | Les aperçus CPU acceptent les sorties `float`, `integer`, `boolean`, `color3`, `vector3` lorsque le graphe est évaluable ; les closures ne sont pas des valeurs numériques à cuire. Les autres sorties peuvent avoir un aperçu raster sans être cuisibles en CPU. | [BAKING_EXPORT.md](BAKING_EXPORT.md), [ir-eval.ts](../src/compiler/ir-eval.ts) |
-
-Pour `standard_surface` dans Disney, `base` est multiplié dans `base_color`,
-`diffuse_roughness` est remplacé par le carré de `specular_roughness`, et la
-couleur de transmission par la couleur de base. La sous-surface, le sheen et
-le coat sont approximés ; l'opacité colorée est moyennée. La conversion rejette
-notamment les terminaux de volume ou displacement, la face arrière, les films
-minces, `thin_walled`, certains milieux de transmission et les connexions non
-reconnues. Seuls certains graphes de textures sont convertis, avec filtrage au
-plus proche et adressage périodique. Les avertissements et erreurs détaillés
-figurent dans [disney-standard-material.ts](../src/render/pathtracing/disney-standard-material.ts)
-et [disney-texture-graphs.test.ts](../tests/render/pathtracing/disney-texture-graphs.test.ts).
 
 ## Écarts et replis vérifiés
 
@@ -333,7 +307,6 @@ et [disney-texture-graphs.test.ts](../tests/render/pathtracing/disney-texture-gr
 | Propriété géométrique non prise en charge : avertissement et défaut déclaré, pas la donnée de l'objet. | [geompropvalue](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/libraries/stdlib/stdlib_defs.mtlx) | [surface-ir.ts](../src/compiler/surface-ir.ts) | [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
 | `splitlr` et `splittb` utilisent une frontière dure plutôt que l'antialiasing GLSL de référence : contour différent. | [mx_splitlr_float.glsl](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/libraries/stdlib/genglsl/mx_splitlr_float.glsl) | [surface-ir.ts](../src/compiler/surface-ir.ts) | [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
 | `triplanarprojection` cubique devient linéaire avec avertissement ; l'image est moins lisse que le filtre demandé. | [NodeDefs standard](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/libraries/stdlib/stdlib_defs.mtlx) | [surface-ir.ts](../src/compiler/surface-ir.ts) | [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
-| La conversion Disney de `standard_surface` replie notamment l'opacité colorée sur sa moyenne et refuse les milieux non représentables ; la couleur ou le transport changent. | [standard_surface](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/libraries/bxdf/standard_surface.mtlx) | [disney-standard-material.ts](../src/render/pathtracing/disney-standard-material.ts) | [disney-standard-material.test.ts](../tests/render/pathtracing/disney-standard-material.test.ts) |
 | Une texture nécessaire non résolue ou non décodée est refusée par la cuisson ; l'interpréteur IR bas niveau peut lui utiliser une valeur neutre si aucun sampler n'est fourni. | [nœuds de texture](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/documents/Specification/MaterialX.StandardNodes.md#texture-nodes) | [bake.ts](../src/materialx/bake.ts), [ir-eval.ts](../src/compiler/ir-eval.ts) | [ir-eval.test.ts](../tests/compiler/ir-eval.test.ts) |
 | Nœud amont sans abaissement WGSL : avertissement et constante neutre ; la contribution peut disparaître. | [nœuds standard](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/documents/Specification/MaterialX.StandardNodes.md) | [surface-ir.ts](../src/compiler/surface-ir.ts) | [surface-ir.test.ts](../tests/compiler/surface-ir.test.ts) |
 | Volume spatial discrétisé : les détails plus fins que la grille peuvent disparaître. | [VDF PBR](https://github.com/AcademySoftwareFoundation/MaterialX/blob/670d0928feb760bdc7c52f86690aa0837afe35cd/documents/Specification/MaterialX.PBRSpec.md) | [volume-field.ts](../src/render/volume-field.ts) | [volume-field.test.ts](../tests/render/volume-field.test.ts) |
@@ -361,16 +334,16 @@ fournir la NodeDef seule ne fournit pas son implémentation dans un autre outil.
 La lentille, les AOV, gobos et scatter ont des restrictions de backend et
 d'entrées précisées dans [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md).
 
-| Extension | Raster | PT MaterialX | Disney | CPU et export |
-| --- | --- | --- | --- | --- |
-| Environnement procédural | Environnement et éclairage | Environnement et éclairage | À vérifier selon la scène | Pré-cuit en carte HDR ; réglages non portables comme shader MaterialX standard. |
-| Image, effets écran de lentille | Oui | Oui | Oui | Post-traitement de l'image, hors export du matériau. |
-| Projection et ouverture de lentille | Rejet | Oui | Rejet | Paramètres de caméra moteur, pas une surface exportable. |
-| AOV intégrés et personnalisés | Non | Oui, sources limitées | Non | Données de rendu moteur ; pas une closure portable. |
-| Filtre de lumière / gobo | Non | Lumière spot, motifs limités | Non | Sémantique moteur, sans implémentation externe automatique. |
-| Scatter | Instances rendues | Instances rendues | Instances rendues | Placement évalué sur CPU, graphe de densité limité ; instancer de scène, pas shader de surface standard. |
-| `HairSystem` | Maillage de tubes ; ombres directionnelles sur géométrie opaque | Maillage de tubes avec occlusion | Maillage de tubes avec occlusion | API de scène moteur, exportée en `Mesh` USD avec `engine:primitive = "hair"` ; le matériau associé reste MaterialX. |
-| Préréglages de surface et de volume | Selon le graphe | Selon le graphe | Selon conversion ; volume rejeté | Certains graphes se développent en standard ; le terminal volume moteur reste une dépendance. |
+| Extension | Raster | PT MaterialX | CPU et export |
+| --- | --- | --- | --- |
+| Environnement procédural | Environnement et éclairage | Environnement et éclairage | Pré-cuit en carte HDR ; réglages non portables comme shader MaterialX standard. |
+| Image, effets écran de lentille | Oui | Oui | Post-traitement de l'image, hors export du matériau. |
+| Projection et ouverture de lentille | Rejet | Oui | Paramètres de caméra moteur, pas une surface exportable. |
+| AOV intégrés et personnalisés | Non | Oui, sources limitées | Données de rendu moteur ; pas une closure portable. |
+| Filtre de lumière / gobo | Non | Lumière spot, motifs limités | Sémantique moteur, sans implémentation externe automatique. |
+| Scatter | Instances rendues | Instances rendues | Placement évalué sur CPU, graphe de densité limité ; instancer de scène, pas shader de surface standard. |
+| `HairSystem` | Maillage de tubes ; ombres directionnelles sur géométrie opaque | Maillage de tubes avec occlusion | API de scène moteur, exportée en `Mesh` USD avec `engine:primitive = "hair"` ; le matériau associé reste MaterialX. |
+| Préréglages de surface et de volume | Selon le graphe | Selon le graphe | Certains graphes se développent en standard ; le terminal volume moteur reste une dépendance. |
 
 [engine-presets.ts](../src/materialx/engine-presets.ts) ajoute `water`,
 `water_caustics`, `lava`, `fire`, `smoke`, `clouds`, `ice`, `mud` et
@@ -473,8 +446,7 @@ npx vite-node scripts\materialx-compatibility-inventory.ts <chemin-vers-librarie
 Le script refuse un autre commit ou des bibliothèques modifiées. Il reflète les
 NodeDefs sélectionnables du script, pas la couverture de rendu. Les règles
 conditionnelles sont dans [materialx-compatibility-status.ts](../scripts/materialx-compatibility-status.ts),
-la sonde CPU dans [materialx-compatibility-cpu.ts](../scripts/materialx-compatibility-cpu.ts)
-et la sonde Disney dans [materialx-compatibility-disney.ts](../scripts/materialx-compatibility-disney.ts) ;
+la sonde CPU dans [materialx-compatibility-cpu.ts](../scripts/materialx-compatibility-cpu.ts) ;
 leur cohérence avec l'inventaire est vérifiée par
 [materialx-compatibility.test.ts](../tests/materialx/materialx-compatibility.test.ts).
 Modifier une règle seulement avec une preuve applicable à sa variante et son

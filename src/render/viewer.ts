@@ -62,7 +62,7 @@ import { uploadMaterialImage, uploadMaterialImageArray } from '../gpu/material-t
 import { packPtTextureArrays } from './pathtracing/texture-arrays.ts';
 import { OrbitCamera, attachFlyControls, attachOrbitControls, type FlyControls, type ViewKeyEvent } from '../scene/orbit-camera.ts';
 import { isStoredMaterialVariant, type StoredMaterialVariant } from './material-variant-snapshot.ts';
-import { inverse4, lookAt4, multiply4, perspective4, transformDirection, translation4, type Mat4, type Vec3 } from '../scene/transforms.ts';
+import { inverse4, lookAt4, multiply4, perspective4, translation4, type Mat4, type Vec3 } from '../scene/transforms.ts';
 import { gprimToMesh, primitiveShapeOf } from '../scene/primitives.ts';
 import type { DiagnosticSink } from '../core/diagnostics.ts';
 import {
@@ -116,18 +116,10 @@ import { packAnalyticLights } from './pathtracing/analytic-lights.ts';
 import {
   FAST_MATERIAL_PREVIEW_SIZE, loadMaterialPreviewShaderBall, materialPreviewCamera, materialPreviewResources, type MaterialPreviewOptions,
 } from './material-preview.ts';
-import { convertDisneySceneMaterial, prepareDisneyScene } from './pathtracing/disney-scene.ts';
 import { materialBackendApproximations } from './material-approximations.ts';
-import { DisneyTextureRegistry } from './pathtracing/disney-texture-array.ts';
-import { DisneyGpuBackend } from './pathtracing/disney-gpu-backend.ts';
-import { packDisneyLights } from './pathtracing/disney-lights.ts';
-import { disneyGeometryWrites, disneyInstanceWrites } from './pathtracing/disney-dynamics.ts';
 import {
   lightGuideEnabled, lightGuideUpdateWgsl, lightGuideValuesOffset, PT_LIGHT_GUIDE_CELLS, PT_LIGHT_GUIDE_SETTINGS_BYTES,
 } from './pathtracing/light-guide.ts';
-import type { DisneyShaderSpecialization } from './pathtracing/disney-shader-specialization.ts';
-import { buildDisneyEnvironmentCdf } from './pathtracing/disney-environment.ts';
-import { disneyTileForIndex, type DisneyRenderSettings } from './pathtracing/disney-render.ts';
 import type { SceneLight } from '../usd/lights.ts';
 import {
   applyCompiledMaterials, compileMaterialDocument, loadCompiledMaterial, loadCompiledScene, readCompiledLayerReferences,
@@ -163,51 +155,7 @@ function previewCamera(aspect: number, exposure: number): FrameCamera {
   return { viewProj: multiply4(perspective4(0.62, aspect, 0.001, 10000), lookAt4(eye, target, [0, 1, 0])), eye, exposure };
 }
 
-const DISNEY_TEXTURE_SIZE = 2048;
-const DISNEY_TILES_PER_FRAME = 4;
-const DISNEY_STATIC_PATH_OPTIONS = {
-  rrDepth: 2, russianRoulette: true, uniformLight: false, hideEmitters: false,
-  transparentBackground: false, alphaTest: true, medium: false, volumeMis: false,
-  flipNormalY: false, mollify: false, environmentLinear: true,
-} satisfies Omit<DisneyShaderSpecialization, 'lightCount'>;
-
-function disneyCamera(orbit: OrbitCamera): DisneyRenderSettings['camera'] {
-  const eye = orbit.eye;
-  const forwardVector: Vec3 = [orbit.target[0] - eye[0], orbit.target[1] - eye[1], orbit.target[2] - eye[2]];
-  const forwardLength = Math.hypot(...forwardVector);
-  if (!(forwardLength > 0) || !Number.isFinite(forwardLength)) throw new Error('Invalid Disney camera direction.');
-  const forward: Vec3 = [
-    forwardVector[0] / forwardLength, forwardVector[1] / forwardLength, forwardVector[2] / forwardLength,
-  ];
-  const rightVector: Vec3 = [-forward[2], 0, forward[0]];
-  const rightLength = Math.hypot(...rightVector);
-  if (!(rightLength > 0) || !Number.isFinite(rightLength)) throw new Error('Invalid Disney camera right vector.');
-  const right: Vec3 = [rightVector[0] / rightLength, rightVector[1] / rightLength, rightVector[2] / rightLength];
-  const up: Vec3 = [
-    right[1] * forward[2] - right[2] * forward[1],
-    right[2] * forward[0] - right[0] * forward[2],
-    right[0] * forward[1] - right[1] * forward[0],
-  ];
-  return {
-    position: eye, right, up, forward, fov: orbit.fovY, focalDistance: orbit.distance, aperture: 0,
-    orthographic: orbit.projection === 'orthographic',
-  };
-}
-
-function disneyEnvironmentRotation(lights: readonly SceneLight[]): number {
-  const dome = lights.find(light => light.type === 'dome');
-  if (!dome) return 0;
-  const x = transformDirection(dome.transform, [1, 0, 0]);
-  const y = transformDirection(dome.transform, [0, 1, 0]);
-  if (Math.abs(x[1]) > 1e-5 || Math.abs(y[0]) > 1e-5 || Math.abs(y[2]) > 1e-5 || y[1] < 0) {
-    throw new Error(`Disney environment supports only upright dome rotations: ${dome.path}.`);
-  }
-  const rotation = Math.atan2(-x[2], x[0]) / (2 * Math.PI);
-  if (!Number.isFinite(rotation)) throw new Error(`Invalid Disney environment rotation: ${dome.path}.`);
-  return rotation;
-}
-
-export type BackendKind = 'raster' | 'pathtracing' | 'disney';
+export type BackendKind = 'raster' | 'pathtracing';
 export type MaterialVariantSlot = 'A' | 'B';
 
 function materialVariantStorageKey(sceneEntry: string, path: string, unitKey: string, slot: MaterialVariantSlot): string {
@@ -246,7 +194,7 @@ export interface ViewerStatus {
 }
 
 export interface BackendFallback {
-  readonly from: 'pathtracing' | 'disney';
+  readonly from: 'pathtracing';
   readonly to: 'raster';
   readonly reason: string;
 }
@@ -278,6 +226,7 @@ export interface ViewerSnapshot {
     readonly backend: BackendKind;
     readonly rasterQuality: RasterQuality;
     readonly depth: number | undefined;
+    readonly fireflyClamp?: number;
     readonly denoise: boolean;
     readonly adaptive: boolean;
     readonly view: PathTraceView;
@@ -400,7 +349,6 @@ interface SceneRender {
   setImplicitTime: (seconds: number, keepAccumulation: boolean) => Promise<void> | undefined;
   /** Live inputs of a running simulation (SimulationRuntime.setInputs). */
   setSimulationInputs: (key: string, values: readonly number[]) => void;
-  renderDisney: (targetView: GPUTextureView, accumulate: boolean) => void;
   reportFrameTime: (milliseconds: number) => void;
   invalidateDenoise: () => void;
   denoiserStatus: () => DenoiserStatus;
@@ -429,6 +377,7 @@ export class InteractiveViewer {
   #backend: BackendKind = 'raster';
   #rasterQuality: RasterQuality = 'interactive';
   #pathTracingDepthOverride: number | undefined;
+  #pathTracingFireflyClamp = 0;
   #pathTracingPaused = false;
   #rasterStopped = false;
   #pathTracingDenoise = false;
@@ -594,7 +543,6 @@ export class InteractiveViewer {
     return captureRgba(this.#device, canvas.width, canvas.height, {
       raster: target => {
         if (backend === 'pathtracing') current.renderPathTrace(target, true, false);
-        else if (backend === 'disney') current.renderDisney(target, false);
         else current.renderRaster(target);
       },
     }, () => {
@@ -636,7 +584,7 @@ export class InteractiveViewer {
 
   /**
    * Budget policy, in order: halve the material texture limit (down to 256 px) and rebuild the
-   * render set; then render path tracing or Disney with raster; then report the excess.
+   * render set; then render path tracing with raster; then report the excess.
    */
   async #enforceMemoryBudget(): Promise<void> {
     const budget = this.#memoryBudget;
@@ -658,7 +606,7 @@ export class InteractiveViewer {
         await this.#replaceLoaded(loaded, { ...loaded }, 'Scene changed during memory budget reduction.');
       }
       const current = this.#current;
-      if (over() && this.#capturing === 0 && current && (this.#backend === 'pathtracing' || this.#backend === 'disney')
+      if (over() && this.#capturing === 0 && current && this.#backend === 'pathtracing'
           && current.fallback()?.from !== this.#backend) {
         const from = this.#backend;
         const reason = `GPU memory ${megabytes(this.#memory.usage.total)} exceeds the budget of ${megabytes(budget!)}.`;
@@ -701,6 +649,24 @@ export class InteractiveViewer {
     this.#emitStatus();
   }
 
+  get pathTracingFireflyClamp(): number {
+    return this.#pathTracingFireflyClamp;
+  }
+
+  setPathTracingFireflyClamp(value: number): void {
+    if (!Number.isFinite(value) || value < 0 || !Number.isFinite(Math.fround(value))) {
+      throw new RangeError('Firefly clamp must be a non-negative, finite float32 value.');
+    }
+    if (value === this.#pathTracingFireflyClamp) return;
+    this.#pathTracingFireflyClamp = value;
+    if (this.#backend === 'pathtracing') {
+      this.#clearDenoiserComparison();
+      this.#current?.resetPathTrace();
+      this.#ptDisplayDirty = true;
+      this.#emitStatus();
+    }
+  }
+
   /**
    * CPU-side state needed to rebuild this viewer on a new GPU device: scene entry, material
    * overrides and parameter edits, dynamic overrides, time, camera and render settings.
@@ -725,6 +691,7 @@ export class InteractiveViewer {
       } } : {}),
       settings: {
         backend: this.#backend, rasterQuality: this.#rasterQuality, depth: this.#pathTracingDepthOverride,
+        fireflyClamp: this.#pathTracingFireflyClamp,
         denoise: this.#pathTracingDenoise, adaptive: this.#pathTracingAdaptive, view: this.#pathTracingView,
         limits: this.#pathTracingLimits, environmentEnabled: this.#environmentEnabled, paused: this.#pathTracingPaused,
         exposure: this.#exposure, tonemap: this.#tonemap, temporalHistory: this.#pathTracingTemporalHistory,
@@ -795,9 +762,13 @@ export class InteractiveViewer {
   /** Reloads a snapshot taken on another viewer (typically after a device loss). */
   async restoreState(snapshot: ViewerSnapshot): Promise<void> {
     const settings = snapshot.settings;
+    if (settings.backend !== 'raster' && settings.backend !== 'pathtracing') {
+      throw new Error(`Unsupported backend: ${String(settings.backend)}.`);
+    }
     if (settings.backend !== 'pathtracing' && lensRequiresPathTracing(this.#imageShader)) {
       throw new Error('Depth of field and lens projections require the MaterialX path-tracing backend.');
     }
+    this.setPathTracingFireflyClamp(settings.fireflyClamp ?? 0);
     this.#backend = settings.backend;
     this.#pathTracingDepthOverride = settings.depth;
     this.#rasterQuality = settings.rasterQuality;
@@ -850,7 +821,7 @@ export class InteractiveViewer {
     this.#clearDenoiserComparison();
     this.#environmentEnabled = enabled;
     this.#current?.setEnvironmentEnabled(enabled);
-    if (this.#backend === 'pathtracing' || this.#backend === 'disney') this.#current?.resetPathTrace();
+    if (this.#backend === 'pathtracing') this.#current?.resetPathTrace();
     this.#rasterDirty = true;
     this.#ptDisplayDirty = true;
     this.#emitStatus();
@@ -1070,27 +1041,10 @@ export class InteractiveViewer {
     return surface?.nodeId === nodeId ? surface.inputDiagnostics ?? [] : [];
   }
 
-  objectDisneyMaterialDiagnostics(path: string): { warnings: readonly string[] } | { error: string } | undefined {
-    if (this.#backend !== 'disney') return undefined;
-    const resources = this.#loaded?.parameterResources ?? this.#loaded?.resources;
-    const key = resources?.instances.find(instance => instance.primPath === path)?.materialKey;
-    const material = key ? resources?.materials.get(key) : undefined;
-    if (!key || !material?.surfaceGraph) return undefined;
-    try {
-      return { warnings: convertDisneySceneMaterial(key, material, new DisneyTextureRegistry()).warnings };
-    } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
-    }
-  }
-
   /** Approximations of the selected object's material in the active backend, without compiling pipelines. */
   objectMaterialBackendDiagnostics(path: string):
     ({ backend: BackendKind } & ({ warnings: readonly string[] } | { error: string })) | undefined {
     const backend = this.#backend;
-    if (backend === 'disney') {
-      const diagnostics = this.objectDisneyMaterialDiagnostics(path);
-      return diagnostics && { backend, ...diagnostics };
-    }
     const loaded = this.#loaded;
     const resources = loaded?.parameterResources ?? loaded?.resources;
     const instance = resources?.instances.find(candidate => candidate.primPath === path);
@@ -1166,6 +1120,7 @@ export class InteractiveViewer {
     const rasterQuality = this.#rasterQuality;
     const tonemap = this.#tonemap;
     const depth = this.#pathTracingDepthOverride;
+    const fireflyClamp = this.#pathTracingFireflyClamp;
     const time = this.#time;
     const environmentShader = this.#environmentShader;
     const imageShader = this.#imageShader;
@@ -1204,6 +1159,7 @@ export class InteractiveViewer {
       const offscreen = new InteractiveViewer({ device: this.#device, width, height, outputFormat: 'rgba8unorm' });
       offscreen.#backend = options.backend;
       offscreen.#rasterQuality = rasterQuality;
+      offscreen.#pathTracingFireflyClamp = fireflyClamp;
       offscreen.#tonemap = tonemap;
       offscreen.#environmentShader = environmentShader;
       offscreen.#imageShader = imageShader;
@@ -1302,6 +1258,7 @@ export class InteractiveViewer {
     });
     offscreen.#backend = options.backend;
     offscreen.#rasterQuality = 'interactive';
+    offscreen.#pathTracingFireflyClamp = this.#pathTracingFireflyClamp;
     offscreen.#tonemap = this.#tonemap;
     try {
       const render = offscreen.#current = await offscreen.#buildSceneRender(candidate, frame, exposure, sink);
@@ -1835,6 +1792,7 @@ export class InteractiveViewer {
   }
 
   setBackend(kind: BackendKind): void {
+    if (kind !== 'raster' && kind !== 'pathtracing') throw new Error(`Unsupported backend: ${String(kind)}.`);
     if (kind === this.#backend) return;
     if (kind !== 'pathtracing' && lensRequiresPathTracing(this.#imageShader)) {
       throw new Error('Depth of field and lens projections require the MaterialX path-tracing backend.');
@@ -1846,7 +1804,7 @@ export class InteractiveViewer {
     this.#backend = kind;
     if (this.#canvas) this.#canvas.style.imageRendering = 'auto';
     this.#ptDisplayDirty = true;
-    if (kind === 'pathtracing' || kind === 'disney') this.#current?.resetPathTrace();
+    if (kind === 'pathtracing') this.#current?.resetPathTrace();
     else {
       this.#current?.invalidateDenoise();
       this.#rasterDirty = true;
@@ -1959,10 +1917,10 @@ export class InteractiveViewer {
       // Cached geometry is fast: the MaterialX runtime becomes the critical path.
       geometryCached: () => preview.releaseMaterials?.(),
 
-      materialsGate: () => (this.#backend === 'disney' ? Promise.resolve() : new Promise<void>(resolve => {
+      materialsGate: () => new Promise<void>(resolve => {
         preview.releaseMaterials = resolve;
         setTimeout(resolve, PREVIEW_MATERIALS_DELAY_MS);
-      })),
+      }),
     } } : options;
     let loaded: LoadedUsdScene;
     try {
@@ -2067,7 +2025,7 @@ export class InteractiveViewer {
   }
 
   #previewWanted(state: PreviewState, readyGeometries: number): boolean {
-    if (state.cancelled || state.building || this.#disposed || this.#backend === 'disney') return false;
+    if (state.cancelled || state.building || this.#disposed) return false;
     if (!state.shown) return readyGeometries >= 1 && performance.now() - state.loadStarted >= PREVIEW_FIRST_DELAY_MS;
     return performance.now() - state.lastEnd >= Math.max(PREVIEW_MIN_INTERVAL_MS, PREVIEW_COST_FACTOR * state.lastCost);
   }
@@ -2144,10 +2102,9 @@ export class InteractiveViewer {
     const images = state.images = new StreamingImages(loaded.mtlx.imageProvider);
     images.prefetch(sceneTextureFiles(loaded.resources));
     await Promise.race([images.settled(), new Promise(resolve => setTimeout(resolve, PREVIEW_TEXTURE_WAIT_MS))]);
-    // Disney has no previews.
-    let first = this.#backend !== 'disney';
+    let first = true;
     while (images.progress.pending > 0 && !this.#disposed) {
-      if (first || (this.#backend !== 'disney' && this.#previewWanted(state, Infinity))) {
+      if (first || this.#previewWanted(state, Infinity)) {
         first = false;
         this.#showPreview(state, loaded, 0);
         await state.building;
@@ -2319,7 +2276,7 @@ export class InteractiveViewer {
     this.#current.applyCamera(this.#orbit.viewProj(), this.#orbit.eye, inverse4(this.#orbit.backgroundViewProj()));
     this.#rasterDirty = true;
     this.#ptDisplayDirty = true;
-    if (resetAccumulation && (this.#backend === 'pathtracing' || this.#backend === 'disney')) this.#current.resetPathTrace();
+    if (resetAccumulation && this.#backend === 'pathtracing') this.#current.resetPathTrace();
   }
 
   // --- Dynamic scenes -------------------------------------------------------
@@ -2891,8 +2848,8 @@ export class InteractiveViewer {
       this.#sceneCameraKey = cameraKey;
       const bounds = loaded.resources.tlas.bounds;
       this.#orbitFromSceneCamera(camera, [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2]);
-      // applyDynamics already aged or restarted the path tracer; Disney still restarts on camera moves.
-      this.#onCameraChanged(!keepAccumulation && this.#backend === 'disney');
+      // applyDynamics already aged or restarted the path tracer.
+      this.#onCameraChanged(false);
       this.#scheduleCameraAdaptiveSubdivision();
     }
   }
@@ -3083,21 +3040,15 @@ export class InteractiveViewer {
       const started = performance.now();
       // A backend that exceeds a GPU limit is drawn by raster (status.fallback).
       const backend = current.fallback()?.from === this.#backend ? 'raster' : this.#backend;
-      const pathTracingFrame = backend === 'pathtracing' || backend === 'disney';
+      const pathTracingFrame = backend === 'pathtracing';
       const denoising = current.denoiserStatus().state === 'running';
       const stopped = current.pathTraceProgress()?.stopReason !== undefined;
-        if (backend === 'pathtracing' && ((!this.#pathTracingPaused && !denoising && !stopped) || this.#ptDisplayDirty)) {
+      if (backend === 'pathtracing' && ((!this.#pathTracingPaused && !denoising && !stopped) || this.#ptDisplayDirty)) {
         const tiled = performance.now() - this.#lastCameraChange >= 200;
         current.renderPathTrace(context.getCurrentTexture().createView(), tiled, !this.#pathTracingPaused && !denoising && !stopped);
         this.#ptDisplayDirty = false;
         submitted = true;
         this.#emitStatus();
-        } else if (backend === 'disney' && (this.#ptDisplayDirty ||
-          (!this.#pathTracingPaused && (current.pathTracerState() === 'idle' || current.pathTracerState() === 'ready')))) {
-          current.renderDisney(context.getCurrentTexture().createView(), !this.#pathTracingPaused);
-          this.#ptDisplayDirty = false;
-          submitted = true;
-          this.#emitStatus();
       } else if (backend === 'raster' && !this.#rasterStopped && this.#rasterDirty && !lensRequiresPathTracing(this.#imageShader)) {
         this.#rasterDirty = false;
         current.renderRaster(context.getCurrentTexture().createView());
@@ -3124,10 +3075,9 @@ export class InteractiveViewer {
           if (pathTracingFrame) current.reportFrameTime(performance.now() - started);
           if (!this.#disposed && current === this.#current) this.#emitStatus();
           this.#framePending = false;
-          if (!this.#disposed && current === this.#current && (this.#backend === 'pathtracing' || this.#backend === 'disney')
+          if (!this.#disposed && current === this.#current && this.#backend === 'pathtracing'
             && !this.#pathTracingPaused && performance.now() - this.#lastCameraChange >= 200
-            && (this.#backend !== 'pathtracing' || current.pathTraceProgress()?.stopReason === undefined)
-            && (this.#backend !== 'disney' || current.pathTracerState() === 'ready')
+            && current.pathTraceProgress()?.stopReason === undefined
             && this.#pathTraceRefill === undefined) {
             // Refill after a task-boundary yield, not another display-vsync wait.
             // The same framePending gate keeps only one bounded batch in flight.
@@ -3421,11 +3371,8 @@ export class InteractiveViewer {
       for (const { buffer, draw } of frameUniforms) {
         device.queue.writeBuffer(buffer, 44 * 4, buildSceneFrameUniform(frame, draw).subarray(44));
       }
-      invalidateDisneyTracer();
-      if (reset && this.#backend === 'disney') startDisneyTracer();
       if (reset) {
         pathTracer?.resetPathTrace();
-        resetDisneyPathTrace();
       }
       this.#rasterDirty = true;
       this.#ptDisplayDirty = true;
@@ -3438,12 +3385,6 @@ export class InteractiveViewer {
       const mask = selectionOutline.record(encoder, width, height, cameraViewProj, frame.draws, hiddenInstances);
       imageShader.setSelectionMask(mask);
     };
-    const submitSelectionMask = (): void => {
-      const encoder = device.createCommandEncoder();
-      recordSelectionMask(encoder);
-      device.queue.submit([encoder.finish()]);
-    };
-
     // Keep material textures, geometry buffers and driver pipelines out of a PT-only load.
     const buildRaster = async () => {
       let backend = new RasterBackend({ device, outputFormat, tonemap: 'acesFilmic' });
@@ -4211,7 +4152,7 @@ export class InteractiveViewer {
         level: 'warning', code: 'backend-fallback',
         message: lensRequiresPathTracing(this.#imageShader)
           ? `Path tracing exceeds a GPU limit; raster fallback cannot render the active lens. ${error.message}`
-          : `${from === 'disney' ? 'Disney path tracing' : 'Path tracing'} exceeds a GPU limit for this scene; rendering with raster instead. ${error.message}`,
+          : `Path tracing exceeds a GPU limit for this scene; rendering with raster instead. ${error.message}`,
         detail: { backend: from, limit: error.limit, required: error.required, available: error.available },
       });
     };
@@ -4921,7 +4862,7 @@ export class InteractiveViewer {
             const [wgX, wgY] = PathTraceBackend.workgroupCount(tile.width, tile.height);
             // Separate uniforms let watchdog-sized tile dispatches share a submission.
             device.queue.writeBuffer(ptUniforms[i]!, 0,
-              buildPathTraceUniform(ptScene, frameIndex + (capturing ? gridSampleOffset : 0), 1, ptWidth, ptHeight, 0, tile, pathTracingDepth,
+              buildPathTraceUniform(ptScene, frameIndex + (capturing ? gridSampleOffset : 0), 1, ptWidth, ptHeight, this.#pathTracingFireflyClamp, tile, pathTracingDepth,
                 !capturing && this.#pathTracingAdaptive && tiled, this.#pathTracingView, this.#pathTracingLimits.targetRelativeError,
                 this.#imageShader));
             const compute = encoder.beginComputePass();
@@ -5219,217 +5160,6 @@ export class InteractiveViewer {
       };
     };
 
-    let disneyState: PathTracerState = 'idle';
-    let disneyBackend: DisneyGpuBackend | undefined;
-    let disneyBuildRevision = 0;
-    let disneyFrameIndex = 0;
-    let disneySeedFrame = 1;
-    let disneyTileIndex = 0;
-    let disneyErrorReadback = false;
-    let disneyErrors: ShaderCompilationError[] = [];
-    let disneySceneData: ReturnType<typeof prepareDisneyScene> | undefined;
-    let disneyLightCount = 0;
-    let disneyEnvironmentTotal = 0;
-    let disneyEnvironmentRotationValue = 0;
-    let disneyHasEnvironment = false;
-
-    // Dynamic changes are written in place (disney-dynamics.ts); a build in progress
-    // catches up once ready. Deformed prototypes wait here until the next sync.
-    const disneyProxyPaths = new Set(loaded.lights.map(light => `${light.path}_Geometry`));
-    const disneyInstances = (): InstanceResource[] => resources.instances.filter(instance =>
-      instance.hasGeometry && !disneyProxyPaths.has(instance.primPath));
-    let disneyDirtyPrototypes = new Set<string>();
-    let disneyMaterialsDirty = false;
-    /** A dynamic change arrived while the backend was being built from an older snapshot. */
-    let disneyStale = false;
-    const syncDisney = (): void => {
-      const backend = disneyBackend, data = disneySceneData;
-      if (disneyState === 'compiling') disneyStale = true;
-      if (!backend || !data || disneyState !== 'ready') return;
-      disneyStale = false;
-      try {
-        backend.writeTexels([
-          ...disneyGeometryWrites(data, disneyDirtyPrototypes),
-          ...disneyInstanceWrites(data, disneyInstances(), hiddenInstances),
-        ]);
-        backend.writeLights(packDisneyLights(currentLights).data);
-        if (disneyMaterialsDirty) {
-          const materials = [...data.materials];
-          for (const [key, index] of data.materialIndices ?? []) {
-            materials[index] = convertDisneySceneMaterial(key, resources.materials.get(key)!, data.textures).material;
-          }
-          backend.writeMaterials(materials);
-          Object.assign(data, { materials });
-        }
-        disneyDirtyPrototypes = new Set();
-        disneyMaterialsDirty = false;
-        resetDisneyPathTrace();
-      } catch (error) {
-        // Changes the layout cannot absorb (new texture layers...) rebuild the backend.
-        console.warn(`Disney path tracer rebuilt: ${error instanceof Error ? error.message : String(error)}`);
-        invalidateDisneyTracer();
-        if (this.#backend === 'disney') startDisneyTracer();
-      }
-    };
-
-    const resetDisneyPathTrace = (): void => {
-      disneyFrameIndex = 0;
-      disneySeedFrame = 1;
-      disneyTileIndex = 0;
-      disneyBackend?.reset();
-    };
-
-    const invalidateDisneyTracer = (): void => {
-      disneyBuildRevision++;
-      disneyBackend?.dispose();
-      disneyBackend = undefined;
-      disneySceneData = undefined;
-      disneyErrorReadback = false;
-      disneyState = 'idle';
-      if (fallback?.from === 'disney') fallback = undefined;
-      resetDisneyPathTrace();
-      if (disneyErrors.length) {
-        disneyErrors = [];
-        this.#onShaderErrors?.([...rasterErrors, ...pathTraceErrors]);
-      }
-    };
-
-    const setDisneyError = (error: unknown, shader: string): void => {
-      if (disposed) return;
-      disneyState = 'error';
-      const message = error instanceof Error ? error.message : String(error);
-      disneyErrors = [{ shader, message, line: 0, column: 0, source: '' }];
-      this.#onShaderErrors?.([...rasterErrors, ...pathTraceErrors, ...disneyErrors]);
-      console.error(`Disney path tracer: ${message}`);
-      this.#ptDisplayDirty = true;
-      this.#emitStatus();
-    };
-
-    const startDisneyTracer = (): void => {
-      if (disneyState !== 'idle') return;
-      disneyState = 'compiling';
-      this.#emitStatus();
-      const revision = ++disneyBuildRevision;
-      void (async () => {
-        await new Promise(resolve => setTimeout(resolve, 0));
-        if (disposed || revision !== disneyBuildRevision) return;
-        const disneyResources = { ...resources, instances: disneyInstances() };
-        disneyDirtyPrototypes = new Set();
-        disneyMaterialsDirty = false;
-        disneyStale = hiddenInstances.size > 0;
-        const scene = prepareDisneyScene(loaded.scene, disneyResources);
-        for (const warning of scene.warnings) {
-          sink({ level: 'warning', message: warning.message, detail: warning.materialKey });
-        }
-        const lightData = packDisneyLights(currentLights);
-        let environment: { width: number; height: number; data: Float32Array } | undefined;
-        if (hasEnvironmentImage()) {
-          const data = new Float32Array(environmentImage.data.length);
-          for (let i = 0; i < data.length; i++) {
-            const value = Math.fround(environmentImage.data[i]! * envTint[i % 3]! * envIntensity);
-            if (!Number.isFinite(value)) throw new Error(`Disney environment exceeds float32 range at pixel ${Math.floor(i / 3)}.`);
-            data[i] = value;
-          }
-          environment = { width: environmentImage.width, height: environmentImage.height, data };
-        }
-        const environmentTotal = environment ? buildDisneyEnvironmentCdf(environment).totalSum : 0;
-        const environmentRotation = environment && !envSettings ? disneyEnvironmentRotation(loaded.lights) : 0;
-        const backend = await DisneyGpuBackend.create(device, scene, {
-          width, height, textureSize: DISNEY_TEXTURE_SIZE, imageProvider: loaded.mtlx.imageProvider,
-          outputFormat, lights: lightData.data, specialization: { ...DISNEY_STATIC_PATH_OPTIONS, lightCount: lightData.count },
-          ...(environment ? { environment } : {}),
-        });
-        if (disposed || revision !== disneyBuildRevision) {
-          backend.dispose();
-          return;
-        }
-        disneyBackend = backend;
-        disneySceneData = scene;
-        disneyLightCount = lightData.count;
-        disneyEnvironmentTotal = environmentTotal;
-        disneyEnvironmentRotationValue = environmentRotation;
-        disneyHasEnvironment = environment !== undefined;
-        disneyState = 'ready';
-        // Visibility and changes made while the backend was being built.
-        if (disneyStale) syncDisney();
-        this.#ptDisplayDirty = true;
-        this.#emitStatus();
-      })().catch(error => {
-        if (revision !== disneyBuildRevision) return;
-        if (error instanceof GpuLimitError && !disposed) fallBack('disney', error);
-        setDisneyError(error, 'Disney path tracing - preparation / pipeline');
-      });
-    };
-
-    const renderDisney = (targetView: GPUTextureView, accumulate: boolean): void => {
-      if (disneyState === 'idle') startDisneyTracer();
-      const backend = disneyBackend;
-      if (!backend || disneyState !== 'ready') {
-        if (fallback?.from === 'disney') drawRaster(targetView);
-        else clearOutput(targetView);
-        return;
-      }
-      if (!accumulate) {
-        try {
-          const displayTarget = imageShader.targetView(width, height, targetView);
-          backend.display(displayTarget, [width, height], currentExposure, currentTonemap);
-          submitSelectionMask();
-          imageShader.apply(targetView, width, height);
-        } catch (error) {
-          setDisneyError(error, 'Disney path tracing - display');
-        }
-        return;
-      }
-      try {
-        const displayTarget = imageShader.targetView(width, height, targetView);
-        for (let i = 0; i < DISNEY_TILES_PER_FRAME; i++) {
-          renderDisneyTile(backend, displayTarget, i === DISNEY_TILES_PER_FRAME - 1);
-        }
-        submitSelectionMask();
-        imageShader.apply(targetView, width, height);
-        if (!disneyErrorReadback) {
-          disneyErrorReadback = true;
-          void backend.readError().then(error => {
-            if (error !== 0 && backend === disneyBackend) {
-              setDisneyError(new Error(`GPU render status ${error}.`), 'Disney path tracing - dispatch');
-            }
-          }).catch(error => {
-            if (backend === disneyBackend) setDisneyError(error, 'Disney path tracing - status readback');
-          }).finally(() => {
-            if (backend === disneyBackend) disneyErrorReadback = false;
-          });
-        }
-        this.#ptDisplayDirty = false;
-        this.#emitStatus();
-      } catch (error) {
-        setDisneyError(error, 'Disney path tracing - dispatch');
-      }
-    };
-
-    const renderDisneyTile = (backend: DisneyGpuBackend, targetView: GPUTextureView, display: boolean): void => {
-      const tile = disneyTileForIndex(disneyTileIndex, [width, height]);
-      const scene = disneySceneData;
-      if (!scene) throw new Error('Disney scene preparation did not produce render data.');
-      if (disneySeedFrame > 0xffffffff) throw new Error('Disney source frame counter overflow.');
-      const settings: DisneyRenderSettings = {
-        resolution: [width, height], ...tile, frame: disneySeedFrame,
-        root: scene.geometry.topLevelIndex,
-        camera: disneyCamera(this.#orbit),
-        lightCount: disneyLightCount, maxDepth: pathTracingDepth, ...DISNEY_STATIC_PATH_OPTIONS,
-        environment: disneyHasEnvironment && frame.environment.enabled !== false,
-        mollificationAmount: 0,
-        environmentTotal: disneyEnvironmentTotal, environmentRotation: disneyEnvironmentRotationValue,
-        environmentIntensity: 1, uniformColor: [0, 0, 0],
-      };
-      backend.renderTile(settings, display ? targetView : undefined, currentExposure, currentTonemap);
-      disneySeedFrame++;
-      disneyTileIndex++;
-      if (disneyTileIndex === tile.tileCount) {
-        disneyTileIndex = 0;
-        disneyFrameIndex++;
-      }
-    };
-
     let ptState: PathTracerState = 'idle';
     let pathTracer: Awaited<ReturnType<typeof buildPathTracer>> | undefined;
     let pathTraceBuild: Promise<void> | undefined;
@@ -5592,7 +5322,6 @@ export class InteractiveViewer {
         }
         if (deformed.positions.length) geometry.bounds = { min, max };
         raster?.updateGeometry(prototypeId, deformed.positions, deformed.normals, deformed.tangents);
-        disneyDirtyPrototypes.add(prototypeId);
         for (const instance of resources.instances) if (instance.prototypeId === prototypeId) changed.add(instance.id);
       }
       for (const draw of frame.draws) {
@@ -5636,8 +5365,6 @@ export class InteractiveViewer {
       if (sceneChanged) {
         performance.measure('viewer:dynamic-update', { start: started, end: performance.now(),
           detail: { instances: changed.size, triangles, lights: lightsChanged } });
-        if (update.materialsChanged) disneyMaterialsDirty = true;
-        syncDisney();
       }
       if (pathTracer && !update.keepAccumulation) {
         if (this.#pathTracingTemporalHistory > 0) pathTracer.ageAccumulation(this.#pathTracingTemporalHistory);
@@ -5708,7 +5435,6 @@ export class InteractiveViewer {
           const data = buildSceneFrameUniform(frame, draw);
           device.queue.writeBuffer(buffer, 44 * 4, data.subarray(44));
         }
-        resetDisneyPathTrace();
       },
       setEnvironmentShader: async (settings, time, reset = true) => {
         if (!settings && !envSettings) return;
@@ -5724,8 +5450,6 @@ export class InteractiveViewer {
         const data = materialUniformData(material);
         for (const buffer of parameterBuffers.get(key) ?? []) device.queue.writeBuffer(buffer, 0, data);
         uploadPtParameters?.();
-        disneyMaterialsDirty = true;
-        syncDisney();
       },
       updateTopology: async (key, material, nextFrame, check, commit) => {
         if (rasterBuild) await rasterBuild;
@@ -5737,7 +5461,6 @@ export class InteractiveViewer {
           selectionOutline.invalidate();
           commit();
           invalidatePathTracer();
-          invalidateDisneyTracer();
         };
         if (raster) await raster.updateTopology(key, material, nextFrame, check, finalize);
         else {
@@ -5753,10 +5476,6 @@ export class InteractiveViewer {
         width = w;
         height = h;
         if (selectedObjectPath) imageShader.setSelectionMask(selectionOutline.ensure(width, height));
-        if (disneyBackend || disneyState === 'compiling') {
-          invalidateDisneyTracer();
-          if (this.#backend === 'disney') startDisneyTracer();
-        }
       },
       setRasterQuality: async (quality) => {
         if (this.#backend === 'raster' || raster) {
@@ -5776,7 +5495,6 @@ export class InteractiveViewer {
         if (depth === pathTracingDepth) return;
         pathTracingDepth = depth;
         pathTracer?.resetPathTrace();
-        resetDisneyPathTrace();
       },
       renderRaster: drawRaster,
       prepareRaster: ensureRaster,
@@ -5790,8 +5508,7 @@ export class InteractiveViewer {
       },
       fallback: () => fallback,
       forceFallback: (from, reason) => {
-        if (from === 'pathtracing') invalidatePathTracer();
-        else invalidateDisneyTracer();
+        invalidatePathTracer();
         fallback = { from, to: 'raster', reason };
       },
       capturePathTrace,
@@ -5822,7 +5539,6 @@ export class InteractiveViewer {
         this.#ptDisplayDirty = true;
         return stepped ? device.queue.onSubmittedWorkDone() : undefined;
       },
-      renderDisney,
       reportFrameTime: (milliseconds) => pathTracer?.reportFrameTime(milliseconds),
       invalidateDenoise: () => pathTracer?.invalidateDenoise(),
       denoiserStatus: () => pathTracer?.denoiserStatus() ?? { state: this.#pathTracingDenoise ? 'waiting' : 'off' },
@@ -5836,7 +5552,6 @@ export class InteractiveViewer {
       setPathTracingLimits: limits => pathTracer?.setPathTracingLimits(limits),
       resetPathTrace: () => {
         pathTracer?.resetPathTrace();
-        resetDisneyPathTrace();
       },
       setExposure: (value: number) => {
         currentExposure = value;
@@ -5849,12 +5564,10 @@ export class InteractiveViewer {
         this.#ptDisplayDirty = true;
       },
       applyCamera,
-      frameCount: () => this.#backend === 'disney' ? disneyFrameIndex : pathTracer?.frameCount() ?? 0,
-      pathTracerState: () => this.#backend === 'disney' ? disneyState : ptState,
+      frameCount: () => pathTracer?.frameCount() ?? 0,
+      pathTracerState: () => ptState,
       dispose: () => {
         disposed = true;
-        disneyBuildRevision++;
-        disneyBackend?.dispose();
         invalidatePathTracer();
         for (const o of trash) o.destroy();
       },

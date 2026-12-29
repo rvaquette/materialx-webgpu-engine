@@ -281,11 +281,10 @@ export class AdvancedRenderSettings {
 
   #describeProgress(): string {
     const { backend, status } = this.#state;
-    if (!status || status.pathTracer !== 'ready' || (backend !== 'pathtracing' && backend !== 'disney')) return '';
-    const unit = backend === 'pathtracing' && status.pathTracingAdaptive ? 'sweeps' : 'spp';
+    if (!status || status.pathTracer !== 'ready' || backend !== 'pathtracing') return '';
+    const unit = status.pathTracingAdaptive ? 'sweeps' : 'spp';
     const lines = [`${status.samples} ${unit}${status.pathTracingPaused ? ' (pause)' : ''}`];
     if (status.denoiserComparison && status.denoiser.state !== 'ready') lines.push('Preparing comparison...');
-    if (backend !== 'pathtracing') return lines.join('\n');
     const target = status.pathTracingLimits.targetRelativeError * 100;
     const progress = status.pathTracingProgress;
     const metrics = status.pathTracingMetrics;

@@ -3,7 +3,7 @@
 The **Camera** panel (in the activity bar or mobile navigation) exposes imported scene cameras, interactive camera
 movement, named views, linear camera transitions, keyframes, and a camera
 timeline. Camera poses are owned by the viewer and shared by raster,
-MaterialX path tracing, and Disney path tracing. A camera edit updates the
+and MaterialX path tracing. A camera edit updates the
 common view-projection and eye values before the selected backend renders.
 
 Use the camera selector to switch between imported USD cameras. Drag with the
@@ -49,7 +49,7 @@ both raster and path-tracing backends.
 **Centrer la sélection** frames the currently selected scene object, preserving
 the current viewing direction and fitting its world-space bounds.
 The aperture and focus-distance controls enable depth of field in the MaterialX
-path-tracing backend; they are disabled on raster and Disney, which do not
+path-tracing backend; they are disabled on raster, which does not
 support depth of field.
 
 Scripts can control the same state:

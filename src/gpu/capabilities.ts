@@ -14,7 +14,7 @@ export interface GpuCapabilities {
   readonly adapter: { readonly vendor: string; readonly architecture: string; readonly device: string; readonly description: string };
   readonly features: readonly string[];
   readonly limits: Readonly<Record<string, number>>;
-  readonly backends: { readonly raster: BackendSupport; readonly pathtracing: BackendSupport; readonly disney: BackendSupport };
+  readonly backends: { readonly raster: BackendSupport; readonly pathtracing: BackendSupport };
   /** GPU pass timings are available (timestamp-query). */
   readonly gpuTimings: boolean;
   /** Largest material texture side; bigger images are downscaled. */
@@ -57,19 +57,13 @@ export function describeGpuCapabilities(
     ['maxStorageBuffersPerShaderStage', PATH_TRACING_BASE_STORAGE_BUFFERS, 'BVH, triangles, materials and accumulation'],
     ...compute,
   ]);
-  const disney = check(limits, [
-    ['maxBindGroups', 2, 'scene and texture groups'],
-    ['maxStorageBuffersPerShaderStage', 2, 'accumulation and lights'],
-    ['maxTextureArrayLayers', 16, 'material texture arrays'],
-    ...compute,
-  ]);
   return {
     adapter: {
       vendor: info?.vendor ?? '', architecture: info?.architecture ?? '', device: info?.device ?? '', description: info?.description ?? '',
     },
     features: [...features].sort(),
     limits: Object.fromEntries(REPORTED_LIMITS.map(name => [name, limits[name] ?? 0])),
-    backends: { raster, pathtracing, disney },
+    backends: { raster, pathtracing },
     gpuTimings: features.has('timestamp-query'),
     maxTextureSize: limits.maxTextureDimension2D ?? 0,
   };

@@ -43,18 +43,13 @@ test('assistant checks codecs and reports progress, cancellation and errors on m
     const tasks = new TaskCenter(document.querySelector<HTMLDialogElement>('#tasks-dialog')!, [document.querySelector<HTMLButtonElement>('#open-tasks')!]);
     const testWindow = window as typeof window & {
       progress: (text: string) => void; calls: string[];
-      setDisney: (state: 'compiling' | 'ready' | 'error', samples: number) => void;
     };
     testWindow.calls = [];
     let width = 128;
-    let disneyState: 'compiling' | 'ready' | 'error' | undefined;
-    let disneySamples = 0;
-    testWindow.setDisney = (state, samples) => { disneyState = state; disneySamples = samples; };
     testWindow.progress = bindExportAssistant({
       tasks,
       context: () => ({
-        backend: disneyState ? 'disney' : 'raster', width, height: width, outputFormat: 'bgra8unorm', busy: false,
-        ...(disneyState ? { disneyState, disneySamples } : {}),
+        backend: 'raster', width, height: width, outputFormat: 'bgra8unorm', busy: false,
       }),
       resize: async size => { width = typeof size === 'number' ? size : 1024; },
       codec: async format => format === 'webm',
@@ -94,14 +89,6 @@ test('assistant checks codecs and reports progress, cancellation and errors on m
   await page.locator('[data-tasks-close]').click();
   await page.locator('#mobile-export').click();
   expect(await page.evaluate(() => (window as typeof window & { calls: string[] }).calls)).toEqual(['video:webm', 'image:png']);
-  await page.evaluate(() => (window as typeof window & { setDisney: (state: 'error' | 'ready', samples: number) => void }).setDisney('error', 0));
-  await expect(page.locator('#export-capabilities')).toContainText('Disney tracer has failed');
-  await expect(page.locator('#export-submit')).toBeDisabled();
-  await page.evaluate(() => (window as typeof window & { setDisney: (state: 'error' | 'ready', samples: number) => void }).setDisney('ready', 0));
-  await expect(page.locator('#export-capabilities')).toContainText('first frame');
-  await expect(page.locator('#export-submit')).toBeDisabled();
-  await page.evaluate(() => (window as typeof window & { setDisney: (state: 'error' | 'ready', samples: number) => void }).setDisney('ready', 1));
-  await expect(page.locator('#export-submit')).toBeEnabled();
   await page.locator('#export-close').click();
   await expect(page.locator('#export-dialog')).not.toBeVisible();
 });

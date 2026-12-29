@@ -18,7 +18,6 @@ import { PT_BASE_UNIFORM_SIZE, pathTraceTile, pathTraceTileCount } from '../../s
 import type { ShaderCompilationError } from '../../src/gpu/shader-diagnostics.ts';
 import { exportCompiledMaterial, exportCompiledScene } from '../../src/scene/compiled-scene.ts';
 import { exportSurfaceGraph } from '../../src/materialx/graph-export.ts';
-import { DisneyGpuBackend } from '../../src/render/pathtracing/disney-gpu-backend.ts';
 import { tonemapIndex } from '../../src/render/output.ts';
 import {
   loadMaterialPreviewShaderBall, materialPreviewCamera, materialPreviewResources,
@@ -358,7 +357,7 @@ describe('interactive viewer resource lifecycle', () => {
     viewer.setBackend('pathtracing');
     viewer.setImageShader(lens);
     expect(() => viewer.setBackend('raster')).toThrow(/MaterialX path-tracing/);
-    expect(() => viewer.setBackend('disney')).toThrow(/MaterialX path-tracing/);
+    expect(() => Reflect.apply(viewer.setBackend, viewer, ['disney'])).toThrow('Unsupported backend');
     expect(() => viewer.setImageShader({ ...lens, focusDistance: 0 })).toThrow(/Invalid lens/);
     expect(viewer.projectShaders.image).toEqual(lens);
     viewer.setImageShader(undefined);
@@ -526,6 +525,7 @@ describe('interactive viewer resource lifecycle', () => {
     const target = texture.createView() as GPUTextureView;
 
     for (const samples of [2, 1]) {
+      viewer.setPathTracingFireflyClamp(samples === 2 ? 12.5 : 0);
       pass.dispatchWorkgroups.mockClear();
       device.queue.writeBuffer.mockClear();
       const progress = vi.fn();
@@ -546,8 +546,28 @@ describe('interactive viewer resource lifecycle', () => {
       expect(uniforms.map(u => Array.from(u.subarray(32, 36)))).toEqual(
         Array.from({ length: tiles * samples }, (_, i) => [Math.floor(i / tiles), 1, width, height]),
       );
+      expect(uniforms.every(u => u[19] === (samples === 2 ? 12.5 : 0))).toBe(true);
     }
     expect(buildCachedPathTraceScene).toHaveBeenCalledOnce();
+  });
+
+  it('validates and restores the firefly clamp across scene loads and older snapshots', async () => {
+    const { viewer } = await setup();
+    expect(viewer.pathTracingFireflyClamp).toBe(0);
+    for (const value of [-1, NaN, Infinity, 1e100]) {
+      expect(() => viewer.setPathTracingFireflyClamp(value)).toThrow(RangeError);
+    }
+    viewer.setPathTracingFireflyClamp(7.5);
+    const snapshot = viewer.snapshotState();
+    expect(snapshot.settings.fireflyClamp).toBe(7.5);
+    await viewer.load('another.usda');
+    expect(viewer.pathTracingFireflyClamp).toBe(7.5);
+    viewer.setPathTracingFireflyClamp(0);
+    await viewer.restoreState(snapshot);
+    expect(viewer.pathTracingFireflyClamp).toBe(7.5);
+    const { fireflyClamp: _fireflyClamp, ...olderSettings } = snapshot.settings;
+    await viewer.restoreState({ settings: olderSettings });
+    expect(viewer.pathTracingFireflyClamp).toBe(0);
   });
 
   it('does not allocate raster textures, geometry or pipelines on a path-tracing-only load', async () => {
@@ -1228,28 +1248,7 @@ describe('interactive viewer resource lifecycle', () => {
     await rejected;
   });
 
-  it('invalidates Disney material data on topology edits without rebuilding raster resources', async () => {
-    const dispose = vi.fn();
-    const create = vi.spyOn(DisneyGpuBackend, 'create').mockResolvedValue(
-      { dispose, reset: vi.fn() } as Pick<DisneyGpuBackend, 'dispose' | 'reset'> as DisneyGpuBackend,
-    );
-    try {
-      const { viewer, device, statuses } = await setup(false, true);
-      viewer.setBackend('disney');
-      tick(0);
-      await vi.waitFor(() => expect(statuses.at(-1)?.pathTracer).toBe('ready'));
-      const indexBuffers = device.createBuffer.mock.calls.filter(([descriptor]) => descriptor.usage & GPUBufferUsage.INDEX).length;
-      await viewer.setObjectConstant('/World/Ball', 's', 'base_color', true, 'multiply');
-      expect(dispose).toHaveBeenCalledOnce();
-      expect(statuses.at(-1)).toMatchObject({ pathTracer: 'idle', samples: 0 });
-      expect(device.createBuffer.mock.calls.filter(([descriptor]) => descriptor.usage & GPUBufferUsage.INDEX)).toHaveLength(indexBuffers);
-      const factor = viewer.objectParameters('/World/Ball', 'base_color_multiply')[0]!;
-      await viewer.setObjectParameters('/World/Ball', new Map([[factor.id, [0.5]]]));
-      tick(1);
-      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
-      expect(create.mock.calls[1]?.[1].materials[0]?.baseColor).toEqual([0.4, 0.4, 0.4]);
-    } finally { create.mockRestore(); }
-  });
+  
 
   it('switches A/B between a literal and an edited graph without reloading USD', async () => {
     const { viewer, device } = await setup(false, true);
@@ -2148,53 +2147,9 @@ describe('interactive viewer resource lifecycle', () => {
       data instanceof ArrayBuffer && new Float32Array(data).includes(0.375))).toBe(true);
   });
 
-  it('refreshes Disney material data after a Multiply edit without rebuilding raster', async () => {
-    const dispose = vi.fn();
-    const create = vi.spyOn(DisneyGpuBackend, 'create').mockResolvedValue(
-      { dispose, reset: vi.fn() } as Pick<DisneyGpuBackend, 'dispose' | 'reset'> as DisneyGpuBackend,
-    );
-    try {
-      const { viewer, device, statuses } = await setup(false, true);
-      const path = '/World/Ball';
-      await viewer.setObjectConstant(path, 's', 'base_color', true, 'multiply');
-      const factor = viewer.objectParameters(path, 'base_color_multiply')[0]!;
-      viewer.setBackend('disney');
-      tick(0);
-      await vi.waitFor(() => expect(statuses.at(-1)?.pathTracer).toBe('ready'));
-      expect(create.mock.calls[0]?.[1].materials[0]?.baseColor).toEqual([0.8, 0.8, 0.8]);
-      viewer.setBackend('raster');
-      const pipelines = device.createRenderPipeline.mock.calls.length;
-      await viewer.setObjectParameters(path, new Map([[factor.id, [0.5]]]));
-      expect(device.createRenderPipeline).toHaveBeenCalledTimes(pipelines);
-      expect(create).toHaveBeenCalledOnce();
-      expect(dispose).toHaveBeenCalledOnce();
-      viewer.setBackend('disney');
-      tick(1);
-      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
-      expect(create.mock.calls[1]?.[1].materials[0]?.baseColor).toEqual([0.4, 0.4, 0.4]);
-    } finally { create.mockRestore(); }
-  });
+  
 
-  it('moves objects and edits Disney materials in place once the backend is ready', async () => {
-    const backend = { dispose: vi.fn(), reset: vi.fn(), writeTexels: vi.fn(), writeLights: vi.fn(), writeMaterials: vi.fn() };
-    const create = vi.spyOn(DisneyGpuBackend, 'create').mockResolvedValue(backend as unknown as DisneyGpuBackend);
-    try {
-      const { viewer, statuses } = await setup(false, true);
-      const path = '/World/Ball';
-      await viewer.setObjectConstant(path, 's', 'base_color', true, 'multiply');
-      const factor = viewer.objectParameters(path, 'base_color_multiply')[0]!;
-      viewer.setBackend('disney');
-      tick(0);
-      await vi.waitFor(() => expect(statuses.at(-1)?.pathTracer).toBe('ready'));
-      viewer.setObjectTransform(path, translation4(0, 2, 0));
-      const transforms = backend.writeTexels.mock.calls.at(-1)![0].find((write: { target: string }) => write.target === 'transforms');
-      expect([...transforms.data.slice(12, 15)]).toEqual([0, 2, 0]);
-      await viewer.setObjectParameters(path, new Map([[factor.id, [0.5]]]));
-      expect(backend.writeMaterials.mock.calls.at(-1)![0][0].baseColor).toEqual([0.4, 0.4, 0.4]);
-      expect(create).toHaveBeenCalledOnce();
-      expect(backend.dispose).not.toHaveBeenCalled();
-    } finally { create.mockRestore(); }
-  });
+  
 
   it('connects an editable Constant and restores the literal with its updated value without reloading USD', async () => {
     const { viewer } = await setup(false, true);
@@ -2354,25 +2309,7 @@ describe('interactive viewer resource lifecycle', () => {
     } finally { error.mockRestore(); }
   });
 
-  it('reports the selected material’s Disney approximations from applied values before GPU preparation', async () => {
-    const { viewer, device } = await setup(false, true);
-    const path = '/World/Ball';
-    const diffuseWarning = 'Independent diffuse roughness is replaced by the squared specular roughness.';
-    expect(viewer.objectDisneyMaterialDiagnostics(path)).toBeUndefined();
-    viewer.setBackend('disney');
-    expect(viewer.objectDisneyMaterialDiagnostics('/World/Unknown')).toBeUndefined();
-    expect(viewer.objectDisneyMaterialDiagnostics(path)).toMatchObject({
-      warnings: expect.arrayContaining([diffuseWarning]),
-    });
-    await viewer.setObjectParameters(path, new Map([
-      ['surface:specular_roughness', [0]],
-      ['surface:diffuse_roughness', [0]],
-    ]));
-    expect(viewer.objectDisneyMaterialDiagnostics(path)).toMatchObject({
-      warnings: expect.not.arrayContaining([diffuseWarning]),
-    });
-    expect(device.createComputePipelineAsync).not.toHaveBeenCalled();
-  });
+  
 
   it('reports raster-only approximations of the selected material, but not in MaterialX path tracing', async () => {
     const { viewer } = await setup(false, true, 'raster', true, { transmission: true });
@@ -2389,58 +2326,9 @@ describe('interactive viewer resource lifecycle', () => {
     expect(viewer.objectMaterialBackendDiagnostics(path)).toEqual({ backend: 'pathtracing', warnings: [] });
   });
 
-  it('does not repeatedly clear the Disney canvas while its pipeline is compiling or after an error', async () => {
-    let rejectPipeline!: (error: Error) => void;
-    const create = vi.spyOn(DisneyGpuBackend, 'create').mockImplementation(() =>
-      new Promise((_resolve, reject) => { rejectPipeline = reject; }));
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const { viewer, device, statuses } = await setup(false, true);
-      viewer.setBackend('disney');
-      device.queue.submit.mockClear();
-      tick(0);
-      await new Promise(resolve => setTimeout(resolve, 20));
-      expect(error.mock.calls).toEqual([]);
-      expect(statuses.at(-1)?.pathTracer).toBe('compiling');
-      const initialSubmits = device.queue.submit.mock.calls.length;
-      for (let i = 0; i < 5; i++) { tick(i + 1); await Promise.resolve(); }
-      await new Promise(resolve => setTimeout(resolve, 10));
-      expect(device.queue.submit).toHaveBeenCalledTimes(initialSubmits);
-      rejectPipeline(new Error('pipeline failed'));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(statuses.at(-1)?.pathTracer).toBe('error');
-      tick(10);
-      await Promise.resolve();
-      const errorSubmits = device.queue.submit.mock.calls.length;
-      expect(errorSubmits).toBe(initialSubmits + 1);
-      for (let i = 0; i < 5; i++) { tick(i + 11); await Promise.resolve(); }
-      expect(device.queue.submit).toHaveBeenCalledTimes(errorSubmits);
-      expect(error).toHaveBeenCalledWith('Disney path tracer: pipeline failed');
-    } finally { create.mockRestore(); error.mockRestore(); }
-  });
+  
 
-  it('resumes Disney rendering when compilation completes, honoring pause', async () => {
-    const { viewer, device, pass, statuses } = await setup(false, true);
-    let finish!: () => void;
-    device.createComputePipelineAsync.mockImplementation(() => new Promise(resolve => {
-      finish = () => resolve({ getBindGroupLayout: vi.fn(() => ({})) });
-    }));
-    viewer.setBackend('disney');
-    tick(0);
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(statuses.at(-1)?.pathTracer).toBe('compiling');
-    viewer.setPathTracingPaused(true);
-    finish();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(statuses.at(-1)?.pathTracer).toBe('ready');
-    tick(1);
-    await Promise.resolve();
-    expect(pass.dispatchWorkgroups).not.toHaveBeenCalled();
-    viewer.setPathTracingPaused(false);
-    tick(2);
-    await Promise.resolve();
-    expect(pass.dispatchWorkgroups).toHaveBeenCalledTimes(4);
-  });
+  
 
   it('keeps the preview while refining tiles, defaults to raw and resizes without recompilation', async () => {
     const actual = await vi.importActual<typeof import('../../src/render/pathtracing/scene-buffers.ts')>(
@@ -2549,6 +2437,8 @@ describe('interactive viewer resource lifecycle', () => {
         'buffer' in entry.resource && entry.resource.buffer === buffer))).toBe(true);
     }
     const samplesBeforeNoop = statuses.at(-1)?.samples;
+    viewer.setPathTracingFireflyClamp(0);
+    expect(statuses.at(-1)?.samples).toBe(samplesBeforeNoop);
     viewer.setPathTracingAdaptive(adaptive);
     expect(statuses.at(-1)?.samples).toBe(samplesBeforeNoop);
     viewer.setPathTracingAdaptive(!adaptive);
@@ -2560,6 +2450,17 @@ describe('interactive viewer resource lifecycle', () => {
     const preview = device.queue.writeBuffer.mock.calls.map(call => call[2])
       .find((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_BASE_UNIFORM_SIZE);
     expect(preview?.[82]).toBe(0);
+    await Promise.resolve();
+    const pipelines = device.createComputePipelineAsync.mock.calls.length;
+    viewer.setPathTracingFireflyClamp(12.5);
+    expect(statuses.at(-1)?.samples).toBe(0);
+    expect(statuses.at(-1)?.convergence).toBeUndefined();
+    expect(device.createComputePipelineAsync).toHaveBeenCalledTimes(pipelines);
+    device.queue.writeBuffer.mockClear();
+    tick(101);
+    const clamped = device.queue.writeBuffer.mock.calls.map(call => call[2])
+      .find((data): data is Float32Array => data instanceof Float32Array && data.byteLength === PT_BASE_UNIFORM_SIZE);
+    expect(clamped?.[19]).toBe(12.5);
   });
 
   it('stops compute and refills at the time budget, but can redisplay and restart without counting stale work', async () => {
@@ -3055,7 +2956,7 @@ describe('interactive viewer resource lifecycle', () => {
     );
   });
 
-  it.each(['raster', 'pathtracing', 'disney'] as const)(
+  it.each(['raster', 'pathtracing'] as const)(
     'updates the %s tonemap and exposure while paused, without recompilation or resetting samples', async backend => {
       const actual = await vi.importActual<typeof import('../../src/render/pathtracing/scene-buffers.ts')>(
         '../../src/render/pathtracing/scene-buffers.ts');

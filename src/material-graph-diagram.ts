@@ -36,7 +36,7 @@ export function setMaterialGraphPresenter(presenter: (dialog: HTMLDialogElement)
 /** Pan and zoom of the last graph shown in a dialog, kept while editing the same material. */
 const viewports = new WeakMap<HTMLDialogElement, { material: string; viewport: GraphViewport }>();
 const graphDisposers = new WeakMap<HTMLDialogElement, () => void>();
-const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = { raster: 'raster', pathtracing: 'path tracing MaterialX', disney: 'Disney' };
+const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = { raster: 'raster', pathtracing: 'path tracing MaterialX' };
 
 interface GraphParameterEditing {
   onShowResult?(): void;

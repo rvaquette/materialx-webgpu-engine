@@ -505,7 +505,7 @@ marche). La précision `f32` des coordonnées monde reste la seule limite pratiq
 Limites : 64 instances au plus par scène en path tracing ; chaque rayon ne marche que les
 instances dont le BVH atteint une face de la boîte proxy, celles dont la boîte contient son
 origine et celles en `follow: true`. Pas d'ombre portée dans les shadow
-maps du raster (le path tracer calcule les ombres) ; non pris en charge par le moteur Disney, les
+maps du raster (le path tracer calcule les ombres) ; non pris en charge par les
 booléens et les déformeurs. USD enregistre la boîte proxy et le code dans
 `engine:implicit` ; le script reste la source du champ. Les caméras perspectives doivent être
 demandées par `setCamera({ ..., projection: "perspective" })`, la caméra du viewer étant
@@ -1168,7 +1168,7 @@ acceptent actuellement des paramètres littéraux, pas des entrées connectées 
 `ImageShader.toon = true` quantifie la luminance en `toonLevels` bandes (2 à 16).
 `outlineStrength` (0 à 1) règle l'encrage ; `outlineThreshold` (0,01 à 0,5)
 seuil le contraste entre pixels voisins. Le traitement après affichage fonctionne
-sur le raster, le path tracing MaterialX et Disney. Les contours sont détectés
+sur le raster et le path tracing MaterialX. Les contours sont détectés
 à partir des couleurs de l'image, pas des profondeurs ou normales : ils peuvent
 donc suivre les détails fortement contrastés des textures et de l'éclairage.
 `bloomStrength` (0 à 2, désactivé à 0) règle le halo des pixels lumineux ;
@@ -1178,7 +1178,7 @@ raster comme en path tracing.
 Ce mode stylise l'image finale et ne remplace pas le BSDF ni le transport lumineux.
 
 La distorsion et l'aberration chromatique sont des post-traitements disponibles sur raster,
-path tracing MaterialX et Disney. `LensShader` expose aussi `projection` (`"perspective"` par
+et path tracing MaterialX. `LensShader` expose aussi `projection` (`"perspective"` par
 défaut, `"fisheye"` ou `"equirectangular"`), `apertureRadius` (rayon de l'ouverture en unités
 de scène, 0 par défaut), `focusDistance` (distance positive en unités de scène, 5 par défaut),
 `bokehBlades` (0 pour une ouverture circulaire, sinon entier de 3 à 16), `bokehRotation`
@@ -1186,8 +1186,8 @@ de scène, 0 par défaut), `focusDistance` (distance positive en unités de scè
 de mise au point de la caméra perspective ou orthographique. Les projections angulaires utilisent
 une sphère de mise au point centrée sur la caméra. Le fisheye équidistant couvre 180° dans le
 cercle inscrit, noir à l'extérieur ; l'équirectangulaire couvre 360° horizontalement et 180°
-verticalement. Ces options de caméra exigent le path tracer MaterialX : raster et Disney sont
-refusés, de même qu'un repli raster. Les modifier réinitialise l'accumulation. L'option
+verticalement. Ces options de caméra exigent le path tracer MaterialX : le raster est
+refusé, de même qu'un repli raster. Les modifier réinitialise l'accumulation. L'option
 `"perspective"` conserve la projection de la caméra, y compris si elle est orthographique.
 
 `AovShader` sélectionne les AOV intégrés. `CustomAovShader` définit une sortie nommée pour le path
@@ -1221,17 +1221,17 @@ Aux contours, un ID peut donc être fractionnaire et un masque donner une couver
 Une seule sortie est accumulée à la fois (+16 octets/pixel), et changer sa définition relance
 l'accumulation. L'affichage est un aperçu linéaire borné à [0, 1], sans tonemapping ni conversion
 sRGB ; le PNG contient cet aperçu, le PFM conserve les valeurs flottantes brutes (1 canal pour les
-scalaires, 3 pour la position), au nom de l'AOV. Les AOV ne sont pas disponibles en raster ou Disney.
+scalaires, 3 pour la position), au nom de l'AOV. Les AOV ne sont pas disponibles en raster.
 Les expressions MaterialX arbitraires, textures, données d'instance et plusieurs sorties simultanées
 ne sont pas prises en charge.
 
 `LightFilterShader` propose les motifs cercle, rayures et grille, avec échelle, rotation et douceur
-réglables. Il ne prend en charge que les lumières spot du path tracer MaterialX ; le raster, Disney,
+réglables. Il ne prend en charge que les lumières spot du path tracer MaterialX ; le raster,
 les textures de gobo et les profils IES ne sont pas pris en charge.
 
 `ScatterShader` prend `surfacePath`, `prototypePath`, `density`, `seed`, `scale` et `hidePrototype`.
 Il crée un `PointInstancer` et un prototype géométrique partagé par ses placements, compatibles avec
-raster, path tracing MaterialX et Disney. La surface et le prototype doivent être des primitives
+raster et path tracing MaterialX. La surface et le prototype doivent être des primitives
 scriptées (éventuellement déformées), pas des objets importés ou booléens. `hidePrototype` masque
 l'objet source sans masquer les instances. La densité littérale est en instances par unité de
 surface : le nombre reste `round(surface × density)`.
@@ -1691,8 +1691,7 @@ mémoire ; le temps et la mémoire augmentent avec la durée, la résolution et
 les échantillons. En path tracing, `samples` (1 par défaut) donne les
 échantillons par image et `shutter: [ouverture, fermeture]` donne des décalages
 relatifs à chaque image, en codes temporels ; `steps` règle les sous-images.
-L'obturateur n'est pas disponible en raster et le moteur Disney n'est pas pris
-en charge. En path tracing, l'obturateur réévalue réellement la scène à plusieurs
+L'obturateur n'est pas disponible en raster. En path tracing, l'obturateur réévalue réellement la scène à plusieurs
 instants pendant chaque image et produit un flou de mouvement ; augmenter `samples`
 améliore cette intégration au prix du temps de rendu. L'instant initial est
 restauré après l'export ; la lecture est mise en pause. L'encodage nécessite
@@ -1718,7 +1717,7 @@ raster le refuse.
 
 | Paramètre | Valeurs |
 |---|---|
-| `backend` | `"raster"`, `"pathtracing"`, `"disney"` |
+| `backend` | `"raster"`, `"pathtracing"` |
 | `resolution` | `128`, `256`, `512`, `1024`, `"1024x768"`, `"1280x720"`, `"1920x1080"` |
 | `depth` | profondeur du path tracing, entier 0–64 |
 | `quality` | qualité raster : `"interactive"`, `"reference"` |

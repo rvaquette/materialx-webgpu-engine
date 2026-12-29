@@ -22,7 +22,7 @@ export interface MaterialXViewerEventMap {
 }
 
 /**
- * Attributes: `src` (USD scene URL), `backend` (`raster`, `pathtracing` or `disney`),
+ * Attributes: `src` (USD scene URL), `backend` (`raster` or `pathtracing`),
  * `target-noise` (path-tracing stop criterion), `width` and `height` (canvas pixels,
  * 256 by default) and `orbit-controls` (camera interaction, enabled unless `"false"`).
  */
@@ -45,7 +45,7 @@ export interface MaterialXViewerElement extends HTMLElement {
   removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
 }
 
-const BACKENDS = ['raster', 'pathtracing', 'disney'] as const;
+const BACKENDS = ['raster', 'pathtracing'] as const;
 type Backend = (typeof BACKENDS)[number];
 
 declare global {

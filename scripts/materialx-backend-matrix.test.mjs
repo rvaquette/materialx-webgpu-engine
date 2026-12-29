@@ -6,8 +6,8 @@ describe('MaterialX backend matrix', () => {
   const inventory = {
     reference: 'test',
     compatibilityCases: {
-      unknown: { backends: { raster: 'unknown', materialxPathTracing: 'unknown', disney: 'unknown', cpuBake: 'partial' }, condition: 'CPU only', evidence: ['cpu'] },
-      known: { backends: { raster: 'approximated', materialxPathTracing: 'partial', disney: 'unknown', cpuBake: 'partial' }, condition: 'known limitation', evidence: ['known'] },
+      unknown: { backends: { raster: 'unknown', materialxPathTracing: 'unknown', cpuBake: 'partial' }, condition: 'CPU only', evidence: ['cpu'] },
+      known: { backends: { raster: 'approximated', materialxPathTracing: 'partial', cpuBake: 'partial' }, condition: 'known limitation', evidence: ['known'] },
     },
     definitions: [
       { nodedef: 'a', origin: 'library', compatibility: 'unknown', cpuProbe: { status: 'evaluated' }, outputs: [{ type: 'float' }] },
@@ -26,7 +26,7 @@ describe('MaterialX backend matrix', () => {
     assert.equal(matrix.definitions[0].backends.raster.status, 'partial');
     assert.match(matrix.definitions[0].backends.raster.condition, /does not establish MaterialX fidelity/);
     assert.equal(matrix.definitions[0].backends.materialxPathTracing.status, 'unknown');
-    assert.equal(matrix.definitions[0].backends.disney.status, 'unknown');
+    assert.equal('disney' in matrix.definitions[0].backends, false);
     assert.equal(matrix.definitions[1].backends.raster.status, 'approximated');
     assert.equal(matrix.definitions[1].backends.raster.condition, 'known limitation');
     assert.equal(matrix.definitions[2].backends.raster.status, 'unknown');

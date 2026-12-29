@@ -10,6 +10,7 @@ export interface ViewerUiState {
   scenes: Array<{ label: string; entry: string }>;
   resolution: ViewerResolution;
   pathTracingDepth: number;
+  pathTracingFireflyClamp: number;
   rasterQuality: RasterQuality;
   backend: BackendKind;
   environmentEnabled: boolean;
@@ -47,6 +48,7 @@ export interface ViewerUiActions {
   scene: (entry: string) => void;
   resolution: (size: ViewerResolution) => void;
   pathTracingDepth: (depth: number) => void;
+  pathTracingFireflyClamp: (value: number) => void;
   quality: (quality: RasterQuality) => void;
   backend: (backend: BackendKind) => void;
   environment: (enabled: boolean) => void;

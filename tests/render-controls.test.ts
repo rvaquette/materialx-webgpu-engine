@@ -37,13 +37,13 @@ describe('interactive render status', () => {
     expect(interactiveTaskState(raster, false, false, false, false)).toBe('running');
   });
 
-  it('identifies raster fallback and does not invent a Disney duration', () => {
+  it('identifies raster fallback and does not invent a duration', () => {
     expect(describeInteractiveRender(status({
       fallback: { from: 'pathtracing', to: 'raster', reason: 'insufficient memory' },
     }), false)).toContain('raster fallback — insufficient memory');
-    const { pathTracingProgress: _progress, ...disney } = status({ backend: 'disney' });
-    expect(describeInteractiveRender(disney, false))
-      .toBe('Interactive render: Disney — running · 32 spp');
+    const { pathTracingProgress: _progress, ...pathtracing } = status();
+    expect(describeInteractiveRender(pathtracing, false))
+      .toBe('Interactive render: path tracing — running · 32 spp');
   });
 
   it('only completes an interactive task after the GPU result is ready', () => {

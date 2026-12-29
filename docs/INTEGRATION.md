@@ -48,7 +48,6 @@ await engine.render({ backend: 'pathtracing' });
 |---|---|---|
 | Raster | `maxBindGroups` ≥ 4, `maxTextureDimension2D` ≥ 2048 | textures et échantillonneurs par étape, taille des textures |
 | Path tracing | `maxBindGroups` ≥ 4, `maxStorageBuffersPerShaderStage` ≥ 7, groupes de travail 8×8 | 7 tampons de stockage + 1 par lumière analytique, volume et environnement ; taille de chaque tampon (`maxStorageBufferBindingSize`, `maxBufferSize`) ; textures par étape ; couches de tableaux de textures |
-| Disney | `maxBindGroups` ≥ 2, `maxStorageBuffersPerShaderStage` ≥ 2, `maxTextureArrayLayers` ≥ 16, groupes de travail 8×8 | taille des textures de géométrie et de matériaux, tampons d'accumulation et de lumières, dimension des dispatchs |
 
 Toutes les limites WebGPU par défaut satisfont les minimums ; les limites
 dépendant de la scène peuvent ne pas l'être (par exemple 9 tampons de stockage
@@ -57,7 +56,7 @@ pour une scène avec lumières analytiques et volume, contre 8 par défaut).
 ## Politiques de repli
 
 - **Backend au-delà d'une limite.** Une `GpuLimitError` pendant la
-  construction du path tracer ou du backend Disney produit le diagnostic
+  construction du path tracer produit le diagnostic
   `backend-fallback` (limite, valeur demandée et disponible dans `detail`) ;
   les images interactives sont rendues en raster et `EngineStatus.fallback`
   indique la raison. `capture({ backend: 'pathtracing' })` rejette sa promesse
@@ -85,7 +84,7 @@ chaque allocation qui franchit le budget), le moteur applique dans l'ordre :
    est divisée par deux (jusqu'à 256 px) et le jeu de rendu reconstruit sans
    relire l'USD ; diagnostic `memory-budget-reduced` (et `texture-downscaled`,
    niveau `info`, par texture) ;
-2. **Repli raster** : le path tracer ou le backend Disney est libéré et les
+2. **Repli raster** : le path tracer est libéré et les
    images sont rendues en raster (`backend-fallback`, `EngineStatus.fallback`),
    sauf pendant une capture ;
 3. **Signalement** : `memory-budget-exceeded` (niveau `error`) si le total
@@ -128,7 +127,7 @@ la scène complète, et `EngineStatus.loading` décrit l'étape affichée :
   tuile UDIM manquante prend la taille des tuiles déjà décodées. Cet aperçu
   utilise les pipelines du rendu final.
 - Non concernés : scènes précompilées (`scene.json`), rendu hors écran,
-  backend Disney. Sans caméra dans la scène, le cadrage est recalculé sur la
+  path tracer. Sans caméra dans la scène, le cadrage est recalculé sur la
   scène complète.
 
 Mesures : voir [ROADMAP_DONE.md](ROADMAP_DONE.md#priorité-7--robustesse-portabilité-et-exploitation)
@@ -175,7 +174,7 @@ L'application propose le même export avec le bouton **Exporter les diagnostics*
 
 | Code | Niveau | Signification |
 |---|---|---|
-| `backend-fallback` | warning | path tracing ou Disney rendu en raster (limite GPU ou budget mémoire) |
+| `backend-fallback` | warning | path tracing rendu en raster (limite GPU ou budget mémoire) |
 | `backend-preparation` | error | échec de préparation d'un backend (hors erreur WGSL localisée) |
 | `shader-compilation` | error | erreur de compilation WGSL, avec ligne et colonne |
 | `texture-downscaled` | warning / info | texture réduite (limite GPU / budget mémoire) |

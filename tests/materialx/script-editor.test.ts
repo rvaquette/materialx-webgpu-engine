@@ -46,7 +46,7 @@ describe('script editor language support', () => {
     expect(html).toContain('<span class="tok-builtin">render</span>.<span class="tok-input">backend</span>');
     expect(html).toContain('<span class="tok-builtin">render</span>.<span class="tok-error">speed</span>');
     expect(scriptCompletions('render.ba', '', LIBRARY)?.items).toEqual([
-      { label: 'backend', detail: 'Moteur de rendu : "raster" | "pathtracing" | "disney"', insert: 'backend' },
+      { label: 'backend', detail: 'Moteur de rendu : "raster" | "pathtracing"', insert: 'backend' },
     ]);
     expect(scriptCompletions('x = Math.si', '', LIBRARY)?.items[0]).toEqual({ label: 'sin', detail: 'nœud sin sur une sortie', insert: 'sin(' });
     expect(scriptCompletions('as', '', LIBRARY)).toEqual({
@@ -94,7 +94,7 @@ describe('script editor language support', () => {
     expect(at('Image')).toMatchObject({ title: 'new Image() : nœud image', lines: [expect.stringContaining('color3'), 'Variantes : ND_image_color3'] });
     expect(at('fg')).toMatchObject({ title: 'm.fg : entrée float', lines: ['Défaut : 0', 'NodeDef : ND_mix_float'] });
     expect(at('out;')).toMatchObject({ title: 'img.out : sortie color3' });
-    expect(at('backend')).toMatchObject({ title: 'render.backend', lines: ['Moteur de rendu', 'Valeurs : "raster", "pathtracing", "disney"'] });
+    expect(at('backend')).toMatchObject({ title: 'render.backend', lines: ['Moteur de rendu', 'Valeurs : "raster", "pathtracing"'] });
     expect(at('sin')).toMatchObject({ title: 'Math.sin' });
     expect(at('scene(')?.lines[0]).toMatch(/charge une scène/);
     expect(at('img =', 0)).toMatchObject({ from: code.indexOf('img ='), title: 'img : Image → color3' });

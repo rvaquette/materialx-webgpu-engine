@@ -41,7 +41,7 @@ import { History } from './history.ts';
 import { DEFAULT_IMAGE_SHADER } from './materialx/engine-shaders.ts';
 import { schedulePlaybackFrames } from './ui/playback.ts';
 import { bindViewClicks, bindViewSelection } from './ui/view-selection.ts';
-import { bindExportAssistant, disneyImageIssue, fileNameIssue, MAX_VIDEO_FRAMES } from './ui/export-assistant.ts';
+import { bindExportAssistant, fileNameIssue, MAX_VIDEO_FRAMES } from './ui/export-assistant.ts';
 import { localCameraKey, readSceneCamera, saveSceneCamera, scriptCameraKey } from './scene/camera-storage.ts';
 import {
   cameraPose, copyCameraPose, focusCameraPoseOnBounds, removeCameraKeyframe, sampleCameraKeyframes,
@@ -751,7 +751,7 @@ async function main(): Promise<void> {
       !(/\.((usda?)|gltf|glb)$/i.test(scenePath) || /\/scene\.json$/i.test(scenePath))) {
     throw new Error('Invalid scene entry: expected USD, glTF, GLB or scene.json under /scenes/.');
   }
-  if (initialBackend !== 'raster' && initialBackend !== 'pathtracing' && initialBackend !== 'disney') throw new Error('Unsupported backend.');
+  if (initialBackend !== 'raster' && initialBackend !== 'pathtracing') throw new Error('Unsupported backend.');
   if (initialResolution === undefined) throw new Error(`Interactive resolution must be one of ${VIEWER_RESOLUTIONS.join(', ')}.`);
   if (!('gpu' in navigator)) {
     setStatus('WebGPU is not available in this browser.');
@@ -858,7 +858,7 @@ async function main(): Promise<void> {
   let scriptStageCameraKey: string | undefined;
   let activeSceneCameraKey: string | undefined;
   const state: ViewerUiState = {
-    entry: initialEntry, scenes: [...SCENE_CATALOG], resolution: initialResolution, pathTracingDepth: 12,
+    entry: initialEntry, scenes: [...SCENE_CATALOG], resolution: initialResolution, pathTracingDepth: 12, pathTracingFireflyClamp: 0,
     rasterQuality: 'interactive', backend: initialBackend, environmentEnabled: true, lightingSource: 'scene', denoise: false,
     exposure: 0, tonemap: 'acesFilmic',
     status: undefined, busy: true, busyMessage: 'Initialisation...', error: '', shaderErrors: '', warnings: '',
@@ -908,7 +908,7 @@ async function main(): Promise<void> {
       renderControls?.update(status, !!state.pathTracingStopped, operationBusy || deviceLost);
       updateInteractiveTask();
       state.environmentEnabled = status.environmentEnabled;
-      const pathTracerBackend = status.backend === 'pathtracing' || status.backend === 'disney';
+      const pathTracerBackend = status.backend === 'pathtracing';
       const spp = document.getElementById('pathtracing-spp');
       if (spp) {
         spp.hidden = !pathTracerBackend || status.pathTracer !== 'ready';
@@ -920,10 +920,10 @@ async function main(): Promise<void> {
         setBusyMessage(stage === 'geometry' ? `Aperçu : ${pendingGeometry} géométries à charger...`
           : `Matériaux : ${pendingTextures} textures à charger...`);
       }
-      if (status.fallback && !sceneChanging) setStatus(`Rendu raster à la place du ${status.fallback.from === 'disney' ? 'path tracer Disney' : 'path tracer'} : ${status.fallback.reason}`);
+      if (status.fallback && !sceneChanging) setStatus(`Rendu raster à la place du path tracer : ${status.fallback.reason}`);
       shaderBusy = pathTracerBackend && (status.pathTracer === 'idle' || status.pathTracer === 'compiling');
       if (shaderBusy) {
-        const tracerName = status.backend === 'disney' ? 'path tracer Disney' : 'path tracer';
+        const tracerName = 'path tracer';
         shaderBusyMessage = status.pathTracer === 'compiling'
           ? `Compilation des shaders du ${tracerName}...`
           : `Préparation du ${tracerName}...`;
@@ -931,7 +931,7 @@ async function main(): Promise<void> {
       } else if (!operationBusy) setBusyMessage('');
       showBusy(operationBusy || shaderBusy);
       if (!sceneChanging && pathTracerBackend && status.pathTracer === 'error') {
-        const tracerName = status.backend === 'disney' ? 'path tracer Disney' : 'path tracer';
+        const tracerName = 'path tracer';
         setStatus(`Echec de preparation ou de compilation du ${tracerName}. Consulter les erreurs WGSL.`);
       }
       else if (!sceneChanging && status.backend === 'pathtracing' && status.denoiser.state === 'error') setStatus(`Echec denoiser JS : ${status.denoiser.error}`);
@@ -1764,6 +1764,10 @@ async function main(): Promise<void> {
       viewer.setPathTracingDepth(depth);
       state.pathTracingDepth = viewer.pathTracingDepth;
     },
+    pathTracingFireflyClamp: value => {
+      viewer.setPathTracingFireflyClamp(value);
+      state.pathTracingFireflyClamp = viewer.pathTracingFireflyClamp;
+    },
     quality: quality => recordUi('Profil raster', () => viewer.rasterQuality, async value => { await viewer.setRasterQuality(value); state.rasterQuality = value; }, quality),
     backend: backend => recordUi('Moteur de rendu', () => viewer.backend, value => {
       viewer.setBackend(value);
@@ -2375,6 +2379,7 @@ async function main(): Promise<void> {
                 label: imported ? `Local - ${imported.name}` : project.source?.kind === 'external' ? entry : 'Script - primitives' });
               state.resolution = size;
               state.pathTracingDepth = viewer.pathTracingDepth;
+              state.pathTracingFireflyClamp = viewer.pathTracingFireflyClamp;
               state.rasterQuality = project.settings.rasterQuality;
               state.denoise = project.settings.denoise;
               state.exposure = project.settings.exposure ?? 0;
@@ -3008,7 +3013,6 @@ async function main(): Promise<void> {
         backend: viewer.backend, width: canvas.width, height: canvas.height, outputFormat,
         busy: operationBusy || deviceLost || !hasLoadedScene || !!turntableController,
         ...(state.status?.fallback?.reason ? { fallback: state.status.fallback.reason } : {}),
-        ...(state.status?.backend === 'disney' ? { disneyState: state.status.pathTracer, disneySamples: state.status.samples } : {}),
         ...(timeline ? { timeline: { start: timeline.start, end: timeline.end, fps: timeline.timeCodesPerSecond } } : {}),
       };
     },
@@ -3033,17 +3037,7 @@ async function main(): Promise<void> {
         const target = viewer;
         setBusy(true, 'Préparation de l’export…');
         try {
-          if (request.kind === 'image' && target.backend === 'disney') {
-            const check = () => {
-              if (deviceLost || viewer !== target || target.backend !== 'disney') throw new Error('Le périphérique, la scène ou le moteur a changé pendant la capture Disney.');
-              const status = state.status?.backend === 'disney' ? state.status : undefined;
-              if (status?.fallback) throw new Error(`Le rendu utilise un raster de remplacement : ${status.fallback.reason}`);
-              const issue = disneyImageIssue(status?.pathTracer, status?.samples);
-              if (issue) throw new Error(issue);
-            };
-            check();
-            await saveDisplayedImage(name, check);
-          } else if (request.kind === 'image') await readyHost().saveImage(name);
+          if (request.kind === 'image') await readyHost().saveImage(name);
           else {
             const blob = request.format === 'glb' ? await target.exportSceneGlb() : await target.exportSceneUsd();
             if (deviceLost || viewer !== target) throw new Error('Le périphérique ou la scène a changé pendant l’export.');
@@ -3297,9 +3291,9 @@ async function main(): Promise<void> {
       let fallbackMessage = '';
       if (recoveries > 1 && tracer !== 'raster') {
         snapshot = { ...snapshot, settings: { ...snapshot.settings, backend: 'raster' } };
-        const reason = `le GPU a été perdu ${recoveries} fois pendant le rendu ${tracer === 'disney' ? 'Disney' : 'path tracing'}`;
+        const reason = `le GPU a été perdu ${recoveries} fois pendant le rendu path tracing`;
         journal.record({ level: 'warning', code: 'backend-fallback', message: `Restored with raster: ${reason}.`, detail: { backend: tracer } });
-        fallbackMessage = `Rendu raster à la place du ${tracer === 'disney' ? 'path tracer Disney' : 'path tracer'} : ${reason}.`;
+        fallbackMessage = `Rendu raster à la place du path tracer : ${reason}.`;
       }
       viewer.dispose();
       try {
@@ -3319,6 +3313,7 @@ async function main(): Promise<void> {
           setBusy(false);
         }
         state.pathTracingDepth = viewer.pathTracingDepth;
+        state.pathTracingFireflyClamp = viewer.pathTracingFireflyClamp;
         refreshObjects();
         refreshAnimation();
         journal.record({ level: 'info', code: 'device-restored', message: 'GPU device recreated; scene and settings restored.' });

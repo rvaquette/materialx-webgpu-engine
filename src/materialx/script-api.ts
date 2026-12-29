@@ -721,7 +721,7 @@ export interface RenderSetting {
 
 /** Render settings scripts can read and write through `render.<name>`, with their allowed values. */
 export const RENDER_SETTINGS: Readonly<Record<string, RenderSetting>> = {
-  backend: { doc: 'Moteur de rendu', values: ['raster', 'pathtracing', 'disney'] },
+  backend: { doc: 'Moteur de rendu', values: ['raster', 'pathtracing'] },
   // Read on access: a module-load reference is undefined when static chunks initialize in a cycle.
   resolution: { doc: 'Résolution du rendu', get values() { return VIEWER_RESOLUTIONS; } },
   depth: { doc: 'Profondeur du path tracing (0 à 64)', kind: 'integer', min: 0, max: 64 },

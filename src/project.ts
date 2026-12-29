@@ -152,10 +152,12 @@ export function validateProject(project: unknown): asserts project is Project {
   if (!record(project.settings) || !record(project.settings.limits)) fail('réglages invalides.');
   const s = project.settings;
   const l = s.limits as Record<string, unknown>;
-  if (!oneOf(s.backend, ['raster', 'pathtracing', 'disney']) || !oneOf(s.rasterQuality, ['interactive', 'reference'])
+  if (s.backend === 'disney') fail('le moteur Disney a été supprimé ; choisissez raster ou pathtracing dans le projet.');
+  if (!oneOf(s.backend, ['raster', 'pathtracing']) || !oneOf(s.rasterQuality, ['interactive', 'reference'])
     || !oneOf(s.view, PATH_TRACE_VIEWS.map(view => view.value)) || !oneOf(s.tonemap, ['none', 'reinhard', 'acesFilmic'])
     || !['denoise', 'adaptive', 'environmentEnabled', 'paused'].every(key => typeof s[key] === 'boolean')
     || (s.depth !== undefined && (!finite(s.depth) || s.depth < 1 || s.depth > 64))
+    || (s.fireflyClamp !== undefined && (!finite(s.fireflyClamp) || s.fireflyClamp < 0 || !Number.isFinite(Math.fround(s.fireflyClamp))))
     || (s.exposure !== undefined && !finite(s.exposure)) || !finite(s.temporalHistory)
     || typeof l.stopOnConvergence !== 'boolean' || !finite(l.timeBudgetSeconds) || l.timeBudgetSeconds < 0
     || !finite(l.targetRelativeError) || l.targetRelativeError <= 0) fail('réglages de rendu invalides.');

@@ -1816,7 +1816,7 @@ samples = await render(16);`;
     // Without a host, objects() is empty: only the ground assignment is requested.
     expect((await runScript(code, EXPRESSIONS)).viewerCommands).toBe(5);
     expect(calls).toEqual([]);
-    await expect(runScript('render.backend = "vulkan";', EXPRESSIONS)).rejects.toThrow(/render.backend expects "raster", "pathtracing", "disney"/);
+    await expect(runScript('render.backend = "disney";', EXPRESSIONS)).rejects.toThrow(/render.backend expects "raster", "pathtracing"/);
     await expect(runScript('render.speed = 1;', EXPRESSIONS)).rejects.toThrow(/Unknown render setting "speed"/);
     await expect(runScript('await render(0);', EXPRESSIONS)).rejects.toThrow(/positive integer/);
     await expect(runScript('await assign("/x", 3);', EXPRESSIONS)).rejects.toThrow(/surface shader, a material node or a .mtlx path/);

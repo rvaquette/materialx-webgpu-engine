@@ -239,7 +239,7 @@ l'accumulation.
 résolution courante, les capacités et restrictions avant le lancement ; les
 fichiers sont téléchargés dans la destination configurée dans le navigateur.
 La vidéo est encodée en MP4 ou WebM avec WebCodecs et un codec compatible ;
-elle fonctionne en raster et en path tracing, pas avec Disney. Les exports de
+elle fonctionne en raster et en path tracing. Les exports de
 scène utilisent des matériaux cuits ; l'animation et la fidélité des shaders
 ne sont pas garanties, et le GLB ne conserve pas l'environnement. L'exemple
 [p31-rendu-export.js](../examples/scripts/p31-rendu-export.js) illustre une
@@ -258,7 +258,7 @@ pas comme enregistré sur disque.
 | Opération | Pause, arrêt et relance |
 |---|---|
 | Rendu interactif raster | **Stop** fige l'image affichée ; **Restart** reprend avec les réglages courants, sans confirmation. Pause/Resume reste réservé aux moteurs à accumulation. |
-| Rendu interactif path tracing ou Disney | Pause/Resume conserve l'accumulation tant que la scène et les réglages ne changent pas. Stop fige le rendu ; **Restart** repart de zéro après confirmation si nécessaire. |
+| Rendu interactif path tracing | Pause/Resume conserve l'accumulation tant que la scène et les réglages ne changent pas. Stop fige le rendu ; **Restart** repart de zéro après confirmation si nécessaire. |
 | Script local | La pause suspend le script à la prochaine instruction et l'accumulation interactive, mais pas une capture ou vidéo déjà lancée. L'arrêt attend la fin des opérations non interruptibles ; relancer dans l'éditeur reprend le script depuis le début. |
 | Script distant | Pause/Reprendre suspend le rendu interactif et le script à la prochaine instruction, pas une capture ou vidéo déjà lancée. Arrêter annule le script ; fermer la page ou perdre la connexion interrompt le flux et le serveur annule la tâche. Une reconnexion ne permet pas de reprendre : il faut relancer le script. Les fichiers déjà reçus restent téléchargés. |
 | Vidéo et turntable | Arrêt possible, sans reprise partielle ; une relance recommence au début. La vidéo d'un script est arrêtée avec le script. |
@@ -605,7 +605,7 @@ des valeurs littérales ; les connexions depuis d'autres nœuds ne sont pas enco
 
 | Paramètre `render.` | Valeurs |
 |---|---|
-| `backend` | `"raster"`, `"pathtracing"`, `"disney"` |
+| `backend` | `"raster"`, `"pathtracing"` |
 | `resolution` | 128, 256, 512, 1024, `"1024x768"` |
 | `depth` | profondeur du path tracing, 0–64 |
 | `quality` | qualité raster : `"interactive"`, `"reference"` |

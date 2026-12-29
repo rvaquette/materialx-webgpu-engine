@@ -1,5 +1,5 @@
 // Non-mesh USD gprims turned into renderable triangle meshes, so every backend
-// (raster, path tracing, Disney) and the animation path treat them as meshes:
+// (raster, path tracing) and the animation path treat them as meshes:
 // - BasisCurves (hair, fur): each curve is evaluated (linear, or cubic Bezier,
 //   B-spline or Catmull-Rom) and swept into a thin tube with smooth radial
 //   normals. Texture coordinates run along the fiber (u) and around it (v), so

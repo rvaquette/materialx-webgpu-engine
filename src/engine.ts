@@ -92,7 +92,7 @@ export type EngineCaptureOptions =
   };
 
 export type EngineRenderOptions =
-  | { backend?: 'raster' | 'disney'; targetNoise?: never; temporalHistory?: never }
+  | { backend?: 'raster'; targetNoise?: never; temporalHistory?: never }
   | {
     backend: 'pathtracing'; targetNoise?: number;
     /** After a scene change, keep up to this many samples per pixel instead of restarting (0 restarts). */
@@ -426,7 +426,7 @@ export class MaterialXEngine {
     if (!this.#loaded) throw new Error('Load a USD scene before rendering.');
     const backend: BackendKind = options.backend ?? 'raster';
     if (this.#config.kind === 'headless' && backend !== 'raster') {
-      throw new Error('Use capture() to run headless path tracing. Headless Disney is not supported.');
+      throw new Error('Use capture() to run headless path tracing.');
     }
     this.#busy = true;
     try {
@@ -497,7 +497,7 @@ export class MaterialXEngine {
     const options = this.#options;
     const callbacks = {
       onStatus: (status: ViewerStatus) => {
-        if (this.#telemetry && (status.backend === 'pathtracing' || status.backend === 'disney') && status.samples > 0) {
+        if (this.#telemetry && status.backend === 'pathtracing' && status.samples > 0) {
           this.#telemetry.recordConvergence({
             backend: status.backend, samples: status.samples,
             ...(status.pathTracingMetrics?.relativeNoise !== undefined ? { relativeNoise: status.pathTracingMetrics.relativeNoise } : {}),

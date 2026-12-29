@@ -63,9 +63,9 @@ test('réglages contextuels : préréglages modifiables et conservation entre mo
     await expect(quality).toBeVisible({ timeout: 120_000 });
     await expect(quality.locator('option:checked')).toHaveText('Reference');
     await expect(backend).toBeEnabled({ timeout: 120_000 });
-    await backend.selectOption({ label: 'Disney' });
+    await backend.selectOption({ label: 'Path tracing' });
     await expect(depth.locator('option:checked')).toHaveText('8 bounces', { timeout: 120_000 });
-    await expect(page.locator('#render-compatibility')).toContainText('neural denoising');
+    await expect(backend.locator('option')).toHaveCount(2);
     await page.getByText('Advanced settings', { exact: true }).tap();
     await expect(page.getByText('Turntable / capture')).toBeVisible();
   } finally {

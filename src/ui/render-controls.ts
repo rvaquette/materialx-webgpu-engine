@@ -17,7 +17,7 @@ export function describeInteractiveRender(status: ViewerStatus | undefined, stop
   if (!status) return 'Interactive render: initializing…';
   if (status.fallback) return `Interactive render: raster fallback — ${status.fallback.reason}`;
   if (status.backend === 'raster') return `Interactive render: raster${stopped ? ' — stopped' : ''}`;
-  const backend = status.backend === 'disney' ? 'Disney' : 'path tracing';
+  const backend = 'path tracing';
   if (status.pathTracer !== 'ready') {
     const phase = status.pathTracer === 'error' ? 'error' : status.pathTracer === 'compiling' ? 'compiling' : 'preparing';
     return `Interactive render: ${backend} — ${phase}`;

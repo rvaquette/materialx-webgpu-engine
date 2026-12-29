@@ -23,7 +23,7 @@ vi.mock('../src/render/viewer.ts', () => ({
       const members: Record<string, unknown> = {
         objects: [], lights: [], variantSets: [], timeline: undefined, sceneCameras: [], sceneLights: [], objectStates: [],
         selectedCameraPath: undefined, sceneOrbit: undefined, time: 0, canEditSceneStructure: false, hasTimeDependentMaterial: false,
-        backend: 'raster', rasterQuality: 'interactive', pathTracingDepth: 8, pathTracingTemporalHistory: 0,
+        backend: 'raster', rasterQuality: 'interactive', pathTracingDepth: 8, pathTracingFireflyClamp: 0, pathTracingTemporalHistory: 0,
         pathTracingView: 'beauty', pathTracingPaused: false, pathTracingAdaptive: false,
         pathTracingLimits: { stopOnConvergence: false, timeBudgetSeconds: 0, targetRelativeError: 0.05 },
         gpuMemory: { buffers: 0, textures: 0, total: 0, textureLimit: 0 },
@@ -287,8 +287,8 @@ describe('viewer loading indicator', () => {
     await settle();
     finishLoad();
     await settle();
-    state.onShaderErrors!([{ shader: 'Disney', message: 'Unsupported material', line: 0, column: 0, source: '' }]);
-    emit('error', 'disney');
+    state.onShaderErrors!([{ shader: 'Path tracing', message: 'Unsupported material', line: 0, column: 0, source: '' }]);
+    emit('error', 'pathtracing');
     expect(shaderDiagnostics.hidden).toBe(false);
     expect(status.hidden).toBe(false);
 
@@ -299,14 +299,14 @@ describe('viewer loading indicator', () => {
     expect(shaderMessages.textContent).toBe('');
     expect(state.ui?.shaderErrors).toBe('');
     expect(status.hidden).toBe(true);
-    emit('error', 'disney');
+    emit('error', 'pathtracing');
     expect(status.hidden).toBe(true);
     finishLoad();
     await settle();
     expect(status.hidden).toBe(true);
     expect(indicator.hidden).toBe(true);
 
-    emit('error', 'disney');
+    emit('error', 'pathtracing');
     expect(status.hidden).toBe(false);
   });
 
@@ -315,7 +315,7 @@ describe('viewer loading indicator', () => {
     await settle();
     finishLoad();
     await settle();
-    state.onShaderErrors!([{ shader: 'Disney', message: 'Old error', line: 0, column: 0, source: '' }]);
+    state.onShaderErrors!([{ shader: 'Path tracing', message: 'Old error', line: 0, column: 0, source: '' }]);
     state.load.mockRejectedValueOnce(new Error('New scene unavailable'));
     state.actions!.scene('/scenes/pathtracer/ajax.usda');
     await settle();
@@ -359,8 +359,6 @@ describe('viewer loading indicator', () => {
     expect(state.adaptive).toHaveBeenLastCalledWith(true);
     emit('ready', 'pathtracing', 80, false, true);
     expect(spp.textContent).toBe('80 sweeps');
-    emit('ready', 'disney', 80, false, true);
-    expect(spp.textContent).toBe('80 spp');
     finishLoad();
     await settle();
   });

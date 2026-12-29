@@ -96,7 +96,7 @@ const NODE_DEFS: Readonly<Record<SceneGraphKind, SceneGraphNodeDef>> = {
     inputs: [
       { name: 'scene', type: 'scene', required: true },
       { name: 'camera', type: 'camera', required: true },
-      { name: 'backend', type: 'string', default: 'pathtracing', widget: { kind: 'combo', values: ['raster', 'pathtracing', 'disney'] } },
+      { name: 'backend', type: 'string', default: 'pathtracing', widget: { kind: 'combo', values: ['raster', 'pathtracing'] } },
       { name: 'resolution', type: 'integer', default: 256, widget: { kind: 'number', integer: true, min: 64, max: 2048 } },
       { name: 'depth', type: 'integer', default: 4, widget: { kind: 'number', integer: true, min: 1, max: 12 } },
       { name: 'samples', type: 'integer', default: 16, widget: { kind: 'number', integer: true, min: 1, max: 512 } },

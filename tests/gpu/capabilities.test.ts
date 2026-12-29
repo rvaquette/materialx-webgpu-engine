@@ -12,7 +12,8 @@ describe('describeGpuCapabilities', () => {
   it('accepts every backend on WebGPU default limits', () => {
     const caps = describeGpuCapabilities({ limits: DEFAULT_LIMITS as GPUSupportedLimits, features: new Set(['timestamp-query']) as unknown as GPUSupportedFeatures },
       { vendor: 'nvidia', architecture: 'turing' });
-    expect(caps.backends.raster.supported && caps.backends.pathtracing.supported && caps.backends.disney.supported).toBe(true);
+    expect(caps.backends.raster.supported && caps.backends.pathtracing.supported).toBe(true);
+    expect(Object.keys(caps.backends)).toEqual(['raster', 'pathtracing']);
     expect(caps.gpuTimings).toBe(true);
     expect(caps.adapter.vendor).toBe('nvidia');
     expect(caps.limits.maxStorageBuffersPerShaderStage).toBe(8);

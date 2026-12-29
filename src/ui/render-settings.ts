@@ -56,6 +56,7 @@ type SettingsModel = {
   resolution: string;
   quality: RasterQuality;
   depth: string;
+  fireflyClamp: number;
   lighting: LightingSource | 'off';
   denoise: boolean;
   exposure: number;
@@ -83,6 +84,7 @@ export class RenderSettingsPanel {
   #resolution: OptionController<SettingsModel, 'resolution'>;
   readonly #quality: OptionController<SettingsModel, 'quality'>;
   #depth: OptionController<SettingsModel, 'depth'>;
+  readonly #fireflyClamp: NumberController<SettingsModel, 'fireflyClamp'>;
   readonly #lighting: OptionController<SettingsModel, 'lighting'>;
   readonly #denoise: BooleanController<SettingsModel, 'denoise'>;
   readonly #exposure: NumberController<SettingsModel, 'exposure'>;
@@ -92,6 +94,7 @@ export class RenderSettingsPanel {
   readonly #resolutions = { ...RESOLUTIONS };
   #depthOptions = '';
   #exposureEditing = false;
+  #fireflyClampEditing = false;
 
   constructor(root: HTMLElement, state: ViewerUiState, actions: ViewerUiActions, applyPreset: (preset: RenderPreset) => void,
     turntable: TurntableControls) {
@@ -102,12 +105,12 @@ export class RenderSettingsPanel {
     this.#prefix = root.dataset.prefix;
     this.#model = {
       backend: state.backend, preset: '', resolution: String(state.resolution), quality: state.rasterQuality,
-      depth: String(state.pathTracingDepth), lighting: 'scene', denoise: state.denoise,
+      depth: String(state.pathTracingDepth), fireflyClamp: state.pathTracingFireflyClamp, lighting: 'scene', denoise: state.denoise,
       exposure: state.exposure, tonemap: state.tonemap,
     };
     this.#gui = new GUI({ container, autoPlace: false, title: 'Render settings' });
     this.#backend = this.#gui.add(this.#model, 'backend', {
-      Raster: 'raster', 'Path tracing': 'pathtracing', Disney: 'disney',
+      Raster: 'raster', 'Path tracing': 'pathtracing',
     }).name('Engine').onChange(value => actions.backend(value));
     this.#label(this.#backend.$select, 'backend', 'Engine');
     this.#preset = this.#gui.add(this.#model, 'preset', {
@@ -123,6 +126,11 @@ export class RenderSettingsPanel {
     }).name('Raster quality').onChange(value => actions.quality(value));
     this.#label(this.#quality.$select, 'quality', 'Raster quality');
     this.#depth = this.#addDepth(state.pathTracingDepth);
+    this.#fireflyClamp = this.#gui.add(this.#model, 'fireflyClamp', 0).name('Firefly clamp (0 = off)')
+      .onChange(() => { this.#fireflyClampEditing = true; })
+      .onFinishChange(value => { this.#fireflyClampEditing = false; actions.pathTracingFireflyClamp(value); });
+    this.#label(this.#fireflyClamp.$input, 'firefly-clamp', 'Firefly clamp (0 = off)');
+    this.#fireflyClamp.domElement.title = 'Limits per-sample luminance in the MaterialX path tracer. Lower values reduce fireflies but can bias the image.';
     this.#compatibility = document.createElement('p');
     this.#compatibility.id = `${this.#prefix}-compatibility`;
     this.#compatibility.setAttribute('role', 'status');
@@ -170,7 +178,7 @@ export class RenderSettingsPanel {
   }
 
   update(): void {
-    const { backend, resolution, rasterQuality, pathTracingDepth, busy, environmentEnabled, lightingSource, denoise, exposure, tonemap } = this.#state;
+    const { backend, resolution, rasterQuality, pathTracingDepth, pathTracingFireflyClamp, busy, environmentEnabled, lightingSource, denoise, exposure, tonemap } = this.#state;
     const size = String(resolution);
     if (!Object.values(this.#resolutions).includes(size)) {
       this.#resolutions[`${size} × ${size}`] = size;
@@ -190,6 +198,7 @@ export class RenderSettingsPanel {
     this.#model.resolution = size;
     this.#model.quality = rasterQuality;
     this.#model.depth = String(pathTracingDepth);
+    if (!this.#fireflyClampEditing) this.#model.fireflyClamp = pathTracingFireflyClamp;
     this.#model.lighting = environmentEnabled ? lightingSource : 'off';
     const customOption = [...this.#lighting.$select.options].find(option => option.textContent === 'Custom procedural environment');
     if (customOption) customOption.hidden = lightingSource !== 'custom';
@@ -203,17 +212,18 @@ export class RenderSettingsPanel {
     }) ?? '';
     this.#quality.show(backend === 'raster');
     this.#depth.show(backend !== 'raster');
+    this.#fireflyClamp.show(backend === 'pathtracing');
+    this.#fireflyClamp.disable(busy);
+    if (!this.#fireflyClampEditing) this.#fireflyClamp.updateDisplay();
     this.#compatibility.textContent = backend === 'raster'
       ? 'Bounces, denoising, and path tracing options do not apply to raster.'
-      : backend === 'disney'
-        ? 'Raster quality, neural denoising, and adaptive sampling do not apply to the Disney backend.'
-        : 'Raster quality does not apply to path tracing. Advanced settings are preserved.';
+      : 'Raster quality does not apply to path tracing. Advanced settings are preserved.';
     for (const control of [this.#backend, this.#preset, this.#resolution, this.#quality, this.#depth,
       this.#lighting, this.#exposure, this.#tonemap]) {
       control.disable(busy);
       control.updateDisplay();
     }
-    this.#denoise.disable(busy || backend === 'disney');
+    this.#denoise.disable(busy);
     this.#denoise.updateDisplay();
     this.#advanced.update();
   }

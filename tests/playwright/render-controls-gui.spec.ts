@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(async () => {
     const module = await (new Function('return import("/src/ui/render-settings.ts")')() as Promise<typeof import('../../src/ui/render-settings.ts')>);
     const state: ViewerUiState = {
-      entry: 'scene', scenes: [], resolution: 128, pathTracingDepth: 12, rasterQuality: 'interactive',
+      entry: 'scene', scenes: [], resolution: 128, pathTracingDepth: 12, pathTracingFireflyClamp: 0, rasterQuality: 'interactive',
       backend: 'pathtracing', environmentEnabled: true, lightingSource: 'scene', denoise: false,
       exposure: 0, tonemap: 'acesFilmic', busy: false, busyMessage: '', error: '', shaderErrors: '', warnings: '',
       objectPath: '/Object', objects: [{ path: '/Object', material: 'M' }], materialPath: '',
@@ -28,6 +28,7 @@ test.beforeEach(async ({ page }) => {
     const idle = () => {};
     const actions: ViewerUiActions = {
       scene: idle, resolution: idle, pathTracingDepth: idle, quality: idle, backend: idle, pause: idle,
+      pathTracingFireflyClamp: value => { state.pathTracingFireflyClamp = value; log('fireflyClamp', value); },
       openFiles: idle, object: idle, material: idle, restartPathTracing: idle,
       environment: value => { state.environmentEnabled = value; log('environment', value); },
       lightingPreset: value => { state.lightingSource = value; state.environmentEnabled = true; log('lighting', value); },
@@ -81,6 +82,15 @@ test('lil-gui synchronizes lighting and display across both render panels', asyn
   await page.locator('#render-denoise').check();
   await sync();
   await expect(page.locator('#view-render-denoise')).toBeChecked();
+  await expect(page.locator('#render-firefly-clamp')).toHaveValue('0');
+  await page.locator('#render-firefly-clamp').fill('12.5');
+  await page.locator('#render-firefly-clamp').press('Tab');
+  await sync();
+  await expect(page.locator('#view-render-firefly-clamp')).toHaveValue('12.5');
+  await page.locator('#view-render-firefly-clamp').fill('0');
+  await page.locator('#view-render-firefly-clamp').press('Tab');
+  await sync();
+  await expect(page.locator('#render-firefly-clamp')).toHaveValue('0');
   await page.locator('#render-exposure').fill('1.25');
   await page.locator('#render-exposure').press('Tab');
   await sync();
@@ -90,10 +100,11 @@ test('lil-gui synchronizes lighting and display across both render panels', asyn
   await expect(selected('view-render-tonemap')).toHaveText('Reinhard');
   await page.evaluate(() => {
     const context = (window as typeof window & { guiTest: { state: ViewerUiState; sync: () => void } }).guiTest;
-    context.state.backend = 'disney';
+    context.state.backend = 'raster';
     context.sync();
   });
-  await expect(page.locator('#render-denoise')).toBeDisabled();
+  await expect(page.locator('#render-firefly-clamp')).toBeHidden();
+  await expect(page.locator('#render-backend option')).toHaveCount(2);
 });
 
 test('advanced lil-gui preserves AOV, limits, variants and turntable controls', async ({ page }) => {
