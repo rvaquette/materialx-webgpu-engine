@@ -28,20 +28,56 @@ const playgroundRoot = process.env['MX_PLAYGROUND_ROOT']
 const coreFile = join(coreRoot, 'JsMaterialXCore.js');
 
 describe.skipIf(!existsSync(coreFile) || !existsSync(libraryRoot))('installed MaterialX Core resolution', () => {
+  it('reports the unbound shader interface in the official material graph', async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
+    const core = new MaterialXCore(await module.default());
+    const libraries = new MaterialXLibraries(core);
+    await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
+    const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'stdlib', 'materials', 'surfacematerial_interface_input.mtlx'), 'utf8');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['interface', xml]]) });
+    try {
+      const diagnostics: Diagnostic[] = [];
+      const result = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+        assetPath: 'interface', materialName: 'green_material_graph/mat', referencedPrimPath: '/mat', boundPrims: [],
+      });
+      expect(result).toBeUndefined();
+      expect(diagnostics).toContainEqual(expect.objectContaining({
+        code: 'materialx.unbound_shader_interface',
+        message: expect.stringMatching(/input_shader.*aucun shader/),
+        detail: { unitKey: 'interface::/mat' },
+      }));
+    } finally {
+      documents.delete();
+      libraries.delete();
+    }
+  }, 30000);
+
   it('compiles the official material with nested custom definitions', async () => {
     const module = await import(/* @vite-ignore */ pathToFileURL(coreFile).href) as { default: MaterialXModuleFactory };
     const core = new MaterialXCore(await module.default());
     const libraries = new MaterialXLibraries(core);
     await libraries.load({ sources: defaultLibrarySources(libraryRoot), fetchText: async path => readFileSync(path, 'utf8') });
     const xml = readFileSync(join('scenes', 'mtlx-library', 'TestSuite', 'stdlib', 'definition', 'definition_using_definitions.mtlx'), 'utf8');
-    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([['definitions', xml]]) });
+    const overridden = xml.replace('<mybitmap_remap name="layered_rotation_texture" type="float">',
+      '<mybitmap_remap name="layered_rotation_texture" type="float"><input name="realworld_offset" type="vector2" value="3, 7" />');
+    const documents = await loadMaterialXDocuments({ core, libraries, texts: new Map([
+      ['definitions', xml], ['definitions_override', overridden],
+    ]) });
     try {
-      const diagnostics: Diagnostic[] = [];
-      const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
-        assetPath: 'definitions', materialName: 'material_layered', referencedPrimPath: '/material', boundPrims: [],
-      });
-      expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
-      expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+      for (const assetPath of ['definitions', 'definitions_override']) {
+        const diagnostics: Diagnostic[] = [];
+        const build = await createGraphMaterialCompiler({ documents, sink: diagnostic => diagnostics.push(diagnostic) }).compile({
+          assetPath, materialName: 'material_layered', referencedPrimPath: '/material', boundPrims: [],
+        });
+        expect(build?.surface, JSON.stringify(diagnostics)).toBeDefined();
+        expect(diagnostics.filter(diagnostic => diagnostic.level === 'error')).toEqual([]);
+        expect(build!.layered?.textures).toEqual([]);
+        const offset = [...build!.graph!.nodes.values()].find(node =>
+          node.id.includes('layered_rotation_texture/') && node.id.endsWith('/total_offset'));
+        expect(offset?.inputs.find(input => input.name === 'in1')?.source).toEqual({
+          kind: 'value', type: 'vector2', value: assetPath.endsWith('_override') ? '3, 7' : '0, 0',
+        });
+      }
     } finally {
       documents.delete();
       libraries.delete();

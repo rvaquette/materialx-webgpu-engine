@@ -106,7 +106,8 @@
       #canvas-container:has(#view-timeline:not([hidden])) #render-controls { bottom: 58px; }
       #messages { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1; max-height: calc(100% - 16px); overflow: auto; pointer-events: none; }
       #messages > :not([hidden]) { display: block; margin: 0 0 6px; padding: 8px; background: #17171fed; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: auto; }
-      #messages #status, #messages #shader-diagnostics { background: #331818ed; }
+      #status:not([hidden]) { position: absolute; top: 50%; left: 50%; z-index: 3; box-sizing: border-box; width: min(90%, 640px); max-height: 80%; overflow: auto; transform: translate(-50%, -50%); padding: 12px; border-radius: 4px; background: #331818ed; white-space: pre-wrap; overflow-wrap: anywhere; }
+      #messages #shader-diagnostics { background: #331818ed; }
       #messages summary { cursor: pointer; font-weight: bold; }
       #messages pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
       #material-graph, #material-library, #node-library, #script-functions-library { box-sizing: border-box; width: min(94vw, 1100px); max-height: 90dvh; color: inherit; background: #171721; border: 1px solid #596278; border-radius: 8px; }
@@ -479,8 +480,8 @@
           <input id="view-timeline-time" type="range" step="any" />
           <output id="view-timeline-value" for="view-timeline-time"></output>
         </div>
+        <div id="status" role="alert" hidden></div>
         <div id="messages" aria-label="Viewer messages">
-          <div id="status" role="alert" hidden></div>
           <details id="shader-diagnostics" open hidden>
             <summary>WGSL errors</summary>
             <pre id="shader-messages"></pre>

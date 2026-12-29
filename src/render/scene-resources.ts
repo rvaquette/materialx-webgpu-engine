@@ -197,9 +197,13 @@ export interface BuildSceneResourcesOptions {
   geometryCache?: PreparedGeometryCache;
 }
 
-export function requireCompiledMaterials(resources: Pick<SceneResources, 'pendingMaterials'>): void {
+export function requireCompiledMaterials(
+  resources: Pick<SceneResources, 'pendingMaterials'>,
+  reasons?: ReadonlyMap<string, readonly string[]>,
+): void {
   if (resources.pendingMaterials.length > 0) {
-    throw new Error(`Material compilation failed: ${resources.pendingMaterials.join(', ')}`);
+    const details = resources.pendingMaterials.flatMap(key => reasons?.get(key) ?? []);
+    throw new Error(`Material compilation failed: ${resources.pendingMaterials.join(', ')}${details.length ? `\n${details.join('\n')}` : ''}`);
   }
 }
 

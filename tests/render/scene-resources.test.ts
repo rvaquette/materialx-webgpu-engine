@@ -25,6 +25,17 @@ it('rejects rendering uncompiled bound materials instead of returning a blank or
   expect(() => requireCompiledMaterials({ pendingMaterials: ['hair.mtlx::simple_hair_default'] }))
     .toThrow('Material compilation failed: hair.mtlx::simple_hair_default');
   expect(() => requireCompiledMaterials({ pendingMaterials: [] })).not.toThrow();
+  const reasons = new Map([
+    ['hair.mtlx::simple_hair_default', ['Interface input_shader non connectée']],
+    ['other.mtlx::other', ['Unrelated material']],
+  ]);
+  expect(() => requireCompiledMaterials({ pendingMaterials: ['hair.mtlx::simple_hair_default'] }, reasons))
+    .toThrow('hair.mtlx::simple_hair_default\nInterface input_shader non connectée');
+  try {
+    requireCompiledMaterials({ pendingMaterials: ['hair.mtlx::simple_hair_default'] }, reasons);
+  } catch (error) {
+    expect(String(error)).not.toContain('Unrelated material');
+  }
 });
 
 function prim(path: string, overrides: Partial<ScenePrim> = {}): ScenePrim {

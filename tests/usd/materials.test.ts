@@ -267,6 +267,25 @@ describe('materialGraphRoots', () => {
     expect(messages.some((m) => m.level === 'warning' && m.message.includes('unconnected'))).toBe(true);
   });
 
+  it('explains an unbound surface shader interface and resolves a connected one', () => {
+    const surface = { id: 'surface' } as unknown as MxNode;
+    let connected: MxNode | null = null;
+    const terminal: MtlxMaterialInput = {
+      ...input('surfaceshader', 'surfaceshader', null),
+      getInterfaceName: () => 'input_shader',
+      getInterfaceInput: () => input('input_shader', 'surfaceshader', connected),
+    };
+    const doc: MtlxDocumentView = { getChild: () => materialNode('mat', [terminal]) };
+    const { sink, messages } = collect();
+    expect(materialGraphRoots(doc, 'mat', { sink })).toEqual([]);
+    expect(messages).toContainEqual(expect.objectContaining({
+      code: 'materialx.unbound_shader_interface',
+      message: expect.stringMatching(/input_shader.*aucun shader/),
+    }));
+    connected = surface;
+    expect(materialGraphRoots(doc, 'mat')).toEqual([{ name: 'surfaceshader', type: 'surfaceshader', node: surface }]);
+  });
+
   it('reports a missing material', () => {
     const doc: MtlxDocumentView = { getMaterialNode: () => null, getChild: () => null };
     const { sink, messages } = collect();

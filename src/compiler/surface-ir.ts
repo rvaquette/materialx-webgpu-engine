@@ -284,6 +284,12 @@ export function lowerValueInputsToIr(
   const lowerTexture = (nodeId: string, typeOverride?: IrType, uvOverride?: IrRef): IrRef => {
     const node = graph.nodes.get(nodeId)!;
     const valueType = typeOverride ?? irTypeFromMaterialX(node.type) ?? COLOR3;
+    const file = node.inputs.find(input => input.name === 'file');
+    if ((node.category === 'image' || node.category === 'tiledimage' || node.category === 'latlongimage')
+        && file?.source.kind === 'value' && !file.source.value.trim()) {
+      const declared = node.nodeDef?.inputs?.find(input => input.name === 'default')?.value;
+      return authoredRef(nodeId, 'default', valueType) ?? constOfIrType(builder, valueType, parseNumbers(declared ?? '0'));
+    }
     const { udim, addressU, addressV } = declareTextureAndSampler(nodeId, valueType);
     const texcoord = node.inputs.find((i) => i.name === 'texcoord');
     let uv = uvOverride ?? (texcoord ? lowerInput(texcoord) : undefined) ?? ensureUv();

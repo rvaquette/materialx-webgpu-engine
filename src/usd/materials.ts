@@ -161,6 +161,8 @@ export interface MtlxMaterialInput {
   getOutputString?(): string;
   getNodeGraphString?(): string;
   getConnectedOutput?(): { getOutputString?(): string } | null;
+  getInterfaceName?(): string;
+  getInterfaceInput?(): MtlxMaterialInput | null;
 }
 
 /** Structural view of a surfacematerial node. */
@@ -275,15 +277,26 @@ export function materialGraphRoots(
   for (const terminal of MATERIAL_TERMINALS) {
     const input = inputs.find((i) => i.getName() === terminal);
     if (!input) continue;
-    const node = input.getConnectedNode?.() ?? null;
+    const interfaceName = input.getInterfaceName?.() || input.getAttribute?.('interfacename');
+    const interfaceInput = interfaceName ? input.getInterfaceInput?.() : null;
+    const directNode = input.getConnectedNode?.() ?? null;
+    const node = directNode ?? interfaceInput?.getConnectedNode?.() ?? null;
     if (!node) {
+      if (terminal === 'surfaceshader' && interfaceName) {
+        emit({
+          level: 'warning',
+          code: 'materialx.unbound_shader_interface',
+          message: `Le matériau ${materialName} ne peut pas être rendu : son entrée d'interface « ${interfaceName} » n'est connectée à aucun shader.`,
+        });
+        continue;
+      }
       emit({
         level: 'warning',
         message: `Material terminal unconnected: ${materialName}.${terminal}`,
       });
       continue;
     }
-    const output = connectedNodeOutputName(input);
+    const output = connectedNodeOutputName(directNode ? input : interfaceInput ?? input);
     roots.push({ name: terminal, type: input.getType(), node, ...(output ? { output } : {}) });
   }
 

@@ -2305,6 +2305,19 @@ describe('lowerSurfaceInputsToIr (T055c)', () => {
     else expect(diagnostics).toEqual([]);
   });
 
+  it.each(['image', 'tiledimage'] as const)('uses the connected default when %s has an empty filename', (category) => {
+    const graph = surfaceGraph([conn('base_color', 'color3', 'tex')], [
+      upstream('tex', category, 'color3', [value('file', 'filename', ''), conn('default', 'color3', 'fallback')]),
+      upstream('fallback', 'constant', 'color3', [value('value', 'color3', '0.2, 0.4, 0.6')]),
+    ]);
+    const builder = new IrModuleBuilder();
+    const lowered = lowerSurfaceInputsToIr(graph, resolveSurface(graph)!, builder);
+    builder.output({ name: 'color', type: COLOR3, ref: lowered.inputs.get('base_color')! });
+    const ir = builder.build();
+    expect(ir.textures).toEqual([]);
+    expect(evaluateShaderIr(ir).get('color')).toEqual([0.2, 0.4, 0.6]);
+  });
+
   it.each(['literal', 'connected', 'omitted'] as const)('applies %s hextiledimage tiling before the image-space V flip in both shader stages', (mode) => {
     const inputs = [
       value('file', 'filename', 'grid.png', 'srgb_texture'),

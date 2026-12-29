@@ -631,6 +631,14 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
     const prefix = `${id}/`;
     const innerIds = new Set(inner.nodes.keys());
     const remap = (nodeId: string): string => innerIds.has(nodeId) ? `${prefix}${nodeId}` : nodeId;
+    // MaterialX shader generation uses the type default for an unvalued graph interface.
+    const typeDefaults: Readonly<Record<string, string>> = {
+      float: '0', integer: '0', boolean: 'false',
+      vector2: '0, 0', vector3: '0, 0, 0', vector4: '0, 0, 0, 0',
+      color3: '0, 0, 0', color4: '0, 0, 0, 0',
+      matrix33: '1, 0, 0, 0, 1, 0, 0, 0, 1',
+      matrix44: '1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1',
+    };
     const defaultGeomprops = new Map<string, string>();
     const defaultGeomprop = (name: string, type: string, property: string, provenance: Provenance): string => {
       const existing = defaultGeomprops.get(name);
@@ -649,6 +657,7 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
         if (input.interfaceName) {
           const binding = instance.inputs.find(candidate => candidate.name === input.interfaceName);
           const fallback = instance.nodeDef?.inputs?.find(candidate => candidate.name === input.interfaceName);
+          const typeDefault = fallback ? typeDefaults[fallback.type] : undefined;
           const source = binding && binding.source.kind !== 'default' ? binding.source
             : fallback?.value !== undefined ? { kind: 'value' as const, type: fallback.type, value: fallback.value }
               : fallback?.geomprop !== undefined ? {
@@ -657,7 +666,9 @@ function resolveGraphInternal(options: ResolveGraphOptions, implementations: rea
               }
               : input.source.kind === 'value' ? input.source
                 : input.source.kind === 'connection' ? { ...input.source, nodeId: remap(input.source.nodeId) }
-              : undefined;
+                  : fallback && typeDefault !== undefined
+                    ? { kind: 'value' as const, type: fallback.type, value: typeDefault }
+                    : undefined;
           if (!source) throw new Error(`MaterialX interface ${input.interfaceName} has no value on ${id}.`);
           const { interfaceName: _interfaceName, ...resolved } = input;
           const uiName = binding?.uiName ?? fallback?.uiName ?? input.uiName;

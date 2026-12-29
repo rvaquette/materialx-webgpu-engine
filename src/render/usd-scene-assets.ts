@@ -724,6 +724,17 @@ export async function loadUsdScene(
   const environmentLoad = loadEnvironment(lights, entry, sink, fetch, options.strictTextures).then(environment => (environmentReady = environment));
   environmentLoad.catch(() => undefined);
   const progress = options.progress;
+  const materialFailureReasons = new Map<string, string[]>();
+  const materialSink: DiagnosticSink = diagnostic => {
+    if (diagnostic.code === 'materialx.unbound_shader_interface'
+        && diagnostic.detail && typeof diagnostic.detail === 'object'
+        && 'unitKey' in diagnostic.detail && typeof diagnostic.detail.unitKey === 'string') {
+      const reasons = materialFailureReasons.get(diagnostic.detail.unitKey) ?? [];
+      reasons.push(diagnostic.message);
+      materialFailureReasons.set(diagnostic.detail.unitKey, reasons);
+    }
+    sink(diagnostic);
+  };
   // Partial scenes use the final material form, so their pipelines are reused by the complete scene.
   const partialScene = (built: SceneResources): LoadedUsdScene => {
     if (implicits.size) Object.assign(built, { implicits });
@@ -741,7 +752,7 @@ export async function loadUsdScene(
         : await loadExternalMeshSource(scene, meshSourceFromScene(scene, volumes), sink, undefined,
         // With a persistent prepared-geometry cache, parse files only on cache misses.
         { lazy: globalThis.indexedDB !== undefined }),
-      materialCompiler: materialsLoaded.then(mtlx => createGraphMaterialCompiler({ documents: mtlx.documents, sink })),
+      materialCompiler: materialsLoaded.then(mtlx => createGraphMaterialCompiler({ documents: mtlx.documents, sink: materialSink })),
       sink,
       ...(progress ? { progress: {
         wanted: (ready: number) => progress.wanted(ready),
@@ -752,7 +763,7 @@ export async function loadUsdScene(
     });
     const mtlx = await materialsLoaded;
     const materialsAt = performance.now();
-    requireCompiledMaterials(built);
+    requireCompiledMaterials(built, materialFailureReasons);
     if (volumes.size) Object.assign(built, { volumes });
     if (implicits.size) Object.assign(built, { implicits });
     const cut = implicits.size ? cutImplicitBases(built) : built;

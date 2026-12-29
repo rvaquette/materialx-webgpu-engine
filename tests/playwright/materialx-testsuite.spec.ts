@@ -2,6 +2,41 @@ import { chromium, expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
 
+test('explique au centre de la vue une interface shader non connectée', async ({ baseURL }) => {
+  test.setTimeout(180_000);
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 750 } });
+  try {
+    const entry = './scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=stdlib%2Fmaterials%2Fsurfacematerial_interface_input.mtlx&material=green_material_graph%2Fmat';
+    await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
+    test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
+    const status = page.locator('#status');
+    await expect(status).toBeVisible({ timeout: 120_000 });
+    await expect(status).toContainText(/input_shader.*aucun shader/);
+    for (const viewport of [{ width: 1000, height: 750 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const bounds = await status.boundingBox();
+      const view = await page.locator('#canvas-container').boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(view).not.toBeNull();
+      expect(Math.abs(bounds!.x + bounds!.width / 2 - (view!.x + view!.width / 2))).toBeLessThan(2);
+      expect(Math.abs(bounds!.y + bounds!.height / 2 - (view!.y + view!.height / 2))).toBeLessThan(2);
+    }
+    await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });
+    await tapMobileNavigation(page, '[data-panel="mobile-scene"]');
+    await page.locator('#mobile-scene-select').selectOption({ label: 'Simple shader ball' });
+    await expect(status).toBeHidden({ timeout: 90_000 });
+    await expect.poll(() => page.evaluate(() => {
+      return (globalThis as typeof globalThis & { __mxProgress: () => { entry?: string } }).__mxProgress().entry;
+    }), { timeout: 90_000 }).toBe('./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('preserves MaterialX names and XML namespaces without accepting malformed XML', async ({ page, baseURL }) => {
   await page.route('**/namespace-child.mtlx', route => route.fulfill({
     contentType: 'application/xml',
@@ -235,8 +270,9 @@ test('charge TiledBrass avec ses textures partagées', async ({ baseURL }) => {
 });
 
 for (const [label, file, material] of [
-  ['Color Interop', 'all_colorspace_names.mtlx', 'color_interop_naming'],
-  ['OCIO', 'ocio_color_management.mtlx', 'Standard_Surface1'],
+  ['Color Interop', 'color_management%2Fall_colorspace_names.mtlx', 'color_interop_naming'],
+  ['OCIO', 'color_management%2Focio_color_management.mtlx', 'Standard_Surface1'],
+  ['définitions imbriquées', 'definition%2Fdefinition_using_definitions.mtlx', 'material_layered'],
 ]) test(`charge le matériau ${label} de la TestSuite`, async ({ baseURL }) => {
   test.setTimeout(180_000);
   const browser = await chromium.launch({
@@ -247,7 +283,7 @@ for (const [label, file, material] of [
   const errors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   try {
-    const entry = `./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=stdlib%2Fcolor_management%2F${file}&material=${material}`;
+    const entry = `./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda#testsuite=stdlib%2F${file}&material=${material}`;
     await page.goto(`${baseURL}/?backend=raster&res=128&entry=${encodeURIComponent(entry)}`);
     test.skip(!await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'WebGPU indisponible.');
     await expect(page.locator('#app')).toHaveClass(/ui-ready/, { timeout: 120_000 });

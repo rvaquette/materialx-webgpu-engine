@@ -21,7 +21,7 @@ import { appendVolumeIr } from '../compiler/volume-ir.ts';
 import { evaluateIrRef } from '../compiler/ir-eval.ts';
 import type { ResolvedVolume } from '../materialx/volume-graph.ts';
 import type { Diagnostic, DiagnosticSink } from '../core/diagnostics.ts';
-import { materialGraphRoots, type MaterialCompileUnit, type MtlxDocumentView } from '../usd/materials.ts';
+import { materialGraphRoots, materialUnitKey, type MaterialCompileUnit, type MtlxDocumentView } from '../usd/materials.ts';
 import type { ResolvedGraph } from '../materialx/graph.ts';
 import type { MaterialBuild, MaterialCompiler } from './scene-resources.ts';
 
@@ -175,7 +175,10 @@ export function createGraphMaterialCompiler(options: GraphMaterialCompilerOption
         return undefined;
       }
       try {
-        const roots = materialGraphRoots(doc, unit.materialName, { sink: emit });
+        const roots = materialGraphRoots(doc, unit.materialName, { sink: diagnostic => {
+          emit(diagnostic.code === 'materialx.unbound_shader_interface'
+            ? { ...diagnostic, detail: { unitKey: materialUnitKey(unit) } } : diagnostic);
+        } });
         if (roots.length === 0) return undefined;
         const graph = resolveGraph({
           roots,
