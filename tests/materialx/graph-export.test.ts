@@ -173,6 +173,20 @@ describe('portable MaterialX texture export', () => {
     ]);
   });
 
+  it('tries another texture source when a server returns an HTML fallback', async () => {
+    const image = node('image', 'image', 'color3', [value('file', 'filename', 'grid.png')]);
+    const source: TextureSourceResolver = () => ({ urls: ['https://first.test/grid.png', 'https://second.test/grid.png'] });
+    const fetchTexture = vi.fn(async (input: RequestInfo | URL) => String(input).includes('first.test')
+      ? new Response('<html></html>', { headers: { 'content-type': 'text/html' } })
+      : new Response('image', { headers: { 'content-type': 'image/png' } }));
+    const files = await archive((await makeMaterialExport(graph(image), 'mat', fetchTexture, source)).blob);
+    expect(Object.keys(files)).toEqual(['mat.mtlx', 'textures/texture_1/grid.png']);
+    expect(strFromU8(files['textures/texture_1/grid.png']!)).toBe('image');
+    expect(fetchTexture).toHaveBeenCalledTimes(2);
+    await expect(makeMaterialExport(graph(image), 'mat', async () => new Response('error', { status: 500 }), source))
+      .rejects.toThrow('HTTP 500');
+  });
+
   it('exports all triplanar texture sequences with their shared frame settings', async () => {
     const projection = node('project', 'triplanarprojection', 'color3', [
       value('filex', 'filename', 'https://assets.test/x.{frame}.png'),

@@ -401,7 +401,9 @@ export async function makeMaterialExport(
         bytes = fetched.get(url);
         if (bytes) break;
         response = await fetchTexture(url);
-        if (response.status !== 404 || position === indices.length - 1) break;
+        const missing = response.status === 404 ||
+          (response.ok && /\b(?:html|json)\b/i.test(response.headers.get('content-type') ?? ''));
+        if (!missing || position === indices.length - 1) break;
         await response.body?.cancel();
       }
       if (selectedIndex === undefined) throw new Error('aucune source disponible');

@@ -215,6 +215,14 @@ export function resolveMaterialTextureUrl(file: string, directory: string, textu
   return new URL(absolute ? file : filePrefix + file, textureRoot ?? directory).href;
 }
 
+function testSuiteSharedTextureUrl(url: string): string | undefined {
+  const parsed = new URL(url, document.baseURI);
+  const match = /^(.*\/scenes\/mtlx-library\/)TestSuite\/.+\/resources\/Images\/(.+)$/.exec(parsed.pathname);
+  if (!match) return undefined;
+  parsed.pathname = `${match[1]}resources/Images/${match[2]}`;
+  return parsed.href;
+}
+
 export function resolveMaterialImageUrls(text: string, directory: string, textureRoot?: string): string {
   const document = parseMaterialXXml(text);
   if (document.querySelector('parsererror')) throw new Error('Invalid MaterialX XML.');
@@ -318,12 +326,15 @@ export async function loadMtlxSceneContext(
   const documents = await loadMaterialXDocuments({ core, libraries, texts, sink });
   const singleImageProvider: PtImageProvider = {
     async decode(fileRef: string): Promise<DecodedPixelImage | undefined> {
-      for (const dir of materialDirs) {
-        const url = joinUrl(dir, fileRef);
+      const localUrls = [...new Set(materialDirs.map(dir => joinUrl(dir, fileRef)))];
+      const urls = [...localUrls, ...localUrls.flatMap(url => testSuiteSharedTextureUrl(url) ?? [])];
+      for (const url of new Set(urls)) {
         try {
           return await decodedTextureCache.get(url, async (signal) => {
             const resp = await fetch(url, { signal });
-            if (resp.status === 404) throw new MissingTextureError(`Texture not found: ${url}`);
+            if (resp.status === 404 || (resp.ok && testSuiteSharedTextureUrl(url) && resp.headers.get('content-type')?.includes('text/html'))) {
+              throw new MissingTextureError(`Texture not found: ${url}`);
+            }
             if (!resp.ok) throw new Error(`HTTP ${resp.status} for texture ${url}`);
             try {
               return await decodeBrowserImage(await resp.blob(), url);
@@ -346,7 +357,8 @@ export async function loadMtlxSceneContext(
     decode: withUdimImages(async file => singleImageProvider.decode(file),
       () => sceneUdimIndex(document.baseURI), new URL(baseDir, document.baseURI).href, sink),
     exportSource(fileRef) {
-      const urls = [...new Set(materialDirs.map(dir => new URL(fileRef, new URL(dir, document.baseURI)).href))];
+      const localUrls = materialDirs.map(dir => new URL(fileRef, new URL(dir, document.baseURI)).href);
+      const urls = [...new Set([...localUrls, ...localUrls.flatMap(url => testSuiteSharedTextureUrl(url) ?? [])])];
       if (AssetResolver.hasUdim(fileRef)) {
         for (const url of urls) {
           const tiles = sceneUdimTiles(url, document.baseURI);

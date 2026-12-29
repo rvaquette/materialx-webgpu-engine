@@ -1,4 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
+import { join } from 'node:path';
 import { openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
 
 test('preserves MaterialX names and XML namespaces without accepting malformed XML', async ({ page, baseURL }) => {
@@ -44,6 +45,57 @@ test('preserves MaterialX names and XML namespaces without accepting malformed X
   expect(result.syntheticIgnored).toBe(false);
   expect(result.broken).toBe(true);
   expect(result.unboundInclude).toBe(true);
+});
+
+test('résout les textures partagées de la TestSuite sans masquer les textures locales', async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/resources/Images/grid.png')) requests.push(request.url());
+  });
+  await page.route('**/pbrlib/surfaceshader/resources/Images/grid.png*', route => {
+    if (new URL(route.request().url()).searchParams.has('local')) {
+      return route.fulfill({ path: join('scenes', 'mtlx-library', 'resources', 'Images', 'grid.png'), contentType: 'image/png' });
+    }
+    return route.fulfill({ contentType: 'text/html', body: '<!doctype html>' });
+  });
+  await page.route('**/texture-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(`${baseURL}/texture-blank`);
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/render/usd-scene-assets.ts';
+    const { loadUsdScene } = await import(modulePath) as typeof import('../../src/render/usd-scene-assets.ts');
+    const sceneUrl = new URL('./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda', document.baseURI).href;
+    const materialUrl = new URL('./scenes/mtlx-library/TestSuite/pbrlib/surfaceshader/network_surfaceshader.mtlx', document.baseURI).href;
+    const diagnostics: string[] = [];
+    const scene = await loadUsdScene(sceneUrl, diagnostic => {
+      if (diagnostic.level === 'error') diagnostics.push(diagnostic.message);
+    }, undefined, new Map([['/World/Geometry/Preview_Mesh', {
+      assetPath: materialUrl, materialName: 'N_surfacematerial',
+    }]]), { strictTextures: true });
+    try {
+      const material = [...scene.resources.materials.values()].find(item => item.materialName === 'N_surfacematerial');
+      const file = material?.surfaceModule?.textures.find(texture => texture.fileRef?.endsWith('/grid.png'))?.fileRef;
+      if (!file) throw new Error('Texture grid.png absente du matériau compilé.');
+      const shared = await scene.mtlx.imageProvider.decode(file);
+      const local = await scene.mtlx.imageProvider.decode(`${file}?local=1`);
+      return {
+        shared: shared && [shared.width, shared.height],
+        local: local && [local.width, local.height],
+        sources: scene.mtlx.imageProvider.exportSource?.(file)?.urls,
+        diagnostics,
+      };
+    } finally {
+      scene.mtlx.documents?.delete();
+    }
+  });
+  expect(result.shared?.[0]).toBeGreaterThan(0);
+  expect(result.local).toEqual(result.shared);
+  expect(result.diagnostics).toEqual([]);
+  expect(result.sources).toEqual([
+    `${baseURL}/scenes/mtlx-library/TestSuite/pbrlib/surfaceshader/resources/Images/grid.png`,
+    `${baseURL}/scenes/mtlx-library/resources/Images/grid.png`,
+  ]);
+  expect(requests.filter(url => url.includes('/mtlx-library/resources/Images/grid.png'))).toHaveLength(1);
 });
 
 test('rouvre le graphe simple_hair après restauration du panneau', async ({ baseURL }) => {
