@@ -2,6 +2,8 @@
 
 Historique des priorités traitées de la feuille de route. Les travaux non
 encore réalisés sont suivis dans [ROADMAP_NEXT.md](ROADMAP_NEXT.md).
+Le backend de rendu Disney mentionné dans certaines entrées historiques a été
+supprimé ; le matériau MaterialX `disney_principled` reste disponible.
 
 ## Priorité 49 : acoustique de la scène par ray tracing sonore
 

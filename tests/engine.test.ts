@@ -132,6 +132,7 @@ describe('MaterialXEngine', () => {
     const engine = await MaterialXEngine.createHeadless({ device, width: 2, height: 2 });
     await expect(engine.capture()).rejects.toThrow('Load a USD scene');
     await engine.loadUsd('scene.usda');
+    await expect(Reflect.apply(engine.render, engine, [{ backend: 'disney' }])).rejects.toThrow('Unsupported backend');
     await expect(engine.render({ backend: 'pathtracing' })).rejects.toThrow('Use capture()');
     const image = await engine.capture();
     expect(viewer.renderRasterTo).toHaveBeenCalledWith(view);

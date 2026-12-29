@@ -213,7 +213,7 @@ officielle. `different` conserve les deux valeurs et `error` le diagnostic.
 Les textures, sorties multiples, entiers, booléens, matrices et sondes CPU non
 évaluées ne sont pas inclus. Les relevés incluent l'adaptateur, la version de
 Chrome, les empreintes des principales sources et leur état `complete`.
-Ces relevés historiques ne correspondent plus aux sources actuelles et ne sont pas inclus dans la matrice. Ils doivent être relancés avant de regénérer la matrice avec des preuves GPU.
+Ces relevés historiques ne correspondent plus aux sources actuelles et ne sont pas inclus dans la matrice. Ils doivent être relancés avant de régénérer la matrice avec des preuves GPU.
 
 Les relevés raster étaient complets pour les 565 variantes éligibles et rapportaient
 565 correspondances, aucune différence et aucune erreur. Le relevé path tracing

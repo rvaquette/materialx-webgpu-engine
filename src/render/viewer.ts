@@ -1089,6 +1089,9 @@ export class InteractiveViewer {
   async captureObjectMaterialVariants(
     path: string, options: ({ backend: 'raster' } | { backend: 'pathtracing'; samples: number }) & { fullResolution?: boolean }, signal: AbortSignal,
   ): Promise<Readonly<Record<MaterialVariantSlot, RgbaCapture>>> {
+    if (options.backend !== 'raster' && options.backend !== 'pathtracing') {
+      throw new Error('Unsupported backend.');
+    }
     if (options.backend !== 'pathtracing' && lensRequiresPathTracing(this.#imageShader)) {
       throw new Error('Depth of field and lens projections require the MaterialX path-tracing backend.');
     }

@@ -425,6 +425,7 @@ export class MaterialXEngine {
     this.#assertAvailable();
     if (!this.#loaded) throw new Error('Load a USD scene before rendering.');
     const backend: BackendKind = options.backend ?? 'raster';
+    if (backend !== 'raster' && backend !== 'pathtracing') throw new Error(`Unsupported backend: ${String(backend)}.`);
     if (this.#config.kind === 'headless' && backend !== 'raster') {
       throw new Error('Use capture() to run headless path tracing.');
     }

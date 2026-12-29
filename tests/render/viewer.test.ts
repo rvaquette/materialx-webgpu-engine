@@ -358,6 +358,8 @@ describe('interactive viewer resource lifecycle', () => {
     viewer.setImageShader(lens);
     expect(() => viewer.setBackend('raster')).toThrow(/MaterialX path-tracing/);
     expect(() => Reflect.apply(viewer.setBackend, viewer, ['disney'])).toThrow('Unsupported backend');
+    await expect(Reflect.apply(viewer.captureObjectMaterialVariants, viewer, ['/World/Mesh', { backend: 'disney' }, new AbortController().signal]))
+      .rejects.toThrow('Unsupported backend');
     expect(() => viewer.setImageShader({ ...lens, focusDistance: 0 })).toThrow(/Invalid lens/);
     expect(viewer.projectShaders.image).toEqual(lens);
     viewer.setImageShader(undefined);
@@ -1248,7 +1250,7 @@ describe('interactive viewer resource lifecycle', () => {
     await rejected;
   });
 
-  
+
 
   it('switches A/B between a literal and an edited graph without reloading USD', async () => {
     const { viewer, device } = await setup(false, true);
@@ -2147,9 +2149,9 @@ describe('interactive viewer resource lifecycle', () => {
       data instanceof ArrayBuffer && new Float32Array(data).includes(0.375))).toBe(true);
   });
 
-  
 
-  
+
+
 
   it('connects an editable Constant and restores the literal with its updated value without reloading USD', async () => {
     const { viewer } = await setup(false, true);
@@ -2309,7 +2311,7 @@ describe('interactive viewer resource lifecycle', () => {
     } finally { error.mockRestore(); }
   });
 
-  
+
 
   it('reports raster-only approximations of the selected material, but not in MaterialX path tracing', async () => {
     const { viewer } = await setup(false, true, 'raster', true, { transmission: true });
@@ -2326,9 +2328,9 @@ describe('interactive viewer resource lifecycle', () => {
     expect(viewer.objectMaterialBackendDiagnostics(path)).toEqual({ backend: 'pathtracing', warnings: [] });
   });
 
-  
 
-  
+
+
 
   it('keeps the preview while refining tiles, defaults to raw and resizes without recompilation', async () => {
     const actual = await vi.importActual<typeof import('../../src/render/pathtracing/scene-buffers.ts')>(

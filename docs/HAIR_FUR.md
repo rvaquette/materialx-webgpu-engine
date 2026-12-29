@@ -27,12 +27,12 @@ système. Une densité qui dépasserait ce budget est rejetée au lieu d'allouer
 une géométrie non bornée.
 
 Le système produit un seul `Mesh` USD, sans prim indépendant par fibre. Les
-backends raster, path tracing MaterialX et Disney consomment ce maillage par
+backends raster et path tracing MaterialX consomment ce maillage par
 les chemins géométriques ordinaires ; les mèches opaques contribuent aux
 ombres et à la visibilité entre fibres. Il ne s'agit pas de courbes GPU
 paramétriques : les `BasisCurves` USD importées sont également tessellées en
-maillages par le chargeur de scène. Le path tracing MaterialX et Disney
-calculent l'occlusion et les ombres avec ces triangles. Le forward raster de
+maillages par le chargeur de scène. Le path tracing MaterialX
+calcule l'occlusion et les ombres avec ces triangles. Le forward raster de
 scène utilise une carte de profondeur directionnelle pour les triangles opaques,
 dont les mèches, sans lancer de rayons d'ombre. La transparence alpha et la diffusion multiple
 dédiée aux cheveux ne sont pas ajoutées par `HairSystem`. Le shader est celui
