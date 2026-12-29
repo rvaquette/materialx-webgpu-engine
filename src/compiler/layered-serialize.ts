@@ -92,6 +92,7 @@ export interface SerializedLayeredClosure {
   fuzz?: SerializedFuzzLayer;
   thinFilm?: SerializedThinFilmLayer;
   emission?: Rgb3;
+  unlitTransmission?: Rgb3;
   opacity: number;
 }
 
@@ -165,6 +166,7 @@ export function serializeLayeredClosure(closure: LayeredClosure, decimals = 6): 
     };
   }
   if (closure.emission) out.emission = rgb(closure.emission, decimals);
+  if (closure.unlitTransmission) out.unlitTransmission = rgb(closure.unlitTransmission, decimals);
   return out;
 }
 
@@ -214,5 +216,6 @@ export function deserializeLayeredClosure(data: SerializedLayeredClosure): Layer
     ...(data.thinFilm.incidentAngleOffset !== undefined ? { incidentAngleOffset: data.thinFilm.incidentAngleOffset } : {}),
   };
   if (data.emission) out.emission = tuple(data.emission);
+  if (data.unlitTransmission) out.unlitTransmission = tuple(data.unlitTransmission);
   return out;
 }

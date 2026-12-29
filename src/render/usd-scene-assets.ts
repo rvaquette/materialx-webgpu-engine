@@ -23,6 +23,7 @@ import {
 } from './scene-resources.ts';
 import { createGraphMaterialCompiler } from './graph-material-compiler.ts';
 import { loadMaterialXDocuments } from '../materialx/document-source.ts';
+import { parseMaterialXXml } from '../materialx/xml.ts';
 import { loadMaterialXCore } from '../materialx/wasm.ts';
 import { loadSharedMaterialXLibraries, defaultLibrarySources } from '../materialx/libraries.ts';
 import type { ResolvedNodeDefRef } from '../materialx/graph.ts';
@@ -215,7 +216,7 @@ export function resolveMaterialTextureUrl(file: string, directory: string, textu
 }
 
 export function resolveMaterialImageUrls(text: string, directory: string, textureRoot?: string): string {
-  const document = new DOMParser().parseFromString(text, 'application/xml');
+  const document = parseMaterialXXml(text);
   if (document.querySelector('parsererror')) throw new Error('Invalid MaterialX XML.');
   for (const input of document.querySelectorAll('[type="filename"][value]')) {
     const file = input.getAttribute('value');

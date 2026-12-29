@@ -1162,10 +1162,6 @@ export function changeMaterialParameters(
     if (!change) return parameter;
     if (parameter.linkedSource) throw new Error(`Entrée connectée : ${parameter.input}.`);
     const value = parameterValues(parameter, change);
-    if (!parameter.nodeId && material.resolvedSurface?.family === 'surface_unlit'
-      && parameter.input === 'transmission' && value[0] !== 0) {
-      throw new Error('surface_unlit transmission is not supported.');
-    }
     if (parameter.nodeId) {
       const node = nodes.get(parameter.nodeId)!;
       const replacement = {

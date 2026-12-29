@@ -100,6 +100,7 @@ export interface SceneDrawCall {
    *  group index; set in addition to material (0) and frame. Absent when the
    *  material folds to constants with no textures. */
   textureBindGroups?: ReadonlyMap<number, GPUBindGroup>;
+  filterBindGroups?: { materialBindGroup: GPUBindGroup; frameBindGroup: GPUBindGroup; textureBindGroups?: ReadonlyMap<number, GPUBindGroup> };
 }
 
 export interface ScenePassTargets {
@@ -128,6 +129,7 @@ export class RasterBackend {
   private resolve: GPURenderPipeline | undefined;
   /** Per-material scene pipelines keyed by `${pass}:${variant.pipelineKey}`. */
   private readonly sceneVariants = new Map<string, GPURenderPipeline>();
+  private readonly sceneFilterVariants = new Map<string, GPURenderPipeline>();
 
   constructor(options: RasterBackendOptions) {
     this.device = options.device;
@@ -149,10 +151,17 @@ export class RasterBackend {
     return this.sceneVariants.get(`${pass}:${pipelineKey}`);
   }
 
+  sceneFilterPipeline(pass: ScenePassKind, pipelineKey: string): GPURenderPipeline | undefined {
+    return this.sceneFilterVariants.get(`${pass}:${pipelineKey}`);
+  }
+
   trimSceneVariantPipelines(active: readonly { pass: ScenePassKind; pipelineKey: string }[], maxUnused: number): void {
     const retained = new Set(active.map(({ pass, pipelineKey }) => `${pass}:${pipelineKey}`));
     const unused = [...this.sceneVariants.keys()].filter(key => !retained.has(key));
-    for (const key of unused.slice(0, Math.max(0, unused.length - maxUnused))) this.sceneVariants.delete(key);
+    for (const key of unused.slice(0, Math.max(0, unused.length - maxUnused))) {
+      this.sceneVariants.delete(key);
+      this.sceneFilterVariants.delete(key);
+    }
   }
 
   /** Compiles and caches the single-object forward pipeline from an IR-assembled
@@ -202,7 +211,7 @@ export class RasterBackend {
    * shader uses the vs_forward/fs_forward entry points and reads position/normal/
    * texcoord vertex buffers; blend and depth match the hand-written pass.
    */
-  createSceneVariantPipeline(pass: ScenePassKind, pipelineKey: string, code: string, checkedModule?: GPUShaderModule, doubleSided = false, cullOverride?: GPUCullMode): GPURenderPipeline {
+  createSceneVariantPipeline(pass: ScenePassKind, pipelineKey: string, code: string, checkedModule?: GPUShaderModule, doubleSided = false, cullOverride?: GPUCullMode, unlitFilter = false): GPURenderPipeline {
     const cacheKey = `${pass}:${pipelineKey}`;
     const cached = this.sceneVariants.get(cacheKey);
     if (cached) return cached;
@@ -211,10 +220,17 @@ export class RasterBackend {
     const pipeline = this.device.createRenderPipeline({
       layout: 'auto',
       vertex: { module, entryPoint: IR_FORWARD_VERTEX_ENTRY, buffers: SCENE_IR_VERTEX_LAYOUTS },
-      fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, targets: [this.sceneColorTarget(transparent)] },
+      fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, targets: [this.sceneColorTarget(transparent, unlitFilter)] },
       primitive: { topology: 'triangle-list', cullMode: cullOverride ?? (pass === 'opaque' && !doubleSided ? 'back' : 'none') },
       depthStencil: { format: this.depthFormat, depthWriteEnabled: !transparent, depthCompare: 'less' },
     });
+    if (unlitFilter) this.sceneFilterVariants.set(cacheKey, this.device.createRenderPipeline({
+      layout: 'auto',
+      vertex: { module, entryPoint: IR_FORWARD_VERTEX_ENTRY, buffers: SCENE_IR_VERTEX_LAYOUTS },
+      fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, constants: { MX_UNLIT_FILTER: 1 }, targets: [this.unlitFilterTarget()] },
+      primitive: { topology: 'triangle-list', cullMode: cullOverride ?? 'none' },
+      depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less' },
+    }));
     this.sceneVariants.set(cacheKey, pipeline);
     return pipeline;
   }
@@ -226,6 +242,7 @@ export class RasterBackend {
     checkedModule?: GPUShaderModule,
     doubleSided = false,
     cullOverride?: GPUCullMode,
+    unlitFilter = false,
   ): Promise<GPURenderPipeline> {
     const cacheKey = `${pass}:${pipelineKey}`;
     const cached = this.sceneVariants.get(cacheKey);
@@ -235,10 +252,17 @@ export class RasterBackend {
     const pipeline = await this.device.createRenderPipelineAsync({
       layout: 'auto',
       vertex: { module, entryPoint: IR_FORWARD_VERTEX_ENTRY, buffers: SCENE_IR_VERTEX_LAYOUTS },
-      fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, targets: [this.sceneColorTarget(transparent)] },
+      fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, targets: [this.sceneColorTarget(transparent, unlitFilter)] },
       primitive: { topology: 'triangle-list', cullMode: cullOverride ?? (pass === 'opaque' && !doubleSided ? 'back' : 'none') },
       depthStencil: { format: this.depthFormat, depthWriteEnabled: !transparent, depthCompare: 'less' },
     });
+    if (unlitFilter) this.sceneFilterVariants.set(cacheKey, await this.device.createRenderPipelineAsync({
+      layout: 'auto',
+      vertex: { module, entryPoint: IR_FORWARD_VERTEX_ENTRY, buffers: SCENE_IR_VERTEX_LAYOUTS },
+      fragment: { module, entryPoint: IR_FORWARD_FRAGMENT_ENTRY, constants: { MX_UNLIT_FILTER: 1 }, targets: [this.unlitFilterTarget()] },
+      primitive: { topology: 'triangle-list', cullMode: cullOverride ?? 'none' },
+      depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less' },
+    }));
     this.sceneVariants.set(cacheKey, pipeline);
     return pipeline;
   }
@@ -246,16 +270,23 @@ export class RasterBackend {
   /** Color target for a scene forward pass: opaque writes direct, transmission
    *  alpha-blends over the opaque result. Shared by the hand-written and the
    *  per-variant IR pipelines so both pass kinds composite identically. */
-  private sceneColorTarget(transparent: boolean): GPUColorTargetState {
+  private sceneColorTarget(transparent: boolean, unlitFilter = false): GPUColorTargetState {
     return transparent
       ? {
           format: this.hdrFormat,
           blend: {
-            color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            color: { srcFactor: 'src-alpha', dstFactor: unlitFilter ? 'one' : 'one-minus-src-alpha', operation: 'add' },
             alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
           },
         }
       : { format: this.hdrFormat };
+  }
+
+  private unlitFilterTarget(): GPUColorTargetState {
+    return { format: this.hdrFormat, blend: {
+      color: { srcFactor: 'zero', dstFactor: 'src', operation: 'add' },
+      alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+    } };
   }
 
   /** Records a scene forward pass that draws every instance of a pass kind.
@@ -301,7 +332,27 @@ export class RasterBackend {
       if (draw.texcoordBuffer) pass.setVertexBuffer(2, draw.texcoordBuffer);
       pass.setVertexBuffer(3, draw.tangentBuffer);
       pass.setIndexBuffer(draw.indexBuffer, 'uint32');
-      pass.drawIndexed(draw.indexCount);
+      const filter = this.sceneFilterPipeline(targets.pass, draw.pipelineKey);
+      if (filter) {
+        const groups = draw.filterBindGroups;
+        if (!groups) throw new Error(`Missing unlit filter bind groups: ${draw.pipelineKey}`);
+        // Each emission must be filtered by the following fragments, not added
+        // after every triangle in this draw has already filtered the background.
+        for (let first = 0; first < draw.indexCount; first += 3) {
+          pass.setPipeline(filter);
+          pass.setBindGroup(0, groups.materialBindGroup);
+          pass.setBindGroup(FRAME_BIND_GROUP, groups.frameBindGroup);
+          for (const [group, bindGroup] of groups.textureBindGroups ?? []) pass.setBindGroup(group, bindGroup);
+          pass.drawIndexed(3, 1, first);
+          pass.setPipeline(pipeline);
+          pass.setBindGroup(0, draw.materialBindGroup);
+          pass.setBindGroup(FRAME_BIND_GROUP, draw.frameBindGroup);
+          for (const [group, bindGroup] of draw.textureBindGroups ?? []) pass.setBindGroup(group, bindGroup);
+          pass.drawIndexed(3, 1, first);
+        }
+      } else {
+        pass.drawIndexed(draw.indexCount);
+      }
     }
     pass.end();
   }

@@ -668,10 +668,12 @@ export function surfaceGraphToLayered(
   switch (surface.family) {
     case 'surface':
       return lowerGenericSurface(surface, graph, frame);
-    case 'surface_unlit':
-      return assemble([], scalarOf(m, 'opacity', 1), {
+    case 'surface_unlit': {
+      const transmission = scalarOf(m, 'transmission', 0);
+      return { ...assemble([], scalarOf(m, 'opacity', 1), {
         emission: scaleRgb(rgbOf(m, 'emission_color', [1, 1, 1]), scalarOf(m, 'emission', 1)),
-      });
+      }), unlitTransmission: scaleRgb(rgbOf(m, 'transmission_color', [1, 1, 1]), transmission) };
+    }
     case 'simple_hair': {
       const azimuthal = scalarOf(m, 'azimuthalRoughness', 0.1);
       const fromColor = hairAbsorptionFromColor(rgbOf(m, 'baseColor', [1, 1, 1]), azimuthal);

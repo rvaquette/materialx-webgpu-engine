@@ -170,7 +170,7 @@ function passFor(material: MaterialResource | undefined, surface: RasterSurface)
     ? metalSource.value[0] : metalSource === undefined ? surface.metalness : undefined;
   // A constant full metal has no dielectric transmission, even when the authored
   // transmission input (or conservative feature flag) is nonzero.
-  const fullyMetallic = metalness !== undefined && metalness >= 1;
+  const fullyMetallic = resolved?.family !== 'surface_unlit' && metalness !== undefined && metalness >= 1;
   const transmits = !fullyMetallic
     && ((material?.features.passes.some((p) => p.kind === 'transmission') ?? false)
       || material?.surfaceModule?.features?.transmission === true);

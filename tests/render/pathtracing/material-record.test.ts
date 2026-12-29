@@ -32,6 +32,13 @@ function expectLobesClose(a: LayeredClosure, b: LayeredClosure): void {
 }
 
 describe('T057b material-record codec', () => {
+  it('round-trips unlit transmission without interpreting its tint as a coat', () => {
+    const closure: LayeredClosure = { opacity: 0.5, lobes: [], unlitTransmission: [0.2, 0.5, 0.8] };
+    const decoded = unpackLayeredMaterial(packLayeredMaterial(closure));
+    expect(decoded.coat).toBeUndefined();
+    decoded.unlitTransmission!.forEach((value, i) => expect(value).toBeCloseTo(closure.unlitTransmission![i]!));
+    expect(unpackLayeredMaterial(packLayeredMaterial({ opacity: 1, lobes: [] })).unlitTransmission).toBeUndefined();
+  });
   it('preserves the directional translucent mode, color and roughness', () => {
     const closure: LayeredClosure = { opacity: 1, lobes: [
       { kind: 'translucent', weight: 1, color: [0.2, 0.6, 0.9], roughness: 0.35, thinWalled: true },

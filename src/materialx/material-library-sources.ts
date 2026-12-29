@@ -1,4 +1,5 @@
 import type { MaterialCatalogEntry } from '../scene/material-catalog.ts';
+import { parseMaterialXXml } from './xml.ts';
 
 const AMBIENT_API = 'https://ambientcg.com/api/v3/assets?type=material&sort=alphabet&include=downloads%2Ctitle%2Ctype&limit=500&offset=0';
 const PHYSICALLY_BASED_API = 'https://raw.githubusercontent.com/AntonPalmqvist/physically-based-api/main/deploy/v2/materials.json';
@@ -261,7 +262,7 @@ function packagePathForReference(documentPath: string, fileprefix: string, value
 }
 
 function materialXmlBlob(path: string, xml: string, files: ReadonlyMap<string, PackageFile>): string {
-  const document = new DOMParser().parseFromString(xml, 'application/xml');
+  const document = parseMaterialXXml(xml);
   if (document.querySelector('parsererror')) throw new Error(`${path} : document MaterialX XML invalide.`);
   const root = document.documentElement;
   if (root.tagName !== 'materialx') throw new Error(`${path} : le document racine n’est pas <materialx>.`);

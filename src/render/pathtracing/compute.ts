@@ -21,7 +21,7 @@ import {
   OBJECT_TO_WORLD_INPUT, WORLD_TO_OBJECT_INPUT, OBJECT_POSITION_INPUT,
   OBJECT_NORMAL_INPUT, OBJECT_TANGENT_INPUT, OBJECT_BITANGENT_INPUT, type IrType,
 } from '../../compiler/ir.ts';
-import { materialClosureReaderWgsl, unpackLayeredMaterial, PT_MAX_LOBES, PT_MATERIAL_RECORD_FLOATS, PT_MATERIAL_HEADER_FLOATS, PT_LOBE_FLOATS } from './material-record.ts';
+import { materialClosureReaderWgsl, unpackLayeredMaterial, PT_MAX_LOBES, PT_MATERIAL_RECORD_FLOATS, PT_MATERIAL_HEADER_FLOATS, PT_LOBE_FLOATS, PT_UNLIT_MARKER, PT_UNLIT_RGB_SLOT } from './material-record.ts';
 import { volumeDomainsWgsl, volumeFieldWgsl, volumeMixtureWgsl, VOLUME_TRANSPORT_WGSL, type VolumeDomain } from '../volume-field.ts';
 import { dispersionWgsl } from './spectrum.ts';
 import {
@@ -93,7 +93,7 @@ export function pathTraceClosureDispatch(dispatch: PtMaterialDispatch, materials
     if (variants.has(index)) continue;
     thinFilm ||= materials[base + 5]! !== 0;
     fuzz ||= materials[base + 4]! !== 0;
-    coat ||= materials[base + 2]! !== 0;
+    coat ||= materials[base + 2] === 1;
     for (let lobe = 0; lobe < materials[base]!; lobe++) {
       const offset = base + PT_MATERIAL_HEADER_FLOATS + lobe * PT_LOBE_FLOATS;
       if (materials[offset + 1]! > 0) {
@@ -113,9 +113,20 @@ export function pathTraceOpaqueScene(dispatch: PtMaterialDispatch, materials: Fl
   if (dispatch.variants.some(v => v.features?.opaque !== true)) return false;
   const variants = new Set(dispatch.variants.map(v => v.index));
   for (let base = 0, index = 0; base < materials.length; base += PT_MATERIAL_RECORD_FLOATS, index++) {
-    if (!variants.has(index) && materials[base + 1] !== 1) return false;
+    if (!variants.has(index) && (materials[base + 1] !== 1
+      || materials[base + 2] === PT_UNLIT_MARKER && (materials[base + PT_UNLIT_RGB_SLOT] !== 0 || materials[base + PT_UNLIT_RGB_SLOT + 1] !== 0 || materials[base + PT_UNLIT_RGB_SLOT + 2] !== 0))) return false;
   }
   return true;
+}
+
+export function pathTraceHasUnlitTransmission(dispatch: PtMaterialDispatch, materials: Float32Array): boolean {
+  if (dispatch.variants.some(v => v.family === 'surface_unlit' && v.features?.transmission !== false)) return true;
+  const variants = new Set(dispatch.variants.map(v => v.index));
+  for (let base = 0, index = 0; base < materials.length; base += PT_MATERIAL_RECORD_FLOATS, index++) {
+    if (!variants.has(index) && materials[base + 2] === PT_UNLIT_MARKER
+      && (materials[base + PT_UNLIT_RGB_SLOT] !== 0 || materials[base + PT_UNLIT_RGB_SLOT + 1] !== 0 || materials[base + PT_UNLIT_RGB_SLOT + 2] !== 0)) return true;
+  }
+  return false;
 }
 
 export interface PathTraceTile {
@@ -630,7 +641,7 @@ ${assigns.join('\n')}
 function wgslIntegrator(
   textures: boolean, dispatch: PtMaterialDispatch | undefined, environment: boolean,
   displayAovs: boolean, opaque: boolean, analyticLights: boolean, rouletteDepth?: number, media = false, volumeEmission = false, volumeGrid = false,
-  volumeDomains = 0, subsurface = true, implicit = false,
+  volumeDomains = 0, subsurface = true, implicit = false, unlitTransmission = false,
 ): string {
   const envMiss = environment ? 'env_radiance(rd)' : 'U.env.xyz';
   const envNee = environment ? 'env_radiance(wiW)' : 'U.env.xyz';
@@ -667,6 +678,19 @@ function wgslIntegrator(
         : []),
       `  return ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary);`,
     ].join('\n');
+  const shadowVariants = dispatch?.variants.filter(v => v.family === 'surface_unlit' && v.features?.transmission !== false) ?? [];
+  const shadowFunctions = shadowVariants.map(v => v.fnCode.replace(`fn ${v.fnName}(`, `fn ${v.fnName}_shadow(`)).join('\n\n');
+  const shadowTransmittanceBuild = dispatch ? `
+  let matId = tri_material(hit.tri);
+  let vary = mx_hit_varyings(hit, pos, surface_hit_normal(hit), normalize(-rd));
+  switch matId {
+${shadowVariants.map(v => `    case ${v.index}u: {
+      let c = ${v.fnName}_shadow(vary);
+      return mix(vec3f(1.0), c.unlitTransmission, clamp(c.opacity, 0.0, 1.0));
+    }`).join('\n')}
+${dispatch.variants.filter(v => !shadowVariants.includes(v)).map(v => `    case ${v.index}u: { return vec3f(1.0 - ${PT_MATERIAL_OPACITY_ENTRY}(matId, vary)); }`).join('\n')}
+    default: { return mx_record_transmittance(matId); }
+  }` : '  return mx_record_transmittance(tri_material(hit.tri));';
   const texHelpers = textures
     ? /* wgsl */ `
 fn tri_uv(tri : u32, slot : u32) -> vec2<f32> {
@@ -845,6 +869,34 @@ fn mx_hit_opacity(hit: Hit, pos: vec3f, rd: vec3f) -> f32 {
 ${opacityBuild}
 }
 
+${unlitTransmission ? `${shadowFunctions}
+fn mx_record_transmittance(matId: u32) -> vec3f {
+  let base = matId * ${PT_MATERIAL_RECORD_FLOATS}u;
+  let transmitted = select(vec3f(0.0), vec3f(materials[base + ${PT_UNLIT_RGB_SLOT}u], materials[base + ${PT_UNLIT_RGB_SLOT + 1}u], materials[base + ${PT_UNLIT_RGB_SLOT + 2}u]), materials[base + 2u] == ${PT_UNLIT_MARKER}.0);
+  return mix(vec3f(1.0), transmitted, clamp(materials[base + 1u], 0.0, 1.0));
+}
+
+fn mx_hit_transmittance(hit: Hit, pos: vec3f, rd: vec3f) -> vec3f {
+${shadowTransmittanceBuild}
+}
+
+fn mx_shadow_transmittance(origin: vec3f, direction: vec3f, distance: f32) -> vec3f {
+${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < distance) { return vec3f(0.0); }' : ''}
+  var throughput = vec3f(1.0);
+  var ro = origin;
+  for (var layer = 0u; layer < 128u; layer++) {
+    let remaining = distance - dot(ro - origin, direction);
+    if (remaining <= 0.0) { return throughput; }
+    let hit = traverse(ro, direction, remaining, false);
+    if (!hit.hitAny) { return throughput; }
+    let pos = ro + direction * hit.t;
+    throughput *= mx_hit_transmittance(hit, pos, direction);
+    if (all(throughput <= vec3f(0.0))) { return vec3f(0.0); }
+    ro = pos + direction * RAY_EPS;
+  }
+  return vec3f(0.0);
+}` : ''}
+
 fn mx_visibility(origin: vec3f, direction: vec3f, distance: f32) -> f32 {
 ${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < distance) { return 0.0; }' : ''}
 ${opaque ? '  return select(1.0, 0.0, traverse(origin, direction, distance, true).hitAny);' : `
@@ -907,7 +959,7 @@ ${volumeDomains ? `    for (var domain = 0u; domain < MX_VOLUME_DOMAIN_COUNT; do
     if (mx_material_volume_boundary(material)) {
 ${volumeDomains ? '      updateShadowDomains = true;' : '      volume = select(0xffffffffu, material, dot(direction, surface_hit_geometric_normal(hit)) < 0.0);'}
     } else {
-      transmittance *= 1.0 - mx_hit_opacity(hit, pos, direction);
+      transmittance *= ${unlitTransmission ? 'mx_hit_transmittance(hit, pos, direction)' : '1.0 - mx_hit_opacity(hit, pos, direction)'};
       if (all(transmittance <= vec3f(0.0))) { return vec3f(0.0); }
     }
     travelled += hit.t + RAY_EPS;
@@ -1317,6 +1369,13 @@ ${displayAovs ? `    let aovMode = u32(U.envTexture.w);
     }` : ''}
     cameraSegment = false;
     if (c.hasEmission != 0u) { radiance = radiance + beta * c.emission; }
+${unlitTransmission ? `    if (c.hasUnlitTransmission != 0u) {
+      beta *= c.unlitTransmission;
+      environmentBeta *= c.unlitTransmission;
+      if (all(beta <= vec3f(0.0))) { break; }
+      ro = pos + rd * RAY_EPS;
+      continue;
+    }` : ''}
     if (subsurfaceExit && subsurfaceMode == 1.0) { break; }
     var allowDirectLighting = !subsurfaceExit || subsurfaceMode >= 1.5;
     var spatialLayers: LayeredClosure;
@@ -1548,7 +1607,9 @@ ${
       if (!neeBsdf) {
 ${media ? `        neeTransmittance = mx_transmittance(pos + neeDirection * RAY_EPS, neeDirection, neeDistance, volumeIndex, state);
         visibility = select(0.0, 1.0, any(neeTransmittance > vec3f(0.0)));`
-    : '        visibility = mx_visibility(pos + neeDirection * RAY_EPS, neeDirection, neeDistance);'}
+    : unlitTransmission ? `        neeTransmittance = mx_shadow_transmittance(pos + neeDirection * RAY_EPS, neeDirection, neeDistance);
+        visibility = select(0.0, 1.0, any(neeTransmittance > vec3f(0.0)));`
+      : '        visibility = mx_visibility(pos + neeDirection * RAY_EPS, neeDirection, neeDistance);'}
 ${displayAovs && analyticLights ? `        if (strategy == 0u && mx_guide_pending) {
           mx_guide_record = mx_guide_observation(neeGuideCell, neeLightIndex, visibility > 0.0);
           mx_guide_pending = false;
@@ -1863,6 +1924,8 @@ ${displayAovs ? `  let oldCoverage = accum[outputPixel + 1u].x;
 }
 
 export interface PathTraceComputeOptions {
+    /** Enable straight-through colored unlit surfaces, including packed-record fallbacks. */
+    unlitTransmission?: boolean;
     /** Per-instance ranges of pure volumes for overlapping-domain transport. */
     volumeDomains?: readonly VolumeDomain[];
     volumeGrid?: boolean;
@@ -2006,7 +2069,8 @@ export function pathTraceComputeWgsl(options: PathTraceComputeOptions = {}): str
     ...(dispatch !== undefined ? [wgslDispatch(dispatch)] : []),
     wgslIntegrator(textures, dispatch, environment, options.displayAovs ?? false, options.opaque ?? false,
       options.analyticLights ?? false, options.rouletteDepth, (options.media ?? false) && !(options.opaque ?? false), options.volumeEmission ?? false, options.volumeGrid ?? false, options.volumeDomains?.length ?? 0,
-      options.closureDispatch?.spatialSubsurface ?? options.closureDispatch?.kinds.has(7) ?? true, implicit !== undefined),
+      options.closureDispatch?.spatialSubsurface ?? options.closureDispatch?.kinds.has(7) ?? true, implicit !== undefined,
+      options.unlitTransmission ?? true),
     wgslEntry(options.displayAovs ?? false, options.analyticLights ?? false),
   ].join('\n');
   return options.pruneUnusedFunctions ? pruneWgslFunctions(code, [PT_COMPUTE_ENTRY]) : code;

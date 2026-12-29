@@ -181,7 +181,7 @@ describe('pathTraceComputeWgsl', () => {
     expect(pathTraceComputeWgsl({ dispatch, closureDispatch: closure, pruneUnusedFunctions: true }))
       .toContain('let exit = mx_sample_burley(');
   });
-  const src = pathTraceComputeWgsl();
+  const src = pathTraceComputeWgsl({ unlitTransmission: false });
   it('keeps PCG sampling for the reference and Halton for viewer display AOVs', () => {
     expect(src).not.toContain('fn camera_jitter');
     expect(src).toContain('let jitter = vec2<f32>(rng_next(&state), rng_next(&state));');
@@ -207,8 +207,8 @@ describe('pathTraceComputeWgsl', () => {
   });
 
   it('removes only functions not reachable from the compute entry point', () => {
-    const original = pathTraceComputeWgsl({ analyticLights: true, opaque: true });
-    const pruned = pathTraceComputeWgsl({ analyticLights: true, opaque: true, pruneUnusedFunctions: true });
+    const original = pathTraceComputeWgsl({ analyticLights: true, opaque: true, unlitTransmission: false });
+    const pruned = pathTraceComputeWgsl({ analyticLights: true, opaque: true, unlitTransmission: false, pruneUnusedFunctions: true });
     expect(pruned.length).toBeLessThan(original.length);
     expect(pruned).not.toContain('fn mx_hit_closure(');
     expect(pruned).toContain('fn mx_path_trace(');
@@ -311,7 +311,7 @@ describe('pathTraceComputeWgsl', () => {
   });
 
   it('traces diffuse environment visibility instead of filling alpha-mask cavities with unoccluded SH', () => {
-    const shader = pathTraceComputeWgsl({ environment: true });
+    const shader = pathTraceComputeWgsl({ environment: true, unlitTransmission: false });
     expect(shader).toContain('let shFuzz = c.hasFuzz != 0u && c.fuzz.weight > 0.0;');
     expect(shader).toMatch(/if \(shFuzz\) \{\s+let diffE = mx_sh_irradiance/);
     expect(shader).toContain('let parts = mx_closure_eval_parts(c, wo, neeLocal);');
@@ -335,7 +335,7 @@ describe('pathTraceComputeWgsl', () => {
   });
 
   it('emits one visibility, BSDF evaluation and layering attenuation site for all strategies', () => {
-    for (const shader of [src, pathTraceComputeWgsl({ environment: true, analyticLights: true })]) {
+    for (const shader of [src, pathTraceComputeWgsl({ environment: true, analyticLights: true, unlitTransmission: false })]) {
       const integrate = shader.slice(shader.indexOf('fn integrate('));
       expect(integrate.match(/mx_visibility\(/g)).toHaveLength(1);
       expect(integrate.match(/mx_closure_eval_parts\(/g)).toHaveLength(1);

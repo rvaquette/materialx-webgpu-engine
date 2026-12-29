@@ -426,6 +426,8 @@ export interface LayeredClosure {
   thinFilm?: ThinFilmLayer;
   /** Uniform emitted radiance (EDF); omitted when the surface does not emit. */
   emission?: Rgb;
+  /** Straight-through RGB transmittance of an unlit surface, before cutout opacity. */
+  unlitTransmission?: Rgb;
   /** Surface opacity carried as the closure weight (mx_surface). */
   opacity: number;
 }

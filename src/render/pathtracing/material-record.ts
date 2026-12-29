@@ -25,6 +25,10 @@ export const PT_LOBE_FLOATS = 27;
 /** f32 count of the per-material header that precedes the lobe array. */
 export const PT_MATERIAL_HEADER_FLOATS = 57;
 
+/** Unlit surfaces have no coat, so their tint reuses its otherwise unused record slots. */
+export const PT_UNLIT_MARKER = 2;
+export const PT_UNLIT_RGB_SLOT = 10;
+
 // Header slot 50 holds the volume emitter selection weight (integrated grid luminance or a homogeneous power bound).
 export const PT_VOLUME_EMISSION_WEIGHT = 50;
 
@@ -213,6 +217,11 @@ export function packLayeredMaterial(closure: LayeredClosure, medium?: VolumeMedi
   out[4] = closure.fuzz !== undefined ? 1 : 0;
   out[5] = closure.thinFilm !== undefined ? 1 : 0;
   out[6] = closure.emission !== undefined ? 1 : 0;
+  if (closure.unlitTransmission !== undefined) {
+    if (closure.coat !== undefined) throw new Error('Unlit transmission cannot share a packed record with a coat.');
+    out[2] = PT_UNLIT_MARKER;
+    out.set(closure.unlitTransmission, PT_UNLIT_RGB_SLOT);
+  }
   const emission = closure.emission ?? [0, 0, 0];
   out[7] = emission[0];
   out[8] = emission[1];
@@ -299,7 +308,7 @@ export function unpackLayeredMaterial(
     lobes.push(readLobe(buf, base + PT_MATERIAL_HEADER_FLOATS + i * PT_LOBE_FLOATS));
   }
   const closure: LayeredClosure = { lobes, opacity: rd(buf, base + 1) };
-  if (Math.round(rd(buf, base + 2)) !== 0) {
+  if (Math.round(rd(buf, base + 2)) === 1) {
     closure.coat = {
       weight: rd(buf, base + 10),
       color: [rd(buf, base + 11), rd(buf, base + 12), rd(buf, base + 13)],
@@ -338,6 +347,9 @@ export function unpackLayeredMaterial(
   }
   if (Math.round(rd(buf, base + 6)) !== 0) {
     closure.emission = [rd(buf, base + 7), rd(buf, base + 8), rd(buf, base + 9)];
+  }
+  if (Math.round(rd(buf, base + 2)) === PT_UNLIT_MARKER) {
+    closure.unlitTransmission = [rd(buf, base + PT_UNLIT_RGB_SLOT), rd(buf, base + PT_UNLIT_RGB_SLOT + 1), rd(buf, base + PT_UNLIT_RGB_SLOT + 2)];
   }
   return closure;
 }
@@ -456,12 +468,14 @@ fn mx_material_closure(matIndex : u32) -> LayeredClosure {
   let lobeCount = min(u32(round(materials[base])), MX_MAX_LOBES);
   c.lobeCount = lobeCount;
   c.opacity = materials[base + 1u];
-  c.hasCoat = u32(round(materials[base + 2u]));
+  c.hasCoat = select(0u, 1u, u32(round(materials[base + 2u])) == 1u);
   c.hasSheen = u32(round(materials[base + 3u]));
   c.hasFuzz = u32(round(materials[base + 4u]));
   c.hasThinFilm = u32(round(materials[base + 5u]));
   c.hasEmission = u32(round(materials[base + 6u]));
   c.emission = vec3f(materials[base + 7u], materials[base + 8u], materials[base + 9u]);
+  c.unlitTransmission = vec3f(materials[base + ${PT_UNLIT_RGB_SLOT}u], materials[base + ${PT_UNLIT_RGB_SLOT + 1}u], materials[base + ${PT_UNLIT_RGB_SLOT + 2}u]);
+  c.hasUnlitTransmission = select(0u, 1u, u32(round(materials[base + 2u])) == ${PT_UNLIT_MARKER}u);
   c.coat = MxCoatLayer(materials[base + 10u], vec3f(materials[base + 11u], materials[base + 12u], materials[base + 13u]), materials[base + 14u], materials[base + 15u], u32(round(materials[base + 41u])), materials[base + 42u], vec3f(materials[base + 43u], materials[base + 44u], materials[base + 45u]));
   c.sheen = MxSheenLayer(materials[base + 16u], vec3f(materials[base + 17u], materials[base + 18u], materials[base + 19u]), materials[base + 20u]);
   c.fuzz = MxFuzzLayer(materials[base + 21u], vec3f(materials[base + 22u], materials[base + 23u], materials[base + 24u]), materials[base + 25u]);

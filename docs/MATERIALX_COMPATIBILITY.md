@@ -43,10 +43,21 @@ avec MaterialXView pour tous les nodegraphs personnalisés.
 
 Les nœuds de valeur sans prise en charge native peuvent également être
 développés à partir d'un nodegraph d'implémentation à sortie unique, notamment
-`gooch_shade` de `nprlib`. Pour `surface_unlit`, l'émission et l'opacité sont
-prises en charge ; une transmission non nulle ou connectée est rejetée.
+`gooch_shade` de `nprlib`. Pour `surface_unlit`, l'émission, l'opacité et la
+transmission RVB sont prises en charge : le raster compose le filtre et l'émission,
+et le path tracing transmet aussi les ombres colorées. Comme dans la sémantique
+GLSL MaterialX, la transmission ne réduit pas l'émission. En raster, les objets
+transparents restent soumis aux limites de tri existantes ; les surfaces unlit
+transmissives sont dessinées triangle par triangle et peuvent être coûteuses.
 Ces possibilités ne garantissent pas la prise en charge de tous les nœuds
 internes ni une équivalence avec MaterialXView.
+
+Les noms de nœuds qualifiés MaterialX, par exemple `npr_test:toon_shade`, sont
+acceptés même sans déclaration `xmlns` : le chargeur ajoute une liaison XML
+interne sans changer le nom transmis à MaterialX Core. Les espaces de noms XML
+déjà déclarés sont conservés ; les XIncludes doivent rester déclarés avec leur
+URI XML habituelle. Le matériau `toon_shade.mtlx` de la TestSuite est chargeable
+sur la shader ball.
 
 1. Relever les catégories, NodeDefs, types, entrées connectées et littérales,
    les sorties, espaces, unités, couleurs et chemins de textures. L'interface

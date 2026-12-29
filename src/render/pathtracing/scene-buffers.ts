@@ -1175,7 +1175,8 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
       if (!hit) return null;
       const surface = hitSurface(scene, hit, ray);
       const medium = interiorMediumFor(surface as PtHit);
-      const subsurface = closureFor(surface).lobes.find(lobe => lobe.kind === 'subsurface');
+      const closure = closureFor(surface);
+      const subsurface = closure.lobes.find(lobe => lobe.kind === 'subsurface');
       const field = fieldFor(surface);
       const boundary = isVolumeBoundary(scene.materials, surface.materialIndex);
       const domainId = boundary && scene.transformRanges
@@ -1184,6 +1185,9 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
       if (boundary && domainId < 0) throw new Error('Volume boundary has no instance range.');
       return {
         ...surface,
+        opacity: closure.opacity,
+        ...(closure.emission ? { emission: closure.emission } : {}),
+        ...(closure.unlitTransmission ? { unlitTransmission: closure.unlitTransmission } : {}),
         ...(medium ? { interiorMedium: medium } : {}),
         ...(subsurface?.subsurfaceTransport !== undefined && subsurface.subsurfaceTransport < 2 ? { interiorIor: subsurface.ior ?? 1 } : {}),
         ...(subsurface?.subsurfaceTransport === 0 ? { subsurfaceDavisBleed: subsurface.subsurfaceBleed ?? 0 } : {}),
@@ -1272,9 +1276,13 @@ export function createSceneSampler(scene: PathTraceScene): SceneSampler {
       if (!hit) break;
       const surface = hitSurface(scene, hit, { origin, direction });
       if (!isVolumeBoundary(scene.materials, surface.materialIndex)) {
-        const coverage = 1 - closureFor(surface).opacity;
-        tr = scale3(tr, coverage);
-        if (coverage <= 0) return [0, 0, 0];
+        const closure = closureFor(surface);
+        const opacity = Math.max(0, Math.min(1, closure.opacity));
+        const tint = closure.unlitTransmission ?? [0, 0, 0];
+        tr = [tr[0] * (1 - opacity + opacity * tint[0]),
+          tr[1] * (1 - opacity + opacity * tint[1]),
+          tr[2] * (1 - opacity + opacity * tint[2])];
+        if (tr.every(value => value <= 0)) return [0, 0, 0];
       }
       const step = hit.t + RAY_EPS;
       origin = add3(origin, scale3(direction, step));

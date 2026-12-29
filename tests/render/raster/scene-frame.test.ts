@@ -90,6 +90,21 @@ describe('camera/light/environment derivation', () => {
 });
 
 describe('buildSceneFrame', () => {
+  it('keeps unlit transmission in the transparent pass regardless of fallback metalness', () => {
+    const graph: ResolvedGraph = {
+      terminals: [{ name: 'surfaceshader', type: 'surfaceshader', nodeId: 's', provenance: { namePath: '/s' } }],
+      nodes: new Map([['s', { id: 's', category: 'surface_unlit', type: 'surfaceshader', inputs: [
+        { name: 'transmission', type: 'float', source: { kind: 'value', type: 'float', value: '0.5' }, provenance: { namePath: '/s/transmission' } },
+      ], provenance: { namePath: '/s' } }]]),
+    };
+    const resolvedSurface = resolveSurface(graph)!;
+    const mat = { ...material('opaque'), resolvedSurface, surfaceModule: emitLayeredSurface(graph, resolvedSurface) };
+    const frame = buildSceneFrame(resources(new Map([['mat', mat]]), [
+      { id: '/a', primPath: '/a', prototypeId: '/pa', materialKey: 'mat', hasGeometry: true, transform: IDENTITY4 },
+    ]), { surfaceFor: () => ({ ...NEUTRAL_SURFACE, metalness: 1 }) });
+    expect(frame.passes).toEqual(['transmission']);
+  });
+
   it('routes a newly connected transmission graph to the transparent pass', () => {
     const graph: ResolvedGraph = {
       terminals: [{ name: 'surfaceshader', type: 'surfaceshader', nodeId: 's', provenance: { namePath: '/s' } }],

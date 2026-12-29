@@ -22,6 +22,7 @@ import {
   type SceneDrawCall,
 } from './raster/backend.ts';
 import { implicitFollowOffset, implicitProgram, implicitProgramKey, implicitUsesGrid, type ImplicitProgram } from '../scene/implicit.ts';
+import { parseMaterialXXml } from '../materialx/xml.ts';
 import { SIMULATION_GRID_BINDING, simulationLayout } from '../scene/simulation.ts';
 import { SimulationRuntime } from './simulation-runtime.ts';
 import { hashString } from '../compiler/cache.ts';
@@ -37,7 +38,7 @@ import {
 } from './pathtracing/scene-buffers.ts';
 import { PathTraceDynamics, type DynamicInstanceSource, type DynamicUpload } from './pathtracing/dynamic-geometry.ts';
 import { rebuildBvhInBackground } from './pathtracing/bvh-rebuild.ts';
-import { buildPathTraceUniform, pathTraceComputeWgsl, pathTraceHasMedia, pathTraceHasVolumeEmission, pathTraceVolumeDomains, pathTraceClosureDispatch, pathTraceOpaqueScene, PathTraceBackend, pathTraceTileCount, PT_UNIFORM_SIZE } from './pathtracing/compute.ts';
+import { buildPathTraceUniform, pathTraceComputeWgsl, pathTraceHasMedia, pathTraceHasUnlitTransmission, pathTraceHasVolumeEmission, pathTraceVolumeDomains, pathTraceClosureDispatch, pathTraceOpaqueScene, PathTraceBackend, pathTraceTileCount, PT_UNIFORM_SIZE } from './pathtracing/compute.ts';
 import { pathTraceSettings } from './pathtracing/scene-settings.ts';
 import { cameraFovY } from '../usd/cameras.ts';
 import { buildMaterialDispatch, type PtMaterialVariantCache } from './pathtracing/material-variant.ts';
@@ -1660,7 +1661,7 @@ export class InteractiveViewer {
   async #materialName(assetPath: string): Promise<string> {
     const response = await fetch(assetPath);
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${assetPath}`);
-    const document = new DOMParser().parseFromString(await response.text(), 'application/xml');
+    const document = parseMaterialXXml(await response.text());
     if (document.querySelector('parsererror')) throw new Error('Invalid MaterialX XML.');
     const materialName = document.getElementsByTagName('surfacematerial')[0]?.getAttribute('name');
     if (!materialName) throw new Error('No surfacematerial in this MaterialX document.');
@@ -3591,7 +3592,7 @@ export class InteractiveViewer {
           const compiled = compiledByKey.get(key);
           if (!shader || !compiled) throw new Error(`Missing compiled raster shader: ${material.materialName}`);
           await nextBackend.createSceneVariantPipelineAsync(
-            pass, key, shader.code, compiled.module, !!material.resolvedSurface?.backNodeId, implicit ? 'front' : undefined,
+            pass, key, shader.code, compiled.module, !!material.resolvedSurface?.backNodeId, implicit ? 'front' : undefined, shader.unlitFilter,
           );
         };
         for (let start = 0; start < pipelineJobs.length; start += SHADER_COMPILATION_CONCURRENCY) {
@@ -3619,7 +3620,7 @@ export class InteractiveViewer {
           if (!shader) throw new Error(`Missing raster shader: ${material.materialName}`);
           const pipeline = nextBackend.sceneVariantPipeline(draw.pass, rasterKey)
             ?? nextBackend.createSceneVariantPipeline(draw.pass, rasterKey, shader.code, undefined, !!material.resolvedSurface?.backNodeId,
-              implicitDraw ? 'front' : undefined);
+              implicitDraw ? 'front' : undefined, shader.unlitFilter);
           if (!pipeline) continue;
           let texcoord = buffers.vertexBuffers.get('uv');
           if (!texcoord) {
@@ -3650,10 +3651,7 @@ export class InteractiveViewer {
           }
           const textures = draw.materialKey ? materialTextures.get(draw.materialKey) : undefined;
           const displacement = draw.materialKey ? materialDisplacement.get(draw.materialKey) : undefined;
-          const bindGroups = createSceneBindGroups(
-            device,
-            { ...material, sceneShader: shader },
-            {
+          const bindResources = {
               frame: frameUniform,
               material: materialUniform,
               shadow: { uniform: shadowUniform, depth: shadowDepth },
@@ -3662,14 +3660,21 @@ export class InteractiveViewer {
               ...(displacement ? { displacement } : {}),
               ...simulationGrid,
               ...(envTextureView && envSampler && envCdfBuffer ? { environment: { textureView: envTextureView, sampler: envSampler, cdf: envCdfBuffer } } : {}),
-            },
-            (group) => pipeline.getBindGroupLayout(group),
-          );
+          };
+          const bindGroups = createSceneBindGroups(device, { ...material, sceneShader: shader }, bindResources,
+            (group) => pipeline.getBindGroupLayout(group));
           const textureBindGroups = new Map<number, GPUBindGroup>();
           for (const [group, bindGroup] of bindGroups.byGroup) {
             if (bindGroup !== bindGroups.materialBindGroup && bindGroup !== bindGroups.frameBindGroup) {
               textureBindGroups.set(group, bindGroup);
             }
+          }
+          const filterPipeline = nextBackend.sceneFilterPipeline(draw.pass, rasterKey);
+          const filterGroups = filterPipeline && createSceneBindGroups(device, { ...material, sceneShader: shader }, bindResources,
+            group => filterPipeline.getBindGroupLayout(group));
+          const filterTextures = new Map<number, GPUBindGroup>();
+          for (const [group, bindGroup] of filterGroups?.byGroup ?? []) {
+            if (bindGroup !== filterGroups?.materialBindGroup && bindGroup !== filterGroups?.frameBindGroup) filterTextures.set(group, bindGroup);
           }
           const list = nextDraws.get(draw.pass) ?? [];
           const call: SceneDrawCall = {
@@ -3683,6 +3688,8 @@ export class InteractiveViewer {
             indexCount: buffers.indexCount,
             pipelineKey: rasterKey,
             ...(textureBindGroups.size > 0 ? { textureBindGroups } : {}),
+            ...(filterGroups ? { filterBindGroups: { materialBindGroup: filterGroups.materialBindGroup,
+              frameBindGroup: filterGroups.frameBindGroup, ...(filterTextures.size ? { textureBindGroups: filterTextures } : {}) } } : {}),
           };
           callInstance.set(call, draw.instanceId);
           // Proxy boxes would cast box shadows: implicit surfaces do not cast raster shadow-map shadows.
@@ -3760,7 +3767,7 @@ export class InteractiveViewer {
               }
               await set.backend.createSceneVariantPipelineAsync(
                 draw.pass, rasterKey, shader.code, module, !!material.resolvedSurface?.backNodeId,
-                implicitProgramOf(draw) ? 'front' : undefined,
+                implicitProgramOf(draw) ? 'front' : undefined, shader.unlitFilter,
               );
             }
             await withGpuValidation(device, () => {
@@ -3779,7 +3786,7 @@ export class InteractiveViewer {
                 staged.push(materialUniform);
                 device.queue.writeBuffer(materialUniform, 0, data);
                 const displacement = materialDisplacement.get(key);
-                const groups = createSceneBindGroups(device, { ...material, sceneShader: shader }, {
+                const bindResources = {
                   frame: old.frameUniform.buffer, material: materialUniform,
                   shadow: { uniform: shadowUniform, depth: shadowDepth },
                   ...(rasterLights ? { analyticLights: rasterLights } : {}),
@@ -3788,20 +3795,31 @@ export class InteractiveViewer {
                   ...simulationGrid,
                   ...(envTextureView && envSampler && envCdfBuffer
                     ? { environment: { textureView: envTextureView, sampler: envSampler, cdf: envCdfBuffer } } : {}),
-                }, group => pipeline.getBindGroupLayout(group));
+                };
+                const groups = createSceneBindGroups(device, { ...material, sceneShader: shader }, bindResources,
+                  group => pipeline.getBindGroupLayout(group));
                 const textureBindGroups = new Map<number, GPUBindGroup>();
                 for (const [group, bindGroup] of groups.byGroup) {
                   if (bindGroup !== groups.materialBindGroup && bindGroup !== groups.frameBindGroup) {
                     textureBindGroups.set(group, bindGroup);
                   }
                 }
-                const { textureBindGroups: _oldTextures, ...call } = old.call;
+                const filterPipeline = set.backend.sceneFilterPipeline(draw.pass, rasterKey);
+                const filterGroups = filterPipeline && createSceneBindGroups(device, { ...material, sceneShader: shader }, bindResources,
+                  group => filterPipeline.getBindGroupLayout(group));
+                const filterTextures = new Map<number, GPUBindGroup>();
+                for (const [group, bindGroup] of filterGroups?.byGroup ?? []) {
+                  if (bindGroup !== filterGroups?.materialBindGroup && bindGroup !== filterGroups?.frameBindGroup) filterTextures.set(group, bindGroup);
+                }
+                const { textureBindGroups: _oldTextures, filterBindGroups: _oldFilterGroups, ...call } = old.call;
                 replacements.push({
                   set, old, inverseData: buildSceneFrameUniform(nextFrame, draw).subarray(92), next: {
                     draw, frameUniform: old.frameUniform, materialUniform,
                     call: { ...call, materialBindGroup: groups.materialBindGroup, frameBindGroup: groups.frameBindGroup,
                       pipelineKey: rasterKey,
-                      ...(textureBindGroups.size > 0 ? { textureBindGroups } : {}) },
+                      ...(textureBindGroups.size > 0 ? { textureBindGroups } : {}),
+                      ...(filterGroups ? { filterBindGroups: { materialBindGroup: filterGroups.materialBindGroup,
+                        frameBindGroup: filterGroups.frameBindGroup, ...(filterTextures.size ? { textureBindGroups: filterTextures } : {}) } } : {}) },
                   },
                 });
               }
@@ -4312,6 +4330,7 @@ export class InteractiveViewer {
             volumeEmission: pathTraceHasVolumeEmission(ptScene.materials),
             dispatch, environment: hasEnvironmentImage(), maxLobes, displayAovs: true,
             closureDispatch: pathTraceClosureDispatch(dispatch, ptScene.materials),
+            unlitTransmission: pathTraceHasUnlitTransmission(dispatch, ptScene.materials),
             opaque: ptOpaque,
             analyticLights: ptScene.analyticLights !== undefined,
             media: ptMedia,

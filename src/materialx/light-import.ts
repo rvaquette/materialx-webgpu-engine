@@ -1,4 +1,5 @@
 import { SCRIPT_PRIMITIVES, type StageObject } from './script-scene.ts';
+import { parseMaterialXXml } from './xml.ts';
 
 const categories: Readonly<Record<string, string>> = {
   point_light: 'PointLight', directional_light: 'DistantLight', spot_light: 'SpotLight',
@@ -14,7 +15,7 @@ export interface ImportedLight {
 
 /** Constant lightshader instances and the MaterialX reference latlong environment graph. */
 export function importMaterialXLight(xml: string, preferredType: string, resourceRoot: string): ImportedLight {
-  const document = new DOMParser().parseFromString(xml, 'application/xml');
+  const document = parseMaterialXXml(xml);
   if (document.querySelector('parsererror') || document.documentElement.tagName !== 'materialx') throw new Error('Document MaterialX invalide.');
   const instances = [...document.querySelectorAll('[type="lightshader"]')].filter(node => node.tagName !== 'output');
   const definitions = [...document.querySelectorAll('nodedef')].filter(node => node.querySelector('output[type="lightshader"]'));

@@ -1,4 +1,5 @@
 import { OrbitCamera } from './scene/orbit-camera.ts';
+import { parseMaterialXXml } from './materialx/xml.ts';
 import { VIEWER_RESOLUTIONS, type ViewerResolution } from './render/resolutions.ts';
 import type { ViewerSnapshot } from './render/viewer.ts';
 import { isStoredMaterialVariant, type StoredMaterialVariant } from './render/material-variant-snapshot.ts';
@@ -106,7 +107,7 @@ export function validateProject(project: unknown): asserts project is Project {
       fail('textures, inclusions et autres dépendances MaterialX externes non prises en charge.');
     }
     if (project.version === 2 && /\btype\s*=\s*['"]filename['"]/i.test(xml)) {
-      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      const doc = parseMaterialXXml(xml);
       if (doc.querySelector('parsererror')) fail('document MaterialX invalide.');
       for (const input of doc.querySelectorAll('[type="filename"][value]')) {
         const value = input.getAttribute('value');

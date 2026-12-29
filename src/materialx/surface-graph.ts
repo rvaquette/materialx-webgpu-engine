@@ -613,15 +613,6 @@ export function resolveSurface(graph: ResolvedGraph, options: ResolveSurfaceOpti
     }
   }
 
-  if (family === 'surface_unlit') {
-    const transmission = inputs.get('transmission')?.source;
-    if (transmission && (transmission.kind === 'connection' || transmission.kind === 'geomprop'
-      || transmission.value[0] !== 0)) {
-      diag({ level: 'error', message: `surface_unlit transmission is not supported (${node.id}).`, detail: { nodeId: node.id } });
-      return null;
-    }
-  }
-
   const wrapperPresence = graph.lamaSurface?.presence;
   if (wrapperPresence) {
     let source: NormalizedSurfaceSource;

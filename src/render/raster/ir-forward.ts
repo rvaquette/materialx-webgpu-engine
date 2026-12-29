@@ -41,6 +41,8 @@ export const IR_FORWARD_FRAGMENT_ENTRY = 'fs_forward';
 
 export interface IrForwardShader {
   code: string;
+  /** This shader requires a separate RGB transmission filter pass. */
+  unlitFilter?: boolean;
   vertexEntry: string;
   fragmentEntry: string;
   frameGroup: number;
@@ -409,7 +411,7 @@ ${position ? '  out.objectPos = localPos;\n' : ''}${normal ? '  out.objectNormal
  *  `implicit`, the proxy box fragment sphere-traces the field from the eye, discards
  *  misses and shades the surface point (its object position, gradient normal and
  *  `attributes` primvar) with the same body, writing its depth. */
-function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicitProgram?: ImplicitProgram): string {
+function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], extraInputs: readonly string[], f: SurfaceFeatures, quality: RasterQuality, analyticLights: boolean, shadows: boolean, implicitProgram?: ImplicitProgram, unlitFilter = false): string {
   const implicit = implicitProgram !== undefined;
   const reference = quality === 'reference';
   const samples = reference ? 64 : 16;
@@ -481,7 +483,7 @@ function fragmentStage(surfaceEntry: string, primvarNames: readonly string[], ex
   fin.worldTangent = vec4f(0.0);${extraInputs.includes(OBJECT_POSITION_INPUT) ? '\n  fin.objectPos = implicitObjectPos;' : ''}${needsNormal ? '\n  fin.objectNormal = normalize(traced.normal);' : ''}${needsTangent ? '\n  fin.objectTangent = vec4f(0.0);' : ''}
   let implicitClip = fu.viewProj * vec4f(fin.worldPos, 1.0);
   let frontFacing = true;` : '';
-  return `${implicit ? `struct MxImplicitFragment {
+  return `${unlitFilter ? 'override MX_UNLIT_FILTER: bool = false;\n' : ''}${implicit ? `struct MxImplicitFragment {
   @location(0) color: vec4f,
   @builtin(frag_depth) depth: f32,
 };
@@ -505,6 +507,10 @@ fn ${IR_FORWARD_FRAGMENT_ENTRY}(${implicit ? 'proxy: MxVertexOut' : 'fin: MxVert
   vary.texcoord = fin.texcoord;${primvarAssigns ? '\n' + primvarAssigns : ''}${transformAssigns ? '\n' + transformAssigns : ''}${objectAssigns ? '\n' + objectAssigns : ''}
   var c = ${surfaceEntry}(vary);
   if (c.opacity <= 0.0) { discard; }
+${unlitFilter ? `  if (MX_UNLIT_FILTER) {
+    let transmittance = mix(vec3f(1.0), c.unlitTransmission, clamp(c.opacity, 0.0, 1.0));
+    ${implicit ? 'return MxImplicitFragment(vec4f(transmittance, 0.0), clamp(implicitClip.z / implicitClip.w, 0.0, 1.0));' : 'return vec4f(transmittance, 0.0);'}
+  }` : ''}
   var authoredNormal = mx_closure_shading_normal(c, vary.normal);
   let facing = dot(authoredNormal, vary.viewDir);
   // Smoothed front-face normals can cross the silhouette's viewing hemisphere.
@@ -628,6 +634,7 @@ export function assembleIrForwardShader(surface: LayeredSurfaceModule, options: 
   const implicit = options.implicit !== undefined;
   const rasterQuality = options.rasterQuality ?? 'reference';
   const features = surface.features ?? ALL_FEATURES;
+  const unlitFilter = surface.family === 'surface_unlit' && features.transmission && !options.implicit?.hasShade;
   // Handles derive from MaterialX node names; renaming them by bind slot makes
   // structurally identical materials emit identical WGSL and share one pipeline.
   const handles = [...surface.textures, ...surface.samplers]
@@ -646,12 +653,13 @@ ${implicitLibraryWgsl([options.implicit])}`] : []),
     ...(options.analyticLights ? [analyticLightsWgsl(IR_FORWARD_FRAME_GROUP, 7, 'arrayLength(&analyticLights) / 8u', 'MX_PI', '1e-4')] : []),
     basisHelper(),
     vertexStage(displacement, [...surface.extraInputs.keys()]),
-    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, options.implicit),
+    fragmentStage(surface.entryPoint, [...surface.primvarFields.keys()], [...surface.extraInputs.keys()], features, rasterQuality, options.analyticLights === true, options.shadows === true, options.implicit, unlitFilter),
   ].join('\n\n') + '\n';
   return {
     code,
     vertexEntry: IR_FORWARD_VERTEX_ENTRY,
     fragmentEntry: IR_FORWARD_FRAGMENT_ENTRY,
+    ...(unlitFilter ? { unlitFilter: true } : {}),
     frameGroup: IR_FORWARD_FRAME_GROUP,
     frameBinding: IR_FORWARD_FRAME_BINDING,
     rasterQuality,

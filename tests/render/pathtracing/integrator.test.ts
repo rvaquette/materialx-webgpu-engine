@@ -26,6 +26,15 @@ function makeScene(overrides: Partial<SceneSampler>): SceneSampler {
 const cameraRay: Ray = { origin: [0, 0, 1], direction: [0, 0, -1] };
 
 describe('coverage opacity', () => {
+  it('transmits through an unlit surface even without emission', () => {
+    const scene = makeScene({
+      intersect: ray => ray.origin[2] > 0
+        ? { position: [0, 0, 0], normal: [0, 0, 1], unlitTransmission: [0.2, 0.5, 1] } : null,
+      environment: () => [1, 1, 1],
+    });
+    expect(integratePath(scene, cameraRay, () => 0.5)).toEqual([0.2, 0.5, 1]);
+  });
+
   it.each([
     [0, 1],
     [0.35, 0.65],

@@ -1,6 +1,51 @@
 import { chromium, expect, test } from '@playwright/test';
 import { openRenderView, tapMobileNavigation } from './mobile-navigation.ts';
 
+test('preserves MaterialX names and XML namespaces without accepting malformed XML', async ({ page, baseURL }) => {
+  await page.route('**/namespace-child.mtlx', route => route.fulfill({
+    contentType: 'application/xml',
+    body: '<materialx><other:sample name="child"/><input type="filename" value="image.png"/></materialx>',
+  }));
+  await page.route('**/namespace-blank', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(`${baseURL}/namespace-blank`);
+  const result = await page.evaluate(async () => {
+    const xmlPath = '/src/materialx/xml.ts';
+    const scenePath = '/src/render/usd-scene-assets.ts';
+    const { parseMaterialXXml } = await import(xmlPath);
+    const { resolveMaterialIncludes } = await import(scenePath);
+    const input = `<?xml version="1.0"?><materialx xmlns:xi="http://www.w3.org/2001/XInclude"
+      xmlns:known="urn:real">
+      <!-- <ignored:fake/> --><known:node name="declared" />
+      <npr_test:toon name="node" engine:editable="true"><input name="file" type="filename" value="texture.png"/></npr_test:toon>
+      <xi:include href="namespace-child.mtlx"/>
+    </materialx>`;
+    const resolved = await resolveMaterialIncludes(input, `${location.origin}/folder/material.mtlx`);
+    const doc = parseMaterialXXml(resolved);
+    const node = doc.getElementsByTagName('npr_test:toon')[0]!;
+    const child = doc.getElementsByTagName('other:sample')[0];
+    return {
+      realNamespace: doc.getElementsByTagName('known:node')[0]?.namespaceURI,
+      nodeCategory: node.tagName,
+      editable: node.getAttribute('engine:editable'),
+      childCategory: child?.tagName,
+      files: [...doc.querySelectorAll('input[type="filename"]')].map(element => element.getAttribute('value')),
+      commentsPreserved: resolved.includes('<ignored:fake/>'),
+      syntheticIgnored: doc.documentElement.hasAttribute('xmlns:ignored'),
+      broken: Boolean(parseMaterialXXml('<materialx><npr:node></materialx>').querySelector('parsererror')),
+      unboundInclude: Boolean(parseMaterialXXml('<materialx><xi:include href="missing.mtlx"/></materialx>').querySelector('parsererror')),
+    };
+  });
+  expect(result.realNamespace).toBe('urn:real');
+  expect(result.nodeCategory).toBe('npr_test:toon');
+  expect(result.editable).toBe('true');
+  expect(result.childCategory).toBe('other:sample');
+  expect(result.files).toEqual([`${baseURL}/folder/texture.png`, `${baseURL}/folder/image.png`]);
+  expect(result.commentsPreserved).toBe(true);
+  expect(result.syntheticIgnored).toBe(false);
+  expect(result.broken).toBe(true);
+  expect(result.unboundInclude).toBe(true);
+});
+
 test('charge un matériau TestSuite sur la shader ball depuis le sélecteur de scènes', async ({ baseURL }) => {
   test.setTimeout(360_000);
   const browser = await chromium.launch({
@@ -20,6 +65,7 @@ test('charge un matériau TestSuite sur la shader ball depuis le sélecteur de s
     for (const label of [
       'MaterialX TestSuite - nprlib/gooch_shade.mtlx - default_gooch_material',
       'MaterialX TestSuite - nprlib/gooch_shade.mtlx - redblue_gooch_material',
+      'MaterialX TestSuite - nprlib/toon_shade.mtlx - surfacematerial',
       'MaterialX TestSuite - pbrlib/surfaceshader/mapped_surfaceshader.mtlx - MappedShaderMaterial',
       'MaterialX TestSuite - pbrlib/surfaceshader/surfacematerial_with_graph.mtlx - M_Orange',
       'MaterialX TestSuite - stdlib/materials/material_node_discovery.mtlx - top_level_material_in_graph_no_assign/surfacematerial1',
@@ -123,17 +169,21 @@ test('charge un matériau TestSuite sur la shader ball depuis le sélecteur de s
       const { buildMaterialDispatch } = await import(variantPath) as typeof import('../../src/render/pathtracing/material-variant.ts');
       const { pathTraceComputeWgsl } = await import(computePath) as typeof import('../../src/render/pathtracing/compute.ts');
       const sceneUrl = new URL('./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda', document.baseURI).href;
-      const materialUrl = new URL('./scenes/mtlx-library/TestSuite/nprlib/gooch_shade.mtlx', document.baseURI).href;
       const adapter = await navigator.gpu.requestAdapter();
       if (!adapter) throw new Error('WebGPU indisponible.');
       const device = await adapter.requestDevice();
       try {
         const results = [];
-        for (const materialName of ['default_gooch_material', 'redblue_gooch_material']) {
+        for (const [file, materialName] of [
+          ['gooch_shade.mtlx', 'default_gooch_material'],
+          ['gooch_shade.mtlx', 'redblue_gooch_material'],
+          ['toon_shade.mtlx', 'surfacematerial'],
+        ] as const) {
+          const currentMaterialUrl = new URL(`./scenes/mtlx-library/TestSuite/nprlib/${file}`, document.baseURI).href;
           const diagnostics: string[] = [];
           const scene = await loadUsdScene(sceneUrl, diagnostic => {
             if (diagnostic.level === 'error') diagnostics.push(diagnostic.message);
-          }, undefined, new Map([['/World/Geometry/Preview_Mesh', { assetPath: materialUrl, materialName }]]));
+          }, undefined, new Map([['/World/Geometry/Preview_Mesh', { assetPath: currentMaterialUrl, materialName }]]));
           try {
             const material = [...scene.resources.materials.values()].find(item => item.materialName === materialName);
             if (!material?.resolvedSurface || !material.surfaceGraph) throw new Error(`Matériau ${materialName} introuvable.`);
@@ -153,6 +203,7 @@ test('charge un matériau TestSuite sur la shader ball depuis le sélecteur de s
     expect(gooch).toEqual([
       { materialName: 'default_gooch_material', family: 'surface_unlit', diagnostics: [], shaderErrors: [] },
       { materialName: 'redblue_gooch_material', family: 'surface_unlit', diagnostics: [], shaderErrors: [] },
+      { materialName: 'surfacematerial', family: 'surface_unlit', diagnostics: [], shaderErrors: [] },
     ]);
     const includes = await page.evaluate(async () => {
       const modulePath = '/src/render/usd-scene-assets.ts';

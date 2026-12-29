@@ -1,6 +1,7 @@
 import type { TextureExportSource } from './assets/images.ts';
 import type { StoredMaterialVariant } from './render/material-variant-snapshot.ts';
 import { resolveMaterialImageUrls } from './render/usd-scene-assets.ts';
+import { parseMaterialXXml } from './materialx/xml.ts';
 
 const maxBytes = 256 * 1024 * 1024;
 const substitutions = /<|>|%3c|%3e|\{|\}|\[|\]|%7b|%7d|%5b|%5d/i;
@@ -65,7 +66,7 @@ export class ProjectAssetCollector {
     if (/<!DOCTYPE|<!ENTITY|<\s*(?:\w+:)?include\b|\b(?:href|file)\s*=/i.test(xml)) {
       throw new Error(`Inclusion ou dépendance MaterialX non prise en charge : ${url}.`);
     }
-    const parsed = new DOMParser().parseFromString(xml, 'application/xml');
+    const parsed = parseMaterialXXml(xml);
     if (parsed.querySelector('parsererror')) throw new Error(`Document MaterialX invalide : ${url}.`);
     if (url.startsWith('blob:')) {
       for (const input of parsed.querySelectorAll('[type="filename"][value]')) {

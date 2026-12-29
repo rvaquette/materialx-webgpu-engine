@@ -117,12 +117,14 @@ struct LayeredClosure {
   fuzz: MxFuzzLayer,
   thinFilm: MxThinFilmLayer,
   emission: vec3f,
+  unlitTransmission: vec3f,
   opacity: f32,
   hasCoat: u32,
   hasSheen: u32,
   hasFuzz: u32,
   hasThinFilm: u32,
   hasEmission: u32,
+  hasUnlitTransmission: u32,
   interiorSigmaA: vec3f,
   interiorSigmaS: vec3f,
   interiorG: f32,
@@ -178,6 +180,7 @@ interface FamilyWgsl {
   fuzz?: { weight: string; color: string; roughness: string };
   thinFilm?: { weight: string; thickness: string; ior: string; targetHue?: string; incidentAngleScale?: string; incidentAngleOffset?: string };
   emission?: string;
+  unlitTransmission?: string;
   opacity: string;
   /** Statically known to have a non-zero transmission weight (default: a transmission lobe exists). */
   transmission?: boolean;
@@ -297,7 +300,8 @@ function mayBeBelowOne(c: Ctx, name: string, fallback = 0): boolean {
 }
 
 function opaqueSurface(family: SurfaceFamily, c: Ctx): boolean {
-  if (family === 'surface_unlit') return c.literal('opacity') && c.lit('opacity', 1) >= 1;
+  if (family === 'surface_unlit') return c.literal('opacity') && c.lit('opacity', 1) >= 1
+    && c.literal('transmission') && c.lit('transmission', 0) === 0;
   if (family === 'disney_principled' || family === 'simple_hair') return true;
   if (family === 'gltf_pbr') {
     if (c.literal('alpha_mode') && c.lit('alpha_mode', 0) === 0) return true;
@@ -571,6 +575,8 @@ function lowerFamily(family: SurfaceFamily, c: Ctx): FamilyWgsl {
       return {
         locals: [], lobes: [], opacity: familyOpacity('surface_unlit', c).expr,
         emission: `(${c.s('emission', 1)} * ${c.col('emission_color', [1, 1, 1])})`,
+        unlitTransmission: `(${c.s('transmission', 0)} * ${c.col('transmission_color', [1, 1, 1])})`,
+        transmission: presentWeighted(c, 'transmission'),
       };
     case 'simple_hair':
       return {
@@ -1379,6 +1385,7 @@ function buildSurfaceFn(
   if (fam.fuzz) assigns.push(`  c.hasFuzz = 1u;`, `  c.fuzz = MxFuzzLayer(${fam.fuzz.weight}, ${fam.fuzz.color}, ${fam.fuzz.roughness});`);
   if (fam.thinFilm) assigns.push(`  c.hasThinFilm = 1u;`, `  c.thinFilm = MxThinFilmLayer(${fam.thinFilm.weight}, ${fam.thinFilm.thickness}, ${fam.thinFilm.ior}, ${fam.thinFilm.targetHue ?? 'vec3f(1.0)'}, ${fam.thinFilm.incidentAngleScale ?? '1.0'}, ${fam.thinFilm.incidentAngleOffset ?? '0.0'});`);
   if (fam.emission) assigns.push(`  c.hasEmission = 1u;`, `  c.emission = ${fam.emission};`);
+  if (fam.unlitTransmission) assigns.push(`  c.hasUnlitTransmission = 1u;`, `  c.unlitTransmission = ${fam.unlitTransmission};`);
   // PT only: raster evaluates the subsurface lobe without an interior medium.
   const sssLobe = computeStage && (surface.family === 'standard_surface' || surface.family === 'open_pbr_surface')
     ? lobes.find((lobe) => lobe.kind === 'subsurface' && lobe.active !== false && lobe.hairTintTRT !== undefined) : undefined;

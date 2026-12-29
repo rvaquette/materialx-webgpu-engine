@@ -110,6 +110,8 @@ export interface SurfaceHit {
   opacity?: number;
   /** Emitted radiance if the surface is a light; omitted otherwise. */
   emission?: Vec3;
+  /** Straight-through transmission, independent of emission and cutout opacity. */
+  unlitTransmission?: Vec3;
   /** Homogeneous medium filling the interior side of this surface; entered on transmission. */
   interiorMedium?: HomogeneousMedium;
   interiorIor?: number;
@@ -363,6 +365,12 @@ export function integratePath(
         const w = powerHeuristic(1, bsdfPdf, 1, scene.lightPdf(prevHit, ray.direction, hit));
         radiance = add(radiance, scale(mul(beta, hit.emission), w));
       }
+    }
+    if (hit.unlitTransmission) {
+      beta = mul(beta, hit.unlitTransmission);
+      if (maxComponent(beta) <= 0) break;
+      ray = { origin: add(hit.position, scale(ray.direction, 1e-4)), direction: ray.direction };
+      continue;
     }
     if (subsurfaceExit && subsurfaceMode === 1) break;
     if (bounces >= maxBounces) break;

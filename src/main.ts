@@ -1,4 +1,5 @@
 import { InteractiveViewer } from './render/viewer.ts';
+import { parseMaterialXXml } from './materialx/xml.ts';
 import { SCENE_CATALOG, SOURCE_SCENE_CATALOG } from './scene/scene-catalog.ts';
 import { MATERIAL_CATALOG } from './scene/material-catalog.ts';
 import { resolveSceneAssetEntry, scriptSceneAssetPath, SCENE_ASSET_BASE_URL } from './scene/scene-asset-url.ts';
@@ -3337,7 +3338,7 @@ async function main(): Promise<void> {
         const assetPath = new URL(initialMaterial, document.baseURI).href;
         const response = await fetch(assetPath);
         if (!response.ok) throw new Error(`HTTP ${response.status}: ${assetPath}`);
-        const documentXml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+        const documentXml = parseMaterialXXml(await response.text());
         if (documentXml.querySelector('parsererror')) throw new Error('Invalid MaterialX XML.');
         const materialName = documentXml.getElementsByTagName('surfacematerial')[0]?.getAttribute('name');
         if (!materialName) throw new Error('No surfacematerial in this MaterialX document.');
