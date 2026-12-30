@@ -88,6 +88,12 @@ jobs:
       - name: Install Chromium for production smoke test
         run: npx playwright install --with-deps chromium
 
+      - name: Test packaged MaterialX library colorspaces
+        run: npx vitest run tests/materialx/core-resolution.test.ts -t "keeps library document colorspaces scoped"
+        env:
+          MX_CORE_DIR: ${{ github.workspace }}/dist/materialx
+          MX_LIB_ROOT: ${{ github.workspace }}/materialx/libraries
+
       - name: Test built site
         run: npm run test:playwright -- node-reference.spec.ts static-build.spec.ts
         env:
