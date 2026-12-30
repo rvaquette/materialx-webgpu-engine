@@ -90,7 +90,7 @@ export function packAnalyticLights(lights: readonly SceneLight[]): Float32Array 
     data.set([...light.color.map(c => c * gain), area], base + 4);
     data.set([...u, radius], base + 8);
     data.set([...v, decayRate], base + 12);
-    data.set([...normal, 0], base + 16);
+    data.set([...normal, light.cameraVisible === false ? 1 : 0], base + 16);
     data.set([...direction, 0], base + 20);
     data.set([Math.cos(innerAngle * Math.PI / 180), Math.cos(outerAngle * Math.PI / 180), 0, 0], base + 24);
     const filterMode = light.filter?.pattern === 'circle' ? 1 : light.filter?.pattern === 'stripes' ? 2 : light.filter ? 3 : 0;
@@ -253,7 +253,7 @@ fn mx_sample_light_at(index: u32, origin: vec3f, u: vec2f) -> MxLightSample {
   result.pdf = mx_light_area_pdf(index, origin, point, normal);
   return result;
 }
-fn mx_intersect_lights(origin: vec3f, direction: vec3f) -> MxLightHit {
+fn mx_intersect_lights(origin: vec3f, direction: vec3f, cameraRay: bool) -> MxLightHit {
   var result: MxLightHit;
   result.distance = 1e30;
   for (var index = 0u; index < mx_light_count(); index++) {
@@ -261,7 +261,7 @@ fn mx_intersect_lights(origin: vec3f, direction: vec3f) -> MxLightHit {
     let posType = analyticLights[b];
     let lightType = u32(posType.w);
     
-    if (lightType == 2u) { continue; }
+    if (lightType == 2u || (cameraRay && analyticLights[b + 4u].w > 0.5)) { continue; }
     
     var normal = analyticLights[b + 4u].xyz;
     var distance = -1.0;

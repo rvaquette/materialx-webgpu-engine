@@ -1,0 +1,91 @@
+#usda 1.0
+(
+    subLayers = [
+        @./Blender Scene.usdc@
+    ]
+)
+
+over "root"
+{
+    over "_materials"
+    {
+        over "Realtime_Eyeball_Left"
+        {
+            over "Image_Texture"
+            {
+                asset inputs:file = @./Textures/Eyes_Balls_Diffuse.jpg@
+            }
+            over "Image_Texture_004"
+            {
+                asset inputs:file = @./Textures/Eyes_Balls_Roughness.jpg@
+            }
+            over "Image_Texture_001"
+            {
+                asset inputs:file = @./Textures/Eyes_Balls_Normals.jpg@
+            }
+            over "Image_Texture_003"
+            {
+                asset inputs:file = @./Textures/Eyes_Balls_Spec.jpg@
+            }
+        }
+        over "Teeth"
+        {
+            over "Image_Texture"
+            {
+                asset inputs:file = @./Textures/Teeth_diffuse.jpg@
+            }
+            over "Image_Texture_001"
+            {
+                asset inputs:file = @./Textures/Teeth_Normal.jpg@
+            }
+        }
+        over "Tongue"
+        {
+            over "Image_Texture"
+            {
+                asset inputs:file = @./Textures/Tongue_Diffuse.jpg@
+            }
+            over "Image_Texture_001"
+            {
+                asset inputs:file = @./Textures/Tongue_Normal.jpg@
+            }
+        }
+        over "Material_001"
+        {
+            over "Image_Texture_004"
+            {
+                asset inputs:file = @./Textures/Face_Scatter map.jpg@
+            }
+            over "Image_Texture_002"
+            {
+                asset inputs:file = @./Textures/Face_Roughness.jpg@
+            }
+            over "Image_Texture_003"
+            {
+                asset inputs:file = @./Textures/Face_Normal.jpg@
+            }
+            over "Image_Texture"
+            {
+                asset inputs:file = @./Textures/Face_Specular.jpg@
+            }
+        }
+        over "Eye_Wet"
+        {
+            over "Image_Texture"
+            {
+                asset inputs:file = @./Textures/Eye_Wet.jpg@
+            }
+        }
+        over "Lens_Left"
+        {
+            over "Image_Texture"
+            {
+                asset inputs:file = @./Textures/Lens_Normal.jpg@
+            }
+        }
+    }
+    over "env_light"
+    {
+        asset inputs:texture:file = @./Textures/HDRI.exr@
+    }
+}

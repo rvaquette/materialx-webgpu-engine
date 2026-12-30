@@ -341,6 +341,8 @@ export function estimateSlabResponse(
  * The artist diffuse albedo maps to the single-scatter albedo (Chiang 2016) and
  * the mean free path to the extinction (Christensen-Burley); the scattering and
  * absorption coefficients then partition the extinction by that albedo.
+ * For an anisotropic phase function the scattering is divided by (1 - g) so the
+ * reduced coefficients, and therefore the surface colour, are preserved.
  */
 export function subsurfaceMedium(
   diffuseAlbedo: Vec3,
@@ -349,7 +351,10 @@ export function subsurfaceMedium(
 ): HomogeneousMedium {
   const alpha = singleScatterAlbedo(diffuseAlbedo);
   const sigmaT = extinctionFromMeanFreePath(meanFreePath, diffuseAlbedo);
-  const scattering: Vec3 = [alpha[0] * sigmaT[0], alpha[1] * sigmaT[1], alpha[2] * sigmaT[2]];
+  const forward = 1 - Math.min(Math.max(anisotropy, -0.99), 0.99);
+  const scattering: Vec3 = [
+    alpha[0] * sigmaT[0] / forward, alpha[1] * sigmaT[1] / forward, alpha[2] * sigmaT[2] / forward,
+  ];
   const absorption: Vec3 = [
     (1 - alpha[0]) * sigmaT[0],
     (1 - alpha[1]) * sigmaT[1],

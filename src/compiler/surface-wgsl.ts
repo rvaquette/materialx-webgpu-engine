@@ -375,11 +375,13 @@ function familyOpacity(family: SurfaceFamily, c: Ctx): OpacityWgsl {
  * Path-traced subsurface for standard_surface / OpenPBR: the lobe carries the
  * authored per-channel mean free path (radius × scale, scene units) so the PT
  * interior random walk matches the parametric material record
- * (material-record.ts, mx_subsurface_medium). IOR 0 keeps the record's
- * boundary-only interface.
+ * (material-record.ts, mx_subsurface_medium). IOR 1 enters the walk without
+ * bending or tinting (the walk albedo already carries the color); mode 3 in
+ * extinction.x makes the walk leave as a white diffuse surface.
  */
 function diffusionProfile(radius: string, anisotropy: string): Partial<LobeWgsl> {
-  return { hairTintTRT: `max(${radius}, vec3f(0.0))`, dispersion: '0.0', ior: '0.0', anisotropy, spatialSubsurface: false };
+  return { hairTintTRT: `max(${radius}, vec3f(0.0))`, dispersion: '0.0', ior: '1.0', anisotropy,
+    extinction: 'vec3f(3.0, 0.0, 0.0)', spatialSubsurface: false };
 }
 
 const FAMILY_SSS_PRELUDE = `struct MxFamilyInterior { sigmaA: vec3f, sigmaS: vec3f, g: f32 };
@@ -389,7 +391,9 @@ fn mx_family_sss_medium(albedo: vec3f, mfp: vec3f, g: f32) -> MxFamilyInterior {
   let d = albedo - vec3f(0.8);
   let dd = mfp * (vec3f(1.9) - albedo + 3.5 * d * d);
   let sigmaT = select(vec3f(0.0), vec3f(1.0) / dd, dd > vec3f(0.0));
-  return MxFamilyInterior((vec3f(1.0) - alpha) * sigmaT, alpha * sigmaT, g);
+  // Similarity relation: keep the isotropic reduced scattering when g != 0.
+  let sigmaS = alpha * sigmaT / (1.0 - clamp(g, -0.99, 0.99));
+  return MxFamilyInterior((vec3f(1.0) - alpha) * sigmaT, sigmaS, g);
 }`;
 
 function standardSurface(c: Ctx): FamilyWgsl {
@@ -421,7 +425,7 @@ function standardSurface(c: Ctx): FamilyWgsl {
     { kind: 'conductor', weight: 'mx_metal', color: baseColor, roughness: specRough, anisotropy: aniso, rotation: rot, active: mayWeigh(c, 'metalness', 0) },
     transmissionLobe,
     { kind: 'dielectric_reflection', weight: '(mx_diel * mx_spec)', color: specColor, roughness: specRough, ior, anisotropy: aniso, rotation: rot, active: mayWeigh(c, 'specular', 1) },
-    { kind: 'burley_diffuse', weight: '(mx_diel * mx_base)', color: baseColor, roughness: diffRough, active: mayWeigh(c, 'base', 1) },
+    { kind: 'burley_diffuse', weight: '(mx_diel * mx_base * (1.0 - mx_sss))', color: baseColor, roughness: diffRough, active: mayWeigh(c, 'base', 1) },
     thinWalled
       ? { kind: 'translucent', weight: '(mx_diel * mx_sss)', color: sssColor, roughness: '0.0', thin: '1.0', active: mayWeigh(c, 'subsurface', 0) }
       : { kind: 'subsurface', weight: '(mx_diel * mx_sss)', color: sssColor, active: mayWeigh(c, 'subsurface', 0),
@@ -467,7 +471,7 @@ function openPbrSurface(c: Ctx): FamilyWgsl {
     { kind: 'conductor', weight: 'mx_metal', color: baseColor, roughness: specRough, anisotropy: aniso, active: mayWeigh(c, 'base_metalness', 0) },
     transLobe,
     { kind: 'dielectric_reflection', weight: reflW, color: specColor, roughness: specRough, ior, anisotropy: aniso, active: mayWeigh(c, 'specular_weight', 1) },
-    { kind: 'burley_diffuse', weight: '(mx_diel * mx_baseW)', color: baseColor, roughness: diffRough, active: mayWeigh(c, 'base_weight', 1) },
+    { kind: 'burley_diffuse', weight: '(mx_diel * mx_baseW * (1.0 - mx_sss))', color: baseColor, roughness: diffRough, active: mayWeigh(c, 'base_weight', 1) },
     { kind: 'subsurface', weight: '(mx_diel * mx_sss)', color: sssColor, active: mayWeigh(c, 'subsurface_weight', 0),
       ...diffusionProfile(`(${c.col('subsurface_radius_scale', [1, 0.5, 0.25])} * ${c.s('subsurface_radius', 1)})`, c.s('subsurface_scatter_anisotropy', 0)) },
   ];

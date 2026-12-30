@@ -51,8 +51,9 @@ def Xform "World"
 
     def DistantLight "Moon"
     {
-        float3 xformOp:rotateXYZ = (-35, -40, 0)
-        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+        float xformOp:rotateX = -35
+        float xformOp:rotateY = -40
+        uniform token[] xformOpOrder = ["xformOp:rotateX", "xformOp:rotateY"]
         color3f inputs:color = (0.55, 0.7, 1)
         float inputs:intensity = 2.5
     }

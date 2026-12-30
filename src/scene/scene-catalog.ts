@@ -1,3 +1,4 @@
+import type { ViewerResolution } from '../render/resolutions.ts';
 import { sceneAssetUrl } from './scene-asset-url.ts';
 
 // Selectable scenes are relative to the app so builds also work under /dist/.
@@ -5,6 +6,8 @@ export interface SceneCatalogEntry {
   label: string;
   entry: string;
   textureRoot?: string;
+  /** Render size applied when the scene is selected (framing of its authored camera). */
+  resolution?: ViewerResolution;
   materialOverride?: { objectPath: string; assetPath: string; materialName: string };
 }
 
@@ -136,6 +139,8 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
   { label: 'DPEL - Teapot', entry: './scenes/dpel/reduced-1024/Teapot/teapot.usda' },
   { label: 'Fantôme - transparence selon l’angle de vue', entry: './scenes/ghost/ghost.usda' },
   { label: 'Drap - Fabric068 (ambientCG)', entry: './scenes/sheet-rug/sheet-rug.usda' },
+  { label: 'ScanStore - Tête réaliste (Blender)', entry: './scenes/scanstore-free-head/Blender Scene.usda' },
+  { label: 'Suzanne - Peau (Eevee)', entry: './scenes/suzanne-skin-eevee/SuzanneSkinEevee.usda', resolution: '1920x1080' },
   { label: 'OpenPBR Shader Playground - Selection (9 groups)', entry: './scenes/OpenPBRShaderPlayground/playground_selection.usda' },
   { label: 'OpenPBR Shader Playground - Selection 2 (8 groups)', entry: './scenes/OpenPBRShaderPlayground/playground_selection_2.usda' },
   { label: 'OpenPBR Shader Playground - Site view (25 groups)', entry: './scenes/OpenPBRShaderPlayground/playground_site_view.usda' },

@@ -43,6 +43,15 @@ describe('transforms', () => {
     expect(m[12]).toBeCloseTo(10);
   });
 
+  it('applies three-axis rotations in the order named (USD)', () => {
+    const m = composeXform([
+      { op: 'xformOp:rotateXYZ', typeName: 'float3', value: [90, 0, 90], invert: false },
+    ]);
+    // A Blender camera rotated (90, 0, 90) looks down -X with +Z up.
+    expect([m[4], m[5], m[6]].map((c) => Math.round(c!) + 0)).toEqual([0, 0, 1]);
+    expect([m[8], m[9], m[10]].map((c) => Math.round(c!) + 0)).toEqual([1, 0, 0]);
+  });
+
   it('inverts a matrix back to identity', () => {
     const m = composeXform([translate(3, -4, 5)]);
     const round = multiply4(m, inverse4(m));

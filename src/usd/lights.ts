@@ -30,6 +30,8 @@ export interface SceneLight {
   /** Distant light angular diameter in degrees. */
   angle?: number;
   treatAsPoint?: boolean;
+  /** `pathtracer:cameraVisible`: false hides the emitter from path-traced camera rays only. */
+  cameraVisible?: boolean;
   /** Recorded asset path; not loaded. */
   textureFile?: string;
   textureSourceLayer?: string;
@@ -115,6 +117,7 @@ export function importLights(scene: SceneAsset, options: ImportLightsOptions = {
     const lengthValue = readNumber(prim, 'inputs:length');
     const angle = readNumber(prim, 'inputs:angle');
     const treatAsPoint = readBool(prim, 'treatAsPoint');
+    const cameraVisible = readBool(prim, 'pathtracer:cameraVisible');
     const textureFile = readString(prim, 'inputs:texture:file');
     const irradianceFile = readString(prim, 'inputs:texture:irradianceFile');
     const iesFile = readString(prim, 'inputs:shaping:ies:file');
@@ -146,6 +149,7 @@ export function importLights(scene: SceneAsset, options: ImportLightsOptions = {
       ...(lengthValue !== undefined ? { length: lengthValue } : {}),
       ...(angle !== undefined ? { angle } : {}),
       ...(treatAsPoint !== undefined ? { treatAsPoint } : {}),
+      ...(cameraVisible !== undefined ? { cameraVisible } : {}),
       ...(textureFile !== undefined ? { textureFile } : {}),
       ...(prim.attributes.get('inputs:texture:file')?.sourceLayer !== undefined
         ? { textureSourceLayer: prim.attributes.get('inputs:texture:file')!.sourceLayer! } : {}),

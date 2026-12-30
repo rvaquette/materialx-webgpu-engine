@@ -1,5 +1,33 @@
 # USD import: loader qualification (T003)
 
+## Blender to USD
+
+Use Blender's bundled Python and USD exporter (tested with Blender 5.2):
+
+```powershell
+& 'D:\Blender 5.2\blender.exe' --background --disable-autoexec --python-exit-code 1 --python scripts\blend-to-usd.py -- D:\SuzanneSkinEevee.blend scenes\suzanne-export\SuzanneSkinEevee.usda
+```
+
+Replace the Blender executable path and input/output paths as needed. The output
+directory must not exist, and its parent must already exist; this prevents
+overwriting an existing scene or its exported textures. `.usd`, `.usda` and
+`.usdc` are supported. Add `--animation` after the output path to export the
+scene's frame range; otherwise only the current frame is exported. Geometry is
+evaluated for render with subdivision tessellated, and Blender copies exportable
+textures into the output directory using relative paths.
+
+This is Blender's native USD conversion, not a complete conversion of Blender
+shader graphs: procedural textures, bump and shader inputs such as subsurface
+may need baking or manual reconstruction. Check Blender's export warnings and
+the result in the target renderer. In particular, Blender's Z-up scene orientation
+and view settings may need adjustment in an engine-specific USD layer. The
+converter does not modify the source `.blend`; on failure it reports the
+incomplete output directory rather than replacing existing files.
+Multiple Principled BSDF nodes and common procedural/bump nodes are reported
+explicitly because Blender's exporter may select the wrong shader or omit them.
+Run the converter's focused tests with
+`python -m unittest discover -s scripts -p blend_to_usd_test.py`.
+
 ## Precompiled scenes (v2.0)
 
 Export is an offline command, not a viewer UI action:

@@ -140,6 +140,21 @@ describe('scene selector catalog', () => {
     expect(SOURCE_SCENE_CATALOG.find(scene => scene.entry.endsWith('/hyperion_rect_lights.usda'))?.label)
       .toBe('Pathtracer - hyperion rect lights');
   });
+  it('includes the ScanStore head scene through its texture-relative wrapper', () => {
+    expect(SOURCE_SCENE_CATALOG.filter(scene => scene.entry.startsWith('./scenes/scanstore-free-head/'))).toEqual([
+      { label: 'ScanStore - Tête réaliste (Blender)', entry: './scenes/scanstore-free-head/Blender Scene.usda' },
+    ]);
+  });
+  it('includes the Suzanne Eevee scene through its texture-relative wrapper', () => {
+    expect(SOURCE_SCENE_CATALOG.filter(scene => scene.entry.startsWith('./scenes/suzanne-skin-eevee/'))).toEqual([
+      { label: 'Suzanne - Peau (Eevee)', entry: './scenes/suzanne-skin-eevee/SuzanneSkinEevee.usda', resolution: '1920x1080' },
+    ]);
+  });
+  it('includes the native Blender export separately from the adapted Suzanne scene', () => {
+    expect(SOURCE_SCENE_CATALOG.filter(scene => scene.entry.startsWith('./scenes/suzanne-blender-export/'))).toEqual([
+      { label: 'Suzanne - Export Blender brut', entry: './scenes/suzanne-blender-export/SuzanneSkinEevee.usda', resolution: '1920x1080' },
+    ]);
+  });
   it('lists every source scene in the catalog', () => {
     expect(SCENE_CATALOG.map(scene => scene.label)).toEqual(SOURCE_SCENE_CATALOG.map(scene => scene.label));
     expect(SCENE_CATALOG.every(scene => scene.entry.startsWith('./scenes/'))).toBe(true);

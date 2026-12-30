@@ -782,6 +782,14 @@ describe('buildPathTraceUniform layout', () => {
     scene.environment.enabled = true;
     expect(buildPathTraceUniform(scene, 0, 1, 256, 256)).toEqual(enabled);
   });
+  it('packs a zero-intensity textured dome as black, not as a constant white tint', () => {
+    const scene = fakeScene();
+    scene.environment = { radiance: [1, 1, 1], hasTexture: true, intensity: 0, tint: [1, 1, 1],
+      envResX: 4, envResY: 2, envTotalSum: 8 };
+    const uniform = buildPathTraceUniform(scene, 0, 1, 256, 256);
+    expect([...uniform.slice(28, 32)]).toEqual([0, 0, 0, 0]);
+    expect(uniform[39]).toBe(0);
+  });
   it('packs converted transport without changing the ordinary USD defaults', () => {
     const scene = fakeScene();
     expect([...buildPathTraceUniform(scene, 0, 1, 512, 512).slice(100, 104)]).toEqual([64, 3, 0, 0]);

@@ -1,0 +1,66 @@
+#usda 1.0
+(
+    subLayers = [
+        @./SuzanneSkinEevee.usdc@
+    ]
+)
+
+over "root"
+{
+    # The Blender export is Z-up; the engine is Y-up.
+    float xformOp:rotateX = -90
+    uniform token[] xformOpOrder = ["xformOp:rotateX"]
+
+    # Blender view-settings exposure.
+    over "Camera"
+    {
+        over "Camera"
+        {
+            float exposure = -1.25
+        }
+    }
+
+    # Blender hides its lamps from camera rays.
+    over "Key"
+    {
+        over "Point"
+        {
+            custom bool pathtracer:cameraVisible = 0
+        }
+    }
+    over "Rim"
+    {
+        over "Point_001"
+        {
+            custom bool pathtracer:cameraVisible = 0
+        }
+    }
+    over "Point"
+    {
+        over "Point_002"
+        {
+            custom bool pathtracer:cameraVisible = 0
+        }
+    }
+    over "_materials"
+    {
+        over "Skin"
+        {
+            over "Principled_BSDF_001"
+            {
+                custom float inputs:subsurface = 1
+                custom color3f inputs:subsurface_radius = (1, 0.2, 0.1)
+                # Blender's "Random Walk (Legacy)" multiplies radius * scale by 0.25/pi (0.012 -> 0.000955).
+                # The engine also widens the radius by an albedo factor of about 1.5-3 that Cycles does
+                # not apply; 0.0005 matches the Cycles render visually.
+                custom float inputs:subsurface_scale = 0.0005
+                custom float inputs:subsurface_anisotropy = 0.8
+                custom float inputs:subsurface_ior = 1.4
+            }
+        }
+    }
+    over "env_light"
+    {
+        asset inputs:texture:file = @./textures/color_0C0C0C.exr@
+    }
+}

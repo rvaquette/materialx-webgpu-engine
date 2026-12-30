@@ -1640,6 +1640,10 @@ async function main(): Promise<void> {
           materialName: materialOverride.materialName,
         }]])
         : new Map();
+      // An explicit ?res= wins on the initial load.
+      if (config?.resolution && !preserveCamera && (hasLoadedScene ? state.entry !== entry : !params.has('res'))) {
+        await resizeViewer(config.resolution);
+      }
       await viewer.load(url, overrides, preserveCamera, {
         ...(imported ? imported.options : {}),
         ...(!imported && localScene?.entry === entry ? localScene.options : {}),

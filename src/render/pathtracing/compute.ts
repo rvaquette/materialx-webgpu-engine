@@ -409,7 +409,8 @@ fn mx_subsurface_medium(albedo : vec3f, mfp : vec3f, g : f32) -> MxMedium {
   let alpha = mx_single_scatter_albedo(albedo);
   let sigmaT = mx_extinction_from_mfp(mfp, albedo);
   var m : MxMedium;
-  m.sigmaS = alpha * sigmaT;
+  // Similarity relation: keep the isotropic reduced scattering when g != 0.
+  m.sigmaS = alpha * sigmaT / (1.0 - clamp(g, -0.99, 0.99));
   m.sigmaA = (vec3f(1.0) - alpha) * sigmaT;
   m.g = g;
   return m;
@@ -907,7 +908,7 @@ ${shadowTransmittanceBuild}
 }
 
 fn mx_shadow_transmittance(origin: vec3f, direction: vec3f, distance: f32) -> vec3f {
-${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < distance) { return vec3f(0.0); }' : ''}
+${analyticLights ? '  if (mx_intersect_lights(origin, direction, false).distance < distance) { return vec3f(0.0); }' : ''}
   var throughput = vec3f(1.0);
   var ro = origin;
   for (var layer = 0u; layer < 128u; layer++) {
@@ -924,7 +925,7 @@ ${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < dist
 }` : ''}
 
 fn mx_visibility(origin: vec3f, direction: vec3f, distance: f32) -> f32 {
-${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < distance) { return 0.0; }' : ''}
+${analyticLights ? '  if (mx_intersect_lights(origin, direction, false).distance < distance) { return 0.0; }' : ''}
 ${opaque ? '  return select(1.0, 0.0, traverse(origin, direction, distance, true).hitAny);' : `
   var hit = traverse(origin, direction, distance, false);
   if (!hit.hitAny) { return 1.0; }
@@ -952,7 +953,7 @@ var<private> mx_active_volumes: array<u32, ${volumeDomains}>;` : ''}
 // Shadow-ray transmittance through volume boundaries (entered or left by the
 // geometric normal) and alpha coverage; startVolume is the medium at the origin.
 fn mx_transmittance(origin: vec3f, direction: vec3f, distance: f32, startVolume: u32, state: ptr<function, u32>) -> vec3f {
-${analyticLights ? '  if (mx_intersect_lights(origin, direction).distance < distance) { return vec3f(0.0); }' : ''}
+${analyticLights ? '  if (mx_intersect_lights(origin, direction, false).distance < distance) { return vec3f(0.0); }' : ''}
   var transmittance = vec3f(1.0);
   var volume = startVolume;
 ${volumeDomains ? `  if (volume != 0xffffffffu && mx_material_volume_boundary(volume)) { volume = 0xffffffffu; }
@@ -1128,7 +1129,7 @@ ${displayAovs ? '      if (activeVolumeCount > 0u && cameraSegment) { *coverage 
     let preFlight = inMedium && volumeIndex == 0xffffffffu${volumeDomains ? ' && activeVolumeCount == 0u' : ''};
     var flight = 1.0e30;
     if (preFlight) { flight = mx_homogeneous_free_flight(medium, state); }
-${analyticLights ? `    let emitter = mx_intersect_lights(ro, rd);
+${analyticLights ? `    let emitter = mx_intersect_lights(ro, rd, cameraSegment && bounce == 0 && subsurfaceEvents == 0);
     let traceLimit = min(emitter.distance, flight);` : '    let traceLimit = flight;'}
     var hit = traverse_min(ro, rd, traceLimit, false,select(RAY_EPS,1e-7,inMedium${volumeDomains ? ' || activeVolumeCount > 0u || afterVolumeBoundary' : ''}));
 ${volumeDomains ? '    afterVolumeBoundary = false;' : ''}
@@ -1404,6 +1405,22 @@ ${unlitTransmission ? `    if (c.hasUnlitTransmission != 0u) {
     }` : ''}
     if (subsurfaceExit && subsurfaceMode == 1.0) { break; }
     var allowDirectLighting = !subsurfaceExit || subsurfaceMode >= 1.5;
+    // Family subsurface leaves as a white Lambertian seen from outside, so every
+    // light strategy sees an ordinary reflective surface.
+    if (subsurfaceExit && subsurfaceMode == 3.0) {
+      var local: LayeredClosure;
+      local.opacity = 1.0; local.lobeCount = 1u;
+      local.lobes[0].kind = MX_LOBE_SUBSURFACE;
+      local.lobes[0].weight = 1.0; local.lobes[0].color = vec3f(1.0);
+      c = local;
+      rd = -n;
+      inMedium = false;
+      interiorIor = 1.0;
+      subsurfaceWalk = false;
+      subsurfaceEvents = 0;
+      subsurfaceMode = 2.0;
+      subsurfaceSelective = false;
+    }
     var spatialLayers: LayeredClosure;
     var spatialOutgoingCosine = 1.0;
 ${subsurface ? `    var diffusionCount = 0u;
@@ -1745,7 +1762,7 @@ ${analyticLights ? '    analyticNee = allowDirectLighting && !specular && mx_lig
         if (subsurfaceWalk && volumeIndex == 0xffffffffu) {
           for (var index = 0u; index < c.lobeCount; index++) {
             let lobe = c.lobes[index];
-            if (lobe.kind == MX_LOBE_SUBSURFACE && lobe.weight > 0.0 && lobe.dispersion == 0.0 && lobe.ior >= 1.0) {
+            if (lobe.kind == MX_LOBE_SUBSURFACE && lobe.weight > 0.0 && lobe.dispersion == 0.0 && lobe.ior >= 1.0 && lobe.extinction.x < 2.5) {
               let density = mx_sample_davis_density(lobe.extinction.z, state);
               if (density <= 0.0) { return radiance; }
               medium.sigmaA *= density; medium.sigmaS *= density;
@@ -2157,7 +2174,10 @@ export function buildPathTraceUniform(
   d.set([scene.light.direction[0], scene.light.direction[1], scene.light.direction[2], 0], 20);
   d.set([scene.light.color[0], scene.light.color[1], scene.light.color[2], scene.light.intensity], 24);
   const env = scene.environment;
-  if (env.enabled === false) {
+  // With w == 0 the shaders read env.xyz as a constant radiance, so a textured
+  // dome of zero intensity must be packed as disabled rather than as (tint, 0).
+  const envOff = env.enabled === false || (env.hasTexture === true && (env.intensity ?? 1) <= 0);
+  if (envOff) {
     d.set([0, 0, 0, 0], 28);
   } else if (env.hasTexture) {
     const tint = env.tint ?? [1, 1, 1];
@@ -2166,11 +2186,11 @@ export function buildPathTraceUniform(
     d.set([env.radiance[0], env.radiance[1], env.radiance[2], 0], 28);
   }
   d.set([frameIndex, samplesPerFrame, width, height], 32);
-  const hasCdf = env.enabled !== false && env.hasTexture && (env.envTotalSum ?? 0) > 0 && (env.envResX ?? 0) > 0 ? 1 : 0;
+  const hasCdf = !envOff && env.hasTexture && (env.envTotalSum ?? 0) > 0 && (env.envResX ?? 0) > 0 ? 1 : 0;
   d.set([env.envResX ?? 0, env.envResY ?? 0, env.envTotalSum ?? 0, hasCdf], 36);
   // SH9 irradiance coefficients (9 RGB), one vec4 per coefficient from offset 40.
   const sh = env.sh;
-  if (sh && env.enabled !== false) {
+  if (sh && !envOff) {
     for (let k = 0; k < 9; k++) {
       d.set([sh[k * 3] ?? 0, sh[k * 3 + 1] ?? 0, sh[k * 3 + 2] ?? 0, 0], 40 + k * 4);
     }

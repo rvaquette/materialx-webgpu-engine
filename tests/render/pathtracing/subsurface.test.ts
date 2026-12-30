@@ -458,7 +458,7 @@ describe('subsurfaceMedium bridge to the volumetric integrator', () => {
   const mfp: Vec3 = [0.4, 0.4, 0.4];
 
   it('partitions extinction into scattering + absorption by the single-scatter albedo', () => {
-    const m = subsurfaceMedium(albedo, mfp, 0.1);
+    const m = subsurfaceMedium(albedo, mfp);
     const sigmaT = extinction(m);
     const expectedSigmaT = extinctionFromMeanFreePath(mfp, albedo);
     const expectedAlpha = singleScatterAlbedo(albedo);
@@ -467,7 +467,17 @@ describe('subsurfaceMedium bridge to the volumetric integrator', () => {
       expect(m.scattering[c]! / sigmaT[c]!).toBeCloseTo(expectedAlpha[c]!, 10);
       expect(m.scattering[c]! + m.absorption[c]!).toBeCloseTo(sigmaT[c]!, 10);
     }
-    expect(m.anisotropy).toBe(0.1);
+    expect(m.anisotropy).toBe(0);
+  });
+
+  it('preserves the reduced coefficients under forward scattering', () => {
+    const isotropic = subsurfaceMedium(albedo, mfp);
+    const forward = subsurfaceMedium(albedo, mfp, 0.8);
+    for (let c = 0; c < 3; c += 1) {
+      expect(forward.absorption[c]!).toBeCloseTo(isotropic.absorption[c]!, 10);
+      expect(forward.scattering[c]! * 0.2).toBeCloseTo(isotropic.scattering[c]!, 10);
+    }
+    expect(forward.anisotropy).toBe(0.8);
   });
 
   it('scatters more (higher albedo) for a brighter diffuse albedo', () => {

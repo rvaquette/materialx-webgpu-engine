@@ -36,8 +36,9 @@ def Camera "GoldenCamera" {
     float horizontalAperture = 20.955
     float verticalAperture = 20.955
     double3 xformOp:translate = (${cloud ? '13, 8, 15' : volume ? '5, 4, 5' : '4, 3, 4'})
-    float3 xformOp:rotateXYZ = (${cloud ? '-8, 41, 0' : '-20, 45, 0'})
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    float xformOp:rotateX = ${cloud ? -8 : -20}
+    float xformOp:rotateY = ${cloud ? 41 : 45}
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX", "xformOp:rotateY"]
 }
 `;
   await writeFile(join(out, `${name}.usda`), writeStageUsda([object, floor], [

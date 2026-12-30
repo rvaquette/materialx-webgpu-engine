@@ -38,6 +38,12 @@ describe('analytic converted lights', () => {
     expect([...data.slice(16, 19)]).toEqual([-0, -0, -1]);
     expect(packAnalyticLights([{ ...rect, normalize: true }])[4]).toBeCloseTo(1.25);
   });
+  it('hides a camera-invisible emitter from camera rays only', () => {
+    expect(packAnalyticLights([rect])[19]).toBe(0);
+    expect(packAnalyticLights([{ ...rect, cameraVisible: false }])[19]).toBe(1);
+    const shader = pathTraceComputeWgsl({ analyticLights: true, opaque: true });
+    expect(shader).toContain('mx_intersect_lights(ro, rd, cameraSegment && bounce == 0 && subsurfaceEvents == 0)');
+  });
   it('packs a procedural gobo for spot lights and emits the filter evaluation', () => {
     const spot: SceneLight = {
       ...rect, type: 'spot', usdType: 'SpotLight', innerAngle: 20, outerAngle: 40,
@@ -92,7 +98,7 @@ describe('analytic converted lights', () => {
     expect(shader).toContain('neeDistance = chosen.distance - 2.0 * RAY_EPS;');
     expect(shader).toContain('if (bounce >= i32(U.transport.x)) { break; }');
     expect(shader).not.toContain('mx_closure_eval(c, wo, wiLight)');
-    expect(shader).toContain('if (mx_intersect_lights(origin, direction).distance < distance)');
+    expect(shader).toContain('if (mx_intersect_lights(origin, direction, false).distance < distance)');
     expect(shader).toContain('analyticNee = false; // No analytic-light NEE');
     expect(shader.indexOf('if (!hit.hitAny && emitter.hit)')).toBeGreaterThan(shader.indexOf('mx_sample_homogeneous(medium, tMax'));
     expect(pathTraceComputeWgsl({ analyticLights: true, displayAovs: true })).toContain('if (cameraSegment) { *coverage = 1.0; }');

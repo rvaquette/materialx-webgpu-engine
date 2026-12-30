@@ -58,6 +58,7 @@ def Camera "GoldenCamera" {
     float horizontalAperture = 20.955
     float verticalAperture = 20.955
     double3 xformOp:translate = (4, 3, 4)
-    float3 xformOp:rotateXYZ = (-20, 45, 0)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    float xformOp:rotateX = -20
+    float xformOp:rotateY = 45
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX", "xformOp:rotateY"]
 }

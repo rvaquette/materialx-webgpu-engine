@@ -110,7 +110,7 @@ describe('OpenPBR thin-walled lowering', () => {
     expect(lobe(closure, 'dielectric_reflection')).toMatchObject({
       weight: 1, anisotropy: 0.45,
     });
-    expect(lobe(closure, 'burley_diffuse')?.weight).toBeCloseTo(0.56);
+    expect(lobe(closure, 'burley_diffuse')?.weight).toBeCloseTo(0.336);
     const subsurface = lobe(closure, 'subsurface');
     expect(subsurface?.weight).toBeCloseTo(0.28);
     expect(subsurface).toMatchObject({
@@ -131,6 +131,7 @@ describe('standard_surface thin-walled lowering', () => {
       weight: 0.3, thinWalled: true,
     });
     expect(lobe(closure, 'subsurface')).toBeUndefined();
+    expect(lobe(closure, 'burley_diffuse')?.weight).toBeCloseTo(0.42);
     const translucent = lobe(closure, 'translucent');
     expect(translucent?.weight).toBeCloseTo(0.28);
     expect(translucent).toMatchObject({ color: [0.7, 0.3, 0.2], thinWalled: true });

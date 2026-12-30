@@ -121,8 +121,13 @@ function opMatrix(op: XformOp, sink?: DiagnosticSink): Mat4 {
     m = scaling4(s[0] ?? 1, s[1] ?? 1, s[2] ?? 1);
   } else if (name.includes('orient')) {
     m = quaternion4(v[0] ?? 1, v[1] ?? 0, v[2] ?? 0, v[3] ?? 0);
-  } else if (name.includes('rotateXYZ') || name.includes('rotateXZY') || name.includes('rotateZYX')) {
-    m = multiply4(rotationAxis4(0, v[0] ?? 0), multiply4(rotationAxis4(1, v[1] ?? 0), rotationAxis4(2, v[2] ?? 0)));
+  } else if (/rotate[XYZ]{3}/.test(name)) {
+    // USD applies the axes in the order named; the value is always (x, y, z).
+    m = IDENTITY4;
+    for (const letter of /rotate([XYZ]{3})/.exec(name)![1]!) {
+      const axis = 'XYZ'.indexOf(letter);
+      m = multiply4(rotationAxis4(axis, v[axis] ?? 0), m);
+    }
   } else if (name.includes('rotateX')) {
     m = rotationAxis4(0, v[0] ?? 0);
   } else if (name.includes('rotateY')) {

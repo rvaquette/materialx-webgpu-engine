@@ -134,7 +134,7 @@ function lowerStandardSurface(m: Inputs): LayeredClosure {
       ...(thinWalled ? { thinWalled: true } : (transDepth > 0 ? { attenuationColor: transColor, attenuationDistance: transDepth } : {})),
     },
     { kind: 'dielectric_reflection', weight: dielectricShare * spec, color: specColor, roughness: specRough, ior, ...extras },
-    { kind: 'burley_diffuse', weight: dielectricShare * base, color: baseColor, roughness: diffRough },
+    { kind: 'burley_diffuse', weight: dielectricShare * base * (1 - sss), color: baseColor, roughness: diffRough },
     thinWalled
       ? { kind: 'translucent', weight: dielectricShare * sss, color: sssColor, roughness: 0, thinWalled: true }
       : { kind: 'subsurface', weight: dielectricShare * sss, color: sssColor, ...(sss > 0 ? { subsurfaceRadius: sssRadius, ...(sssAniso !== 0 ? { anisotropy: sssAniso } : {}) } : {}) },
@@ -181,7 +181,7 @@ function lowerOpenPbrSurface(m: Inputs): LayeredClosure {
     { kind: 'conductor', weight: metal, color: baseColor, roughness: specRough, ...extras },
     { kind: 'dielectric_transmission', weight: (1 - metal) * trans, color: transColor, roughness: specRough, ior, ...(dispersion > 0 ? { dispersion } : {}), ...(thinWalled ? { thinWalled: true } : (transDepth > 0 ? { attenuationColor: transColor, attenuationDistance: transDepth } : {})) },
     { kind: 'dielectric_reflection', weight: reflShare * specW, color: specColor, roughness: specRough, ior, ...extras },
-    { kind: 'burley_diffuse', weight: dielectricShare * baseW, color: baseColor, roughness: diffRough },
+    { kind: 'burley_diffuse', weight: dielectricShare * baseW * (1 - sss), color: baseColor, roughness: diffRough },
     { kind: 'subsurface', weight: dielectricShare * sss, color: sssColor, ...(sss > 0 ? { subsurfaceRadius: sssRadius, ...(sssAniso !== 0 ? { anisotropy: sssAniso } : {}) } : {}) },
   ];
   const slots: Slots = {};

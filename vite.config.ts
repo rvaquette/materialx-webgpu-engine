@@ -55,6 +55,8 @@ const materialxAssets = {
         const file = join(externalRoot, rel);
         if (!existsSync(file)) { next(); return; }
         res.setHeader('Content-Type', MATERIALX_MIME[extname(file)] ?? 'application/octet-stream');
+        for (const [name, value] of Object.entries(crossOriginIsolationHeaders)) res.setHeader(name, value);
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         res.end(readFileSync(file));
         return;
       }

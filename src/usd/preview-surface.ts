@@ -34,6 +34,19 @@ const SURFACE_INPUTS: ReadonlyArray<readonly [name: string, type: string]> = [
   ['normal', 'vector3'],
 ];
 
+const STANDARD_SURFACE_INPUTS: Readonly<Record<string, readonly [name: string, type: string]>> = {
+  diffuseColor: ['base_color', 'color3'],
+  emissiveColor: ['emission_color', 'color3'],
+  specularColor: ['specular_color', 'color3'],
+  metallic: ['metalness', 'float'],
+  roughness: ['specular_roughness', 'float'],
+  clearcoat: ['coat', 'float'],
+  clearcoatRoughness: ['coat_roughness', 'float'],
+  opacity: ['opacity', 'color3'],
+  ior: ['specular_IOR', 'float'],
+  normal: ['normal', 'vector3'],
+};
+
 function attrValue(prim: ScenePrim, name: string): AttributeValue | undefined {
   return prim.attributes.get(name)?.value;
 }
@@ -126,6 +139,9 @@ function lowerOne(
 
   const materialName = material.name;
   const surfaceNode = 'Surface';
+  const subsurfaceSource = readInput(shader, 'subsurface');
+  const hasSubsurface = subsurfaceSource !== undefined &&
+    (subsurfaceSource.connection !== undefined || typeof subsurfaceSource.value !== 'number' || subsurfaceSource.value > 0);
   const images = new Map<string, GeneratedNode>();
   const textureFiles: string[] = [];
   const surfaceInputs: string[] = [];
@@ -152,8 +168,12 @@ function lowerOne(
     const relFile = stripDotSlash(file);
     if (!textureFiles.includes(relFile)) textureFiles.push(relFile);
     const uvNode = ensureUv();
+    // USD "auto" decodes 8-bit colour images as sRGB; data maps stay linear.
+    const sourceColorSpace = attrString(tex, 'inputs:sourceColorSpace') ?? 'auto';
+    const isSrgb = imageType === 'color3' &&
+      (sourceColorSpace === 'sRGB' || (sourceColorSpace === 'auto' && /\.(png|jpe?g|webp)$/i.test(relFile)));
     const xml =
-      `  <image name="${xmlEscape(name)}" type="${imageType}">\n` +
+      `  <image name="${xmlEscape(name)}" type="${imageType}"${isSrgb ? ' colorspace="srgb_texture"' : ''}>\n` +
       `    <input name="file" type="filename" value="${xmlEscape(relFile)}" />\n` +
       `    <input name="texcoord" type="vector2" nodename="${uvNode}" />\n` +
       `  </image>`;
@@ -161,23 +181,54 @@ function lowerOne(
     return name;
   };
 
-  for (const [inputName, inputType] of SURFACE_INPUTS) {
-    const source = readInput(shader, inputName);
-    if (!source) continue;
+  const appendInput = (
+    inputName: string,
+    outputName: string,
+    inputType: string,
+    source: InputSource | undefined = readInput(shader, inputName),
+  ): void => {
+    if (!source) return;
     if (source.connection) {
       const tex = scene.prims.get(source.connection.nodePath);
       if (!tex || infoId(tex) !== 'UsdUVTexture') {
         emit('info', `UsdPreviewSurface ${shader.path}.${inputName} drives unsupported node; skipped`);
-        continue;
+        return;
       }
       const nodeName = emitImage(tex, source.connection.output, inputType);
       if (nodeName) {
-        surfaceInputs.push(`    <input name="${inputName}" type="${inputType}" nodename="${xmlEscape(nodeName)}" />`);
+        surfaceInputs.push(`    <input name="${outputName}" type="${inputType}" nodename="${xmlEscape(nodeName)}" />`);
       }
     } else if (source.value !== undefined) {
+      const value = hasSubsurface && inputName === 'opacity' && typeof source.value === 'number'
+        ? [source.value, source.value, source.value] : source.value;
       surfaceInputs.push(
-        `    <input name="${inputName}" type="${inputType}" value="${xmlEscape(formatValue(source.value, inputType))}" />`,
+        `    <input name="${outputName}" type="${inputType}" value="${xmlEscape(formatValue(value, inputType))}" />`,
       );
+    }
+  };
+
+  for (const [inputName, inputType] of SURFACE_INPUTS) {
+    const [outputName, outputType] = hasSubsurface
+      ? STANDARD_SURFACE_INPUTS[inputName] ?? [inputName, inputType]
+      : [inputName, inputType];
+    appendInput(inputName, outputName, outputType);
+  }
+
+  if (hasSubsurface) {
+    surfaceInputs.push('    <input name="base" type="float" value="1" />');
+    appendInput('specular', 'specular', 'float');
+    const diffuseColor = readInput(shader, 'diffuseColor');
+    appendInput('subsurface', 'subsurface', 'float');
+    appendInput('subsurface_color', 'subsurface_color', 'color3',
+      readInput(shader, 'subsurface_color') ?? diffuseColor);
+    appendInput('subsurface_radius', 'subsurface_radius', 'color3');
+    appendInput('subsurface_scale', 'subsurface_scale', 'float');
+    appendInput('subsurface_anisotropy', 'subsurface_anisotropy', 'float');
+    if (readInput(shader, 'emissiveColor')) {
+      surfaceInputs.push('    <input name="emission" type="float" value="1" />');
+    }
+    if (readInput(shader, 'subsurface_ior')) {
+      emit('warning', `UsdPreviewSurface ${shader.path} has subsurface_ior, which is preserved in USD but not used by standard_surface.`);
     }
   }
 
@@ -190,10 +241,10 @@ function lowerOne(
     `<materialx version="1.38" colorspace="lin_rec709">\n` +
     (uvXml ? uvXml + '\n' : '') +
     (imageXml ? imageXml + '\n' : '') +
-    `  <UsdPreviewSurface name="${surfaceNode}" type="surfaceshader">\n` +
+    `  <${hasSubsurface ? 'standard_surface' : 'UsdPreviewSurface'} name="${surfaceNode}" type="surfaceshader">\n` +
     surfaceInputs.join('\n') +
     (surfaceInputs.length ? '\n' : '') +
-    `  </UsdPreviewSurface>\n` +
+    `  </${hasSubsurface ? 'standard_surface' : 'UsdPreviewSurface'}>\n` +
     `  <surfacematerial name="${xmlEscape(materialName)}" type="material">\n` +
     `    <input name="surfaceshader" type="surfaceshader" nodename="${surfaceNode}" />\n` +
     `  </surfacematerial>\n` +

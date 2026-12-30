@@ -229,6 +229,8 @@ describe('emitLayeredSurface (T055d)', () => {
       expect(compute.features?.lobeKinds).toContain(7);
       expect(compute.features?.spatialSubsurface).toBe(false);
       expect(compute.fnCode).toContain('mx_family_sss_medium(');
+      // Untinted IOR-1 entry and diffuse exit, so color is not applied again at the boundary.
+      expect(compute.fnCode).toMatch(/MX_LOBE_SUBSURFACE, .*, 1\.0, vec3f\(3\.0, 0\.0, 0\.0\), /);
       expect(compute.fnCode).toContain('c.hasInterior = select(0u, 1u,');
       expect(compute.fnCode).toContain(radius);
       expect(compute.preludes.join('\n')).toContain('fn mx_family_sss_medium');
