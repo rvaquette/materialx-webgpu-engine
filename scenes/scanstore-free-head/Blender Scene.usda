@@ -152,10 +152,10 @@ over "root"
     {
         custom bool pathtracer:cameraVisible = 0
         color3f inputs:color = (1, 0.93, 0.85)
-        float inputs:intensity = 60
+        float inputs:intensity = 750
         bool inputs:normalize = 1
-        float inputs:width = 8
-        float inputs:height = 8
+        float inputs:width = 17.12
+        float inputs:height = 17.12
         double3 xformOp:translate = (17, 16, 23)
         float3 xformOp:rotateXYZ = (90, 0, 159)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
@@ -164,10 +164,10 @@ over "root"
     {
         custom bool pathtracer:cameraVisible = 0
         color3f inputs:color = (1, 0.93, 0.85)
-        float inputs:intensity = 60
+        float inputs:intensity = 750
         bool inputs:normalize = 1
-        float inputs:width = 8
-        float inputs:height = 8
+        float inputs:width = 17.12
+        float inputs:height = 17.12
         double3 xformOp:translate = (-17, 16, 23)
         float3 xformOp:rotateXYZ = (90, 0, 201)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
