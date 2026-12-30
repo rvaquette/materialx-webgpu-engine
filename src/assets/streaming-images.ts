@@ -83,9 +83,16 @@ export class StreamingImages {
     for (let i = 0; i < Math.min(concurrency, queue.length); i++) this.#jobs.push(worker());
   }
 
-  /** Resolves when every prefetched file has been attempted. */
+  /**
+   * Resolves when every prefetched file has been attempted. Repeated calls must all wait:
+   * a caller racing this against a timer would otherwise spin without yielding to the decodes.
+   */
   async settled(): Promise<void> {
-    while (this.#jobs.length) await Promise.all(this.#jobs.splice(0));
+    let waited = -1;
+    while (this.#jobs.length > waited) {
+      waited = this.#jobs.length;
+      await Promise.all(this.#jobs);
+    }
   }
 
   /** A provider frozen on the images decoded so far, at most `maxSize` pixels per side. */

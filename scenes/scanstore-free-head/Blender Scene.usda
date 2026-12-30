@@ -5,87 +5,125 @@
     ]
 )
 
+# Textures/reduced-2048 holds 2048 px copies of the 4K/8K maps, which need about 3 GB
+# of GPU memory at full size. The originals stay in Textures/.
 over "root"
 {
+    # The Blender export is Z-up; the engine is Y-up.
+    float xformOp:rotateX = -90
+    uniform token[] xformOpOrder = ["xformOp:rotateX"]
+
+    # The viewer opens on the first camera: skip the lip close-up so it opens on Full_Shot.
+    over "Mouth_Shot" (
+        active = false
+    )
+    {
+    }
+
     over "_materials"
     {
         over "Realtime_Eyeball_Left"
         {
             over "Image_Texture"
             {
-                asset inputs:file = @./Textures/Eyes_Balls_Diffuse.jpg@
+                asset inputs:file = @./Textures/baked/Eyes_BaseColor.jpg@
             }
             over "Image_Texture_004"
             {
-                asset inputs:file = @./Textures/Eyes_Balls_Roughness.jpg@
+                asset inputs:file = @./Textures/reduced-2048/Eyes_Balls_Roughness.jpg@
             }
             over "Image_Texture_001"
             {
-                asset inputs:file = @./Textures/Eyes_Balls_Normals.jpg@
+                asset inputs:file = @./Textures/reduced-2048/Eyes_Balls_Normals.jpg@
             }
             over "Image_Texture_003"
             {
-                asset inputs:file = @./Textures/Eyes_Balls_Spec.jpg@
+                asset inputs:file = @./Textures/reduced-2048/Eyes_Balls_Spec.jpg@
             }
         }
         over "Teeth"
         {
             over "Image_Texture"
             {
-                asset inputs:file = @./Textures/Teeth_diffuse.jpg@
+                asset inputs:file = @./Textures/baked/Teeth_BaseColor.jpg@
             }
             over "Image_Texture_001"
             {
-                asset inputs:file = @./Textures/Teeth_Normal.jpg@
+                asset inputs:file = @./Textures/reduced-2048/Teeth_Normal.jpg@
             }
         }
         over "Tongue"
         {
             over "Image_Texture"
             {
-                asset inputs:file = @./Textures/Tongue_Diffuse.jpg@
+                asset inputs:file = @./Textures/baked/Tongue_BaseColor.jpg@
             }
             over "Image_Texture_001"
             {
-                asset inputs:file = @./Textures/Tongue_Normal.jpg@
+                asset inputs:file = @./Textures/reduced-2048/Tongue_Normal.jpg@
             }
         }
         over "Material_001"
         {
+            # The export wired the grey scatter map as skin colour and dropped Blender's mix and
+            # curve nodes; Textures/baked holds their results baked from the source .blend.
+            over "Principled_BSDF"
+            {
+                custom float inputs:subsurface = 1
+                custom color3f inputs:subsurface_radius = (1, 0.2, 0.1)
+                # Blender uses 0.26; halved because the engine widens the radius.
+                custom float inputs:subsurface_scale = 0.13
+            }
             over "Image_Texture_004"
             {
-                asset inputs:file = @./Textures/Face_Scatter map.jpg@
+                asset inputs:file = @./Textures/baked/Face_BaseColor.jpg@
+                token inputs:sourceColorSpace = "sRGB"
             }
             over "Image_Texture_002"
             {
-                asset inputs:file = @./Textures/Face_Roughness.jpg@
+                asset inputs:file = @./Textures/baked/Face_Roughness.jpg@
             }
             over "Image_Texture_003"
             {
-                asset inputs:file = @./Textures/Face_Normal.jpg@
+                asset inputs:file = @./Textures/reduced-2048/Face_Normal.jpg@
             }
             over "Image_Texture"
             {
-                asset inputs:file = @./Textures/Face_Specular.jpg@
+                asset inputs:file = @./Textures/baked/Face_Specular.jpg@
             }
         }
-        over "Eye_Wet"
+        # The export lost the eye shells' alpha, so they hid the eyeballs.
+        def Material "EyeLens" (
+            prepend references = @./eye_shells.mtlx@</MaterialX/Materials/EyeLens>
+        )
         {
-            over "Image_Texture"
-            {
-                asset inputs:file = @./Textures/Eye_Wet.jpg@
-            }
         }
-        over "Lens_Left"
+        def Material "EyeWet" (
+            prepend references = @./eye_shells.mtlx@</MaterialX/Materials/EyeWet>
+        )
         {
-            over "Image_Texture"
-            {
-                asset inputs:file = @./Textures/Lens_Normal.jpg@
-            }
         }
+    }
+    over "Lens_Left"
+    {
+        rel material:binding = </root/_materials/EyeLens>
+    }
+    over "Lens_Right"
+    {
+        rel material:binding = </root/_materials/EyeLens>
+    }
+    over "Eye_Wet"
+    {
+        rel material:binding = </root/_materials/EyeWet>
+    }
+    over "Point"
+    {
+        # Blender hides the lamp from camera rays.
+        custom bool pathtracer:cameraVisible = 0
     }
     over "env_light"
     {
+        float inputs:intensity = 0.6
         asset inputs:texture:file = @./Textures/HDRI.exr@
     }
 }

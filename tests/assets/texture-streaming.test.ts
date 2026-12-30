@@ -61,6 +61,21 @@ describe('StreamingImages', () => {
     expect((done.decode('skin.<UDIM>.png') as DecodedPixelImage).udim!.every(layer => layer.image === tile)).toBe(true);
   });
 
+  it('keeps every settled() call waiting while files are pending', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const streaming = new StreamingImages({ decode: async () => { await gate; return undefined; } });
+    streaming.prefetch(['a.png']);
+    void streaming.settled();
+    let settled = false;
+    const second = streaming.settled().then(() => { settled = true; });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    release();
+    await second;
+    expect(streaming.progress.pending).toBe(0);
+  });
+
   it('uploads placeholders as grey colour or a flat normal', () => {
     const image = streamingPlaceholder();
     expect([...placeholderPixels(image, 'rgba8unorm-srgb')]).toEqual([128, 128, 128, 255]);

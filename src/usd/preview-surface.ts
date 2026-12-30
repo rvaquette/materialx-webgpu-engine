@@ -194,11 +194,22 @@ function lowerOne(
         emit('info', `UsdPreviewSurface ${shader.path}.${inputName} drives unsupported node; skipped`);
         return;
       }
-      const nodeName = emitImage(tex, source.connection.output, inputType);
+      let nodeName = emitImage(tex, source.connection.output, inputType);
+      // standard_surface takes a shading normal, not the tangent-space texel.
+      if (nodeName && hasSubsurface && inputName === 'normal') {
+        const mapName = `${nodeName}_normalmap`;
+        images.set(mapName, {
+          name: mapName,
+          xml: `  <normalmap name="${xmlEscape(mapName)}" type="vector3">\n` +
+            `    <input name="in" type="vector3" nodename="${xmlEscape(nodeName)}" />\n` +
+            `  </normalmap>`,
+        });
+        nodeName = mapName;
+      }
       if (nodeName) {
         surfaceInputs.push(`    <input name="${outputName}" type="${inputType}" nodename="${xmlEscape(nodeName)}" />`);
       }
-    } else if (source.value !== undefined) {
+    } else if (source.value !== undefined && !(hasSubsurface && inputName === 'normal')) {
       const value = hasSubsurface && inputName === 'opacity' && typeof source.value === 'number'
         ? [source.value, source.value, source.value] : source.value;
       surfaceInputs.push(

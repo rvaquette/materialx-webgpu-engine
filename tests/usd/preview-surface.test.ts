@@ -89,7 +89,30 @@ def Xform "root" {
     expect(skin.xml).toContain('<input name="subsurface_anisotropy" type="float" value="0.8" />');
     expect(skin.xml).toContain('<input name="specular" type="float" value="0.35" />');
     expect(diagnostics).toEqual([
-      'UsdPreviewSurface /root/_materials/Skin/Principled_BSDF has subsurface_ior, which is preserved in USD but not used by standard_surface.',
-    ]);
+  });
+
+  it('decodes a subsurface material normal texture through a normalmap node', async () => {
+    const usda = `#usda 1.0
+def Scope "_materials" {
+  def Material "Skin" {
+    token outputs:surface.connect = </_materials/Skin/Surface.outputs:surface>
+    def Shader "Surface" {
+      uniform token info:id = "UsdPreviewSurface"
+      custom float inputs:subsurface = 1
+      normal3f inputs:normal.connect = </_materials/Skin/Normal.outputs:rgb>
+      token outputs:surface
+    }
+    def Shader "Normal" {
+      uniform token info:id = "UsdUVTexture"
+      asset inputs:file = @normal.png@
+      float3 outputs:rgb
+    }
+  }
+}`;
+    const scene = await importUsdStage('skin.usda', { reader: { read: async () => usda } });
+    const skin = lowerPreviewSurfaceMaterials(scene, () => {})[0]!;
+
+    expect(skin.xml).toContain('<normalmap name="img_0_Normal_normalmap" type="vector3">');
+    expect(skin.xml).toContain('<input name="normal" type="vector3" nodename="img_0_Normal_normalmap" />');
   });
 });
