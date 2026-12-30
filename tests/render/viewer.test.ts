@@ -1462,6 +1462,22 @@ describe('interactive viewer resource lifecycle', () => {
     expect(() => viewer.turntable('light', '/missing')).toThrow();
   });
 
+  it('switches a light off and back on without losing its override', async () => {
+    const light: SceneLight = {
+      path: '/Key', type: 'sphere', usdType: 'SphereLight', color: [1, 1, 1],
+      intensity: 1, exposure: 0, normalize: false, transform: translation4(1, 0, 0),
+    };
+    const { viewer } = await setup(false, true, 'raster', true, {}, [light]);
+    viewer.setLight('/Key', { intensity: 7 });
+    viewer.setLightEnabled('/Key', false);
+    expect(viewer.lightEnabled('/Key')).toBe(false);
+    expect(viewer.sceneLights[0]!.intensity).toBe(7);
+    expect(viewer.snapshotState().scene?.disabledLights).toEqual(new Set(['/Key']));
+    viewer.setLightEnabled('/Key', true);
+    expect(viewer.lightEnabled('/Key')).toBe(true);
+    expect(() => viewer.setLightEnabled('/missing', false)).toThrow('Unknown light');
+  });
+
   it('restores the original light override after orbiting', async () => {
     const light: SceneLight = {
       path: '/Key', type: 'sphere', usdType: 'SphereLight', color: [1, 1, 1],

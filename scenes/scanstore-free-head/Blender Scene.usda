@@ -5,8 +5,9 @@
     ]
 )
 
-# Textures/reduced-2048 holds 2048 px copies of the 4K/8K maps, which need about 3 GB
-# of GPU memory at full size. The originals stay in Textures/.
+# Materials are rebuilt in head.mtlx. Textures/2048 holds every original texture resized
+# to 2048 px (the 4K/8K originals need about 3 GB of GPU memory); Textures/baked holds
+# Blender's colour mix and curve nodes baked from the source .blend.
 over "root"
 {
     # The Blender export is Z-up; the engine is Y-up.
@@ -22,87 +23,106 @@ over "root"
 
     over "_materials"
     {
-        over "Realtime_Eyeball_Left"
+        over "Material_001" (
+            active = false
+        )
         {
-            over "Image_Texture"
-            {
-                asset inputs:file = @./Textures/baked/Eyes_BaseColor.jpg@
-            }
-            over "Image_Texture_004"
-            {
-                asset inputs:file = @./Textures/reduced-2048/Eyes_Balls_Roughness.jpg@
-            }
-            over "Image_Texture_001"
-            {
-                asset inputs:file = @./Textures/reduced-2048/Eyes_Balls_Normals.jpg@
-            }
-            over "Image_Texture_003"
-            {
-                asset inputs:file = @./Textures/reduced-2048/Eyes_Balls_Spec.jpg@
-            }
         }
-        over "Teeth"
+        over "Realtime_Eyeball_Left" (
+            active = false
+        )
         {
-            over "Image_Texture"
-            {
-                asset inputs:file = @./Textures/baked/Teeth_BaseColor.jpg@
-            }
-            over "Image_Texture_001"
-            {
-                asset inputs:file = @./Textures/reduced-2048/Teeth_Normal.jpg@
-            }
         }
-        over "Tongue"
+        over "Teeth" (
+            active = false
+        )
         {
-            over "Image_Texture"
-            {
-                asset inputs:file = @./Textures/baked/Tongue_BaseColor.jpg@
-            }
-            over "Image_Texture_001"
-            {
-                asset inputs:file = @./Textures/reduced-2048/Tongue_Normal.jpg@
-            }
         }
-        over "Material_001"
+        over "Tongue" (
+            active = false
+        )
         {
-            # The export wired the grey scatter map as skin colour and dropped Blender's mix and
-            # curve nodes; Textures/baked holds their results baked from the source .blend.
-            over "Principled_BSDF"
-            {
-                custom float inputs:subsurface = 1
-                custom color3f inputs:subsurface_radius = (1, 0.2, 0.1)
-                # Blender uses 0.26; halved because the engine widens the radius.
-                custom float inputs:subsurface_scale = 0.13
-            }
-            over "Image_Texture_004"
-            {
-                asset inputs:file = @./Textures/baked/Face_BaseColor.jpg@
-                token inputs:sourceColorSpace = "sRGB"
-            }
-            over "Image_Texture_002"
-            {
-                asset inputs:file = @./Textures/baked/Face_Roughness.jpg@
-            }
-            over "Image_Texture_003"
-            {
-                asset inputs:file = @./Textures/reduced-2048/Face_Normal.jpg@
-            }
-            over "Image_Texture"
-            {
-                asset inputs:file = @./Textures/baked/Face_Specular.jpg@
-            }
         }
-        # The export lost the eye shells' alpha, so they hid the eyeballs.
+        over "Brows" (
+            active = false
+        )
+        {
+        }
+        over "Lens_Left" (
+            active = false
+        )
+        {
+        }
+        over "Eye_Wet" (
+            active = false
+        )
+        {
+        }
+
+        def Material "Skin" (
+            prepend references = @./head.mtlx@</MaterialX/Materials/Skin>
+        )
+        {
+        }
+        def Material "Eyeball" (
+            prepend references = @./head.mtlx@</MaterialX/Materials/Eyeball>
+        )
+        {
+        }
+        def Material "ToothEnamel" (
+            prepend references = @./head.mtlx@</MaterialX/Materials/ToothEnamel>
+        )
+        {
+        }
+        def Material "TongueSkin" (
+            prepend references = @./head.mtlx@</MaterialX/Materials/TongueSkin>
+        )
+        {
+        }
+        def Material "BrowHair" (
+            prepend references = @./head.mtlx@</MaterialX/Materials/BrowHair>
+        )
+        {
+        }
         def Material "EyeLens" (
-            prepend references = @./eye_shells.mtlx@</MaterialX/Materials/EyeLens>
+            prepend references = @./head.mtlx@</MaterialX/Materials/EyeLens>
         )
         {
         }
         def Material "EyeWet" (
-            prepend references = @./eye_shells.mtlx@</MaterialX/Materials/EyeWet>
+            prepend references = @./head.mtlx@</MaterialX/Materials/EyeWet>
         )
         {
         }
+    }
+
+    over "Head"
+    {
+        rel material:binding = </root/_materials/Skin>
+    }
+    over "Realtime_Eyeball_Left"
+    {
+        rel material:binding = </root/_materials/Eyeball>
+    }
+    over "Realtime_Eyeball_Right"
+    {
+        rel material:binding = </root/_materials/Eyeball>
+    }
+    over "Teeth"
+    {
+        rel material:binding = </root/_materials/ToothEnamel>
+    }
+    over "Tongue"
+    {
+        rel material:binding = </root/_materials/TongueSkin>
+    }
+    over "Brows"
+    {
+        rel material:binding = </root/_materials/BrowHair>
+    }
+    over "Lashes"
+    {
+        rel material:binding = </root/_materials/BrowHair>
     }
     over "Lens_Left"
     {
@@ -125,5 +145,31 @@ over "root"
     {
         float inputs:intensity = 0.6
         asset inputs:texture:file = @./Textures/HDRI.exr@
+    }
+
+    # Not in the .blend: warm rim lights behind each ear to judge subsurface transmission.
+    def RectLight "BackLight_Right"
+    {
+        custom bool pathtracer:cameraVisible = 0
+        color3f inputs:color = (1, 0.93, 0.85)
+        float inputs:intensity = 60
+        bool inputs:normalize = 1
+        float inputs:width = 8
+        float inputs:height = 8
+        double3 xformOp:translate = (17, 16, 23)
+        float3 xformOp:rotateXYZ = (90, 0, 159)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+    def RectLight "BackLight_Left"
+    {
+        custom bool pathtracer:cameraVisible = 0
+        color3f inputs:color = (1, 0.93, 0.85)
+        float inputs:intensity = 60
+        bool inputs:normalize = 1
+        float inputs:width = 8
+        float inputs:height = 8
+        double3 xformOp:translate = (-17, 16, 23)
+        float3 xformOp:rotateXYZ = (90, 0, 201)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
     }
 }

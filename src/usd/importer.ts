@@ -689,6 +689,7 @@ interface MutablePrim {
   specifier: PrimSpecifier;
   typeName?: string;
   kind?: string;
+  active?: boolean;
   apiSchemas: string[];
   inherits: string[];
   references: PrimReference[];
@@ -820,6 +821,8 @@ class Composer {
     // First (strongest) writer wins for scalar facts.
     if (prim.typeName === undefined && spec.typeName !== undefined) prim.typeName = spec.typeName;
     if (prim.kind === undefined && spec.kind !== undefined) prim.kind = spec.kind;
+    const active = spec.metadata.get('active');
+    if (prim.active === undefined && active?.k === 'bool') prim.active = active.v;
 
     for (const s of spec.apiSchemas) if (!prim.apiSchemas.includes(s)) prim.apiSchemas.push(s);
     for (const s of spec.inherits) if (!prim.inherits.includes(s)) prim.inherits.push(s);
@@ -1195,11 +1198,20 @@ export async function importUsdStage(entryUri: string, options: UsdImportOptions
     }
   }
 
+  // USD removes a deactivated prim and its whole subtree from the stage.
+  const { prims, roots, materials } = tree.composition;
+  const inactive = [...prims.values()].filter(prim => prim.active === false).map(prim => prim.path);
+  const removed = (path: string): boolean => inactive.some(top => path === top || path.startsWith(`${top}/`));
+  for (const [path, prim] of prims) {
+    if (removed(path)) prims.delete(path);
+    else if (prim.children.some(removed)) prims.set(path, { ...prim, children: prim.children.filter(child => !removed(child)) });
+  }
+
   return {
     entry: entryUri,
     stage,
-    prims: tree.composition.prims,
-    roots: tree.composition.roots,
-    materials: tree.composition.materials,
+    prims,
+    roots: roots.filter(root => !removed(root)),
+    materials: materials.filter(material => !removed(material.primPath)),
   };
 }

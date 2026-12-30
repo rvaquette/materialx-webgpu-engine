@@ -220,6 +220,7 @@ export interface ViewerSnapshot {
     readonly transforms: ReadonlyMap<string, Mat4>;
     readonly visibility: ReadonlyMap<string, boolean>;
     readonly lights: ReadonlyMap<string, LightChanges>;
+    readonly disabledLights?: ReadonlySet<string>;
     readonly parameters: ReadonlyMap<string, ReadonlyMap<string, readonly number[]>>;
   };
   readonly settings: {
@@ -455,6 +456,7 @@ export class InteractiveViewer {
   #transformOverrides = new Map<string, Mat4>();
   #visibilityOverrides = new Map<string, boolean>();
   #lightOverrides = new Map<string, LightChanges>();
+  #disabledLights = new Set<string>();
   #sceneCameraKey: string | undefined;
   #keepDynamicOverrides = false;
 
@@ -687,7 +689,7 @@ export class InteractiveViewer {
         entry: this.#sceneEntry, overrides: new Map(this.#materialOverrides), options: this.#loadOptions,
         compiledOverrides: new Map(this.#compiledOverrides), time: this.#time, orbit: this.#orbit,
         transforms: new Map(this.#transformOverrides), visibility: new Map(this.#visibilityOverrides),
-        lights: new Map(this.#lightOverrides), parameters,
+        lights: new Map(this.#lightOverrides), disabledLights: new Set(this.#disabledLights), parameters,
       } } : {}),
       settings: {
         backend: this.#backend, rasterQuality: this.#rasterQuality, depth: this.#pathTracingDepthOverride,
@@ -787,6 +789,7 @@ export class InteractiveViewer {
       this.#transformOverrides = new Map(scene.transforms);
       this.#visibilityOverrides = new Map(scene.visibility);
       this.#lightOverrides = new Map(scene.lights);
+      this.#disabledLights = new Set(scene.disabledLights);
       this.#keepDynamicOverrides = true;
       try {
         await this.load(scene.entry, scene.overrides, true, { ...scene.options, time: scene.time });
@@ -1139,10 +1142,7 @@ export class InteractiveViewer {
       if (visible) hidden.delete(object);
       else hidden.add(object);
     }
-    const lights = (animated?.lights ?? loaded.lights).map(light => {
-      const changes = this.#lightOverrides.get(light.path);
-      return changes ? { ...light, ...changes } : light;
-    });
+    const lights = (animated?.lights ?? loaded.lights).map(light => this.#lightState(light));
     const capture = async (material: MaterialResource): Promise<RgbaCapture> => {
       check();
       const materials = new Map(source.materials).set(key, material);
@@ -2013,6 +2013,7 @@ export class InteractiveViewer {
       this.#transformOverrides.clear();
       this.#visibilityOverrides.clear();
       this.#lightOverrides.clear();
+      this.#disabledLights.clear();
     }
     this.#time = loaded.animation?.time ?? 0;
     await render.setEnvironmentShader(this.#environmentShader, this.#time);
@@ -2541,6 +2542,7 @@ export class InteractiveViewer {
       this.#transformOverrides.delete(edit.path);
       this.#visibilityOverrides.delete(edit.path);
       this.#lightOverrides.delete(edit.path);
+      this.#disabledLights.delete(edit.path);
       this.#materialOverrides.delete(edit.path);
     }
     loaded.mtlx.documents?.delete();
@@ -2588,6 +2590,25 @@ export class InteractiveViewer {
         if (target === 'object') this.#scheduleCameraAdaptiveSubdivision();
       },
     };
+  }
+
+  /** Switches an analytic light off or back on without losing its values or overrides. */
+  setLightEnabled(path: string, enabled: boolean): void {
+    const light = this.#loaded?.lights.find(candidate => candidate.path === path);
+    if (!light) throw new Error(`Unknown light: ${path}`);
+    if (light.type === 'dome') throw new Error('Use setEnvironmentEnabled for the dome light.');
+    if (enabled === !this.#disabledLights.has(path)) return;
+    if (enabled) this.#disabledLights.delete(path);
+    else this.#disabledLights.add(path);
+    this.#applyDynamicState(false);
+  }
+
+  lightEnabled(path: string): boolean { return !this.#disabledLights.has(path); }
+
+  #lightState(light: SceneLight): SceneLight {
+    const changes = this.#lightOverrides.get(light.path);
+    const changed = changes ? { ...light, ...changes } : light;
+    return this.#disabledLights.has(light.path) ? { ...changed, intensity: 0 } : changed;
   }
 
   /** Changes a light; omit the changes to restore the scene's values. */
@@ -2834,10 +2855,7 @@ export class InteractiveViewer {
     if (this.#particleTime === this.#time) {
       for (const id of this.#particleState.hidden) hidden.add(id);
     }
-    const lights = (state?.lights ?? loaded.lights).map(light => {
-      const changes = this.#lightOverrides.get(light.path);
-      return changes ? { ...light, ...changes } : light;
-    });
+    const lights = (state?.lights ?? loaded.lights).map(light => this.#lightState(light));
     const camera = state?.camera;
     const cameraKey = camera ? sceneCameraKey(camera) : undefined;
     const cameraChanged = camera !== undefined && cameraKey !== this.#sceneCameraKey;

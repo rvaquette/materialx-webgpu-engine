@@ -343,6 +343,7 @@ async function main(): Promise<void> {
   setIconButton(viewSceneScript, 'code', 'Scene script', 'Scene script');
   setIconButton(viewSaveCamera, 'camera', 'Save camera for this scene', 'Save camera');
   setIconButton(viewLoadCamera, 'upload', 'Load saved camera for this scene', 'Load camera');
+  setIconButton(required(viewContainer.querySelector<HTMLButtonElement>('#view-lights')), 'bulb', 'Switch lights on or off', 'Lights');
   setIconButton(viewMaterialGraph, 'graph', 'Selected material graph', 'Material graph');
   setIconButton(viewMaterialScript, 'code', 'Selected material script', 'Material script');
   setIconButton(viewSizeToggle, 'minimize', 'Actual size (1:1)', 'Actual size');
@@ -1115,6 +1116,31 @@ async function main(): Promise<void> {
     });
     refreshCameraControls();
   }
+  const viewLightsPopover = required(viewContainer.querySelector<HTMLElement>('#view-lights-popover'));
+  const refreshLightsPopover = (): void => {
+    const toggle = (name: string, checked: boolean, read: () => boolean, apply: (enabled: boolean) => void): HTMLElement => {
+      const label = document.createElement('label');
+      label.style.cssText = 'display:flex;gap:8px;align-items:center;min-height:32px';
+      const input = Object.assign(document.createElement('input'), { type: 'checkbox', checked });
+      input.addEventListener('change', () => {
+        const enabled = input.checked;
+        void operation('Lumière :', () => recordHistory('Lumière', read, apply, () => apply(enabled)))
+          .finally(refreshLightsPopover);
+      });
+      label.append(input, name);
+      return label;
+    };
+    const lights = viewer.lights.filter(light => light.type !== 'dome').map(({ path }) => toggle(
+      path.split('/').pop() ?? path, viewer.lightEnabled(path),
+      () => viewer.lightEnabled(path), enabled => viewer.setLightEnabled(path, enabled)));
+    const environment = toggle('Environment (HDRI / sky)', viewer.environmentEnabled, () => viewer.environmentEnabled,
+      enabled => { viewer.setEnvironmentEnabled(enabled); state.environmentEnabled = enabled; });
+    viewLightsPopover.replaceChildren(Object.assign(document.createElement('h3'), { textContent: 'Lights' }),
+      ...lights, environment);
+  };
+  viewLightsPopover.addEventListener('beforetoggle', event => {
+    if ((event as ToggleEvent).newState === 'open') refreshLightsPopover();
+  });
   viewSaveCamera.addEventListener('click', () => {
     try {
       if (operationBusy || deviceLost || !activeSceneCameraKey) throw new Error('Aucune scène disponible.');

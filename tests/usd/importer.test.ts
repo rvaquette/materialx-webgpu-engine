@@ -18,6 +18,34 @@ function collect(): { sink: (d: Diagnostic) => void; messages: Diagnostic[] } {
 }
 
 describe('importUsdStage', () => {
+  it('removes prims deactivated by a stronger layer, with their subtree', async () => {
+    const layers = {
+      'stage.usda': `#usda 1.0
+(
+    subLayers = [@base.usda@]
+)
+over "World" {
+    over "Old" (
+        active = false
+    )
+    {
+    }
+}
+`,
+      'base.usda': `#usda 1.0
+def Xform "World" {
+    def Xform "Old" {
+        def Camera "Cam" {}
+    }
+    def Camera "Kept" {}
+}
+`,
+    };
+    const asset = await importUsdStage('stage.usda', { reader: reader(layers) });
+    expect([...asset.prims.keys()]).toEqual(['/World', '/World/Kept']);
+    expect(asset.prims.get('/World')!.children).toEqual(['/World/Kept']);
+  });
+
   it('composes subLayers in strength order with overs', async () => {
     const layers = {
       'stage.usda': `#usda 1.0

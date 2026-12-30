@@ -89,6 +89,8 @@ def Xform "root" {
     expect(skin.xml).toContain('<input name="subsurface_anisotropy" type="float" value="0.8" />');
     expect(skin.xml).toContain('<input name="specular" type="float" value="0.35" />');
     expect(diagnostics).toEqual([
+      'UsdPreviewSurface /root/_materials/Skin/Principled_BSDF has subsurface_ior, which is preserved in USD but not used by standard_surface.',
+    ]);
   });
 
   it('decodes a subsurface material normal texture through a normalmap node', async () => {

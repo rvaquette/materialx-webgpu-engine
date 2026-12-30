@@ -1,0 +1,262 @@
+<?xml version="1.0"?>
+<!--
+  Head materials from the vendor look-dev (Marmoset/Marmoset4_Scene.tbscene) for skin, eyes,
+  lens, wet film and brows; teeth and tongue (untextured there) follow the source .blend.
+  Marmoset specular maps are F0 (specular_color = F0 / 0.04 with IOR 1.5).
+  Scene units are centimetres. Subsurface scales are half of the reference radius because the
+  engine widens it.
+-->
+<materialx version="1.39" colorspace="lin_rec709">
+  <texcoord name="uv" type="vector2" />
+
+  <!-- Skin -->
+  <image name="face_albedo" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/2048/Face_Albedo.jpg" />
+  </image>
+  <image name="face_roughness" type="float">
+    <input name="file" type="filename" value="Textures/2048/Face_Roughness.jpg" />
+  </image>
+  <image name="face_specular_map" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/2048/Face_Specular.jpg" />
+  </image>
+  <!-- F0 = map * 0.699 -->
+  <multiply name="face_specular_color" type="color3">
+    <input name="in1" type="color3" nodename="face_specular_map" />
+    <input name="in2" type="float" value="17.478" />
+  </multiply>
+  <!-- Detail normal: pore map tiled 120 times, weighted by the details mask. -->
+  <multiply name="micro_uv" type="vector2">
+    <input name="in1" type="vector2" nodename="uv" />
+    <input name="in2" type="vector2" value="120, 120" />
+  </multiply>
+  <image name="micro_normal_image" type="vector3">
+    <input name="file" type="filename" value="Textures/2048/Face_Micro_Normal.jpg" />
+    <input name="texcoord" type="vector2" nodename="micro_uv" />
+  </image>
+  <image name="face_details_mask" type="float">
+    <input name="file" type="filename" value="Textures/2048/Face_Details_Mask.jpg" />
+  </image>
+  <image name="face_normal_image" type="vector3">
+    <input name="file" type="filename" value="Textures/2048/Face_Normal.jpg" />
+  </image>
+  <multiply name="micro_scaled" type="vector3">
+    <input name="in1" type="vector3" nodename="micro_normal_image" />
+    <input name="in2" type="vector3" value="2, 2, 0" />
+  </multiply>
+  <subtract name="micro_signed" type="vector3">
+    <input name="in1" type="vector3" nodename="micro_scaled" />
+    <input name="in2" type="vector3" value="1, 1, 0" />
+  </subtract>
+  <multiply name="micro_weighted" type="vector3">
+    <input name="in1" type="vector3" nodename="micro_signed" />
+    <input name="in2" type="float" nodename="face_details_mask" />
+  </multiply>
+  <!-- UDN blend, kept in [0, 1] encoding for the normalmap node. -->
+  <multiply name="micro_offset" type="vector3">
+    <input name="in1" type="vector3" nodename="micro_weighted" />
+    <input name="in2" type="float" value="0.5" />
+  </multiply>
+  <add name="skin_normal_vector" type="vector3">
+    <input name="in1" type="vector3" nodename="face_normal_image" />
+    <input name="in2" type="vector3" nodename="micro_offset" />
+  </add>
+  <normalmap name="skin_normal" type="vector3">
+    <input name="in" type="vector3" nodename="skin_normal_vector" />
+  </normalmap>
+  <!-- Scatter color (0.7766, 0.0616, 0.0205) * scatter map, depth 1.45 mm. -->
+  <image name="face_scatter_map" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/2048/Face_Scatter_map.jpg" />
+  </image>
+  <multiply name="face_sss_radius" type="color3">
+    <input name="in1" type="color3" nodename="face_scatter_map" />
+    <input name="in2" type="color3" value="1, 0.0793, 0.0264" />
+  </multiply>
+  <!-- Clearcoat F0 = map * 0.0775 -->
+  <extract name="face_specular_value" type="float">
+    <input name="in" type="color3" nodename="face_specular_map" />
+    <input name="index" type="integer" value="0" />
+  </extract>
+  <multiply name="face_coat" type="float">
+    <input name="in1" type="float" nodename="face_specular_value" />
+    <input name="in2" type="float" value="1.938" />
+  </multiply>
+  <multiply name="face_coat_roughness" type="float">
+    <input name="in1" type="float" nodename="face_roughness" />
+    <input name="in2" type="float" value="0.2327" />
+  </multiply>
+  <standard_surface name="skin_surface" type="surfaceshader">
+    <input name="base" type="float" value="1" />
+    <input name="base_color" type="color3" nodename="face_albedo" />
+    <input name="specular" type="float" value="1" />
+    <input name="specular_color" type="color3" nodename="face_specular_color" />
+    <input name="specular_roughness" type="float" nodename="face_roughness" />
+    <input name="specular_IOR" type="float" value="1.5" />
+    <input name="normal" type="vector3" nodename="skin_normal" />
+    <input name="subsurface" type="float" value="1" />
+    <input name="subsurface_color" type="color3" nodename="face_albedo" />
+    <input name="subsurface_radius" type="color3" nodename="face_sss_radius" />
+    <input name="subsurface_scale" type="float" value="0.0725" />
+    <input name="subsurface_anisotropy" type="float" value="-0.099" />
+    <input name="coat" type="float" nodename="face_coat" />
+    <input name="coat_roughness" type="float" nodename="face_coat_roughness" />
+    <input name="coat_normal" type="vector3" nodename="skin_normal" />
+  </standard_surface>
+
+  <!-- Eyeballs: subsurface everywhere except the iris; depth 1.93 mm. -->
+  <image name="eye_diffuse" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Diffuse.jpg" />
+  </image>
+  <multiply name="eye_albedo" type="color3">
+    <input name="in1" type="color3" nodename="eye_diffuse" />
+    <input name="in2" type="color3" value="0.905, 0.879, 0.842" />
+  </multiply>
+  <image name="eye_specular_map" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Spec.jpg" />
+  </image>
+  <!-- F0 = map * 0.2557 -->
+  <multiply name="eye_specular_color" type="color3">
+    <input name="in1" type="color3" nodename="eye_specular_map" />
+    <input name="in2" type="float" value="6.393" />
+  </multiply>
+  <image name="eye_normal_image" type="vector3">
+    <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Normals.jpg" />
+  </image>
+  <normalmap name="eye_normal" type="vector3">
+    <input name="in" type="vector3" nodename="eye_normal_image" />
+  </normalmap>
+  <image name="eye_sss_mask" type="float">
+    <input name="file" type="filename" value="Textures/2048/Eyes_Balls_SSS_Mask.jpg" />
+  </image>
+  <standard_surface name="eye_surface" type="surfaceshader">
+    <input name="base" type="float" value="1" />
+    <input name="base_color" type="color3" nodename="eye_albedo" />
+    <input name="specular" type="float" value="1" />
+    <input name="specular_color" type="color3" nodename="eye_specular_color" />
+    <input name="specular_roughness" type="float" value="0.391" />
+    <input name="specular_IOR" type="float" value="1.5" />
+    <input name="normal" type="vector3" nodename="eye_normal" />
+    <input name="subsurface" type="float" nodename="eye_sss_mask" />
+    <input name="subsurface_color" type="color3" nodename="eye_albedo" />
+    <input name="subsurface_radius" type="color3" value="0.368, 0.736, 1" />
+    <input name="subsurface_scale" type="float" value="0.097" />
+  </standard_surface>
+
+  <!-- Teeth -->
+  <image name="teeth_albedo" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/baked/Teeth_BaseColor.jpg" />
+  </image>
+  <image name="teeth_roughness" type="float">
+    <input name="file" type="filename" value="Textures/2048/Teeth_Roughness.jpg" />
+  </image>
+  <image name="teeth_normal_image" type="vector3">
+    <input name="file" type="filename" value="Textures/2048/Teeth_Normal.jpg" />
+  </image>
+  <normalmap name="teeth_normal" type="vector3">
+    <input name="in" type="vector3" nodename="teeth_normal_image" />
+  </normalmap>
+  <standard_surface name="teeth_surface" type="surfaceshader">
+    <input name="base" type="float" value="1" />
+    <input name="base_color" type="color3" nodename="teeth_albedo" />
+    <input name="specular_color" type="color3" value="0.617, 0.617, 0.617" />
+    <input name="specular_roughness" type="float" nodename="teeth_roughness" />
+    <input name="specular_IOR" type="float" value="1.45" />
+    <input name="normal" type="vector3" nodename="teeth_normal" />
+    <input name="subsurface" type="float" value="1" />
+    <input name="subsurface_color" type="color3" nodename="teeth_albedo" />
+    <input name="subsurface_radius" type="color3" value="1, 0.2, 0.1" />
+    <input name="subsurface_scale" type="float" value="0.18" />
+  </standard_surface>
+
+  <!-- Tongue -->
+  <image name="tongue_albedo" type="color3" colorspace="srgb_texture">
+    <input name="file" type="filename" value="Textures/2048/Tongue_Diffuse.jpg" />
+  </image>
+  <image name="tongue_roughness" type="float">
+    <input name="file" type="filename" value="Textures/2048/Tongue_Roughness.jpg" />
+  </image>
+  <image name="tongue_normal_image" type="vector3">
+    <input name="file" type="filename" value="Textures/2048/Tongue_Normal.jpg" />
+  </image>
+  <normalmap name="tongue_normal" type="vector3">
+    <input name="in" type="vector3" nodename="tongue_normal_image" />
+  </normalmap>
+  <standard_surface name="tongue_surface" type="surfaceshader">
+    <input name="base" type="float" value="1" />
+    <input name="base_color" type="color3" nodename="tongue_albedo" />
+    <input name="specular" type="float" value="0.6" />
+    <input name="specular_roughness" type="float" nodename="tongue_roughness" />
+    <input name="specular_IOR" type="float" value="1.45" />
+    <input name="normal" type="vector3" nodename="tongue_normal" />
+    <input name="subsurface" type="float" value="1" />
+    <input name="subsurface_color" type="color3" nodename="tongue_albedo" />
+    <input name="subsurface_radius" type="color3" value="1, 0.2, 0.1" />
+    <input name="subsurface_scale" type="float" value="0.05" />
+  </standard_surface>
+
+  <!-- Brows and lashes -->
+  <standard_surface name="brows_surface" type="surfaceshader">
+    <input name="base" type="float" value="1" />
+    <input name="base_color" type="color3" value="0.0379, 0.031, 0.0276" />
+    <input name="specular" type="float" value="0.182" />
+    <input name="specular_roughness" type="float" value="0.401" />
+    <input name="specular_IOR" type="float" value="1.5" />
+    <input name="opacity" type="color3" value="0.381, 0.381, 0.381" />
+  </standard_surface>
+
+  <!-- Eye shells -->
+  <image name="lens_normal_image" type="vector3">
+    <input name="file" type="filename" value="Textures/2048/Lens_Normal.jpg" />
+  </image>
+  <normalmap name="lens_normal" type="vector3">
+    <input name="in" type="vector3" nodename="lens_normal_image" />
+  </normalmap>
+  <standard_surface name="lens_surface" type="surfaceshader">
+    <input name="base" type="float" value="0" />
+    <input name="specular_roughness" type="float" value="0.02" />
+    <input name="specular_IOR" type="float" value="2" />
+    <input name="transmission" type="float" value="1" />
+    <input name="thin_walled" type="boolean" value="true" />
+    <input name="normal" type="vector3" nodename="lens_normal" />
+    <input name="opacity" type="color3" value="0.306, 0.306, 0.306" />
+  </standard_surface>
+  <!-- Mirror-like F0 = 1, visible only where the wet mask is set. -->
+  <image name="wet_mask" type="float">
+    <input name="file" type="filename" value="Textures/2048/Eye_Wet.jpg" />
+  </image>
+  <multiply name="wet_coverage" type="float">
+    <input name="in1" type="float" nodename="wet_mask" />
+    <input name="in2" type="float" value="0.064" />
+  </multiply>
+  <convert name="wet_opacity" type="color3">
+    <input name="in" type="float" nodename="wet_coverage" />
+  </convert>
+  <standard_surface name="wet_surface" type="surfaceshader">
+    <input name="base" type="float" value="1" />
+    <input name="base_color" type="color3" value="1, 1, 1" />
+    <input name="metalness" type="float" value="1" />
+    <input name="specular_roughness" type="float" value="0.173" />
+    <input name="opacity" type="color3" nodename="wet_opacity" />
+  </standard_surface>
+
+  <surfacematerial name="Skin" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="skin_surface" />
+  </surfacematerial>
+  <surfacematerial name="Eyeball" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="eye_surface" />
+  </surfacematerial>
+  <surfacematerial name="ToothEnamel" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="teeth_surface" />
+  </surfacematerial>
+  <surfacematerial name="TongueSkin" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="tongue_surface" />
+  </surfacematerial>
+  <surfacematerial name="BrowHair" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="brows_surface" />
+  </surfacematerial>
+  <surfacematerial name="EyeLens" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="lens_surface" />
+  </surfacematerial>
+  <surfacematerial name="EyeWet" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="wet_surface" />
+  </surfacematerial>
+</materialx>
