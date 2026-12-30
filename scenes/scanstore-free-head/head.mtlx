@@ -103,8 +103,67 @@
   </standard_surface>
 
   <!-- Eyeballs: subsurface everywhere except the iris; depth 1.93 mm. -->
+  <!-- Parallax (depth 0.0496, centre 1): shift uv along the tangent-space view ray. -->
+  <image name="eye_height" type="float">
+    <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Height.jpg" />
+  </image>
+  <viewdirection name="eye_view" type="vector3" />
+  <normal name="eye_geom_normal" type="vector3">
+    <input name="space" type="string" value="world" />
+  </normal>
+  <tangent name="eye_tangent" type="vector3">
+    <input name="space" type="string" value="world" />
+  </tangent>
+  <bitangent name="eye_bitangent" type="vector3">
+    <input name="space" type="string" value="world" />
+  </bitangent>
+  <dotproduct name="eye_view_t" type="float">
+    <input name="in1" type="vector3" nodename="eye_view" />
+    <input name="in2" type="vector3" nodename="eye_tangent" />
+  </dotproduct>
+  <dotproduct name="eye_view_b" type="float">
+    <input name="in1" type="vector3" nodename="eye_view" />
+    <input name="in2" type="vector3" nodename="eye_bitangent" />
+  </dotproduct>
+  <dotproduct name="eye_view_n" type="float">
+    <input name="in1" type="vector3" nodename="eye_view" />
+    <input name="in2" type="vector3" nodename="eye_geom_normal" />
+  </dotproduct>
+  <!-- The view ray points into the surface (n < 0); clamp to limit grazing shifts. -->
+  <absval name="eye_view_cos" type="float">
+    <input name="in" type="float" nodename="eye_view_n" />
+  </absval>
+  <max name="eye_view_depth" type="float">
+    <input name="in1" type="float" nodename="eye_view_cos" />
+    <input name="in2" type="float" value="0.4" />
+  </max>
+  <subtract name="eye_recess" type="float">
+    <input name="in1" type="float" value="1" />
+    <input name="in2" type="float" nodename="eye_height" />
+  </subtract>
+  <multiply name="eye_offset_depth" type="float">
+    <input name="in1" type="float" nodename="eye_recess" />
+    <input name="in2" type="float" value="0.0496" />
+  </multiply>
+  <divide name="eye_offset_scale" type="float">
+    <input name="in1" type="float" nodename="eye_offset_depth" />
+    <input name="in2" type="float" nodename="eye_view_depth" />
+  </divide>
+  <combine2 name="eye_view_plane" type="vector2">
+    <input name="in1" type="float" nodename="eye_view_t" />
+    <input name="in2" type="float" nodename="eye_view_b" />
+  </combine2>
+  <multiply name="eye_offset" type="vector2">
+    <input name="in1" type="vector2" nodename="eye_view_plane" />
+    <input name="in2" type="float" nodename="eye_offset_scale" />
+  </multiply>
+  <add name="eye_uv" type="vector2">
+    <input name="in1" type="vector2" nodename="uv" />
+    <input name="in2" type="vector2" nodename="eye_offset" />
+  </add>
   <image name="eye_diffuse" type="color3" colorspace="srgb_texture">
     <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Diffuse.jpg" />
+    <input name="texcoord" type="vector2" nodename="eye_uv" />
   </image>
   <multiply name="eye_albedo" type="color3">
     <input name="in1" type="color3" nodename="eye_diffuse" />
@@ -112,6 +171,7 @@
   </multiply>
   <image name="eye_specular_map" type="color3" colorspace="srgb_texture">
     <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Spec.jpg" />
+    <input name="texcoord" type="vector2" nodename="eye_uv" />
   </image>
   <!-- F0 = map * 0.2557 -->
   <multiply name="eye_specular_color" type="color3">
@@ -120,12 +180,14 @@
   </multiply>
   <image name="eye_normal_image" type="vector3">
     <input name="file" type="filename" value="Textures/2048/Eyes_Balls_Normals.jpg" />
+    <input name="texcoord" type="vector2" nodename="eye_uv" />
   </image>
   <normalmap name="eye_normal" type="vector3">
     <input name="in" type="vector3" nodename="eye_normal_image" />
   </normalmap>
   <image name="eye_sss_mask" type="float">
     <input name="file" type="filename" value="Textures/2048/Eyes_Balls_SSS_Mask.jpg" />
+    <input name="texcoord" type="vector2" nodename="eye_uv" />
   </image>
   <standard_surface name="eye_surface" type="surfaceshader">
     <input name="base" type="float" value="1" />

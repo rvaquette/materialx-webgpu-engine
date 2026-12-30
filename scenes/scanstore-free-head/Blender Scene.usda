@@ -141,10 +141,14 @@ over "root"
         # Blender hides the lamp from camera rays.
         custom bool pathtracer:cameraVisible = 0
     }
+    # As in the Marmoset scene (intensity 1.01): the softbox lights the face from the front,
+    # 46 degrees to the left, opposite the vendor's rim light. The yaw includes the 90 degree
+    # difference between the engine's and USD's latlong image conventions.
     over "env_light"
     {
-        float inputs:intensity = 0.6
+        float inputs:intensity = 1.01
         asset inputs:texture:file = @./Textures/HDRI.exr@
+        float3 xformOp:rotateXYZ = (90, 0, -126)
     }
 
     # Not in the .blend: warm rim lights behind each ear to judge subsurface transmission.
@@ -152,7 +156,7 @@ over "root"
     {
         custom bool pathtracer:cameraVisible = 0
         color3f inputs:color = (1, 0.93, 0.85)
-        float inputs:intensity = 750
+        float inputs:intensity = 1260
         bool inputs:normalize = 1
         float inputs:width = 17.12
         float inputs:height = 17.12
@@ -164,7 +168,7 @@ over "root"
     {
         custom bool pathtracer:cameraVisible = 0
         color3f inputs:color = (1, 0.93, 0.85)
-        float inputs:intensity = 750
+        float inputs:intensity = 1260
         bool inputs:normalize = 1
         float inputs:width = 17.12
         float inputs:height = 17.12
