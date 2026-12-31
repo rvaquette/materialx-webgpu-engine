@@ -67,6 +67,8 @@ const mobile = capabilities()?.mobile === true;
 const FPS = 24;                       // codes temporels par seconde
 const DURATION = 6 * FPS;             // 6 s d'animation
 
+render.backend = "raster";            // choisir "pathtracing" ici pour un rendu physique
+
 // 1. Matériaux (nœuds MaterialX)
 // 2. Géométrie (primitives) + affectation des matériaux
 // 3. Animation (clés, déformeurs, nœud Time, clés caméra)
@@ -75,7 +77,6 @@ const DURATION = 6 * FPS;             // 6 s d'animation
 setCamera({ eye: [4, 2.5, 6], target: [0, 0.8, 0], fov: 40, projection: "perspective" });
 
 // 6. Rendu
-render.backend = "raster";            // "raster" (rapide) ou "pathtracing" (physique)
 render.resolution = mobile ? 256 : 1024;
 render.environment = true;
 render.tonemap = "acesFilmic";
@@ -90,6 +91,10 @@ Le script **remplace** la scène affichée par une scène USD en mémoire (`/Wor
 `scene(...)` : ses objets s'ajoutent alors à la scène chargée. Les
 modifications sont envoyées au viewer avant chaque commande (`render`, `setCamera`, `render.*`…)
 et à la fin du script.
+
+Choisir `render.backend` avant `await scene(...)`, la création des objets et l'affectation
+des matériaux : le choisir seulement en fin de script déclenche d'abord des compilations
+dans le backend précédemment actif, inutiles pour un script destiné au path tracing.
 
 ## 4. Matériaux MaterialX
 

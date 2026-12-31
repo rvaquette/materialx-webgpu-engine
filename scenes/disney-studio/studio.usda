@@ -111,7 +111,7 @@ def Xform "World"
             matrix4d xformOp:transform = ((0.6606293, -0.2099943, 0.7207435, 0), (0.4991329, 0.8399993, -0.2127619, 0), (-0.5607453, 0.5003035, 0.6597432, 0), (-5.3508191, 5.1674671, 6.0160313, 1))
             uniform token[] xformOpOrder = ["xformOp:transform"]
             color3f inputs:color = (1, 0.7593074, 0.5808224)
-            float inputs:intensity = 125
+            float inputs:intensity = 500
             bool inputs:normalize = true
             float inputs:width = 2
             float inputs:height = 2
@@ -121,7 +121,7 @@ def Xform "World"
             matrix4d xformOp:transform = ((0.8727306, -0.2099944, -0.440731, 0), (-0.0696241, 0.8399993, -0.538102, 0), (0.4832121, 0.5003036, 0.7184724, 0), (4.2229505, 5.1674671, 6.0160313, 1))
             uniform token[] xformOpOrder = ["xformOp:transform"]
             color3f inputs:color = (0.6508755, 0.7300357, 1)
-            float inputs:intensity = 62.5
+            float inputs:intensity = 250
             bool inputs:normalize = true
             float inputs:width = 3
             float inputs:height = 3
@@ -130,7 +130,7 @@ def Xform "World"
         {
             matrix4d xformOp:transform = ((-1, 0, 0, 0), (0, 0.9709755, -0.2391791, 0), (0, -0.2391791, -0.9709755, 0), (0.104918, 0.7015985, -2.5872469, 1))
             uniform token[] xformOpOrder = ["xformOp:transform"]
-            float inputs:intensity = 25
+            float inputs:intensity = 100
             float inputs:angle = 5.710593
             bool inputs:normalize = true
         }

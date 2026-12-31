@@ -1715,6 +1715,11 @@ raster le refuse.
 
 ## Paramètres de rendu (`render.*`)
 
+Les instructions sont exécutées dans l'ordre : pour un script destiné au path tracing,
+placer `render.backend = "pathtracing";` **avant** `await scene(...)` et les affectations
+de matériaux. Une sélection du backend en fin de script ne supprime pas les compilations
+raster déjà déclenchées pendant le chargement.
+
 | Paramètre | Valeurs |
 |---|---|
 | `backend` | `"raster"`, `"pathtracing"` |

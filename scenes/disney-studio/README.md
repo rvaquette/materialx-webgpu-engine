@@ -9,6 +9,8 @@ preserving their world transforms, current shape-key values and evaluated
 modifiers. Name them `Studio_L`, `Base`, `TextBase`, `CoreSolidMaterial`,
 `SolidModel`, `SubSurfaceBar` and `TextSubSurfaceBar`. Disable morph targets.
 
-The USDA retains the camera and the three lights from the Blender scene. USD
-light conversion and the simple preview materials are approximations; in
+The USDA retains the camera and the three lights from the Blender scene, with
+their intensities increased fourfold for the engine. It has no dome light; the
+converted-scene marker also disables the viewer's default ambient environment.
+USD light conversion and the simple preview materials are approximations; in
 particular, the ONELVXE shader is not exported.
