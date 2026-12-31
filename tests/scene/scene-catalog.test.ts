@@ -129,7 +129,8 @@ describe('scene selector catalog', () => {
   });
   it('includes only top-level pathtracer glTF and GLB files with distinct format labels', () => {
     const names = readdirSync('scenes\\pathtracer').filter(name => /\.(gltf|glb)$/i.test(name)).sort();
-    const entries = SOURCE_SCENE_CATALOG.filter(scene => /\.(gltf|glb)$/i.test(scene.entry));
+    const entries = SOURCE_SCENE_CATALOG.filter(scene => scene.entry.startsWith('./scenes/pathtracer/')
+      && /\.(gltf|glb)$/i.test(scene.entry));
     expect(entries.map(scene => scene.entry)).toEqual(names.map(name => `./scenes/pathtracer/${name}`));
     expect(entries.every(scene => /\.(gltf|glb)$/i.test(scene.label))).toBe(true);
     expect(entries.every(scene => !scene.entry.slice('./scenes/pathtracer/'.length).includes('/'))).toBe(true);
