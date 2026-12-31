@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sceneCatalog, SCENE_CATALOG, SOURCE_SCENE_CATALOG, testSuiteScenes } from '../../src/scene/scene-catalog.ts';
@@ -134,6 +134,12 @@ describe('scene selector catalog', () => {
     expect(entries.map(scene => scene.entry)).toEqual(names.map(name => `./scenes/pathtracer/${name}`));
     expect(entries.every(scene => /\.(gltf|glb)$/i.test(scene.label))).toBe(true);
     expect(entries.every(scene => !scene.entry.slice('./scenes/pathtracer/'.length).includes('/'))).toBe(true);
+  });
+  it('only offers the local Disney studio when its geometry is installed', () => {
+    const entries = SOURCE_SCENE_CATALOG.filter(scene => scene.entry === './scenes/disney-studio/studio.usda');
+    expect(entries).toEqual(existsSync('scenes/disney-studio/studio.glb')
+      ? [{ label: 'Studio - Disney Shader Ball', entry: './scenes/disney-studio/studio.usda', resolution: 512 }]
+      : []);
   });
   it('defaults to Simple shader ball and keeps app-relative paths', () => {
     expect(SOURCE_SCENE_CATALOG[0]!.entry).toBe('./scenes/standard-shader-ball/openpbr-rva-standard-shader-ball.usda');

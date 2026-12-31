@@ -1,0 +1,138 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    custom string pathtracer:sourceScene = "DisneyShader_Beta_v06.blend"
+    custom int2 pathtracer:resolution = (512, 512)
+
+    def Camera "Camera"
+    {
+        matrix4d xformOp:transform = ((1, 0, 0, 0), (0, 0.9681626, -0.25032267, 0), (0, 0.25032267, 0.9681626, 0), (-0.0378881, 1.7835175, 3.2023988, 1))
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+        token projection = "perspective"
+        float focalLength = 35
+        float horizontalAperture = 32
+        float verticalAperture = 32
+        float2 clippingRange = (0.1, 100)
+    }
+
+    def Scope "Looks"
+    {
+        def Material "White"
+        {
+            token outputs:surface.connect = </World/Looks/White/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.64, 0.64, 0.64)
+                float inputs:roughness = 0.5
+                token outputs:surface
+            }
+        }
+        def Material "MidGray"
+        {
+            token outputs:surface.connect = </World/Looks/MidGray/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.16, 0.16, 0.16)
+                float inputs:roughness = 0.5
+                token outputs:surface
+            }
+        }
+        def Material "DarkGray"
+        {
+            token outputs:surface.connect = </World/Looks/DarkGray/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.08, 0.08, 0.08)
+                float inputs:roughness = 0.5
+                token outputs:surface
+            }
+        }
+    }
+
+    def Scope "Geometry"
+    {
+        def Mesh "Studio_L"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "Studio_L"
+            rel material:binding = </World/Looks/White>
+        }
+        def Mesh "Base"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "Base"
+            rel material:binding = </World/Looks/White>
+        }
+        def Mesh "TextBase"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "TextBase"
+            rel material:binding = </World/Looks/White>
+        }
+        def Mesh "CoreSolidMaterial"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "CoreSolidMaterial"
+            rel material:binding = </World/Looks/MidGray>
+        }
+        def Mesh "SolidModel"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "SolidModel"
+            rel material:binding = </World/Looks/White>
+        }
+        def Mesh "SubSurfaceBar"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "SubSurfaceBar"
+            rel material:binding = </World/Looks/DarkGray>
+        }
+        def Mesh "TextSubSurfaceBar"
+        {
+            custom asset engine:geometry:file = @./studio.glb@
+            custom string engine:geometry:object = "TextSubSurfaceBar"
+            rel material:binding = </World/Looks/White>
+        }
+    }
+
+    def Scope "Lights"
+    {
+        def RectLight "Area"
+        {
+            matrix4d xformOp:transform = ((0.6606293, -0.2099943, 0.7207435, 0), (0.4991329, 0.8399993, -0.2127619, 0), (-0.5607453, 0.5003035, 0.6597432, 0), (-5.3508191, 5.1674671, 6.0160313, 1))
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+            color3f inputs:color = (1, 0.7593074, 0.5808224)
+            float inputs:intensity = 125
+            bool inputs:normalize = true
+            float inputs:width = 2
+            float inputs:height = 2
+        }
+        def RectLight "Area_001"
+        {
+            matrix4d xformOp:transform = ((0.8727306, -0.2099944, -0.440731, 0), (-0.0696241, 0.8399993, -0.538102, 0), (0.4832121, 0.5003036, 0.7184724, 0), (4.2229505, 5.1674671, 6.0160313, 1))
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+            color3f inputs:color = (0.6508755, 0.7300357, 1)
+            float inputs:intensity = 62.5
+            bool inputs:normalize = true
+            float inputs:width = 3
+            float inputs:height = 3
+        }
+        def DistantLight "Area_002"
+        {
+            matrix4d xformOp:transform = ((-1, 0, 0, 0), (0, 0.9709755, -0.2391791, 0), (0, -0.2391791, -0.9709755, 0), (0.104918, 0.7015985, -2.5872469, 1))
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+            float inputs:intensity = 25
+            float inputs:angle = 5.710593
+            bool inputs:normalize = true
+        }
+    }
+}

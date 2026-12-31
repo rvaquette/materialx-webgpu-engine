@@ -1,0 +1,14 @@
+# Studio Disney Shader Ball
+
+The scene uses a locally converted `studio.glb` from `DisneyShader_Beta_v06.blend`.
+The ONELVXE license restricts distribution of derivative works, so the geometry
+is ignored by Git and the scene appears in the selector only when it is present.
+
+Export the seven mesh objects as separate, unparented objects in Y-up glTF,
+preserving their world transforms, current shape-key values and evaluated
+modifiers. Name them `Studio_L`, `Base`, `TextBase`, `CoreSolidMaterial`,
+`SolidModel`, `SubSurfaceBar` and `TextSubSurfaceBar`. Disable morph targets.
+
+The USDA retains the camera and the three lights from the Blender scene. USD
+light conversion and the simple preview materials are approximations; in
+particular, the ONELVXE shader is not exported.

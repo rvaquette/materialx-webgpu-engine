@@ -86,6 +86,8 @@ const gltfScenes = Object.keys(import.meta.glob('/scenes/pathtracer/*.{gltf,glb}
     entry: `.${path}`,
   }));
 
+const disneyStudioAvailable = Object.keys(import.meta.glob('/scenes/disney-studio/studio.glb', { query: '?url', import: 'default' })).length > 0;
+
 const conductorScenes = Object.entries(import.meta.glob<{ label: string; scene: string }[]>('/scenes/lama/conductor/coverage.json', { eager: true, import: 'default' }))
   .flatMap(([, coverage]) => coverage.map(example => ({
     label: `LamaConductor - ${example.label}`,
@@ -134,6 +136,7 @@ export const SOURCE_SCENE_CATALOG: readonly SceneCatalogEntry[] = [
   { label: 'LamaSurface - Camouflage ajouré', entry: './scenes/lama/surface/lama_surface_camouflage.usda' },
   { label: 'LamaSurface - Chrome ajouré', entry: './scenes/lama/surface/lama_surface_chrome_cutout.usda' },
   ...gltfScenes,
+  ...(disneyStudioAvailable ? [{ label: 'Studio - Disney Shader Ball', entry: './scenes/disney-studio/studio.usda', resolution: 512 }] : []),
   { label: 'Ornithoptère Atréides (animation glTF)', entry: './scenes/ornithopter/ornithopter.glb' },
   { label: 'DPEL - Lion', entry: './scenes/dpel/reduced-1024/Lion/lion.usda' },
   { label: 'DPEL - Teapot', entry: './scenes/dpel/reduced-1024/Teapot/teapot.usda' },
