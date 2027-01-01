@@ -15,16 +15,19 @@ converted-scene marker also disables the viewer's default ambient environment.
 USD light conversion and the simple preview materials are approximations; in
 particular, the ONELVXE shader is not exported.
 
-The `green-painted-metal.js` example also uses the separately licensed ONELVXE
-GreenPaintedMetal textures. They must not be redistributed. To use a local
-installation with the development server on Windows, create the ignored
-junction below, adjusting the target to your own installation:
+The `green-painted-metal.js` example also uses separately licensed ONELVXE
+textures. They must not be redistributed. To make all texture sets available
+to the development server on Windows, create the ignored junction below,
+adjusting the target to your own installation:
 
 ```powershell
 New-Item -ItemType Directory -Force -Path ".cache\local-textures"
-New-Item -ItemType Junction -Path ".cache\local-textures\GreenPaintedMetal" -Target "D:\DisneyShader_Beta_v06\Metal\GreenPaintedMetal"
+New-Item -ItemType Junction -Path ".cache\local-textures\ONELVXE" -Target "D:\DisneyShader_Beta_v06"
 ```
 
 The script selects the 4K textures on desktop and 2K on mobile; change
 `textureQuality` in the script to select another provided resolution. The
 textures are not included with this repository or static builds.
+The reusable `script-modules/onelvxe-textures.js` library accepts the set
+directory, its filename prefix, and the resolution; all six DIF, AO, MTL, RGH,
+NRM and DSP maps must be present. See the script reference for its usage.

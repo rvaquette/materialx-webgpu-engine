@@ -246,6 +246,100 @@ describe('material script library', () => {
 });
 
 describe('runScript', () => {
+  it('loads isolated script modules with MaterialX expressions and relative nested imports', async () => {
+    const sources: Record<string, string> = {
+      'https://host/app/modules/main.js': `
+        value = 7;
+        helper = await loadScriptModule("./nested.js");
+        return { twice: x => helper.scale(x), value: () => value };`,
+      'https://cdn.test/nested.js': 'return { scale: x => x * 2 };',
+    };
+    const fetched: string[] = [];
+    const result = await runScript(`
+      value = 42;
+      tools = await loadScriptModule("./modules/main.js");
+      noise = new Noise3d("float");
+      doubled = tools.twice(noise.out);
+      log(value, tools.value());`, LIBRARY, {
+      baseUrl: 'https://host/app/',
+      resolveAssetUrl: path => path === 'https://host/app/modules/nested.js' ? 'https://cdn.test/nested.js' : path,
+      fetchText: async url => {
+        fetched.push(url);
+        const source = sources[url];
+        if (source === undefined) throw new Error(`Missing ${url}`);
+        return source;
+      },
+    });
+    expect(fetched).toEqual(['https://host/app/modules/main.js', 'https://cdn.test/nested.js']);
+    expect(result.logs.join(' ')).toContain('42 7');
+    expect(result.nodes.some(node => node.def.category === 'multiply')).toBe(true);
+  });
+
+  it('reports module errors and circular imports and stops a pending module load', async () => {
+    const options = { baseUrl: 'https://host/app/', fetchText: async () => 'await loadScriptModule("./a.js"); return {};' };
+    await expect(runScript('await loadScriptModule("./a.js");', LIBRARY, options))
+      .rejects.toThrow(/Circular script module import/);
+    await expect(runScript('await loadScriptModule("./bad.js");', LIBRARY, {
+      ...options, fetchText: async () => 'return 1;',
+    })).rejects.toThrow(/bad\.js.*must return an object/);
+    await expect(runScript('await loadScriptModule("./missing.js");', LIBRARY, {
+      ...options, fetchText: async () => { throw new Error('not found'); },
+    })).rejects.toThrow(/missing\.js.*not found/);
+    await expect(runScript('await loadScriptModule("./syntax.js");', LIBRARY, {
+      ...options, fetchText: async () => '\nconst = ;',
+    })).rejects.toThrow(/syntax\.js:2: Syntax error/);
+    const controller = new AbortController();
+    const running = runScript('await loadScriptModule("./slow.js");', LIBRARY, {
+      ...options, signal: controller.signal, fetchText: () => new Promise<string>(() => {}),
+    });
+    controller.abort();
+    await expect(running).rejects.toThrow('Script stopped.');
+  });
+
+  it('creates a separate scope for each module load', async () => {
+    const result = await runScript(`
+      a = await loadScriptModule("./counter.js");
+      b = await loadScriptModule("./counter.js");
+      log(a.next(), a.next(), b.next());`, LIBRARY, {
+      fetchText: async () => 'count = 0; return { next: () => ++count };',
+    });
+    expect(result.logs.join(' ')).toContain('1 2 1');
+  });
+
+  it('loads all ONELVXE maps from a parameterized directory and rejects missing maps', async () => {
+    const library = ScriptLibrary.fromXml([`<materialx version="1.39">
+      ${['color3', 'float', 'vector3'].map(type => `<nodedef name="ND_image_${type}" node="image">
+        <input name="file" type="filename" value="" /><output name="out" type="${type}" />
+      </nodedef>`).join('')}
+    </materialx>`]);
+    const source = readFileSync(join('public', 'script-modules', 'onelvxe-textures.js'), 'utf8');
+    const fetchMock = vi.fn(async () => new Response('', { headers: { 'content-type': 'image/png' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const code = `textures = await loadScriptModule("./onelvxe.js");
+        maps = await textures.loadOnelvxeTextures("./assets/Metal/Aluminum", "Aluminum", "2k");`;
+      const options = { fetchText: async () => source };
+      const result = await runScript(code, library, options);
+      expect(fetchMock.mock.calls.length).toBe(6);
+      expect(result.nodes).toHaveLength(6);
+      expect(result.nodes.map(node => {
+        const input = node.inputs.get('file');
+        return [input && 'value' in input ? input.value : undefined, node.def.outputs[0]?.type, node.colorspace];
+      })).toEqual([
+        ['./assets/Metal/Aluminum/2k/Aluminum_DIF.png', 'color3', 'srgb_texture'],
+        ['./assets/Metal/Aluminum/2k/Aluminum_AO.png', 'float', 'data'],
+        ['./assets/Metal/Aluminum/2k/Aluminum_MTL.png', 'float', 'data'],
+        ['./assets/Metal/Aluminum/2k/Aluminum_RGH.png', 'float', 'data'],
+        ['./assets/Metal/Aluminum/2k/Aluminum_NRM.png', 'vector3', 'data'],
+        ['./assets/Metal/Aluminum/2k/Aluminum_DSP.png', 'float', 'data'],
+      ]);
+      fetchMock.mockResolvedValueOnce(new Response('', { status: 404 }));
+      await expect(runScript(code, library, options)).rejects.toThrow(/Aluminum_DIF\.png/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('resolves packaged scenes, material files and texture inputs through the configured asset base', async () => {
     const app = 'https://app.example/viewer/';
     const pack = 'https://storage.example/versions/v1';

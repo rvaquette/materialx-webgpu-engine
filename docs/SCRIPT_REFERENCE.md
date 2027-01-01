@@ -15,12 +15,64 @@ l'erreur `xxx is not defined.`
 
 **Sommaire** — [Nœuds](#nœuds-materialx) · [Valeurs et types](#valeurs-et-types) ·
 [Opérateurs et Math](#opérateurs-et-fonctions-math) · [Conditions](#conditions-par-pixel) ·
-[Matériaux](#matériaux-et-documents) · [Scène](#scène-et-objets) · [Primitives](#primitives-scène-par-script) · [Booléens](#opérations-booléennes) ·
+[Matériaux](#matériaux-et-documents) · [Bibliothèques de scripts](#bibliothèques-de-scripts) · [Scène](#scène-et-objets) · [Primitives](#primitives-scène-par-script) · [Booléens](#opérations-booléennes) ·
 [Shaders d'environnement et d'image](#shaders-denvironnement-et-dimage) · [Rendu](#rendu) ·
 [Paramètres `render.*`](#paramètres-de-rendu-render) · [Enregistrement](#enregistrement-de-fichiers) ·
 [Particules](#systèmes-de-particules) · [Animation et transformations](#animation-et-transformations) · [Lumières et caméra](#lumières-et-caméra) ·
 [Variantes et paramètres](#variantes-usd-et-paramètres-de-matériau) · [Diagnostic](#messages-vérifications-et-diagnostic) ·
 [Exécution](#règles-dexécution)
+
+---
+
+## Bibliothèques de scripts
+
+`await loadScriptModule(url)` charge un fichier texte contenant un script qui se termine par
+`return { ... }`. Il retourne cet objet, dont les fonctions peuvent créer des nœuds, utiliser les
+opérateurs MaterialX et appeler l'API du script. Exemple de bibliothèque :
+
+```js
+makeScaledNoise = scale => {
+  let noise;
+  noise = new Noise3d("float");
+  return noise.out * scale;
+};
+return { makeScaledNoise };
+```
+
+Le script appelant utilise `lib = await loadScriptModule("./mes-fonctions.js")`, puis
+`lib.makeScaledNoise(0.5)`. Le chemin du premier chargement est relatif à l'URL de base du viewer ;
+dans une bibliothèque, les chargements imbriqués sont relatifs à l'URL de cette bibliothèque.
+Chaque appel crée une instance isolée : les variables de la bibliothèque ne masquent pas celles
+du script appelant. Les imports circulaires pendant l'initialisation sont refusés. Les erreurs de
+chargement et d'initialisation indiquent l'URL. Le débogueur ne fait pas de pas à pas dans les
+bibliothèques ; les vérifications d'arrêt et de durée de validation restent actives.
+Ce n'est pas un import ES : ne pas utiliser `import` ou `export`. Comme un script, une
+bibliothèque s'exécute avec les permissions de l'application : ne charger que du code fiable.
+
+La bibliothèque fournie `./script-modules/onelvxe-textures.js` charge un jeu ONELVXE local :
+
+```js
+textures = await loadScriptModule("./script-modules/onelvxe-textures.js");
+maps = await textures.loadOnelvxeTextures(
+  "./.cache/local-textures/ONELVXE/Metal/GreenPaintedMetal", "GreenPaintedMetal", "4k");
+surface = new StandardSurface();
+surface.base_color = maps.albedo.out * maps.ao.out;
+surface.metalness = maps.metallic.out;
+surface.specular_roughness = maps.roughness.out;
+normal = new Normalmap();
+normal.in = maps.normal.out;
+surface.normal = normal.out;
+```
+
+Les trois arguments sont le répertoire du jeu, le préfixe des fichiers et la résolution.
+Les six fichiers `DIF`, `AO`, `MTL`, `RGH`, `NRM`, `DSP` sont obligatoires et vérifiés par
+requêtes HTTP `HEAD` : une carte absente arrête le script. Les nœuds retournés sont `albedo`
+(sRGB), `ao`, `metallic`, `roughness`, `normal` et `height` (données linéaires). `normal` est
+l'image brute : la raccorder à un nœud `Normalmap`. `height` peut alimenter `Bump` et
+`Displacement`. La multiplication de l'albedo par l'AO est une approximation. Les textures ne
+sont pas redistribuées ; créer la jonction décrite dans
+[le README du studio](../scenes/disney-studio/README.md) et utiliser un serveur autorisant
+ces requêtes. Modifier le chemin et le préfixe pour un autre jeu.
 
 ---
 

@@ -44,7 +44,7 @@ signale-la à l'utilisateur.
 3. **N'utilise jamais un nom de propriété de `window`** comme variable : `top`, `name`, `status`,
    `parent`, `self`, `frames`, `closed`, `origin`, `location`, `history`, `screen`, `event`,
    `opener`, `external`… (ex. `const top = 2; top * 3` donne `NaN`).
-4. Noms réservés, non réaffectables : `scene`, `objects`, `render`, `assign`, `load`, `save`, `log`,
+4. Noms réservés, non réaffectables : `scene`, `objects`, `render`, `assign`, `load`, `loadScriptModule`, `save`, `log`,
    `check`, `stats`, `converge`, `video`, `importMesh`, `diagnostics`, `capabilities`, `timeline`,
    `setTime`, `setTransform`, `setVisibility`, `lights`, `setLight`, `setCamera`, `cameraPose`,
    `addCameraKeyframe`, `setCameraTime`, `onFrame`, `onKey`, `onClick`, `addButton`,
@@ -58,6 +58,29 @@ signale-la à l'utilisateur.
    millions d'itérations ; précalcule, évite les O(n²).
 8. `if`, `for`, `while` s'exécutent **à la construction**. Une condition **par pixel** sur une
    sortie de nœud s'écrit uniquement avec `? :` (voir §4.4) ; `if (noise.out > 0.5)` est refusé.
+
+### Bibliothèques de scripts
+
+`lib = await loadScriptModule("./chemin.js")` charge un script fiable qui se termine par
+`return { fonction }` : ce n'est pas un module ES. Ses variables sont isolées du script appelant,
+ses fonctions peuvent construire des nœuds et chaque appel charge une instance distincte. Un
+chargement imbriqué est relatif au fichier de la bibliothèque ; les cycles d'initialisation sont
+refusés. Le débogueur ne fait pas de pas à pas à l'intérieur.
+
+Pour les textures ONELVXE installées localement, après configuration de la jonction décrite dans
+`scenes/disney-studio/README.md` :
+
+```js
+textures = await loadScriptModule("./script-modules/onelvxe-textures.js");
+maps = await textures.loadOnelvxeTextures(
+  "./.cache/local-textures/ONELVXE/Metal/GreenPaintedMetal", "GreenPaintedMetal", "4k");
+// maps : albedo (sRGB), ao, metallic, roughness, normal, height (données).
+```
+
+Adapter le répertoire, le préfixe et la résolution au jeu : les six fichiers DIF, AO, MTL, RGH,
+NRM et DSP sont requis et vérifiés par HTTP HEAD. Connecter `maps.normal.out` à `Normalmap.in`,
+pas directement à la surface ; `maps.height.out` peut alimenter un `Bump` ou un `Displacement`.
+Les textures sont sous licence séparée et ne sont pas fournies.
 
 ## 3. Squelette canonique
 

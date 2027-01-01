@@ -20,6 +20,7 @@ export const SCRIPT_FUNCTION_REFERENCES: readonly ScriptFunctionReference[] = [
   { name: 'variants', category: 'Scène', description: 'Liste les ensembles de variantes et leur sélection.', example: 'log(variants());' },
   { name: 'setVariant', category: 'Scène', description: 'Sélectionne une variante USD.', example: 'await setVariant("/World/objet", "finish", "metal");' },
   { name: 'load', category: 'Matériaux', description: 'Charge un document MaterialX dans le script.', example: 'surface = await load("materiau.mtlx");' },
+  { name: 'loadScriptModule', category: 'Matériaux', description: 'Charge une bibliothèque de fonctions de script isolée.', example: 'bibliotheque = await loadScriptModule("./script-modules/onelvxe-textures.js");' },
   { name: 'material', category: 'Matériaux', description: 'Importe le matériau courant d’un objet pour le modifier.', example: 'surface = material("/World/objet");\nawait assign("/World/objet", surface);' },
   { name: 'node', category: 'Matériaux', description: 'Retrouve un nœud du script par son nom.', example: 'surface = node("surface");' },
   { name: 'assign', category: 'Matériaux', description: 'Affecte un matériau à un objet de la scène.', example: 'surface = new StandardSurface();\nsurface.base_color = [0.8, 0.4, 0.2];\nawait assign("/World/objet", surface);' },
@@ -65,7 +66,7 @@ export const SCRIPT_FUNCTION_REFERENCES: readonly ScriptFunctionReference[] = [
 ];
 
 const MATERIAL_FUNCTIONS = new Set([
-  'load', 'material', 'node', 'assign', 'expose', 'materialParameters', 'setMaterialParameters',
+  'load', 'loadScriptModule', 'material', 'node', 'assign', 'expose', 'materialParameters', 'setMaterialParameters',
   'save', 'log', 'check', 'diagnostics', 'capabilities',
 ]);
 

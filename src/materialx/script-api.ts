@@ -1068,7 +1068,7 @@ export interface ScriptExposedParameter {
   max?: number;
 }
 
-export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'scene', 'objects', 'render', 'assign', 'load', 'save', 'log', 'check', 'node', 'material',
+export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'scene', 'objects', 'render', 'assign', 'load', 'loadScriptModule', 'save', 'log', 'check', 'node', 'material',
   'stats', 'converge', 'capture', 'video', 'importMesh', 'loadVelocityField', 'diagnostics', 'capabilities', 'timeline', 'time', 'setTime', 'transform', 'setTransform',
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
@@ -1077,7 +1077,7 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
 /** Globals that are also natural node names: assigning them shadows the function. */
 const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (...args: string[]) => (scope: object) => Promise<void>;
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (...args: string[]) => (scope: object) => Promise<unknown>;
 
 /**
  * Execute a material script, creating nodes from `library` as they are instantiated. Arithmetic on
@@ -4141,15 +4141,29 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
   };
 
   const variables = new Map<string, unknown>();
-  const scope = new Proxy(Object.create(null) as object, {
+  const moduleMx = {
+    ...mx,
+    line: (): void => {
+      if (signal?.aborted) throw stopped();
+      if (options.dryRun && (++steps & 1023) === 0 && performance.now() - started > DRY_RUN_TIME_LIMIT_MS) {
+        throw new ScriptError(`Validation stopped after ${DRY_RUN_TIME_LIMIT_MS / 1000} s: infinite loop?`);
+      }
+    },
+  };
+  const makeScope = (
+    localVariables: Map<string, unknown>,
+    moduleLoader: (path: unknown) => Promise<unknown>,
+    moduleScope = false,
+  ): object => new Proxy(Object.create(null) as object, {
     has: (_target, key) => typeof key === 'string' &&
-      (variables.has(key) || SCRIPT_GLOBALS.has(key) || classFor(key) !== undefined || !(key in globalThis)),
+      (localVariables.has(key) || SCRIPT_GLOBALS.has(key) || classFor(key) !== undefined || !(key in globalThis)),
     get: (_target, key) => {
       if (typeof key !== 'string') return undefined;
       if (key === Symbol.unscopables as unknown) return undefined;
-      if (variables.has(key)) return variables.get(key);
-      if (key === '__mx') return mx;
+      if (localVariables.has(key)) return localVariables.get(key);
+      if (key === '__mx') return moduleScope ? moduleMx : mx;
       if (key === 'Math') return math;
+      if (key === 'loadScriptModule') return moduleLoader;
       if (key in viewer) return viewer[key];
       const create = classFor(key);
       if (create) return create;
@@ -4165,7 +4179,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
             : Object.hasOwn(DEFORMER_DEFAULTS, key) ? 'deformer' : 'node';
         throw new ScriptError(`${key} is a ${type} type and cannot be reassigned.`);
       }
-      variables.set(key, value);
+      localVariables.set(key, value);
       const node = nodeOf(value) ?? (value as Partial<OutputRef> | null)?.[OUTPUT]?.node;
       if (node && pending.has(node)) nameNode(node, key);
       const object = objectOf(value);
@@ -4174,8 +4188,35 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     },
   });
 
+  const loadScriptModule = async (
+    path: unknown, parentUrl: string, ancestors: readonly string[], nested = false,
+  ): Promise<unknown> => {
+    if (typeof path !== 'string' || !path.trim()) throw new ScriptError('loadScriptModule(path) expects a non-empty URL.');
+    const url = new URL(resolveAsset(nested ? new URL(path, parentUrl).href : path), parentUrl).href;
+    if (ancestors.includes(url)) throw new ScriptError(`Circular script module import: ${[...ancestors, url].join(' -> ')}`);
+    let active = true;
+    try {
+      const source = await abortable(fetchText(url));
+      const body = transformScript(source, 'line');
+      const runModule = new AsyncFunction('scope', `with (scope) {\n${body}\n}`);
+      const moduleScope = makeScope(new Map(), child => loadScriptModule(child, url, active ? [...ancestors, url] : [], true), true);
+      const exports = await abortable(runModule(moduleScope));
+      if (!exports || typeof exports !== 'object' || Array.isArray(exports)) {
+        throw new ScriptError('A script module must return an object.');
+      }
+      return exports;
+    } catch (error) {
+      if (signal?.aborted) throw stopped();
+      const location = error instanceof ScriptError && error.message.startsWith('Syntax error:') && error.line !== undefined
+        ? `:${error.line}` : '';
+      throw new ScriptError(`Script module ${url}${location}: ${error instanceof Error ? error.message : String(error)}`, currentLine || undefined);
+    } finally {
+      active = false;
+    }
+  };
+  const scope = makeScope(variables, path => loadScriptModule(path, baseUrl, []));
   const body = transformScript(code, hooks?.pausable ? 'step' : 'line');
-  let run: (scope: object) => Promise<void>;
+  let run: (scope: object) => Promise<unknown>;
   try {
     run = new AsyncFunction('scope', `with (scope) {\n${body}\n}`);
   } catch (error) {
