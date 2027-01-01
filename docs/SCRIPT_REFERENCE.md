@@ -74,6 +74,41 @@ sont pas redistribuées ; créer la jonction décrite dans
 [le README du studio](../scenes/disney-studio/README.md) et utiliser un serveur autorisant
 ces requêtes. Modifier le chemin et le préfixe pour un autre jeu.
 
+La même bibliothèque charge aussi un jeu sans jonction. Chaque fonction retourne les nœuds
+ci-dessus, avec `setName` et `quality` :
+
+| Appel | Source des textures |
+|---|---|
+| `await textures.importOnelvxeTextures("2k", slot)` | Ouvre le sélecteur de dossier et copie le jeu choisi, à la résolution demandée (ou à la seule présente), dans le stockage privé du navigateur (OPFS). Retourne `undefined` si la sélection est annulée. |
+| `await textures.storedOnelvxeTextures(slot)` | Relit cette copie ; `undefined` s'il n'y en a pas. |
+| `await textures.loadOnelvxeFolder(args.textures, "2k")` | Dossier passé en argument à `npm run script` (voir [Arguments](#arguments-de-ligne-de-commande)). |
+
+`slot` est un nom facultatif qui sépare les copies de plusieurs scripts. Le sélecteur exige un
+geste de l'utilisateur : appeler `importOnelvxeTextures` depuis un `addButton`. Les nœuds issus
+d'une copie locale utilisent des URL `blob:`, valables pour la page courante seulement : ne pas
+compter sur leur export en `.mtlx`. Voir `examples/scripts/green-painted-metal.js` et
+`studio-textures.js`.
+
+## Arguments de ligne de commande
+
+`npm run script` accepte `--arg nom=valeur`, répétable. Le script les lit dans l'objet gelé
+`args` (vide dans le viewer) ; les valeurs sont des chaînes.
+
+```powershell
+npm run script -- examples/scripts/studio-textures.js --out renders `
+  --arg textures=D:\chemin\BlueJeans --arg resolution=2k --arg output=jean.png --arg samples=80
+```
+
+```js
+samples = Number(args.samples || 128);
+if (args.output) { await render(samples); await save(args.output); }
+```
+
+Une valeur qui désigne un fichier ou un dossier existant (chemin absolu ou contenant un
+séparateur) est remplacée par une URL que le viewer peut lire ; un dossier répond la liste
+JSON de ses fichiers (`{ "files": [...] }`, deux niveaux au plus). Les chemins ne sont pas
+disponibles avec `--static`.
+
 ---
 
 ## Nœuds MaterialX

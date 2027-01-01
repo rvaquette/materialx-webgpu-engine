@@ -3099,12 +3099,12 @@ async function main(): Promise<void> {
   });
   (globalThis as { __mxControl?: unknown }).__mxControl = (action: 'pause' | 'resume'): boolean =>
     action === 'pause' ? scriptControl.pause() : scriptControl.resume();
-  (globalThis as { __mxRunScript?: unknown }).__mxRunScript = async (code: string) => {
+  (globalThis as { __mxRunScript?: unknown }).__mxRunScript = async (code: string, args?: Record<string, string>) => {
     try {
       await initialScene;
       const library = await scriptLibrary;
       const run = await runScript(code, library, {
-        host: scriptHost, filePrefix: scriptFilePrefix, resolveAssetUrl: resolveSceneAssetEntry,
+        args, host: scriptHost, filePrefix: scriptFilePrefix, resolveAssetUrl: resolveSceneAssetEntry,
         hooks: { pausable: true, beforeLine: () => scriptControl.wait() },
       });
       return { ok: true, nodes: run.nodes.length, viewerCommands: run.viewerCommands, logs: run.logs, xml: toXml(run, library) };

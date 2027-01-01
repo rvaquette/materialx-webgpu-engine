@@ -82,6 +82,12 @@ NRM et DSP sont requis et vérifiés par HTTP HEAD. Connecter `maps.normal.out` 
 pas directement à la surface ; `maps.height.out` peut alimenter un `Bump` ou un `Displacement`.
 Les textures sont sous licence séparée et ne sont pas fournies.
 
+Sans jonction : `importOnelvxeTextures("2k", "slot")` (sélecteur de dossier, à appeler depuis un
+`addButton` ; copie dans le stockage du navigateur) et `storedOnelvxeTextures("slot")` (relit la
+copie, ou `undefined`). Avec `npm run script -- s.js --arg textures=D:\dossier`, le script lit
+l'objet `args` (chaînes, vide dans le viewer) et appelle
+`loadOnelvxeFolder(args.textures, "2k")`. Ces fonctions retournent aussi `setName` et `quality`.
+
 ## 3. Squelette canonique
 
 ```js

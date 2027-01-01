@@ -1012,6 +1012,8 @@ export interface ScriptInteraction {
 
 export interface RunScriptOptions {
   host?: ScriptHost;
+  /** Command-line values (`npm run script -- --arg name=value`), read by scripts as `args`. */
+  args?: Readonly<Record<string, string>> | undefined;
   /** Validate viewer operations without performing them; the host still answers queries (objects, materials). */
   dryRun?: boolean;
   /** Base of relative scene, document and texture URLs (the page by default). */
@@ -1073,9 +1075,9 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
   'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'soundAnalysis', 'roomAcoustics', 'cameraPose', 'onFrame', 'onKey',
-  'onClick', 'addButton', 'addChoice', 'addText']);
-/** Globals that are also natural node names: assigning them shadows the function. */
-const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture']);
+  'onClick', 'addButton', 'addChoice', 'addText', 'args']);
+/** Globals that are also natural node or variable names: assigning them shadows the global. */
+const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture', 'args']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (...args: string[]) => (scope: object) => Promise<unknown>;
 
@@ -4150,6 +4152,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       }
     },
   };
+  const scriptArgs = Object.freeze({ ...options.args });
   const makeScope = (
     localVariables: Map<string, unknown>,
     moduleLoader: (path: unknown) => Promise<unknown>,
@@ -4164,6 +4167,7 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       if (key === '__mx') return moduleScope ? moduleMx : mx;
       if (key === 'Math') return math;
       if (key === 'loadScriptModule') return moduleLoader;
+      if (key === 'args') return scriptArgs;
       if (key in viewer) return viewer[key];
       const create = classFor(key);
       if (create) return create;

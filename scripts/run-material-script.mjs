@@ -10,6 +10,7 @@ import { createServer } from 'vite';
 import { androidDevice, openAndroidTab } from '../tests/playwright/android.ts';
 import { root } from './export-browser-session.mjs';
 import { startStaticServer } from './remote-render-server.mjs';
+import { argsHandler, ARGS_ROUTE, parseScriptArgs } from './script-args.mjs';
 
 const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'];
 const GPU_ARGS = { 'high-performance': ['--force_high_performance_gpu'], 'low-power': ['--force_low_power_gpu'], default: [] };
@@ -21,18 +22,22 @@ async function main() {
       out: { type: 'string', default: '.' }, xml: { type: 'string' }, headed: { type: 'boolean' },
       timeout: { type: 'string', default: '600000' }, gpu: { type: 'string', default: 'high-performance' }, static: { type: 'string' },
       android: { type: 'boolean' }, device: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+      arg: { type: 'string', multiple: true, default: [] },
     },
   });
   if (values.help || positionals.length === 0) {
     console.log('Usage: npm run script -- <script.js|folder> [script2.js ...] [--out dossier] [--xml material.mtlx] [--timeout ms]\n' +
       '         [--gpu high-performance|low-power|default] [--headed] [--android [--device serial]] [--static dist]\n' +
+      '         [--arg name=value ...]\n' +
       'Runs material scripts with WebGPU, each in a freshly loaded page. save("render.png") and\n' +
       'save("material.mtlx", surface) write into --out (into --out/<script name> with several scripts);\n' +
       '--xml (one script only) also writes the script material. --timeout applies to each script.\n' +
       '--gpu selects the desktop adapter (discrete GPU by default, like bench:engine). --android runs the scripts\n' +
       'in Chrome on the connected Android device (adb: MX_ADB or D:\\platform-tools\\adb.exe; keep it unlocked).\n' +
       '--static serves a built app (npm run build:static) instead of the Vite dev server: no on-the-fly\n' +
-      'dependency optimization during long renders.');
+      'dependency optimization during long renders.\n' +
+      '--arg (repeatable) is read by scripts as args.name; a folder or file path is served to the script\n' +
+      'as a URL (Vite server only).');
     return;
   }
   const gpuArgs = GPU_ARGS[values.gpu];
@@ -47,9 +52,12 @@ async function main() {
   }))).flat();
   if (values.xml && scripts.length > 1) throw new Error('--xml needs a single script.');
   const codes = await Promise.all(scripts.map(file => readFile(file, 'utf8')));
+  const { args, mounts } = await parseScriptArgs(values.arg);
+  if (mounts.length && values.static !== undefined) throw new Error('--arg paths need the Vite server (no --static).');
 
   const server = values.static !== undefined ? await staticServer(resolve(values.static || 'dist')) : await createServer({
     root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, open: false, hmr: false, watch: null, forwardConsole: false },
+    plugins: [{ name: 'mx-script-args', configureServer: vite => { vite.middlewares.use(ARGS_ROUTE, argsHandler(mounts)); } }],
   });
   let target;
   const failures = [];
@@ -65,7 +73,7 @@ async function main() {
       if (scripts.length > 1) console.log(`\n=== ${name}`);
       const started = performance.now();
       try {
-        await (target.run ? target.run(codes[index], out, timeout, values.xml) : runOne(target, codes[index], out, timeout, values.xml));
+        await (target.run ? target.run(codes[index], out, timeout, values.xml, args) : runOne(target, codes[index], out, timeout, values.xml, args));
         console.log(`${name}: OK in ${((performance.now() - started) / 1000).toFixed(1)} s`);
       } catch (error) {
         failures.push(name);
@@ -128,7 +136,7 @@ async function openAndroid(port, serial) {
   await tab.addInitScript('globalThis.__mxSaveFile = async (name, data) => { globalThis.__mxSaveFileBinding(JSON.stringify({ name, data })); };');
   return {
     label: device.label,
-    async run(code, out, timeout, xml) {
+    async run(code, out, timeout, xml, args) {
       Object.assign(state, { out, saved: 0, writes: [] });
       const started = performance.now();
       const step = (message) => console.log(`  [${((performance.now() - started) / 1000).toFixed(1)} s] ${message}`);
@@ -140,7 +148,7 @@ async function openAndroid(port, serial) {
       step('viewer ready');
       const stop = watchProgress(expression => tab.evaluate(expression));
       let result;
-      try { result = await tab.evaluate(`globalThis.__mxRunScript(${JSON.stringify(code)})`, timeout); }
+      try { result = await tab.evaluate(`globalThis.__mxRunScript(${JSON.stringify(code)}, ${JSON.stringify(args)})`, timeout); }
       finally { stop(); }
       await Promise.all(state.writes);
       if (!result.ok) throw new Error(`${result.message}${result.line === undefined ? '' : ` (line ${result.line})`}`);
@@ -196,7 +204,7 @@ async function saveFile(out, name, base64) {
   console.log(`Saved ${file}`);
 }
 
-async function runOne(target, code, out, timeout, xml) {
+async function runOne(target, code, out, timeout, xml, args) {
   const page = await target.page();
   const started = performance.now();
   const step = (message) => console.log(`  [${((performance.now() - started) / 1000).toFixed(1)} s] ${message}`);
@@ -230,7 +238,7 @@ async function runOne(target, code, out, timeout, xml) {
     step(`viewer ready (adapter check: ${webgpu})`);
     const stop = watchProgress(expression => page.evaluate(expression));
     let result;
-    try { result = await page.evaluate(source => globalThis.__mxRunScript(source), code); }
+    try { result = await page.evaluate(([source, values]) => globalThis.__mxRunScript(source, values), [code, args]); }
     finally { stop(); }
     if (!result.ok) throw new Error(`${result.message}${result.line === undefined ? '' : ` (line ${result.line})`}`);
     if (xml) {

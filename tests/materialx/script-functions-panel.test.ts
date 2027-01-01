@@ -9,7 +9,8 @@ describe('script function reference', () => {
     expect([...names].sort()).toEqual([...SCRIPT_GLOBALS].filter(name => name !== '__mx' && name !== 'Math').sort());
     for (const entry of SCRIPT_FUNCTION_REFERENCES) {
       expect(entry.description).not.toBe('');
-      expect(entry.example).toContain(`${entry.name}(`);
+      // `args` is a value, not a function.
+      expect(entry.example).toContain(`${entry.name}${entry.name === 'args' ? '.' : '('}`);
     }
   });
 });

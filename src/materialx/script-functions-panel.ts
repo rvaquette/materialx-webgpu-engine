@@ -59,6 +59,7 @@ export const SCRIPT_FUNCTION_REFERENCES: readonly ScriptFunctionReference[] = [
   { name: 'addButton', category: 'Interaction', description: 'Ajoute un bouton sur la vue pendant l’exécution ; retourne { label, active, remove() }.', example: 'b = addButton("Suivi", () => { b.active = !b.active; });' },
   { name: 'addChoice', category: 'Interaction', description: 'Ajoute une liste déroulante sur la vue ; la fonction reçoit la valeur choisie. Retourne { label, value, choices, remove() }.', example: 'addChoice("Vue", ["Corps", "Squelette"], v => log(v));' },
   { name: 'addText', category: 'Interaction', description: 'Affiche un texte flottant sur la vue (jusqu’au script suivant) ; retourne { text, remove() }.', example: 'addText("Cliquer au sol pour ajouter un point");' },
+  { name: 'args', category: 'Diagnostic', description: 'Arguments de la ligne de commande (npm run script -- --arg nom=valeur) ; vide dans le viewer.', example: 'log(args.textures || "aucun dossier passé");' },
   { name: 'log', category: 'Diagnostic', description: 'Affiche des valeurs dans la console du script.', example: 'log("Objets :", objects());' },
   { name: 'check', category: 'Diagnostic', description: 'Arrête le script si la condition est fausse.', example: 'check(objects().length > 0, "La scène contient des objets");' },
   { name: 'diagnostics', category: 'Diagnostic', description: 'Retourne le journal des diagnostics.', example: 'log(diagnostics());' },
@@ -67,7 +68,7 @@ export const SCRIPT_FUNCTION_REFERENCES: readonly ScriptFunctionReference[] = [
 
 const MATERIAL_FUNCTIONS = new Set([
   'load', 'loadScriptModule', 'material', 'node', 'assign', 'expose', 'materialParameters', 'setMaterialParameters',
-  'save', 'log', 'check', 'diagnostics', 'capabilities',
+  'save', 'log', 'check', 'diagnostics', 'capabilities', 'args',
 ]);
 
 const STYLE = `

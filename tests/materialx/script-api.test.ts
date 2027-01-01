@@ -315,6 +315,7 @@ describe('runScript', () => {
     const source = readFileSync(join('public', 'script-modules', 'onelvxe-textures.js'), 'utf8');
     const fetchMock = vi.fn(async () => new Response('', { headers: { 'content-type': 'image/png' } }));
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('document', { baseURI: 'http://viewer/' });
     try {
       const code = `textures = await loadScriptModule("./onelvxe.js");
         maps = await textures.loadOnelvxeTextures("./assets/Metal/Aluminum", "Aluminum", "2k");`;
@@ -325,16 +326,74 @@ describe('runScript', () => {
       expect(result.nodes.map(node => {
         const input = node.inputs.get('file');
         return [input && 'value' in input ? input.value : undefined, node.def.outputs[0]?.type, node.colorspace];
-      })).toEqual([
-        ['./assets/Metal/Aluminum/2k/Aluminum_DIF.png', 'color3', 'srgb_texture'],
-        ['./assets/Metal/Aluminum/2k/Aluminum_AO.png', 'float', 'data'],
-        ['./assets/Metal/Aluminum/2k/Aluminum_MTL.png', 'float', 'data'],
-        ['./assets/Metal/Aluminum/2k/Aluminum_RGH.png', 'float', 'data'],
-        ['./assets/Metal/Aluminum/2k/Aluminum_NRM.png', 'vector3', 'data'],
-        ['./assets/Metal/Aluminum/2k/Aluminum_DSP.png', 'float', 'data'],
-      ]);
+      })).toEqual(['DIF color3 srgb_texture', 'AO float data', 'MTL float data', 'RGH float data', 'NRM vector3 data', 'DSP float data']
+        .map(map => {
+          const [suffix, type, colorspace] = map.split(' ');
+          return [`http://viewer/assets/Metal/Aluminum/2k/Aluminum_${suffix}.png`, type, colorspace];
+        }));
       fetchMock.mockResolvedValueOnce(new Response('', { status: 404 }));
       await expect(runScript(code, library, options)).rejects.toThrow(/Aluminum_DIF\.png/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('copies a picked ONELVXE set to browser storage and reloads it', async () => {
+    const library = ScriptLibrary.fromXml([`<materialx version="1.39">
+      ${['color3', 'float', 'vector3'].map(type => `<nodedef name="ND_image_${type}" node="image">
+        <input name="file" type="filename" value="" /><output name="out" type="${type}" />
+      </nodedef>`).join('')}
+    </materialx>`]);
+    const source = readFileSync(join('public', 'script-modules', 'onelvxe-textures.js'), 'utf8');
+    const stored = new Map<string, Blob | string>();
+    const folder = {
+      getFileHandle: async (name: string, options?: { create: boolean }) => {
+        if (!options?.create && !stored.has(name)) throw new DOMException(name, 'NotFoundError');
+        return {
+          createWritable: async () => ({ write: async (content: Blob | string) => { stored.set(name, content); }, close: async () => {} }),
+          getFile: async () => new Blob([stored.get(name)!]),
+        };
+      },
+    };
+    let created = false;
+    const root = {
+      getDirectoryHandle: async (name: string, options?: { create: boolean }) => {
+        if (!options?.create && !created) throw new DOMException(name, 'NotFoundError');
+        created = true;
+        return folder;
+      },
+      removeEntry: async () => { stored.clear(); created = false; },
+    };
+    let picked: { name: string; webkitRelativePath: string }[] = [];
+    const pick = (...paths: string[]) => {
+      picked = paths.map(path => Object.assign(new Blob([path]), { name: path.split('/').pop()!, webkitRelativePath: path }));
+    };
+    const set = (quality: string) => ['DIF', 'AO', 'MTL', 'RGH', 'NRM', 'DSP'].map(suffix => `Oak/${quality}/Oak_${suffix}.png`);
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => root } });
+    vi.stubGlobal('document', {
+      baseURI: 'http://localhost/',
+      createElement: () => {
+        const input = { files: [] as typeof picked, onchange: () => {}, click: () => { input.files = picked; input.onchange(); } };
+        return input;
+      },
+    });
+    try {
+      const options = { fetchText: async () => source };
+      const load = (expression: string) => runScript(`textures = await loadScriptModule("./onelvxe.js");
+        maps = await textures.${expression};
+        log(maps ? maps.setName + " " + maps.quality : "aucun");`, library, options);
+      expect((await load('storedOnelvxeTextures()')).logs).toEqual(['aucun']);
+      pick(...set('1k'), ...set('2k'));
+      const imported = await load('importOnelvxeTextures("2k")');
+      expect(imported.logs).toEqual(['Oak 2k']);
+      expect(imported.nodes).toHaveLength(6);
+      expect(await (stored.get('DIF.png') as Blob).text()).toBe('Oak/2k/Oak_DIF.png');
+      expect((await load('storedOnelvxeTextures()')).logs).toEqual(['Oak 2k']);
+      pick(...set('1k').slice(1));
+      await expect(load('importOnelvxeTextures("1k")')).rejects.toThrow(/Aucun jeu complet/);
+      pick(...set('1k'), ...set('4k'));
+      await expect(load('importOnelvxeTextures("2k")')).rejects.toThrow(/Plusieurs/);
+      expect((await load('storedOnelvxeTextures()')).logs).toEqual(['Oak 2k']);
     } finally {
       vi.unstubAllGlobals();
     }
