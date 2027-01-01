@@ -14,3 +14,17 @@ their intensities increased fourfold for the engine. It has no dome light; the
 converted-scene marker also disables the viewer's default ambient environment.
 USD light conversion and the simple preview materials are approximations; in
 particular, the ONELVXE shader is not exported.
+
+The `green-painted-metal.js` example also uses the separately licensed ONELVXE
+GreenPaintedMetal textures. They must not be redistributed. To use a local
+installation with the development server on Windows, create the ignored
+junction below, adjusting the target to your own installation:
+
+```powershell
+New-Item -ItemType Directory -Force -Path ".cache\local-textures"
+New-Item -ItemType Junction -Path ".cache\local-textures\GreenPaintedMetal" -Target "D:\DisneyShader_Beta_v06\Metal\GreenPaintedMetal"
+```
+
+The script selects the 4K textures on desktop and 2K on mobile; change
+`textureQuality` in the script to select another provided resolution. The
+textures are not included with this repository or static builds.
