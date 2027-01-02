@@ -380,6 +380,7 @@ export const SCRIPT_FUNCTIONS: Readonly<Record<string, { detail: string; insert:
   capture: { detail: 'await capture("flou.png", { samples: 64, shutter: [0, 4] }) : rendu path tracing enregistré', insert: 'await capture("' },
   video: { detail: 'await video("animation.mp4", { start: 0, end: 24, fps: 24 }) : rendu vidéo', insert: 'await video("' },
   importMesh: { detail: 'await importMesh("objet.usda", "/World/Mesh", { maxEdgeLength, within }) : géométrie USD ou OBJ en espace objet, raffinée en option', insert: 'await importMesh("' },
+  physics: { detail: 'await physics({ bodies, colliders, duration, floor, gravity, wind }) : tissus mobiles et corps mous (Rapier), un maillage animé par corps', insert: 'await physics({ bodies: [' },
   scoreImage: { detail: 'await scoreImage("partition.musicxml") : image PNG de la partition', insert: 'await scoreImage("' },
   soundAnalysis: { detail: 'await soundAnalysis(sound) : niveau level(t) et spectre spectrum(t, x) d’un SoundShader', insert: 'await soundAnalysis(' },
   roomAcoustics: { detail: 'await roomAcoustics({ source, listener, rays }) : temps de réverbération rt60 [grave, médium, aigu] de la scène', insert: 'await roomAcoustics(' },

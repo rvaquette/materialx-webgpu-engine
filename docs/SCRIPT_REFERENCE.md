@@ -89,6 +89,39 @@ d'une copie locale utilisent des URL `blob:`, valables pour la page courante seu
 compter sur leur export en `.mtlx`. Voir `examples/scripts/green-painted-metal.js` et
 `studio-textures.js`.
 
+### Fumée et flammes simulées (`smoke-sim.js`)
+
+`smokeSim` simule sur GPU la fumée (et les flammes) d'une source, qui contourne des obstacles
+posés au-dessus d'un sol à `y = 0` :
+
+```js
+library = await loadScriptModule("./script-modules/smoke-sim.js");
+smoke = library.smokeSim({
+  source: { position: [0, 0.35, 0], radius: 0.4 },
+  obstacles: [{ center: [0, 2, 0], radius: 0.65 }, { center: [-0.4, 3.7, 0], size: [1.4, 0.2, 1.4] }],
+});
+await setTime(4 * 24);
+smoke.set({ wind: [1, 0, 0], fire: 4 });   // en cours de simulation, sans reconstruire la scène
+```
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `source` | `{ position: [0, 0.3, 0], radius: 0.35 }` | Émetteur sphérique. |
+| `obstacles` | `[]` | 4 au plus : `{ center, radius }` (sphère) ou `{ center, size }` (boîte). |
+| `wind` | `[0, 0, 0]` | Vent. |
+| `speed`, `buoyancy` | 1,5 ; 5 | Vitesse à la source, poussée de l'air chaud. |
+| `smoke`, `dissipation`, `heat` | 4 ; 0,25 ; 1,2 | Quantité émise, disparition, température. |
+| `vorticity` | 10 | Force des petits tourbillons. |
+| `absorption`, `color` | 4 ; gris clair | Opacité et couleur de la fumée. |
+| `fire` | 0 | Intensité des flammes (4 : feu net). |
+| `box`, `resolution`, `rate` | `{ min: [-2, 0, -2], max: [2, 6, 2] }` ; 96 ; 30 | Grille, cellules sur son plus grand côté, pas par seconde. Fixés à la création. |
+
+La bibliothèque dessine elle-même le sol et les obstacles : les autres objets de la scène ne sont
+ni vus par la fumée ni mélangés avec elle. La fumée s'estompe près des côtés et du haut de la
+grille : agrandir `box` si un vent fort l'y pousse. Le rendu est prévu en raster. Exemple :
+[`examples/scripts/smoke-obstacle.js`](../examples/scripts/smoke-obstacle.js) (flèches : vent,
+F : flammes).
+
 ## Arguments de ligne de commande
 
 `npm run script` accepte `--arg nom=valeur`, répétable. Le script les lit dans l'objet gelé
@@ -290,6 +323,32 @@ Avec `VITE_SCENE_ASSET_BASE_URL`, les ressources sous `scenes/` et
 les textures, `importMesh` et `loadVelocityField`. Les URL externes restent
 inchangées, sauf les anciennes URL localhost de ces répertoires qui sont
 redirigées ; sans configuration, les chemins restent locaux.
+
+## Tissus et corps mous (`physics`)
+
+`await physics({ bodies, colliders, duration, floor, gravity, wind })` simule avec
+[Rapier](https://rapier.rs) (CPU, WebAssembly) et retourne un tableau d'objets scriptables, un par
+corps, dans l'ordre de `bodies`. Chaque objet est un maillage animé (un échantillon par code
+temporel, 24 par seconde) lu par la barre de temps, `video()` et l'export USD. La simulation est
+déterminée à l'appel : modifier ensuite un obstacle ne la recalcule pas.
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `duration` | 3 | Secondes simulées (≤ 20). |
+| `floor` | 0 | Hauteur du sol ; `null` : pas de sol. |
+| `gravity` | `[0, -9.81, 0]` | |
+| `wind` | `[0, 0, 0]` | Vitesse de l'air ; agit sur les tissus. |
+| `colliders` | `[]` | Objets de la scène servant d'obstacles. Les `translateKeyframes` d'une sphère sont suivies. |
+
+| Corps | Réglages |
+|---|---|
+| `{ type: "cloth" }` | `size` (côté ou `[largeur, profondeur]`, 2), `segments` (24 ; 2 à 64), `position` (centre, `[0, 2, 0]`), `rotation` (degrés autour de Y), `vertical`, `pin` (`"none"`, `"corners"`, `"topCorners"`, `"edge"` : premier bord (haut), `"side"` : côté gauche), `mass` (0,5), `stiffness` (0 à 1 ; inextensible sans valeur), `selfContact` (`true`), `textureSize` (1). |
+| `{ type: "soft", object }` | Volume plein : `stiffness` (0,5 ; 0 gelée, 1 ferme), `mass` (1), `resolution` (6 ; 2 à 16 cellules). |
+| `{ type: "balloon", object }` | Peau creuse à volume conservé : `stiffness`, `mass` (0,5), `pressure` (1). |
+
+`object` est une primitive ou un maillage importé fermé, sans déformeur ni animation ; il est
+remplacé par l'objet retourné, qui garde son matériau. Exemple :
+[`examples/scripts/physics-soft-bodies.js`](../examples/scripts/physics-soft-bodies.js).
 
 ## Scène et objets
 

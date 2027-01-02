@@ -1075,9 +1075,9 @@ export const SCRIPT_GLOBALS: ReadonlySet<string> = new Set(['__mx', 'Math', 'sce
   'setVisibility', 'lights', 'setLight', 'setCamera', 'sceneCameras', 'selectSceneCamera', 'cameraViews', 'saveCameraView',
   'goToCameraView', 'addCameraKeyframe', 'removeCameraKeyframe', 'setCameraTime', 'variants', 'setVariant', 'materialParameters', 'setMaterialParameters',
   'environment', 'postprocess', 'aov', 'lightFilter', 'scatter', 'expose', 'scoreImage', 'soundtrack', 'soundAnalysis', 'roomAcoustics', 'cameraPose', 'onFrame', 'onKey',
-  'onClick', 'addButton', 'addChoice', 'addText', 'args']);
+  'onClick', 'addButton', 'addChoice', 'addText', 'args', 'physics']);
 /** Globals that are also natural node or variable names: assigning them shadows the global. */
-const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture', 'args']);
+const SHADOWABLE_GLOBALS = new Set(['material', 'node', 'time', 'transform', 'capture', 'args', 'physics']);
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (...args: string[]) => (scope: object) => Promise<unknown>;
 
@@ -1869,6 +1869,8 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
     visible: boolean;
     material?: unknown;
     baseMesh?: RawMesh;
+    /** Precomputed animation (`physics`): one mesh per time code. */
+    baked?: readonly { time: number; mesh: RawMesh }[];
     /** `Extrusion` / `Tube` parameters; their mesh is rebuilt lazily into `baseMesh`. */
     shapeSettings?: Record<string, unknown>;
     emitter?: ScriptObject;
@@ -2259,6 +2261,10 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
         } catch (error) {
           throw new ScriptError(`${object.name!}.hair: ${error instanceof Error ? error.message : String(error)}`);
         }
+      }
+      if (object.baked) {
+        if (object.deform || object.deformers?.length) throw new ScriptError(`${object.name!}: physics objects cannot be deformed.`);
+        meshSamples = object.baked;
       }
       if (object.deform || object.deformers?.length) {
         try {
@@ -3358,6 +3364,133 @@ export async function runScript(code: string, library: ScriptLibrary, options: R
       stageObjects.push(object);
       stageDirty = true;
       return objectHandle(object);
+    },
+    physics: async (settings: unknown): Promise<object[]> => {
+      const { PHYSICS_FPS, simulateSoftBodies } = await import('../scene/soft-physics.ts');
+      const record = (value: unknown, label: string, keys: readonly string[]): Record<string, unknown> => {
+        if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new ScriptError(`${label} expects an object.`);
+        const extra = Object.keys(value).find(key => !keys.includes(key));
+        if (extra) throw new ScriptError(`${label} has no setting "${extra}" (expected ${keys.join(', ')}).`);
+        return value as Record<string, unknown>;
+      };
+      const numberIn = (value: unknown, label: string, min: number, max: number): number => {
+        if (typeof value !== 'number' || !(value >= min && value <= max)) throw new ScriptError(`${label} expects a number from ${min} to ${max}.`);
+        return value;
+      };
+      const vector = (value: unknown, label: string): [number, number, number] =>
+        finiteNumbers(value, 3, label) as [number, number, number];
+      const input = record(settings, 'physics(settings)', ['bodies', 'colliders', 'duration', 'floor', 'gravity', 'wind']);
+      if (!Array.isArray(input.bodies) || !input.bodies.length) throw new ScriptError('physics: bodies expects a non-empty array.');
+      if (input.colliders !== undefined && !Array.isArray(input.colliders)) throw new ScriptError('physics: colliders expects an array of scene objects.');
+
+      const sceneObject = (value: unknown, label: string): ScriptObject => {
+        const object = objectOf(value);
+        const primitive = object && SCRIPT_PRIMITIVES[object.className];
+        if (!object || object.removed || object.operation || object.baked || object.deform || object.deformers?.length || object.emitter
+          || (!object.baseMesh && !primitive) || primitive?.usdType === 'Volume' || isScriptLight(primitive)) {
+          throw new ScriptError(`${label} expects a plain scripted surface (primitive or imported mesh).`);
+        }
+        return object;
+      };
+      const localMeshOf = (object: ScriptObject): RawMesh => object.baseMesh ?? primitiveMesh(stageObjectShape({
+        name: object.name ?? object.className, className: object.className, parameters: object.parameters,
+        translate: [], rotate: [], scale: [], visible: true,
+      }));
+      const worldMeshOf = (object: ScriptObject): RawMesh => transformRawMesh(localMeshOf(object),
+        transformMatrix({ translate: object.translate, rotate: object.rotate, scale: object.scale }));
+
+      const colliders = ((input.colliders ?? []) as unknown[]).map((value, i) => {
+        const object = sceneObject(value, `physics: colliders[${i}]`);
+        const motion = object.translateKeyframes?.map(frame => ({
+          time: frame.time, offset: frame.translate.map((component, axis) => component - object.translate[axis]!) as [number, number, number],
+        }));
+        const radius = object.className === 'Sphere' && object.scale.every(component => component === object.scale[0])
+          ? Number(object.parameters.radius ?? SCRIPT_PRIMITIVES.Sphere!.defaults.radius) * object.scale[0]! : undefined;
+        return radius === undefined
+          ? { kind: 'mesh' as const, mesh: worldMeshOf(object), ...(motion ? { motion } : {}) }
+          : { kind: 'ball' as const, center: [...object.translate] as [number, number, number], radius, ...(motion ? { motion } : {}) };
+      });
+
+      const replaced: Array<ScriptObject | undefined> = [];
+      const bodies = [];
+      for (const [i, value] of (input.bodies as unknown[]).entries()) {
+        const label = `physics: bodies[${i}]`;
+        const type = (value as { type?: unknown } | null)?.type ?? 'soft';
+        if (type === 'cloth') {
+          const body = record(value, label, ['type', 'size', 'segments', 'position', 'rotation', 'vertical', 'pin', 'mass', 'stiffness', 'selfContact', 'textureSize']);
+          const size = typeof body.size === 'number' ? [body.size, body.size] : finiteNumbers(body.size ?? [2, 2], 2, `${label}.size`);
+          if (size.some(side => !(side! > 0))) throw new ScriptError(`${label}.size must be positive.`);
+          const pin = body.pin ?? 'none';
+          if (pin !== 'none' && pin !== 'corners' && pin !== 'topCorners' && pin !== 'edge' && pin !== 'side') {
+            throw new ScriptError(`${label}.pin expects "none", "corners", "topCorners", "edge" or "side".`);
+          }
+          replaced.push(undefined);
+          bodies.push({
+            type: 'cloth' as const, size: size as [number, number], pin: pin as 'none' | 'corners' | 'topCorners' | 'edge' | 'side',
+            segments: numberIn(body.segments ?? 24, `${label}.segments`, 2, 64),
+            position: vector(body.position ?? [0, 2, 0], `${label}.position`),
+            rotation: numberIn(body.rotation ?? 0, `${label}.rotation`, -360, 360),
+            vertical: body.vertical === true, selfContact: body.selfContact !== false,
+            mass: numberIn(body.mass ?? 0.5, `${label}.mass`, 0.001, 1000),
+            ...(body.stiffness === undefined ? {} : { stiffness: numberIn(body.stiffness, `${label}.stiffness`, 0, 1) }),
+            textureSize: numberIn(body.textureSize ?? 1, `${label}.textureSize`, 0.001, 1000),
+          });
+          continue;
+        }
+        if (type !== 'soft' && type !== 'balloon') throw new ScriptError(`${label}.type expects "cloth", "soft" or "balloon".`);
+        const body = record(value, label, ['type', 'object', 'mass', 'stiffness', 'resolution', 'pressure']);
+        const object = sceneObject(body.object, `${label}.object`);
+        if (object.translateKeyframes?.length || object.scaleKeyframes?.length || object.visibilityKeyframes?.length) {
+          throw new ScriptError(`${label}.object cannot be animated.`);
+        }
+        if (replaced.includes(object)) throw new ScriptError(`${label}.object is already used by another body.`);
+        replaced.push(object);
+        let mesh = worldMeshOf(object);
+        const extent = [0, 1, 2].map(axis => {
+          const values = mesh.points.filter((_, index) => index % 3 === axis);
+          return values.reduce((a, b) => Math.max(a, b), -Infinity) - values.reduce((a, b) => Math.min(a, b), Infinity);
+        });
+        // Coarse faces are split so that they can bend.
+        const { refineRawMesh } = await import('../geometry/refine.ts');
+        mesh = refineRawMesh(mesh, { maxEdgeLength: Math.max(...extent) / 12 });
+        bodies.push({
+          type: type as 'soft' | 'balloon', mesh,
+          mass: numberIn(body.mass ?? (type === 'soft' ? 1 : 0.5), `${label}.mass`, 0.001, 1000),
+          stiffness: numberIn(body.stiffness ?? 0.5, `${label}.stiffness`, 0, 1),
+          resolution: numberIn(body.resolution ?? 6, `${label}.resolution`, 2, 16),
+          pressure: numberIn(body.pressure ?? 1, `${label}.pressure`, 0.1, 3),
+        });
+      }
+
+      let animations;
+      try {
+        animations = await simulateSoftBodies({
+          bodies, colliders, signal,
+          // Validation only checks that the bodies can be built.
+          duration: options.dryRun ? 1 / PHYSICS_FPS : numberIn(input.duration ?? 3, 'physics: duration', 1 / PHYSICS_FPS, 20),
+          floor: input.floor === undefined ? 0 : input.floor === null ? null : numberIn(input.floor, 'physics: floor', -10000, 10000),
+          gravity: vector(input.gravity ?? [0, -9.81, 0], 'physics: gravity'),
+          wind: vector(input.wind ?? [0, 0, 0], 'physics: wind'),
+        });
+      } catch (error) {
+        if (error instanceof ScriptError) throw error;
+        signal?.throwIfAborted();
+        throw new ScriptError(error instanceof Error ? error.message : String(error));
+      }
+      signal?.throwIfAborted();
+      return animations.map((baked, i) => {
+        const source = replaced[i];
+        if (source) source.removed = true;
+        const object: ScriptObject = {
+          className: 'ImportedMesh', baseMesh: baked[0]!.mesh, baked, parameters: {}, translate: [0, 0, 0],
+          rotate: [0, 0, 0], scale: [1, 1, 1], visible: source?.visible ?? true, removed: false,
+          ...(source?.material !== undefined ? { material: source.material } : {}),
+          ...(source?.color ? { color: [...source.color] } : {}),
+        };
+        stageObjects.push(object);
+        stageDirty = true;
+        return objectHandle(object);
+      });
     },
     expose: (value: unknown, name: unknown, label?: unknown): void => {
       const node = nodeOf(value);

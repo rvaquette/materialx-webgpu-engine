@@ -338,6 +338,20 @@ describe('runScript', () => {
     }
   });
 
+  it('builds the smoke solver grid and updates its live inputs', async () => {
+    const source = readFileSync(join('public', 'script-modules', 'smoke-sim.js'), 'utf8');
+    const options = { fetchText: async () => source, host: idleHost() };
+    const load = 'lib = await loadScriptModule("./smoke.js");\n';
+    const result = await runScript(`${load}
+      smoke = lib.smokeSim({ obstacles: [{ center: [0, 2, 0], radius: 0.5 }] });
+      smoke.set({ wind: [1, 0, 0] });
+      log(smoke.dims.join("x"), smoke.simulation.inputs[4]);`, LIBRARY, options);
+    expect(JSON.stringify(result)).toContain('64x96x64 1');
+    await expect(runScript(`${load}
+      lib.smokeSim({ obstacles: [1, 2, 3, 4, 5].map(i => ({ center: [0, i, 0], radius: 0.2 })) });`, LIBRARY, options))
+      .rejects.toThrow(/4 obstacles/);
+  });
+
   it('copies a picked ONELVXE set to browser storage and reloads it', async () => {
     const library = ScriptLibrary.fromXml([`<materialx version="1.39">
       ${['color3', 'float', 'vector3'].map(type => `<nodedef name="ND_image_${type}" node="image">
@@ -2682,6 +2696,24 @@ describe('scripted primitives', () => {
     await expect(runScript('s = new Plane(); s.deform = p => [0, 0]; await render();', LIBRARY, { host: idleHost() }))
       .rejects.toThrow(/s\.deform: deform\(position, uv, normal\) must return \[x, y, z\]/);
   });
+
+  it('replaces physics bodies with animated meshes that keep their material', async () => {
+    const calls: Call[] = [];
+    await runScript(`
+      jelly = new Cube({ translate: [0, 2, 0] });
+      jelly.material = new StandardSurface();
+      const [soft] = await physics({ duration: 0.25, bodies: [{ type: "soft", object: jelly }] });
+      log(soft.path);
+    `, LIBRARY, { host: recorder(calls) });
+    const usda = calls.find(call => call[0] === 'stage')![1] as string;
+    expect(usda).not.toContain('"jelly"');
+    expect(usda).toContain('point3f[] points.timeSamples');
+    expect(usda).toContain('material:binding');
+    await expect(runScript('await physics({ bodies: [{ type: "cloth", segment: 4 }] });', LIBRARY))
+      .rejects.toThrow(/has no setting "segment"/);
+    await expect(runScript('await physics({ bodies: [{ object: new DistantLight() }] });', LIBRARY))
+      .rejects.toThrow(/expects a plain scripted surface/);
+  }, 30_000);
 
   it('rebuilds primitives sharing an ordered deformer stack when a deformer changes', async () => {
     const calls: Call[] = [];

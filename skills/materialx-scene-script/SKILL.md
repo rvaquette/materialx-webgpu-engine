@@ -45,7 +45,8 @@ signale-la à l'utilisateur.
    `parent`, `self`, `frames`, `closed`, `origin`, `location`, `history`, `screen`, `event`,
    `opener`, `external`… (ex. `const top = 2; top * 3` donne `NaN`).
 4. Noms réservés, non réaffectables : `scene`, `objects`, `render`, `assign`, `load`, `loadScriptModule`, `save`, `log`,
-   `check`, `stats`, `converge`, `video`, `importMesh`, `diagnostics`, `capabilities`, `timeline`,
+   `check`, `stats`, `converge`, `video`, `importMesh`, `physics` (utilisable comme nom de variable),
+   `diagnostics`, `capabilities`, `timeline`,
    `setTime`, `setTransform`, `setVisibility`, `lights`, `setLight`, `setCamera`, `cameraPose`,
    `addCameraKeyframe`, `setCameraTime`, `onFrame`, `onKey`, `onClick`, `addButton`,
    `addChoice`, `addText`, `expose`, `Math`, toutes les classes de nœuds et de primitives
@@ -557,6 +558,7 @@ Tout ce qui suit est lu par la **barre de temps** du viewer et par l'export `vid
 | Forme qui se transforme, mouvement libre, rotation d'un objet complexe, personnage | `ImplicitSurface` : utiliser `time` dans `sdf()` et `attributes()` |
 | Mouvement procédural calculé (marche, IK, trajectoire, physique, fluide, automate cellulaire), état partagé par plusieurs objets | `Simulation` GPU (§11) lue par une `ImplicitSurface` (`simulation: sim`) |
 | Eau, lave, feu, fumée, nuages | préréglages `Water`, `Lava`, `Fire`, `Smoke`, `Clouds` (animés seuls) |
+| Tissu qui tombe ou claque au vent, gelée, ballon, collisions | `physics()` (ci-dessous) |
 | Pluie, neige, étincelles, cascade | `ParticleSystem` |
 | Mouvement de caméra | boucle de `setCamera(...)` + `await addCameraKeyframe(time)` |
 | Interaction temps réel (clavier, souris, boutons) — **viewer interactif seulement, absent de `video()`** | §12 : `onFrame`, `onKey`, `onClick`, `addButton`, `addChoice`, `addText` |
@@ -606,6 +608,36 @@ clockKeeper = new Sphere({ radius: 0.01, translate: [0, -1, 0], visible: false,
 
 **Caméra qui suit un objet en vidéo** : une clé par image calculée en JS, puis l'export :
 `for (let f = 0; f <= END; f++) { setCamera(chaseCamera(f / 24)); await addCameraKeyframe(f); }`.
+
+### Tissus et corps mous : `physics()`
+
+Simulation Rapier (CPU) calculée une fois, puis lue par la barre de temps et `video()` :
+
+```js
+ball = new Sphere({ radius: 0.5, translate: [0, 0.5, 0] });
+jelly = new Cube({ size: 0.8, translate: [1.6, 1.5, 0] });
+animated = await physics({ duration: 3, colliders: [ball], bodies: [
+  { type: "cloth", size: 2, position: [0, 1.6, 0] },                 // nappe qui tombe
+  { type: "soft", object: jelly, stiffness: 0.3 },                   // gelée (0 molle, 1 ferme)
+] });
+animated[0].material = "./tissu.mtlx";
+```
+
+- Retourne **un objet par corps**, dans l'ordre de `bodies` ; l'objet d'origine d'un corps mou est
+  remplacé (il garde son matériau).
+- `cloth` : `size` (côté ou `[largeur, profondeur]`), `segments` (24, ≤ 64), `position` (centre),
+  `rotation` (autour de Y), `vertical` (rideau, drapeau), `pin` (`"none"`, `"corners"`,
+  `"topCorners"`, `"edge"` = haut, `"side"` = côté), `mass`, `stiffness`, `selfContact`, `textureSize`.
+- `soft` (plein) ou `balloon` (creux, `pressure`) : `object` (primitive ou maillage importé fermé),
+  `stiffness`, `mass`, `resolution` (6, cellules d'un corps `soft`).
+- `colliders` : objets immobiles, ou sphères avec `translateKeyframes`. `floor` (0, `null` : aucun),
+  `gravity`, `wind` (vitesse de l'air, tissus seulement ; 5 à 8 fait flotter un drapeau).
+- `duration` ≤ 20 s, 3 s par défaut ; le calcul prend plusieurs secondes : garder peu de corps.
+- Feu, fumée et liquides ne sont pas gérés par `physics()`. Pour une fumée ou des flammes qui
+  contournent des obstacles : `lib = await loadScriptModule("./script-modules/smoke-sim.js");
+  smoke = lib.smokeSim({ source: { position, radius }, obstacles: [{ center, radius }], wind, fire: 4 });`
+  puis `smoke.set({ wind })` en direct (sol à y = 0, 4 obstacles au plus, raster ; la bibliothèque
+  dessine elle-même sol et obstacles, sans les autres objets de la scène).
 
 ## 8. Rendu et export
 
